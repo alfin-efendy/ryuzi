@@ -115,6 +115,8 @@ pub(super) struct Shell<'a> {
     pub(super) spelling: Spelling,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    /// The grouped rows a click opened.
+    pub(super) expanded: super::result_clicks::Expanded,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -244,6 +246,7 @@ pub(super) struct Shown {
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
     selection: Option<(Cell, Cell)>,
+    opened: Vec<usize>,
 }
 
 impl Shell<'_> {
@@ -316,9 +319,15 @@ impl Shell<'_> {
     ) -> Vec<Effect> {
         let dialog = self.dismissal();
         let testing = self.conversation.scroll_test().is_some();
+        let detailed = self.conversation.detailed();
         let effects = self.dispatch(before_prompt, input, now, width, height);
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
+        }
+        // The detailed transcript and back closes what clicks opened
+        // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
+        if detailed != self.conversation.detailed() {
+            self.expanded.clear();
         }
         // Closing /scroll-speed brings the transcript back to its bottom, under the dialog's row
         // (fixtures/terminal/wheel-scroll-120x40.json, ruler close).
@@ -1080,10 +1089,9 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = {
-            let (_, frame) = self.frame(None, width, height);
-            frame.transcript_view(width, height)
-        };
+        let view = self
+            .mouse_frame(width, height)
+            .transcript_view(width, height);
         let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
@@ -1099,6 +1107,7 @@ impl Shell<'_> {
             MouseAction::Press => self.selection.clear(),
             MouseAction::Drag => self.selection.drag(cell),
             MouseAction::Release => {
+                let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
                     let text = self.selection.text(&rows);
                     if !text.trim().is_empty() {
@@ -1106,7 +1115,14 @@ impl Shell<'_> {
                         self.selection.copied = Some(text);
                     }
                 }
+                // A release that selected nothing is a click (chunk-jejvrp4j.js).
+                if pressed && !self.selection.shown() && mouse.row < shown {
+                    self.click_result(cell.row, cell.column, &rows, now, (width, height));
+                }
             }
+        }
+        if self.selection.shown() {
+            self.expanded.cancel();
         }
     }
 
@@ -1753,6 +1769,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        self.expire_results(now);
         let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
@@ -1918,6 +1935,12 @@ impl Shell<'_> {
         } else {
             now
         };
+        if console.queued()
+            && matches!(input, Input::Key(Key::Mouse(_)))
+            && self.expanded.batch.is_none()
+        {
+            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
@@ -2017,6 +2040,7 @@ impl Shell<'_> {
             }
         }
         let draft = self.composer.draft();
+        self.spelling.set_active(!self.composer.shell_mode());
         self.spelling.follow(
             &draft.text(),
             draft.cursor(),
@@ -2073,10 +2097,16 @@ impl Shell<'_> {
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
+            self.expanded.deadline(),
         ]
         .into_iter()
         .flatten()
         .min();
+        // A batch of mouse reports ends with its read, also when the read's last inputs were
+        // dropped or taken before they reached the console's handler.
+        if !console.queued() {
+            self.expanded.batch = None;
+        }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
         // A lone ESC can still cancel the summary, even if a wake or an
@@ -2763,6 +2793,7 @@ impl Shell<'_> {
             plain_code: self.conversation.plain_code(),
             panel_styles,
             selection: self.selection.range(),
+            opened: self.expanded.opened().to_vec(),
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -2815,6 +2846,7 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
             selection: shown.selection,
             scroll_test: shown.scroll_test,
+            opened: shown.opened.clone(),
         };
         (shown, frame)
     }
@@ -2995,7 +3027,30 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
-                let entry_count = self.drawn_entries();
+                let rendering = Instant::now();
+                let mut rows = view::classic_frame(width, height, &frame);
+                // Between calls the last group can still grow. Keep it in the redrawable
+                // frame until the next call incorporates it or the group ends, otherwise
+                // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
+                // scrolled off the screen cannot be redrawn: a group that does not fit above
+                // the frame is printed, and once printed it stays above the frame.
+                let pending = self
+                    .transcript
+                    .last()
+                    .filter(|entry| {
+                        matches!(entry, Entry::Group(_))
+                            && !frame.detailed
+                            && self.conversation.turn_running()
+                            && !self.conversation.folding()
+                            && (switching || drawing.printed < self.transcript.len())
+                    })
+                    .map(|entry| {
+                        let mut group = entry.transcript_rows(width, frame.verbose, true);
+                        group.push(String::new());
+                        group
+                    })
+                    .filter(|group| group.len() + rows.len() < height);
+                let entry_count = self.drawn_entries() - usize::from(pending.is_some());
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
@@ -3027,8 +3082,9 @@ impl Shell<'_> {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
                     printed.clear();
                 }
-                let rendering = Instant::now();
-                let mut rows = view::classic_frame(width, height, &frame);
+                if let Some(group) = pending {
+                    rows.splice(..0, group);
+                }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 let mut layout = None;

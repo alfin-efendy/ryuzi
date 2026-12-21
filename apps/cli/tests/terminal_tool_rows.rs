@@ -1,7 +1,8 @@
 //! Tool call rows wider than the screen, on a 120x40 pseudo console, against
 //! fixtures/terminal/tool-call-rows-wide-120x40.json (f02-terminal-interaction R15), and the
 //! grouped row counting Bash reads, searches and listings against
-//! fixtures/terminal/grouped-bash-120x40.json (R79).
+//! fixtures/terminal/grouped-bash-120x40.json (R79), and a click that opens and closes a grouped
+//! row in place against fixtures/terminal/result-clicks-120x40.json (R80).
 #![cfg(windows)]
 
 mod common;
@@ -9,8 +10,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, post, row, text, wait_for, wait_gone, Capture, Probe,
-    Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick, raw, row,
+    rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -617,4 +618,455 @@ fn classic_bash_groups_match_the_recorded_runs() {
         }
     }
     assert_eq!(capture.exit_code(), 0);
+}
+
+const CLICKS: &str = "terminal/result-clicks-120x40.json";
+
+/// One input of a result-clicks case and the screens recorded after it: its last screen's rows
+/// (a step marked 'same' repeats the rows before), inverse cells and clipboard writes, and the
+/// rows of its first snapshot.
+struct Clicked {
+    label: String,
+    input: Json,
+    /// The milliseconds from the input before, as recorded.
+    since: Option<i64>,
+    rows: Vec<String>,
+    first: Vec<String>,
+    inverse: Vec<(usize, usize, usize)>,
+    writes: Vec<String>,
+}
+
+fn clicks_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// The case's rows before its first input, and each input with the screens after it.
+fn clicked(case: &Json) -> (Vec<String>, Vec<Clicked>) {
+    let mut rows = vec![String::new(); 40];
+    let mut start = Vec::new();
+    let mut inputs: Vec<Clicked> = Vec::new();
+    for step in case["steps"].array() {
+        if let Some(listed) = step.get("rows") {
+            rows = vec![String::new(); 40];
+            for (at, text) in fixture_rows(listed, 120, "") {
+                rows[at] = text;
+            }
+        }
+        let inverse = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                let at = |i: usize| run[i].integer() as usize;
+                (at(0), at(1), at(2))
+            })
+            .collect();
+        match (step.get("input"), inputs.last_mut()) {
+            (Some(input), _) => inputs.push(Clicked {
+                label: step["label"].str().to_owned(),
+                input: input.clone(),
+                since: step.get("sinceMs").map(Json::integer),
+                rows: rows.clone(),
+                first: rows.clone(),
+                inverse,
+                writes: step["writes"].strings(),
+            }),
+            (None, Some(last)) => {
+                last.rows = rows.clone();
+                last.inverse = inverse;
+            }
+            (None, None) => start = rows.clone(),
+        }
+    }
+    (start, inputs)
+}
+
+/// Whether a recorded row is the comparator's own header, with its logo and name.
+fn header_row(text: &str) -> bool {
+    text.contains("Claude Code v")
+        || text.contains("API Usage Billing")
+        || text
+            .chars()
+            .any(|c| matches!(c, '▐' | '▛' | '▜' | '▝' | '▘' | '▀'))
+}
+
+/// Whether a recorded row is compared: the comparator's header rows and the detailed
+/// transcript's footer are other requirements'.
+fn compared(text: &str) -> bool {
+    !header_row(text) && !text.starts_with("  Showing detailed transcript")
+}
+
+/// The rows of `screen` that differ from the `recorded` rows ([`compared`]): '{completion}' is a
+/// completion row with any verb, '{stamp}' a reply's clock and '<run>' the probe's home. The
+/// effort notice of the launch's first seconds, at the end of the notice row or of the classic
+/// footer, is not compared.
+fn click_differences(screen: &Json, recorded: &[String], home: &str) -> Vec<String> {
+    let mut differences = Vec::new();
+    for (at, want) in recorded.iter().enumerate() {
+        if !compared(want) {
+            continue;
+        }
+        let actual = row(screen, at).replace(home, "<run>");
+        let actual = match actual.strip_suffix("◐ medium · /effort") {
+            Some(rest) => rest.trim_end_matches(' ').to_owned(),
+            None => actual,
+        };
+        let same = if want == "{completion}" {
+            actual.starts_with("✻ ")
+        } else if let Some((_, model)) = want.split_once("{stamp} ") {
+            actual.ends_with(&format!(" {model}"))
+        } else {
+            &actual == want
+        };
+        if !same {
+            differences.push(format!("row {at}: expected {want:?}, got {actual:?}"));
+        }
+    }
+    differences
+}
+
+/// The wait for the screen an input leaves: a row that changed to text the screen before did not
+/// show (not required, so that a failure lists the screens), the text a changed row no longer
+/// shows, or else a pause longer than a click's close, or shorter when the recording sent the next
+/// input `next` milliseconds later.
+fn wait_after(label: &str, before: &[String], after: &[String], next: Option<i64>) -> Step {
+    let plain = |text: &str| !text.contains('{') && compared(text) && !text.trim().is_empty();
+    let changed: Vec<usize> = (6..40).filter(|&at| before[at] != after[at]).collect();
+    if let Some(&at) = changed
+        .iter()
+        .find(|&&at| plain(&after[at]) && !before.contains(&after[at]))
+    {
+        return observe_text(label, &rows_text(&[(at, after[at].clone())], 40), 5000);
+    }
+    if let Some(&at) = changed
+        .iter()
+        .find(|&&at| plain(&before[at]) && !after.contains(&before[at]))
+    {
+        return wait_gone(label, before[at].trim());
+    }
+    // A click's close comes 250 ms after it (fixtures/terminal/result-clicks-120x40.json, seq
+    // close-200 and close-300): a screen that must not change is read after that, unless the
+    // recording's next input came sooner (double: open-2 165 ms after open-1).
+    match next {
+        Some(next) if next < 400 => sleep(label, 100),
+        _ => sleep(label, 400),
+    }
+}
+
+/// What a result-clicks replay saw: the capture, the recorded inputs, the clipboard writes, the
+/// mock's requests and the probe's home.
+type Replayed = (Capture, Vec<Clicked>, Vec<String>, Vec<Json>, String);
+
+/// Replays a result-clicks case: the prompts against the case's scripted replies, the draft, and
+/// each recorded input, reading the screen it leaves.
+fn clicks_run(fixture: &Json, name: &str) -> Replayed {
+    let case = clicks_case(fixture, name);
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(&case["settings"].to_text());
+    fs::write(
+        ws.join("sample.txt"),
+        fixture["workspaceFiles"]["sample.txt"].str(),
+    )
+    .unwrap();
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        fixture["localSettings"].to_text(),
+    )
+    .unwrap();
+    let workspace = ws.display().to_string().replace('\\', "\\\\");
+    let replies = &fixture["replies"];
+    let reply = |text: &str| match text {
+        "{long}" => replies["long"].str().to_owned(),
+        "{tall}" => replies["tall"].str().to_owned(),
+        "{fenced}" => replies["fenced"].str().to_owned(),
+        other => other.to_owned(),
+    };
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    let mut answers = Vec::new();
+    for (index, script) in case["scripts"].array().iter().enumerate() {
+        let events = match script.get("toolUse") {
+            Some(call) => tool_use_script(
+                &format!("msg_{}", call["id"].str()),
+                call["id"].str(),
+                call["name"].str(),
+                &call["input"].to_text().replace("{workspace}", &workspace),
+            ),
+            None => {
+                let text = reply(script["text"]["text"].str());
+                // The scroll case's first reply wraps across three screen rows.
+                let last = text.lines().last().unwrap().trim();
+                answers.push(if last.len() > 120 {
+                    last.split_whitespace().last().unwrap().to_owned()
+                } else {
+                    last.to_owned()
+                });
+                text_script(script["text"]["id"].str(), &text)
+            }
+        };
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("{name}-{index}"), events));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for (index, prompt) in case["prompts"].strings().iter().enumerate() {
+        steps.extend([
+            text(&format!("prompt-{index}"), prompt),
+            keys(&format!("send-{index}"), &["Enter"]),
+            wait_for(
+                &format!("reply-{index}"),
+                &format!("{}\n\n✻ ", answers[index]),
+            ),
+        ]);
+    }
+    if let Some(draft) = case.get("draft").filter(|draft| **draft != Json::Null) {
+        steps.push(text("draft", draft["text"].str()));
+        let names = draft["keys"].strings();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        steps.push(keys("draft-keys", &names));
+    }
+    let (start, inputs) = clicked(case);
+    let mut before = start;
+    for (index, input) in inputs.iter().enumerate() {
+        let label = &input.label;
+        let sent = format!("{label} input");
+        // Presses the recording sent more than 500 ms apart are not one more click of the press
+        // before (chunk-jejvrp4j.js `GJt`).
+        if input.input.get("raw").is_some() && input.since.is_none_or(|since| since >= 500) {
+            steps.push(sleep(&format!("{label} pause"), 500));
+        }
+        steps.push(match input.input.get("raw") {
+            Some(seq) => quick(raw(&sent, seq.str())),
+            None => {
+                let names = input.input["keys"].strings();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                quick(keys(&sent, &names))
+            }
+        });
+        // The recorded close is read about 100 ms after its click, before its 250 ms are over.
+        if label.starts_with("close-") {
+            steps.push(sleep(&format!("{label} early"), 100));
+        }
+        let next = inputs.get(index + 1).and_then(|next| next.since);
+        steps.push(wait_after(label, &before, &input.rows, next));
+        before = input.rows.clone();
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut extra = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.into()),
+        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+    ];
+    if let Json::Object(env) = &case["env"] {
+        for (key, value) in env {
+            let key = match key.as_str() {
+                "CLAUDE_CODE_DISABLE_MOUSE_CLICKS" => "RYUZI_DISABLE_MOUSE_CLICKS",
+                other => panic!("no Ryuzi name for {other}"),
+            };
+            extra.push((key, value.str().to_owned()));
+        }
+    }
+    let args = &["--permission-mode", "default"];
+    let capture = if name == "colour" {
+        probe.launch_coloured(args, &ws, (120, 40), &steps, &extra)
+    } else {
+        probe.launch_with(args, &ws, (120, 40), &steps, &extra)
+    };
+    let writes = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| Json::parse(line)["stdin"].str().to_owned())
+        .collect();
+    let home = probe.home.display().to_string();
+    (capture, inputs, writes, mock.finish(), home)
+}
+
+/// The tool results the requests carry, each once in the order first sent, against the case's.
+fn assert_click_results(requests: &[Json], case: &Json, home: &str) {
+    let mut sent: Vec<(String, String)> = Vec::new();
+    for request in requests {
+        let body = Json::parse(request["bodyUtf8"].str());
+        let Some(messages) = body.get("messages") else {
+            continue;
+        };
+        for message in messages.array() {
+            let Json::Array(content) = &message["content"] else {
+                continue;
+            };
+            for block in content {
+                if block["type"].str() != "tool_result" {
+                    continue;
+                }
+                let id = block["tool_use_id"].str().to_owned();
+                if sent.iter().any(|(seen, _)| *seen == id) {
+                    continue;
+                }
+                let text = match &block["content"] {
+                    Json::Array(parts) => parts.iter().map(|p| p["text"].str()).collect(),
+                    other => other.str().to_owned(),
+                };
+                sent.push((id, text.replace(home, "<run>")));
+            }
+        }
+    }
+    let recorded: Vec<(String, String)> = case["toolResults"]
+        .array()
+        .iter()
+        .map(|result| {
+            (
+                result["tool_use_id"].str().to_owned(),
+                result["content"].str().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(sent, recorded, "{}", case["name"].str());
+}
+
+/// Replays `name` and compares, after each input, the rows and the inverse cells, and at the end
+/// the clipboard writes and the tool results.
+fn assert_clicks(name: &str) {
+    let fixture = common::fixture(CLICKS);
+    let case = clicks_case(&fixture, name);
+    let (capture, inputs, writes, requests, home) = clicks_run(&fixture, name);
+    let mut failures = Vec::new();
+    let mut recorded_writes = Vec::new();
+    for input in &inputs {
+        let label = &input.label;
+        let screen = capture.screen(label);
+        let mut differences = click_differences(screen, &input.rows, &home);
+        recorded_writes.extend(input.writes.iter().cloned());
+        let actual = inverse_runs(screen);
+        if actual != input.inverse {
+            differences.push(format!(
+                "inverse: expected {:?}, got {actual:?}",
+                input.inverse
+            ));
+        }
+        if label.starts_with("close-") {
+            differences.extend(
+                click_differences(
+                    capture.screen(&format!("{label} early")),
+                    &input.first,
+                    &home,
+                )
+                .into_iter()
+                .map(|difference| format!("early: {difference}")),
+            );
+        }
+        if !differences.is_empty() {
+            let rows: Vec<String> = (0..40)
+                .map(|at| format!("{at:2}|{}", row(screen, at).replace(&home, "<run>")))
+                .collect();
+            failures.push(format!(
+                "{name} {label}:\n{}\n{}",
+                differences.join("\n"),
+                rows.join("\n")
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(writes, recorded_writes, "{name}: clipboard writes");
+    assert_click_results(&requests, case, &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// fixtures/terminal/result-clicks-120x40.json, seq: a click on 'Ran 1 shell command' opens the
+/// call and its twelve result rows in place with a blank row under them; a click inside them closes
+/// it 250 ms later; blank cells, the blank row under the group and the reply open nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_opens_and_closes_a_grouped_call_as_recorded() {
+    assert_clicks("seq");
+}
+
+/// result-clicks, double: a double click with 150 ms between its clicks opens a group and selects
+/// the word of its opened row, which is copied; the group stays open until a later click.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_double_click_opens_a_group_and_selects_its_word_as_recorded() {
+    assert_clicks("double");
+}
+
+/// result-clicks, ctrlo: the detailed transcript and back closes every opened group, a click in
+/// the detailed transcript opens nothing, and the draft and its cursor stay.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_detailed_transcript_closes_opened_groups_as_recorded() {
+    assert_clicks("ctrlo");
+}
+
+/// result-clicks, drag: a drag over an opened group selects and copies its rows and leaves it open.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_on_an_opened_group_selects_and_keeps_it_open_as_recorded() {
+    assert_clicks("drag");
+}
+
+/// result-clicks, mixed: a group of five calls opens past the screen's bottom and moves the rows
+/// above it up; a one-call read opens and closes on its own.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_group_of_calls_and_a_single_read_open_as_recorded() {
+    assert_clicks("mixed");
+}
+
+/// result-clicks, replies: reply text, a short reply and a fenced block open nothing; the group
+/// above them opens and moves them up.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn replies_open_nothing_and_move_under_an_opened_group_as_recorded() {
+    assert_clicks("replies");
+}
+
+/// result-clicks, vars-clicks and classic: with clicks off, and in the classic renderer, a click
+/// opens nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn clicks_off_and_the_classic_renderer_open_nothing_as_recorded() {
+    assert_clicks("vars-clicks");
+    assert_clicks("classic");
+}
+
+/// The opened call takes the recorded background through both blank rows and loses it on close.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_opened_group_has_the_recorded_colours() {
+    let fixture = common::fixture(CLICKS);
+    let case = clicks_case(&fixture, "colour");
+    let (capture, _, writes, requests, home) = clicks_run(&fixture, "colour");
+    for label in ["open", "close"] {
+        let screen = capture.screen(label);
+        let recorded = case["steps"]
+            .array()
+            .iter()
+            .find(|step| step["label"].str() == format!("{label}-late"))
+            .unwrap();
+        let group = |snapshot: &Json| {
+            snapshot["styles"]
+                .array()
+                .iter()
+                .filter(|run| (7..=21).contains(&run[0].integer()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(group(screen), group(recorded), "{label}");
+    }
+    assert!(writes.is_empty());
+    assert_click_results(&requests, case, &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// The four wheel inputs move the group past a wrapped reply. The pinned prompt stays put
+/// across both clicks while the rows below the group move.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_scrolled_group_opens_and_closes_in_place_as_recorded() {
+    assert_clicks("scroll");
 }

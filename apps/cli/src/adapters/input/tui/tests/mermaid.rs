@@ -1,9 +1,9 @@
 //! Mermaid fences on the reply paths (R82, R83 and R86; ticket 90): the fullscreen frame, the
 //! classic renderer and a reply's rows show what [`mermaid::shown`] makes of a reply at the
 //! screen's columns, the screen-reader mode reads the original and the Session keeps it. The
-//! kinds decline until tickets 91 and 93 draw them, so the drawings here are the ones the
-//! reference drew (fixtures/terminal/mermaid-fences-120x40.json, `seed-*` and `more-*`), supplied
-//! through [`mermaid::controlled`].
+//! flowchart declines until ticket 93 draws it, so most drawings here are the ones the reference
+//! drew (fixtures/terminal/mermaid-fences-120x40.json, `seed-*` and `more-*`), supplied through
+//! [`mermaid::controlled`]; ticket 91's tests draw the sequence diagram itself.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -200,7 +200,23 @@ fn attributes(buf: &Buffer, x: u16, y: u16) -> String {
 /// `case` of `launch` drawn by the fullscreen frame: the recorded visible rows, aligned on their
 /// last row (a clipped recording shows only the end of the reply), and every cell's attributes.
 fn assert_fullscreen(launch: &str, case: &str, plain: bool) {
-    let recorded = recorded(launch, case);
+    assert_fullscreen_rows(launch, case, recorded(launch, case), plain);
+}
+
+/// The recorded rows of `recorded` from its row `label` on: a drawing's part of a reply,
+/// aligned on its own.
+fn from_label(mut recorded: Recorded, label: &str) -> Recorded {
+    let at = recorded
+        .rows
+        .iter()
+        .position(|row| row == label)
+        .unwrap_or_else(|| panic!("no {label:?} in {:#?}", recorded.rows));
+    recorded.rows.drain(..at);
+    recorded.cells.drain(..at);
+    recorded
+}
+
+fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: bool) {
     let size = size(launch);
     let buf = fullscreen(&recorded.reply, size, plain);
     let screen: Vec<String> = (0..size.1).map(|y| buffer_row(&buf, y)).collect();
@@ -263,7 +279,10 @@ fn classic_cells(row: &str, columns: usize) -> (String, Vec<&'static str>) {
 
 /// Compare the visible suffix and all its cells, including the spaces between dim words.
 fn assert_classic(launch: &str, case: &str) {
-    let recorded = recorded(launch, case);
+    assert_classic_rows(launch, case, recorded(launch, case));
+}
+
+fn assert_classic_rows(launch: &str, case: &str, recorded: Recorded) {
     let columns = usize::from(size(launch).0);
     let printed = view::classic_reply_rows(&recorded.reply, columns, dark(), false);
     let first = printed.len() - recorded.rows.len();
@@ -508,5 +527,68 @@ fn the_next_request_carries_the_reply_a_drawing_replaced() {
             "{:#?}",
             requests[1].messages
         );
+    });
+}
+
+/// Ticket 91, AC1 (R85, R86): with the real kinds, `sequence` takes the recorded rows and every
+/// cell in the fullscreen frame and the classic renderer at 120x40 and 80x24.
+#[test]
+fn the_sequence_diagram_draws_the_recorded_rows() {
+    for launch in ["seed-full-120", "seed-full-80"] {
+        assert_fullscreen(launch, "sequence", false);
+    }
+    for launch in ["seed-classic-120", "seed-classic-80"] {
+        assert_classic(launch, "sequence");
+    }
+}
+
+#[test]
+fn exporting_a_drawable_sequence_keeps_the_original_message() {
+    let source = recorded("default-full-80", "sequence");
+    let entries = [Entry::reply(source.reply)];
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    assert!(exported.ends_with(&source.rows.join("\n")), "{exported}");
+}
+
+/// The reference's flowchart of `pair` (ticket 93's) beside the real sequence diagram, or, when
+/// `flowchart` is false, the flowchart declined.
+fn real_sequence_diagrams(flowchart: bool) -> impl Fn(&[String], usize) -> Option<Diagram> {
+    let pair = drawn_in("pair");
+    move |statements: &[String], cells: usize| match statements.first().map(String::as_str) {
+        Some("sequenceDiagram") => mermaid::diagram(statements, cells),
+        _ if flowchart && statements == ["graph LR", "X --> Y"] => Some(pair[0].clone()),
+        _ => None,
+    }
+}
+
+/// Ticket 91, AC1: the real sequence diagram after the reference's flowchart makes the whole of
+/// `pair` in both renderers at both sizes, the classic labels in their separate dim runs.
+#[test]
+fn the_sequence_part_of_pair_draws_the_recorded_rows() {
+    mermaid::controlled(real_sequence_diagrams(true), || {
+        for launch in ["seed-full-120", "seed-full-80"] {
+            assert_fullscreen(launch, "pair", false);
+        }
+        for launch in ["seed-classic-120", "seed-classic-80"] {
+            assert_classic(launch, "pair");
+        }
+    });
+}
+
+/// Ticket 91, AC1: with the flowchart of `pair` kept as source (until ticket 93 draws it), the
+/// sequence part from its label to the last paragraph keeps the recorded rows and cells, aligned
+/// on its own. The preceding Mermaid label still makes this the second one in classic.
+#[test]
+fn the_sequence_part_of_pair_keeps_its_cells_after_a_source_flowchart() {
+    let label = "  mermaid · sequence diagram";
+    mermaid::controlled(real_sequence_diagrams(false), || {
+        for launch in ["seed-full-120", "seed-full-80"] {
+            let recorded = from_label(recorded(launch, "pair"), label);
+            assert_fullscreen_rows(launch, "pair", recorded, false);
+        }
+        for launch in ["seed-classic-120", "seed-classic-80"] {
+            let recorded = from_label(recorded(launch, "pair"), label);
+            assert_classic_rows(launch, "pair", recorded);
+        }
     });
 }

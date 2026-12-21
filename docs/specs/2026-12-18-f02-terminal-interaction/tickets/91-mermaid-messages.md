@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/91
 type: story
 title: "Draw Mermaid participants and messages between them"
-status: ready-for-agent
+status: done
 blocked_by: [90]
 covers: [R85, R83, R86]
 areas: [screen/mermaid-sequence]
