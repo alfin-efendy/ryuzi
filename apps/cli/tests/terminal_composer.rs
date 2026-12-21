@@ -224,9 +224,10 @@ fn composer_editing_submits_the_paste_to_the_main_model() {
         .filter(|item| item["type"].str() == "request")
         .map(|item| Json::parse(item["bodyUtf8"].str()))
         .collect();
-    assert_eq!(bodies.len(), 1);
-    assert_eq!(bodies[0]["model"].str(), "claude-opus-5-5");
-    let main = bodies[0]["messages"][0]["content"][1]["text"].str();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["model"].str(), "claude-haiku-5-5");
+    assert_eq!(bodies[1]["model"].str(), "claude-opus-5-5");
+    let main = bodies[1]["messages"][0]["content"][1]["text"].str();
     let id = main
         .split_once("<pasted_content id=\"")
         .unwrap()
@@ -243,6 +244,9 @@ fn composer_editing_submits_the_paste_to_the_main_model() {
         three_lines(), five_lines()
     );
     assert_eq!(main, expected);
+    assert!(bodies[0]["messages"][0]["content"][0]["text"]
+        .str()
+        .contains(main));
     let screen = capture.screen("reply");
     let transcript = fixture["steps"][13]["transcript"].strings();
     let first = (0..40).find(|&i| row(screen, i) == transcript[0]).unwrap();
@@ -1305,8 +1309,9 @@ fn prefill_is_sent_on_enter() {
     let recorded = case["providerRequests"].array();
     assert_eq!(recorded.len(), 1, "the fixture");
     let bodies = request_bodies(&mock);
-    assert_eq!(bodies.len(), 1);
-    let messages = bodies[0]["messages"].array();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["model"].str(), "claude-haiku-5-5");
+    let messages = bodies[1]["messages"].array();
     let user = messages
         .iter()
         .rfind(|m| m["role"].str() == "user")
@@ -1708,7 +1713,11 @@ fn assert_recorded_step(screen: &Json, step: &Json, context: &str) {
 /// A mock Provider that answers the Main Model's requests with `replies` in order.
 fn mock_replying(probe: &Probe, replies: &[&str]) -> MockProvider {
     let dir = probe.dir("mock");
-    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
+    let mut args = vec![
+        "--reply".to_owned(),
+        "ok".to_owned(),
+        "--target-tools".to_owned(),
+    ];
     for (index, reply) in replies.iter().enumerate() {
         let file = dir.join(format!("queue-{}.sse", index + 1));
         let script = common::mock::text_script(&format!("msg_{index}"), reply);
@@ -3080,6 +3089,7 @@ fn hidden_characters_follow_the_variable_as_recorded() {
         let mock = MockProvider::start_with(
             &dir,
             &[
+                "--target-tools",
                 "--queue-events",
                 &call.display().to_string(),
                 "--queue-events",
@@ -3235,9 +3245,12 @@ fn replay_cleaning(fixture: &Json, case: &str) -> (Capture, Vec<String>) {
         fs::write(&path, script).unwrap();
         queue.push(path.display().to_string());
     }
-    let args: Vec<&str> = queue
-        .iter()
-        .flat_map(|path| ["--queue-events", path.as_str()])
+    let args: Vec<&str> = std::iter::once("--target-tools")
+        .chain(
+            queue
+                .iter()
+                .flat_map(|path| ["--queue-events", path.as_str()]),
+        )
         .collect();
     let mock = MockProvider::start_with(&dir, &args);
     let mut steps = vec![composer()];
@@ -4812,9 +4825,12 @@ fn replay_draft_clicks(
         fs::write(&path, script).unwrap();
         queue.push(path.display().to_string());
     }
-    let args: Vec<&str> = queue
-        .iter()
-        .flat_map(|path| ["--queue-events", path.as_str()])
+    let args: Vec<&str> = std::iter::once("--target-tools")
+        .chain(
+            queue
+                .iter()
+                .flat_map(|path| ["--queue-events", path.as_str()]),
+        )
         .collect();
     let mock = MockProvider::start_with(&dir, &args);
     let log = probe.dir("clipboard").join("writes.jsonl");

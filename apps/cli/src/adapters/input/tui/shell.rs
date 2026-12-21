@@ -118,6 +118,7 @@ pub(super) struct Shell<'a> {
     pub(super) registration: Option<daemon::Registration>,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
@@ -1110,6 +1111,7 @@ impl Shell<'_> {
             return;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
+        let link = frame.reply_link(&view, width, height, mouse);
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: skipped + mouse.row.min(height - 1),
@@ -1152,6 +1154,10 @@ impl Shell<'_> {
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() && !fixed {
+                    if let Some(url) = link {
+                        self.links.click(url, now);
+                        return;
+                    }
                     match target {
                         Some(Target::Result(entry)) => {
                             self.click_result(entry, now, (width, height))
@@ -1166,6 +1172,7 @@ impl Shell<'_> {
             }
         }
         if self.selection.shown() {
+            self.links.cancel();
             self.expanded.cancel();
         }
     }
@@ -1844,6 +1851,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        self.links.expire(now);
         self.expire_results(now);
         let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
@@ -2175,6 +2183,7 @@ impl Shell<'_> {
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
+            self.links.deadline(),
             self.expanded.deadline(),
         ]
         .into_iter()
@@ -3083,6 +3092,10 @@ impl Shell<'_> {
                     }
                     rendered = rendering.elapsed();
                 })?;
+                let links = frame.reply_links(drawn.buffer);
+                if !links.is_empty() {
+                    terminal::write(&format!("\x1b7{links}\x1b8"))?;
+                }
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
                 if shown

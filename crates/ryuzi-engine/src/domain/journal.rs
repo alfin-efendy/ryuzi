@@ -204,6 +204,8 @@ pub enum Record {
     },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
+    /// A helper suggestion, subordinate to an explicit Session title.
+    AiTitle(String),
     /// A local command and its visible result. Neither enters Conversation History.
     Command {
         line: String,
@@ -283,6 +285,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
             r,
             Record::Command { .. }
                 | Record::Title(_)
+                | Record::AiTitle(_)
                 | Record::TurnEnded { .. }
                 | Record::PermissionMode { .. }
         ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
@@ -322,12 +325,17 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
     }
 }
 
-/// The title `records` give their Session: the last one recorded.
+/// Like the picker, prefer the last explicit title over the last AI title.
 pub fn title(records: &[Record]) -> Option<&str> {
-    records.iter().rev().find_map(|record| match record {
-        Record::Title(title) => Some(title.as_str()),
-        _ => None,
-    })
+    let mut generated = None;
+    for record in records.iter().rev() {
+        match record {
+            Record::Title(title) => return Some(title),
+            Record::AiTitle(title) if generated.is_none() => generated = Some(title.as_str()),
+            _ => {}
+        }
+    }
+    generated
 }
 
 /// Only an explicit, successful /rename changes the composer name. Editing
@@ -444,7 +452,10 @@ fn project(
                     )),
                 ])
             }
-            Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
+            Record::TurnEnded { .. }
+            | Record::Title(_)
+            | Record::AiTitle(_)
+            | Record::Command { .. } => continue,
         };
         let prompt = matches!(record, Record::Prompt { .. });
         if prompt || matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }) {

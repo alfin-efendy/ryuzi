@@ -57,7 +57,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, Source, USER_INTERRUPT,
+    Outgoing, Source, TitleRequests, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -169,6 +169,8 @@ pub struct Conversation {
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
+    /// Only Sessions created by this launch ask for titles.
+    generate_titles: bool,
     /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
     pub(super) title_from_rename: bool,
     /// The mouse wheel's speed and acceleration, which /scroll-speed changes.
@@ -537,7 +539,7 @@ fn transcript(
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
-                            rows.extend(call.done(&change, None));
+                            rows.extend(call.done(&change, None).0);
                             entries.push(Entry::SuccessfulCall(rows));
                             continue;
                         }
@@ -595,7 +597,8 @@ fn transcript(
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
             | Record::Prompt { .. }
-            | Record::Title(_) => {}
+            | Record::Title(_)
+            | Record::AiTitle(_) => {}
             Record::TurnError { text, status, .. } => {
                 show_error(&mut entries, *status, text.clone())
             }
@@ -1775,6 +1778,7 @@ impl Conversation {
             session_name: None,
             session_color: None,
             session_title: None,
+            generate_titles: false,
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
@@ -1899,6 +1903,7 @@ impl Conversation {
     pub(super) fn open_launch(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
         let mut rows = self.open_journal(recorder, reopened);
         if reopened.id.is_none() {
+            self.generate_titles = true;
             self.session_start(Hook::SessionStart, &mut rows);
         }
         rows
@@ -1992,6 +1997,7 @@ impl Conversation {
     /// Switches to a fresh journal after /clear has been recorded there.
     pub fn clear(&mut self, recorder: Recorder) {
         self.reset_session();
+        self.generate_titles = true;
         self.install_recorder(recorder);
     }
 
@@ -2036,6 +2042,7 @@ impl Conversation {
         self.session_name = None;
         self.session_color = None;
         self.session_title = None;
+        self.generate_titles = false;
         self.agents.reset_finished();
         self.agents.managed = false;
         if let Some((_, records)) = &mut self.mcp_startup {
