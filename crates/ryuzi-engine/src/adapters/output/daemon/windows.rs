@@ -1,0 +1,524 @@
+//! The background service on Windows: the Client's start and launch, the service's loop over its
+//! control pipe, and the worker it starts for each Session (ADR 0089).
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::pipe::{self, Connection, Listener};
+use super::{
+    fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
+    COLD_WAIT, REGISTRATION_WAIT,
+};
+use crate::adapters::output::process;
+use crate::domain::background::Launch;
+use crate::identity::VERSION;
+
+const DETACHED_PROCESS: u32 = 0x0000_0008;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const FILE_SHARE_READ: u32 = 0x0000_0001;
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_SHARING_VIOLATION: i32 = 32;
+/// How long either end waits for the other's line on a control connection.
+const LINE_WAIT: Duration = Duration::from_secs(5);
+
+/// Whether the profile's service runs: the lock names a live process, and that process answers a
+/// ping on the profile's control pipe.
+pub fn running(profile: &Profile) -> bool {
+    let Some(holder) = Holder::read(profile).filter(Holder::alive) else {
+        return false;
+    };
+    let Ok(keys) = Keys::load(profile) else {
+        return false;
+    };
+    let answer = request(&keys, json!({"proto": 1, "op": "ping"}), LINE_WAIT);
+    answer.is_ok_and(|answer| answer["ok"] == true && answer["pid"] == holder.pid)
+}
+
+/// Sends `message` with the control key on the profile's control pipe and returns the answer,
+/// read within `wait`.
+fn request(keys: &Keys, mut message: Value, wait: Duration) -> io::Result<Value> {
+    message["auth"] = keys.control.clone().into();
+    let mut connection = Connection::connect(&keys.pipe("control"), Instant::now() + LINE_WAIT)?;
+    connection.send(&message)?;
+    let line = connection.receive(Instant::now() + wait)?;
+    serde_json::from_str(&line).map_err(io::Error::other)
+}
+
+/// Starts the profile's service of `origin` for a Client in `workspace` and waits until a service
+/// of the profile answers. A service that loses the lock to another exits with status 0, and the
+/// Client then waits for the winner.
+pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Failure> {
+    Keys::load(profile).map_err(Failure::Start)?;
+    let spawned_by = json!({
+        "label": "ryuzi --bg",
+        "cwd": workspace.to_string_lossy(),
+        "pid": std::process::id(),
+    });
+    let program = env::current_exe().map_err(Failure::Start)?;
+    let home = crate::adapters::output::profile::home_dir();
+    let mut command = Command::new(program);
+    command
+        .args(["daemon", "run", "--origin", origin, "--spawned-by"])
+        .arg(spawned_by.to_string())
+        .current_dir(home.as_deref().unwrap_or(workspace))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Outside the Client's console and, where its job allows it, outside its job.
+    let detached = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    command.creation_flags(detached | CREATE_BREAKAWAY_FROM_JOB);
+    let mut service = match command.spawn() {
+        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
+            command.creation_flags(detached).spawn()
+        }
+        spawned => spawned,
+    }
+    .map_err(Failure::Start)?;
+    let deadline = Instant::now() + COLD_WAIT;
+    let mut lost = false;
+    loop {
+        if running(profile) {
+            return Ok(());
+        }
+        if !lost {
+            if let Ok(Some(status)) = service.try_wait() {
+                match status.code() {
+                    Some(0) => lost = true,
+                    code => return Err(Failure::Exited(code)),
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(Failure::NoAnswer);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Hands `launch` to the profile's service and waits for its acknowledgement.
+pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure> {
+    let keys = Keys::load(profile).map_err(Failure::Unreachable)?;
+    let message = json!({"proto": 1, "op": "dispatch", "d": launch.to_json()});
+    let answer = match request(&keys, message, ACKNOWLEDGEMENT_WAIT) {
+        Ok(answer) => answer,
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+            return Err(Failure::NoAcknowledgement)
+        }
+        Err(error) => return Err(Failure::Unreachable(error)),
+    };
+    let worker = answer["pid"]
+        .as_u64()
+        .and_then(|pid| u32::try_from(pid).ok());
+    match worker {
+        Some(worker) if answer["ok"] == true && answer["short"] == launch.short() => {
+            Ok(Accepted { worker })
+        }
+        _ => Err(Failure::Refused(
+            answer["error"]
+                .as_str()
+                .unwrap_or("the background service refused it")
+                .to_owned(),
+        )),
+    }
+}
+
+/// `daemon run`: the profile's service. It takes the lock, or exits with status 0 when another
+/// service holds it, then serves its control pipe until it is ended. Status 1 means it could not
+/// start.
+pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
+    let Some(profile) = Profile::current() else {
+        return 1;
+    };
+    let pid = std::process::id();
+    let log = Log(profile.log());
+    if fault("service") {
+        return 1;
+    }
+    let lock = match hold(&profile.lock()) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            log.line(&format!(
+                "service {pid} found daemon.lock held by another service; exiting"
+            ));
+            return 0;
+        }
+        Err(error) => {
+            log.line(&format!(
+                "service {pid} could not open daemon.lock: {error}"
+            ));
+            return 1;
+        }
+    };
+    let keys = match Keys::load(&profile) {
+        Ok(keys) => keys,
+        Err(error) => {
+            log.line(&format!("service {pid} could not read its keys: {error}"));
+            return 1;
+        }
+    };
+    let mut listener = match Listener::bind(&keys.pipe("control")) {
+        Ok(listener) => listener,
+        Err(error) => {
+            log.line(&format!(
+                "service {pid} could not open its control pipe: {error}"
+            ));
+            return 1;
+        }
+    };
+    let started = process::started(pid).unwrap_or_default();
+    let record = json!({
+        "pid": pid,
+        "version": VERSION,
+        "jsonPath": profile.status().to_string_lossy(),
+        "logPath": profile.log().to_string_lossy(),
+        "startedAt": process::now_ms(),
+        "origin": origin,
+        "spawnedBy": serde_json::from_str::<Value>(spawned_by).unwrap_or(Value::Null),
+        "procStartFt": started,
+    });
+    if let Err(error) = write_lock(&lock, &record) {
+        log.line(&format!(
+            "service {pid} could not write daemon.lock: {error}"
+        ));
+        return 1;
+    }
+    let service = Arc::new(Service {
+        profile,
+        keys,
+        pid,
+        started,
+        log,
+        workers: Mutex::new(BTreeMap::new()),
+    });
+    service.write_registrations(&service.workers());
+    service
+        .log
+        .line(&format!("service {pid} started (origin={origin})"));
+    loop {
+        match listener.accept() {
+            Ok(connection) => {
+                let service = Arc::clone(&service);
+                thread::spawn(move || service.serve(connection));
+            }
+            Err(error) => {
+                service.log.line(&format!("control pipe: {error}"));
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    // The lock is held as long as the loop runs, which is the life of the process.
+}
+
+/// Opens `path` as the service's lock: for writing, with other processes allowed only to read it.
+/// `None` when another process holds it so.
+fn hold(path: &Path) -> io::Result<Option<File>> {
+    let opened = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(FILE_SHARE_READ)
+        .open(path);
+    match opened {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn write_lock(mut lock: &File, record: &Value) -> io::Result<()> {
+    lock.set_len(0)?;
+    lock.rewind()?;
+    lock.write_all(format!("{record}\n").as_bytes())?;
+    lock.sync_all()
+}
+
+/// A Session's worker, registered with the service.
+struct Worker {
+    child: Child,
+    /// Its input, which the worker reads until the service closes it.
+    input: Option<ChildStdin>,
+    /// Its roster entry.
+    entry: Value,
+}
+
+struct Service {
+    profile: Profile,
+    keys: Keys,
+    pid: u32,
+    started: u64,
+    log: Log,
+    workers: Mutex<BTreeMap<String, Worker>>,
+}
+
+impl Service {
+    fn workers(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Worker>> {
+        self.workers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Answers one control connection.
+    fn serve(&self, mut connection: Connection) {
+        let Ok(line) = connection.receive(Instant::now() + LINE_WAIT) else {
+            return;
+        };
+        let request: Value = serde_json::from_str(&line).unwrap_or_default();
+        if request["proto"] != 1 {
+            return refuse(&mut connection, "EPROTO", "unknown protocol");
+        }
+        if request["auth"].as_str() != Some(self.keys.control.as_str()) {
+            return refuse(&mut connection, "EAUTH", "the control key does not match");
+        }
+        match request["op"].as_str() {
+            Some("ping") => {
+                let answer = json!({"ok": true, "op": "ping", "pid": self.pid, "version": VERSION});
+                let _ = reply(&mut connection, &answer);
+            }
+            Some("dispatch") => self.dispatch(connection, &request["d"]),
+            _ => refuse(&mut connection, "EUNKNOWN", "unknown op"),
+        }
+    }
+
+    /// Takes the launch `request`: its job, its worker and its registration, acknowledged once
+    /// the Client has read the answer, and withdrawn when it has not.
+    fn dispatch(&self, mut connection: Connection, request: &Value) {
+        if fault("silent") {
+            // Hold the request unanswered until the Client leaves.
+            while connection
+                .receive(Instant::now() + LINE_WAIT)
+                .is_err_and(|error| error.kind() == io::ErrorKind::TimedOut)
+            {}
+            return;
+        }
+        let launch = match Launch::from_json(request) {
+            Ok(launch) => launch,
+            Err(error) => return refuse(&mut connection, "EPROTO", &error),
+        };
+        let short = launch.short().to_owned();
+        let job = self.profile.job(&short);
+        let made =
+            fs::create_dir_all(job.parent().unwrap_or(&job)).and_then(|()| fs::create_dir(&job));
+        if let Err(error) = made {
+            let error = match error.kind() {
+                io::ErrorKind::AlreadyExists => format!("the id {short} belongs to an earlier job"),
+                _ => format!("its job could not be written: {error}"),
+            };
+            return refuse(&mut connection, "ETAKEN", &error);
+        }
+        let mut worker = match self.start_worker(&launch) {
+            Ok(worker) => worker,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&job);
+                self.log
+                    .line(&format!("bg dispatch {short} failed: {error}"));
+                return refuse(
+                    &mut connection,
+                    "ESPAWN",
+                    &format!("its worker didn't start: {error}"),
+                );
+            }
+        };
+        let worker_pid = worker.child.id();
+        let written = write_json(&job.join("state.json"), &launch.job(process::now_ms()))
+            .and_then(|()| write_text(&self.profile.pid_file(&short), &worker_pid.to_string()));
+        if let Err(error) = written {
+            end(&mut worker);
+            let _ = fs::remove_file(self.profile.pid_file(&short));
+            let _ = fs::remove_dir_all(&job);
+            return refuse(
+                &mut connection,
+                "EJOB",
+                &format!("its job could not be written: {error}"),
+            );
+        }
+        {
+            let mut workers = self.workers();
+            workers.insert(short.clone(), worker);
+            self.write_registrations(&workers);
+        }
+        self.log
+            .line(&format!("bg dispatched {short} (worker {worker_pid})"));
+        let answer = json!({
+            "ok": true,
+            "op": "dispatch",
+            "short": short,
+            "sessionId": launch.session_id,
+            "pid": worker_pid,
+        });
+        if reply(&mut connection, &answer).is_err() {
+            self.withdraw(&short);
+            self.log.line(&format!(
+                "bg dispatch {short} was not acknowledged; withdrawn"
+            ));
+        }
+    }
+
+    /// Ends the worker of `short` and removes its job and registration.
+    fn withdraw(&self, short: &str) {
+        let worker = {
+            let mut workers = self.workers();
+            let worker = workers.remove(short);
+            self.write_registrations(&workers);
+            worker
+        };
+        if let Some(mut worker) = worker {
+            end(&mut worker);
+        }
+        let _ = fs::remove_file(self.profile.pid_file(short));
+        let _ = fs::remove_dir_all(self.profile.job(short));
+    }
+
+    /// Starts the worker of `launch` and waits for its registration line.
+    fn start_worker(&self, launch: &Launch) -> io::Result<Worker> {
+        let program = env::current_exe()?;
+        let worker = if fault("worker") {
+            self.profile.root.join("no-such-worker.exe")
+        } else {
+            program.clone()
+        };
+        let short = launch.short();
+        let terminal = self.keys.pipe(&format!("pty-{short}"));
+        let mut child = Command::new(worker)
+            .arg("--bg-pty-host")
+            .arg(&terminal)
+            .args(["200", "50", "--"])
+            .arg(&program)
+            .args(launch.arguments())
+            .current_dir(&launch.workspace)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        let registration = match child.stdout.take() {
+            Some(mut output) => pipe::read_line(&mut output, Instant::now() + REGISTRATION_WAIT)
+                .ok()
+                .and_then(|line| serde_json::from_str::<Value>(&line).ok()),
+            None => None,
+        };
+        let Some(registration) = registration.filter(|line| line["ready"] == true) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("it ended before it registered"));
+        };
+        let pid = child.id();
+        let entry = json!({
+            "pid": pid,
+            "procStart": process::started(pid).unwrap_or_default(),
+            "sessionId": launch.session_id,
+            "ptySock": terminal,
+            "cliVersion": VERSION,
+            "startedAt": process::now_ms(),
+            "attempt": 1,
+            "cwd": launch.workspace,
+            "command": registration["session"],
+            "dispatch": {
+                "proto": 1,
+                "short": short,
+                "sessionId": launch.session_id,
+                "createdAt": launch.created_at,
+                "source": "shell",
+                "cwd": launch.workspace,
+                "launch": {"mode": "prompt", "args": launch.arguments()},
+            },
+        });
+        Ok(Worker {
+            input: child.stdin.take(),
+            child,
+            entry,
+        })
+    }
+
+    /// Writes the roster and the status from `workers`.
+    fn write_registrations(&self, workers: &BTreeMap<String, Worker>) {
+        let roster: serde_json::Map<String, Value> = (workers.iter())
+            .map(|(short, worker)| (short.clone(), worker.entry.clone()))
+            .collect();
+        let status: serde_json::Map<String, Value> = (workers.iter())
+            .map(|(short, worker)| {
+                let entry = &worker.entry;
+                let status = json!({
+                    "pid": entry["pid"],
+                    "sessionId": entry["sessionId"],
+                    "startedAt": entry["startedAt"],
+                });
+                (short.clone(), status)
+            })
+            .collect();
+        let status = json!({
+            "supervisorPid": self.pid,
+            "supervisorProcStart": self.started,
+            "writtenAt": process::now_ms(),
+            "workers": status,
+        });
+        for (path, value) in [
+            (self.profile.roster(), json!({"workers": roster})),
+            (self.profile.status(), status),
+        ] {
+            if let Err(error) = write_json(&path, &value) {
+                self.log
+                    .line(&format!("could not write {}: {error}", path.display()));
+            }
+        }
+    }
+}
+
+/// Sends `answer` and waits until the Client has read it, which fails once the Client is gone.
+fn reply(connection: &mut Connection, answer: &Value) -> io::Result<()> {
+    connection.send(answer)?;
+    connection.delivered()
+}
+
+/// Refuses a request with `code` and `error`.
+fn refuse(connection: &mut Connection, code: &str, error: &str) {
+    let _ = reply(
+        connection,
+        &json!({"ok": false, "code": code, "error": error}),
+    );
+}
+
+/// Ends `worker`: its input closes and its process is ended and waited for.
+fn end(worker: &mut Worker) {
+    drop(worker.input.take());
+    let _ = worker.child.kill();
+    let _ = worker.child.wait();
+}
+
+fn write_text(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    fs::write(path, text)
+}
+
+/// `--bg-pty-host <pipe> <columns> <rows> -- <session command>`: the worker of one Session. It
+/// registers with the service by one line on its output, naming the Session's command as it
+/// received it. Until ticket 63 hosts the Session's process here, it holds the Session without
+/// running a Turn, and it ends when the service closes its input.
+pub fn host(session: &[String]) -> u8 {
+    let registration = json!({"ready": true, "pid": std::process::id(), "session": session});
+    let mut output = io::stdout().lock();
+    if writeln!(output, "{registration}")
+        .and_then(|()| output.flush())
+        .is_err()
+    {
+        return 1;
+    }
+    drop(output);
+    let mut input = io::stdin().lock();
+    let mut buffer = [0; 1024];
+    while matches!(input.read(&mut buffer), Ok(read) if read > 0) {}
+    0
+}

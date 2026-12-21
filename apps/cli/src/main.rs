@@ -616,6 +616,13 @@ fn main() -> ExitCode {
             let (report, status) = cli::doctor::report();
             cli::answer_with(&report, status)
         }
+        Ok(Invocation::Background { prompt, session_id }) => {
+            cli::background::launch(prompt, session_id)
+        }
+        Ok(Invocation::Service { origin, spawned_by }) => {
+            cli::background::serve(&origin, &spawned_by)
+        }
+        Ok(Invocation::Worker { session }) => cli::background::host(&session),
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
             let config = profile::data_dir();
