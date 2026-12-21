@@ -3037,7 +3037,7 @@ fn mermaid_sequence_classic_80() {
 /// on blanks. The frame and classic printer pin all their attributes in process.
 fn mermaid_exchanges_arm(renderer: &str, columns: usize) {
     let more = format!("more-{renderer}-{columns}");
-    assert_mermaid_drawings([
+    mermaid_drawings_arm(&[
         (format!("seed-{renderer}-{columns}"), "exchange"),
         (more.clone(), "notes"),
         (more, "self"),
@@ -3143,16 +3143,19 @@ fn mermaid_path_cell_matches(
 /// baseline stays at the ordinary Markdown boundary:
 /// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
 fn mermaid_paths_arm(renderer: &str, columns: usize) {
-    assert_mermaid_drawings(mermaid_path_cases(renderer, columns));
+    mermaid_drawings_arm(&mermaid_path_cases(renderer, columns));
 }
 
-/// Replay the recorded replies together, using the same renderer and dimensions throughout.
-fn assert_mermaid_drawings<const N: usize>(cases: [(String, &str); N]) {
+/// Each of `cases`, a recorded launch and a case of it, typed in one launch made as the first
+/// case's launch: each reply compared with its own recording through
+/// [`mermaid_path_cell_matches`], the composer unchanged, and each next request carrying the
+/// original replies.
+fn mermaid_drawings_arm(cases: &[(String, &str)]) {
     let replays: Vec<MermaidReplay> = cases
         .iter()
         .map(|(launch, case)| mermaid_replay(launch, case))
         .collect();
-    let names = cases.each_ref().map(|(_, case)| *case);
+    let names: Vec<&str> = cases.iter().map(|(_, case)| *case).collect();
     let launch = &cases[0].0;
     let (capture, requests, composer) = mermaid_launch_replies(launch, &names, &replays);
     for ((launch, case), replay) in cases.iter().zip(&replays) {
@@ -3203,6 +3206,42 @@ fn mermaid_paths_classic_120() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_paths_classic_80() {
     mermaid_paths_arm("classic", 80);
+}
+
+/// Ticket 94, AC1 (R84, R86, D28): Ryuzi's own flowchart draws the split and join of `branch`
+/// (`seed-*`: rounded ends, the yes label, dotted and thick strokes, the join on one track) and
+/// the two boxes of `compact` (`more-*`), which fit only at compact spacing, in one launch of
+/// `renderer` at `columns`, compared as the simple paths are; the composer is unchanged and each
+/// next request carries the original reply.
+fn mermaid_branches_arm(renderer: &str, columns: usize) {
+    mermaid_drawings_arm(&[
+        (format!("seed-{renderer}-{columns}"), "branch"),
+        (format!("more-{renderer}-{columns}"), "compact"),
+    ]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_branches_fullscreen_120() {
+    mermaid_branches_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_branches_fullscreen_80() {
+    mermaid_branches_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_branches_classic_120() {
+    mermaid_branches_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_branches_classic_80() {
+    mermaid_branches_arm("classic", 80);
 }
 
 /// The Mermaid reader pairs each launch's block keys with its named inputs in order, resolves

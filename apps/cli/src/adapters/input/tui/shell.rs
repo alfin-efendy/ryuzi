@@ -725,6 +725,11 @@ impl Shell<'_> {
                     if self.composer.set_renderer(target) {
                         self.conversation.renderer_changed();
                     }
+                    // The relaunch and the result of /tui naming the running renderer both show
+                    // the transcript's bottom (fixtures/terminal/scroll-bindings-120x40.json,
+                    // switch).
+                    self.scroll = 0;
+                    self.anchor = None;
                     effects.push(Effect::Switch(target, command));
                 }
                 effect => effects.push(effect),
@@ -1089,9 +1094,16 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = self
-            .mouse_frame(width, height)
-            .transcript_view(width, height);
+        let view = {
+            let frame = self.mouse_frame(width, height);
+            // Under a panel no report selects: the reference's drag under the question dialog
+            // (scroll-bindings-120x40.json, under-false) is not built.
+            frame
+                .panel
+                .is_none()
+                .then(|| frame.transcript_view(width, height))
+                .flatten()
+        };
         let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
@@ -1688,6 +1700,9 @@ impl Shell<'_> {
         let offset = limit - frame.scroll_start(limit);
         // A full page keeps one row of overlap (transcript-keys-120x40.json).
         let full = rows.saturating_sub(1);
+        // The page actions move as PageUp and PageDown do, also when bound to other keys
+        // (chunk-7efwbsvy.js `IB`; scroll-bindings-120x40.json, bound-fs).
+        let page = (rows / 2).max(1);
         let offset = match action {
             "scroll:top" => limit,
             "scroll:bottom" => 0,
@@ -1697,6 +1712,8 @@ impl Shell<'_> {
             "scroll:halfPageDown" => offset.saturating_sub(rows / 2),
             "scroll:fullPageUp" => offset.saturating_add(full).min(limit),
             "scroll:fullPageDown" => offset.saturating_sub(full),
+            "scroll:pageUp" => offset.saturating_add(page).min(limit),
+            "scroll:pageDown" => offset.saturating_sub(page),
             _ => offset,
         };
         self.set_scroll(offset, limit);
@@ -1738,6 +1755,11 @@ impl Shell<'_> {
             self.list_start = key.scroll(first, height, limit);
             return true;
         };
+        // The classic renderer has no transcript view to page: its keys leave the fullscreen
+        // view's offset alone (fixtures/terminal/scroll-bindings-120x40.json, switch).
+        if self.composer.classic && !panel {
+            return false;
+        }
         let start = frame.scroll_start(limit);
         // A notch moves the rows the wheel's speed and acceleration give
         // (fixtures/terminal/wheel-scroll-120x40.json).
@@ -2454,7 +2476,11 @@ impl Shell<'_> {
                 drop(terminal);
                 console.leave_alternate()?;
                 self.boot.end();
-                self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))
+                // The comparator relaunches itself here and prints the resumed conversation below
+                // its header (fixtures/terminal/scroll-bindings-120x40.json, switch).
+                let mut drawing = self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))?;
+                drawing.printed = 0;
+                Ok(drawing)
             }
             (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
                 // The comparator relaunches itself here. The main screen keeps its last classic

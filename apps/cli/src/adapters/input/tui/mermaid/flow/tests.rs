@@ -1,6 +1,7 @@
-//! Flowcharts read and simple paths drawn (ticket 93; research/mermaid-fences.md, section 4).
+//! Flowcharts read and drawn (tickets 93 and 94; research/mermaid-fences.md, section 4).
 //! Expected rows are worked out from the traced rules; where a recording shows the same chart
-//! (`flow`, `twice`, `group` of fixtures/terminal/mermaid-fences-120x40.json) its rows are used.
+//! (`flow`, `twice`, `group`, `branch`, `compact` of fixtures/terminal/mermaid-fences-120x40.json)
+//! its rows are used. The placement's parts are tested in `layout/tests.rs`.
 
 use super::*;
 
@@ -718,20 +719,242 @@ fn a_drawing_holds_at_most_400000_cells() {
 }
 
 #[test]
-fn a_chart_beyond_a_simple_path_keeps_its_source_until_tickets_94_and_95() {
-    assert!(drawn(&["graph LR", "A --> B"], 120).is_some());
+fn return_links_and_groups_keep_their_source_until_ticket_95() {
+    for statements in [
+        &["graph LR", "A --> A"][..],
+        &["graph LR", "A --> B --> A"],
+        &["graph LR", "A --> B --> C --> A"],
+        &["graph LR", "subgraph one", "A --> B", "end"],
+    ] {
+        assert_eq!(drawn(statements, 120), None, "{statements:?}");
+    }
+}
+
+// Ticket 94: forward graphs.
+
+/// The fence of `branch` (fixture, `seed-*`).
+const BRANCH: [&str; 5] = [
+    "graph LR",
+    "A(Start) -->|yes| B{Read}",
+    "A -.-> C[Wait]",
+    "B ==> D((End))",
+    "C --> D",
+];
+
+#[test]
+fn the_recorded_branch_draws_its_split_and_join() {
+    // Rounded ends, the yes label on the first track, a dotted and a thick stroke, and the join
+    // sharing one track into End.
+    let recorded = [
+        "                   ┌──────┐",
+        "          ┌─ yes ─▶│ Read ├━┐",
+        "╭───────╮ │        └──────┘ ┃   ╭─────╮",
+        "│ Start ├┄┤                 ├━━▶│ End │",
+        "╰───────╯ ┆        ┌──────┐ │   ╰─────╯",
+        "          └┄┄┄┄┄┄┄▶│ Wait ├─┘",
+        "                   └──────┘",
+    ];
+    // At 120 and at 80 columns: 118 and 78 cells offered.
+    assert_eq!(drawn(&BRANCH, 118).unwrap(), recorded);
+    assert_eq!(drawn(&BRANCH, 78).unwrap(), recorded);
+    // 39 columns wide: exactly fits, one less does not, at either spacing.
+    assert!(drawn(&BRANCH, 39).is_some());
+    assert_eq!(drawn(&BRANCH, 38), None);
+}
+
+/// The fence of `compact` (fixture, `more-*`): two boxes of `count` Xs and Ys side by side.
+fn compact(count: usize) -> Vec<String> {
+    owned(&[
+        "graph TD",
+        &format!("A[{}] & B[{}]", "X".repeat(count), "Y".repeat(count)),
+    ])
+}
+
+/// Two boxes of `count` Xs and Ys, `between` cells apart.
+fn side_by_side(count: usize, between: usize) -> Vec<String> {
+    let gap = " ".repeat(between);
+    let edge = "─".repeat(count + 2);
+    vec![
+        format!("┌{edge}┐{gap}┌{edge}┐"),
+        format!("│ {} │{gap}│ {} │", "X".repeat(count), "Y".repeat(count)),
+        format!("└{edge}┘{gap}└{edge}┘"),
+    ]
+}
+
+#[test]
+fn the_recorded_compact_takes_the_tighter_spacing_when_the_normal_one_is_too_wide() {
+    // more-*-80: 78 cells for 79 at normal spacing, 77 compact.
+    assert_eq!(
+        diagram(&compact(34), 78).unwrap(),
+        [
+            "┌────────────────────────────────────┐ ┌────────────────────────────────────┐",
+            "│ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX │ │ YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY │",
+            "└────────────────────────────────────┘ └────────────────────────────────────┘",
+        ]
+    );
+    // more-*-120: 118 cells for 119 at normal spacing, 117 compact.
+    assert_eq!(diagram(&compact(54), 118).unwrap(), side_by_side(54, 1));
+    // Room for normal spacing: three cells apart.
+    assert_eq!(diagram(&compact(34), 79).unwrap(), side_by_side(34, 3));
+    assert_eq!(diagram(&compact(54), 119).unwrap(), side_by_side(54, 3));
+    // Too wide even compact.
+    assert_eq!(diagram(&compact(34), 76), None);
+    assert_eq!(diagram(&compact(54), 116), None);
+    // Side by side across horizontal ranks: one cell apart.
+    assert_eq!(
+        rows(&["graph LR", "A & B"]),
+        ["┌───┐", "│ A │", "└───┘", "", "┌───┐", "│ B │", "└───┘"]
+    );
+}
+
+#[test]
+fn branches_joins_and_side_by_side_nodes_draw() {
     for statements in [
         &["graph LR", "A --> B & C"][..],
         &["graph LR", "A & B --> C"],
         &["graph LR", "A & B"],
         &["graph LR", "A", "B"],
-        &["graph LR", "A --> B --> C", "A --> C"],
-        &["graph LR", "A --> A"],
-        &["graph LR", "A --> B --> A"],
-        &["graph LR", "subgraph one", "A --> B", "end"],
+        &["graph TD", "A --> B --> C", "A --> C"],
+        &["graph BT", "A --> B & C --> D"],
+        &["graph RL", "A -->|x| B --> C", "A --> D --> C"],
     ] {
-        assert_eq!(drawn(statements, 120), None, "{statements:?}");
+        assert!(drawn(statements, 120).is_some(), "{statements:?}");
     }
+}
+
+#[test]
+fn a_link_across_ranks_runs_through_a_crossing_on_each_rank_between() {
+    // A --> C waits for C's rank after B: it passes rank 1 under B and joins B --> C on its track.
+    assert_eq!(
+        rows(&["graph LR", "A --> B --> C", "A --> C"]),
+        [
+            "          ┌───┐",
+            "      ┌──▶│ B ├─┐",
+            "┌───┐ │   └───┘ │   ┌───┐",
+            "│ A ├─┤         ├──▶│ C │",
+            "└───┘ └─────────┘   └───┘",
+        ]
+    );
+}
+
+#[test]
+fn a_labelled_link_into_a_join_keeps_its_source() {
+    assert!(drawn(&["graph LR", "A --> C", "B --> C"], 120).is_some());
+    assert!(drawn(&["graph LR", "A -->|x| C"], 120).is_some());
+    assert_eq!(drawn(&["graph LR", "A -->|x| C", "B --> C"], 120), None);
+    assert_eq!(drawn(&["graph LR", "A --> C", "B -- x --> C"], 120), None);
+}
+
+#[test]
+fn a_link_twice_keeps_its_source() {
+    assert!(drawn(&["graph LR", "A --> B", "B --> A2"], 120).is_some());
+    assert_eq!(drawn(&["graph LR", "A --> B", "A --> B"], 120), None);
+    assert_eq!(drawn(&["graph LR", "A --> B", "A -.- B"], 120), None);
+}
+
+/// A chain `N0` to `N100` (100 spans) and links from `N0` to each of `far`.
+fn spans(far: &[usize]) -> Vec<String> {
+    let mut statements = owned(&["graph LR"]);
+    let chain: Vec<String> = (0..=100).map(|n| format!("N{n}")).collect();
+    statements.push(chain.join(" --> "));
+    statements.extend(far.iter().map(|n| format!("N0 --> N{n}")));
+    statements
+}
+
+#[test]
+fn links_may_span_1000_ranks_together_and_not_1001() {
+    // 100 + (100 + 99 + ... + 92) + 36 = 1,000.
+    let far: Vec<usize> = (92..=100).rev().chain([36]).collect();
+    assert!(diagram(&spans(&far), 100_000).is_some());
+    let far: Vec<usize> = (92..=100).rev().chain([37]).collect();
+    assert_eq!(diagram(&spans(&far), 100_000), None);
+}
+
+#[test]
+fn generated_charts_decline_or_fit_the_offered_columns() {
+    use std::time::{Duration, Instant};
+
+    let mut seed = 0x0094_2026_u32;
+    let mut pick = |limit: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % limit
+    };
+    let directions = ["TD", "BT", "LR", "RL", "TB"];
+    let labels = [
+        "x",
+        "中",
+        "a中b",
+        "e\u{301}",
+        "🌙",
+        "top<br>bottom",
+        "long label",
+    ];
+    let arrows = ["-->", "==>", "-.->", "---", "-->|中|", "== yes ==>"];
+    let mut drawn = 0;
+    let mut slowest = Duration::ZERO;
+    for case in 0..3_020 {
+        let direction = directions[case % directions.len()];
+        let mut statements = vec![format!("graph {direction}")];
+        let limits = case >= 3_000;
+        let columns = if limits { 600 } else { case % 600 + 1 };
+        if limits {
+            // Four chains of 50 nodes. Each has 100 pairs spanning
+            // 49 + 46 × 4 + 4 × 3 + 5 = 250 ranks, hence 1,000 in all.
+            for chain in 0..4 {
+                let first = chain * 50;
+                for (step, starts) in [(1, 49), (4, 46), (3, 4), (5, 1)] {
+                    for start in 0..starts {
+                        let from = first + start;
+                        let arrow = arrows[pick(4)];
+                        statements.push(format!("{from} {arrow} {}", from + step));
+                    }
+                }
+            }
+            let chart = chart(&statements).unwrap();
+            assert_eq!((chart.nodes.len(), chart.links.len()), (200, 400));
+        } else {
+            let count = if case % 20 == 0 { 200 } else { 2 + pick(20) };
+            for node in 0..count {
+                if node < 20 {
+                    let label = labels[pick(labels.len())];
+                    statements.push(format!("{node}[{label}]"));
+                } else {
+                    statements.push(node.to_string());
+                }
+            }
+            // Forward links in varying insertion order, with some deliberate refusals.
+            for _ in 0..pick(count * 2 - 1) {
+                let from = pick(count - 1);
+                let to = from + 1 + pick(count - from - 1);
+                let arrow = arrows[pick(arrows.len())];
+                statements.push(format!("{from} {arrow} {to}"));
+            }
+            match case % 13 {
+                0 => statements.push("0 --> 0".into()),
+                1 => statements.extend(owned(&["0 --> 1", "0 --> 1"])),
+                2 => statements.push("1 --> 0 --> 1".into()),
+                _ => {}
+            }
+        }
+        let start = Instant::now();
+        let result = diagram(&statements, columns);
+        if limits {
+            slowest = slowest.max(start.elapsed());
+        }
+        if let Some(rows) = result {
+            drawn += 1;
+            for row in rows {
+                assert!(
+                    text::width(&row) <= columns,
+                    "case {case} at {columns}: {row}"
+                );
+            }
+        }
+    }
+    assert!(drawn > 0);
+    eprintln!("{drawn} drawings, slowest of 20 calls at the limits: {slowest:?}");
 }
 
 #[test]

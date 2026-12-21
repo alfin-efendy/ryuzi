@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/94
 type: story
 title: "Route Mermaid branches and retry crowded layouts"
-status: ready-for-agent
+status: done
 blocked_by: [93]
 covers: [R84, R86]
 areas: [screen/mermaid-flow]
