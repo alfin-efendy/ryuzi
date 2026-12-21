@@ -1866,6 +1866,48 @@ mod tests {
         drop(held);
     }
 
+    /// The timeout transfers the live Bash process and its pipe. Release it only after the
+    /// move, then check the file from the first byte through the single exit marker.
+    #[cfg(windows)]
+    #[test]
+    fn a_timeout_moves_one_command_with_all_its_output() {
+        let scratch = Scratch::new("task-move");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: "echo $$ >> runs; echo before-$$; \
+                      until test -f continue; do (( SECONDS < 30 )) || exit 1; sleep 0.1; done; \
+                      echo after-$$",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(2),
+            interactive: None,
+        };
+        let run = local
+            .bash_moving(&shell, &Cancel::default(), "session")
+            .unwrap();
+        let task = run.moved.unwrap();
+        assert!(run.timed_out);
+        assert_eq!(
+            bash::background_timeout(None),
+            Duration::from_millis(600_000)
+        );
+        let starts = scratch.0.join("runs");
+        let pid = fs::read_to_string(&starts).unwrap();
+        assert_eq!(pid.lines().count(), 1);
+        assert_eq!(run.output, format!("before-{pid}"));
+        assert_eq!(fs::read_to_string(&task.file).unwrap(), run.output);
+        fs::write(scratch.0.join("continue"), "").unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id, 0))
+        );
+        assert_eq!(fs::read_to_string(starts).unwrap(), pid);
+        assert_eq!(
+            fs::read_to_string(task.file).unwrap(),
+            format!("before-{pid}after-{pid}\n[exited with code 0]\n")
+        );
+        assert_eq!(local.ended_task(None), None);
+    }
+
     /// Print mode's background limit stops the command and sends its end, and the file ends
     /// with the stop's mark (the comparator's timeout-stream-json recording: the output file
     /// is `\n[killed]\n`).

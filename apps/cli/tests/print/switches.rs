@@ -8,7 +8,6 @@ use super::monitor::{provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
 
 fn fixture(name: &str) -> Value {
     let text = match name {
@@ -42,12 +41,11 @@ fn ryuzi_name(name: &str) -> String {
 }
 
 /// One finished run: its stdout records, the bodies of its requests, when the mock logged each
-/// of them, and how long the run took.
+/// of them, and the test directories.
 struct Run {
     records: Vec<Value>,
     bodies: Vec<Value>,
     times: Vec<i64>,
-    took: Duration,
     dirs: FreshDirs,
 }
 
@@ -158,6 +156,8 @@ fn replay(
     let mock = provider(&dirs, &[], &queue);
     let mut command = dirs.command(&strings(&case["argv"]));
     command
+        .arg("--debug-file")
+        .arg(dirs.harness().join("engine.log"))
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
@@ -168,9 +168,7 @@ fn replay(
         }
     }
     command.envs(env.iter().copied());
-    let started = Instant::now();
     let output = feed(&mut command, "");
-    let took = started.elapsed();
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
@@ -189,7 +187,6 @@ fn replay(
             .iter()
             .map(|request| request["tMs"].integer())
             .collect(),
-        took,
         dirs,
     }
 }
@@ -225,7 +222,21 @@ fn the_disable_switch_takes_run_in_background_out_of_bash_and_agent() {
         assert!(kept.contains(&"run_in_background".to_owned()), "{tool}");
         kept.retain(|name| name != "run_in_background");
         let offered = run.tool(0, tool);
-        assert_eq!(keys(&offered["input_schema"]["properties"]), kept, "{tool}");
+        // F08 R46 owns the sandbox input that this build does not offer.
+        let mut expected = recorded(disabled, tool);
+        expected.retain(|key| key != "dangerouslyDisableSandbox");
+        assert_eq!(
+            keys(&offered["input_schema"]["properties"]),
+            expected,
+            "{tool}"
+        );
+        assert_eq!(
+            offered["input_schema"]["required"],
+            disabled["expect"]["offer"][tool]["required"]
+        );
+        expected.sort();
+        kept.sort();
+        assert_eq!(expected, kept, "{tool}");
         assert!(
             !offered.to_string().contains("run_in_background"),
             "{tool}: {offered}"
@@ -245,6 +256,60 @@ fn the_disable_switch_takes_run_in_background_out_of_bash_and_agent() {
     assert_eq!(run.kinds(), strings(&expect["stdout"]["sequence"]));
     assert!(run.system("task_started").is_empty());
     assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+}
+
+/// Source edge, not recorded: disabling background tasks also rules out the move at a
+/// foreground command's timeout (chunk-4yrv3zrs.js vy and chunk-apeq4vjx.js shouldAutoBackground).
+#[test]
+fn the_disable_switch_ends_a_foreground_command_at_its_timeout() {
+    let fixture = fixture("auto");
+    let long = case(&fixture, "auto-long");
+    let run = replay(
+        long,
+        &[("RYUZI_DISABLE_BACKGROUND_TASKS", "1")],
+        true,
+        &|input| {
+            input
+                .replace("sleep 160", "sleep 5")
+                .replace("150000", "1000")
+        },
+    );
+    let call = long["queue"][0]["queuedToolUse"]["id"].as_str().unwrap();
+    let result = run.result(1, call);
+    assert_eq!(
+        result["content"],
+        "Exit code 143\nCommand timed out after 1s\nAUTO_START"
+    );
+    assert_eq!(result["is_error"], true);
+    assert!(run.system("task_started").is_empty());
+    assert_eq!(run.bodies.len(), 2);
+}
+
+/// Source edge (chunk-apeq4vjx.js Q9i guard): the long-sleep refusal tells the Model to
+/// use run_in_background. When that option is disabled the sleep gets its normal timeout.
+#[test]
+fn the_disable_switch_allows_a_long_sleep_to_reach_its_timeout() {
+    let fixture = fixture("auto");
+    let long = case(&fixture, "auto-long");
+    let run = replay(
+        long,
+        &[("RYUZI_DISABLE_BACKGROUND_TASKS", "1")],
+        true,
+        &|input| {
+            input
+                .replace("echo AUTO_START; sleep 160", "sleep 25")
+                .replace("150000", "1000")
+        },
+    );
+    let call = long["queue"][0]["queuedToolUse"]["id"].as_str().unwrap();
+    let result = run.result(1, call);
+    let text = result["content"].as_str().unwrap();
+    assert!(
+        text.starts_with("Exit code 143\nCommand timed out after 1s"),
+        "{text}"
+    );
+    assert_eq!(result["is_error"], true);
+    assert!(run.system("task_started").is_empty());
 }
 
 /// bg-switch-disable-print.json, disable-agent and disable-agent-bg: with the switch set an Agent
@@ -283,6 +348,15 @@ fn the_disable_switch_runs_every_sub_agent_in_the_foreground() {
     }
 }
 
+/// Keep the command running until print mode starts waiting after its last Turn. The upper
+/// bound also lets a broken run finish if the command was never moved.
+fn wait_for_turn(seconds: u32) -> String {
+    format!(
+        "until grep -qF '[engine] waiting for background tasks' ../engine.log; do \
+         (( SECONDS < {seconds} )) || exit 1; sleep 0.1; done"
+    )
+}
+
 /// bg-switch-auto-print.json: auto and auto-base move a foreground command at its timeout with
 /// and without CLAUDE_AUTO_BACKGROUND_TASKS, and auto-long, with the switch, at its own 150 s
 /// timeout, not at 120 s: the switch changes nothing for Bash, so Ryuzi's run sets it and moves
@@ -293,9 +367,19 @@ fn the_disable_switch_runs_every_sub_agent_in_the_foreground() {
 /// background is stopped and notified; it runs now and must not be started twice; TaskStop
 /// stops it; Read reads its output file). The call's user record keeps what it printed and
 /// the timeout; the command ends in the background and its end starts the notification Turn.
-/// The recording's sleep of 135 s is cut to 124 s, which only shortens the wait after the move.
 #[test]
+#[ignore = "live lane: waits for the recorded 120 s foreground timeout"]
 fn a_foreground_command_moves_to_the_background_at_its_timeout() {
+    replay_move(true);
+}
+
+/// The same move and completion without the switch, with a shorter default for offline runs.
+#[test]
+fn a_foreground_command_moves_without_the_auto_switch() {
+    replay_move(false);
+}
+
+fn replay_move(live: bool) {
     let fixture = fixture("auto");
     let (auto, base, long) = (
         case(&fixture, "auto"),
@@ -315,9 +399,14 @@ fn a_foreground_command_moves_to_the_background_at_its_timeout() {
     assert!((120_000..122_000).contains(&move_at(auto)));
     assert!((120_000..122_000).contains(&move_at(base)));
     assert!((150_000..152_000).contains(&move_at(long)));
-    let expect = &auto["expect"];
-    let run = replay(auto, &[], false, &|input| {
-        input.replace("sleep 135", "sleep 124")
+    let (script, timeout, env): (_, i64, &[(&str, &str)]) = if live {
+        (auto, 120_000, &[])
+    } else {
+        (base, 3000, &[("BASH_DEFAULT_TIMEOUT_MS", "3000")])
+    };
+    let expect = &script["expect"];
+    let run = replay(script, env, false, &|input| {
+        input.replace("sleep 135", &wait_for_turn(if live { 180 } else { 30 }))
     });
 
     assert_eq!(
@@ -326,7 +415,7 @@ fn a_foreground_command_moves_to_the_background_at_its_timeout() {
     );
     let moved_after = run.times[1] - run.times[0];
     assert!(
-        (120_000..125_000).contains(&moved_after),
+        (timeout..timeout + 5000).contains(&moved_after),
         "{moved_after} ms"
     );
     let call = expect["toolResults"][0]["tool_use_id"].as_str().unwrap();
@@ -349,6 +438,7 @@ fn a_foreground_command_moves_to_the_background_at_its_timeout() {
     let functional = moved["functional"]
         .as_str()
         .unwrap()
+        .replace("120s", &format!("{}s", timeout / 1000))
         .replace("{taskId}", &task)
         .replacen(
             &format!("{{temp}}\\claude\\{{hex16}}\\{{sessionId}}\\tasks\\{task}.output"),
@@ -371,10 +461,17 @@ fn a_foreground_command_moves_to_the_background_at_its_timeout() {
     let recorded = &expect["stdout"]["userRecords"][0]["tool_use_result"];
     assert_eq!(keys(used), keys(recorded));
     assert_eq!(used["stdout"], recorded["stdout"]);
-    assert_eq!(used["timedOutAfterMs"], recorded["timedOutAfterMs"]);
+    assert_eq!(recorded["timedOutAfterMs"], 120_000);
+    assert_eq!(used["timedOutAfterMs"], timeout);
     assert_eq!(used["backgroundTaskId"], json!(task));
     assert_eq!(used["backgroundOutputPath"], json!(file));
     assert_eq!(run.kinds(), sequence(auto));
+    assert_eq!(run.system("task_started")[0]["is_backgrounded"], false);
+    assert_eq!(
+        run.system("task_updated")[0]["patch"],
+        json!({"is_backgrounded":true})
+    );
+    assert_background(&run, expect, call);
     let notified = run.system("task_notification");
     assert_eq!(notified.len(), 1);
     assert_eq!(notified[0]["status"], "completed");
@@ -407,7 +504,6 @@ fn a_foreground_command_moves_to_the_background_at_its_timeout() {
         assert_eq!(result["result"], recorded["result"]);
         assert_eq!(result["num_turns"], recorded["num_turns"]);
     }
-    assert!(run.took >= Duration::from_secs(124), "{:?}", run.took);
     assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
 }
 
@@ -419,7 +515,7 @@ fn a_foreground_command_moves_at_its_own_timeout() {
     let recorded = case(&fixture, "auto-long");
     let run = replay(recorded, &[], false, &|input| {
         input
-            .replace("sleep 160", "sleep 6")
+            .replace("sleep 160", &wait_for_turn(30))
             .replace("150000", "3000")
     });
     let call = recorded["expect"]["toolResults"][0]["tool_use_id"]
@@ -435,6 +531,45 @@ fn a_foreground_command_moves_at_its_own_timeout() {
         3000
     );
     assert_eq!(run.bodies.len(), 3);
+    assert_background(&run, &recorded["expect"], call);
+}
+
+/// The start, running list, end and notification Turn must all refer to the same Task.
+fn assert_background(run: &Run, expect: &Value, call: &str) {
+    let used = &run.user_record(call)["tool_use_result"];
+    let task = used["backgroundTaskId"].as_str().unwrap();
+    let file = used["backgroundOutputPath"].as_str().unwrap();
+    assert!(file.ends_with(&format!(r"\tasks\{task}.output")));
+    let start = run.system("task_started");
+    assert_eq!(start.len(), 1);
+    assert_eq!(start[0]["tool_use_id"], call);
+    assert_eq!(start[0]["task_id"], task);
+    let changed = run.system("background_tasks_changed");
+    assert_eq!(changed.len(), 2);
+    assert_eq!(changed[0]["tasks"][0]["task_id"], task);
+    assert_eq!(changed[1]["tasks"], json!([]));
+    let end = run.system("task_notification");
+    assert_eq!(end.len(), 1);
+    assert_eq!(end[0]["task_id"], task);
+    assert_eq!(end[0]["output_file"], file);
+    assert_eq!(end[0]["run_id"], start[0]["run_id"]);
+    let expected = &expect["notificationTurn"];
+    let notification = expected["taskNotification"]
+        .as_str()
+        .unwrap()
+        .replace(
+            r"{temp}\claude\{hex16}\{sessionId}\tasks\{taskId}.output",
+            file,
+        )
+        .replace("{taskId}", task);
+    let message = run.bodies[2]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(message["role"], expected["role"]);
+    let text = message["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(&notification), "{text}");
 }
 
 /// Replays a recorded case whose runs differ only by a switch: each run with the case's variable
@@ -449,7 +584,7 @@ fn same_as_without(fixture: &str, cases: &[(&str, &[(&str, &str)])]) {
             assert!(expect["sameRecordsAs"].is_string(), "{name}");
         }
         let run = replay(recorded, env, true, &|input| {
-            input.replace("sleep 3;", "sleep 1;")
+            input.replace("sleep 3", &wait_for_turn(30))
         });
         assert_eq!(
             run.bodies.len() as u64,
@@ -463,7 +598,13 @@ fn same_as_without(fixture: &str, cases: &[(&str, &[(&str, &str)])]) {
         );
         let call = expect["toolResults"][0]["tool_use_id"].as_str().unwrap();
         let started = run.result(1, call);
+        assert_background(&run, expect, call);
+        assert_eq!(run.system("task_started")[0]["is_backgrounded"], true);
+        assert_eq!(started["is_error"], false);
         let content = started["content"].as_str().unwrap();
+        let used = &run.user_record(call)["tool_use_result"];
+        assert!(content.contains(used["backgroundTaskId"].as_str().unwrap()));
+        assert!(content.contains(used["backgroundOutputPath"].as_str().unwrap()));
         assert!(
             content.starts_with("Command running in background with ID: "),
             "{name}: {content}"

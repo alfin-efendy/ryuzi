@@ -9322,31 +9322,27 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
 
     /// A PostToolUse hook for the background start that keeps its input in `../hook-note.jsonl`,
     /// the start's output file, as its input names it, in `../bg-file.txt`, and returns once the
-    /// file holds the command's exit marker and a moment more, as the recording's hook took the
-    /// time in which the command ended.
+    /// file holds the command's exit marker. Fail if it never arrives.
     const NOTE: &str = r#"input=$(cat)
 printf '%s\n' "$input" >> ../hook-note.jsonl
 file=$(printf '%s' "$input" | sed -e 's/.*"backgroundOutputPath": *"//' -e 's/".*//')
 printf '%s' "$file" > ../bg-file.txt
 path=$(cygpath -u "$(printf '%s' "$file" | sed -e 's/\\\\/\\/g')")
-for i in $(seq 300); do grep -q 'exited with code' "$path" 2>/dev/null && break; sleep 0.1; done
-sleep 0.3
+for i in {1..300}; do
+    grep -qFx '[exited with code 0]' "$path" 2>/dev/null && exit 0
+    sleep 0.1
+done
+exit 1
 "#;
 
     /// A PreToolUse hook for Read that puts the file [`NOTE`] kept into the call's file_path.
-    const FILL_FROM_NOTE: &str = r#"cat > /dev/null
+    const FILL_FROM_NOTE: &str = r#"cat >> ../read-calls.jsonl
 file=$(cat ../bg-file.txt)
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"file_path":"%s"}}}' "$file"
 "#;
 
-    /// bs-read-ended: the recorded PostToolUse hook for Bash runs once at the background start,
-    /// with the start's object as its tool_response, and the command ends while it runs, so that
-    /// the end's records and its notice come before the call's result; a Read whose path a
-    /// PreToolUse hook takes from what the first hook saw then reads the whole output with its
-    /// exit marker, in the recorded three requests and stream order.
-    fn read_ended(case: &Json) {
+    fn ended_setup(case: &Json, post: &str) -> Setup {
         assert_eq!(case["name"].str(), "bs-read-ended");
-        let expect = &case["expect"];
         let seeded = &case["seeded"]["{ws}\\.claude\\settings.local.json"];
         let mut setup = Setup {
             trusted: true,
@@ -9358,11 +9354,88 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         let permissions = seeded["permissions"].to_text();
         let local = format!("{{\"permissions\":{permissions},\"hooks\":{hooks}}}");
         setup.settings.push(("local", local));
-        for (name, body) in [("note.sh", NOTE), ("fill.sh", FILL_FROM_NOTE)] {
+        for (name, body) in [("note.sh", post), ("fill.sh", FILL_FROM_NOTE)] {
             setup
                 .contents
                 .push((format!("root/{name}"), body.as_bytes().to_vec()));
         }
+        setup
+    }
+
+    /// The ordinary whole-text Read bound (read-tool-results-more-print.json) counts the
+    /// task file's exit marker too. Just below it, every byte reaches the one Read result.
+    #[test]
+    fn background_task_read_print_size_limit() {
+        let fixture = common::fixture("background/background-task-read-print.json");
+        let case = &fixture["cases"][1];
+        let setup = ended_setup(case, NOTE);
+        let limit = 256 * 1024;
+        for size in [limit - 1, limit + 1] {
+            let n = size - "\n[exited with code 0]\n".len();
+            let command = format!("printf '%{n}s' x | tr ' ' x");
+            let run = replay(&case["argv"], &setup, case["queue"].array(), &|input| {
+                input.replace("echo OUT_1; echo OUT_2", &command)
+            });
+            assert_eq!(run.requests.len(), 3);
+            for log in ["hook-note.jsonl", "read-calls.jsonl"] {
+                let calls = fs::read_to_string(run.dirs.harness().join(log)).unwrap();
+                assert_eq!(calls.matches("hook_event_name").count(), 1, "{log}");
+            }
+            let read = case["queue"][1]["queuedToolUse"]["id"].str();
+            let result = sent_result(&run, 2, read);
+            let text = result["content"].str();
+            if size < limit {
+                let full = format!("1\t{}\n2\t[exited with code 0]\n3\t", "x".repeat(n));
+                assert_eq!(text.len(), full.len());
+                assert!(text == full);
+                assert!(result.get("is_error").is_none());
+            } else {
+                assert_eq!(result["is_error"], Json::Bool(true));
+                assert!(text.contains("exceeds maximum allowed size (256KB)"));
+            }
+        }
+    }
+
+    /// As for a foreground Bash call (hk-post-block), exit 2 reports the hook error once
+    /// alongside the successful result. The command still ends and its file is readable.
+    #[test]
+    fn background_task_read_print_post_hook_error() {
+        let fixture = common::fixture("background/background-task-read-print.json");
+        let case = &fixture["cases"][1];
+        let post = NOTE.replace("exit 0", "{ echo POST_FAILED >&2; exit 2; }");
+        let setup = ended_setup(case, &post);
+        let run = replay(&case["argv"], &setup, case["queue"].array(), &|input| input);
+        let note = fs::read_to_string(run.dirs.harness().join("hook-note.jsonl")).unwrap();
+        assert_eq!(note.lines().count(), 1);
+        let call = case["queue"][0]["queuedToolUse"]["id"].str();
+        assert_eq!(sent_result(&run, 1, call)["is_error"], Json::Bool(false));
+        let bodies = run.bodies();
+        let notes: Vec<_> = bodies[1]["messages"]
+            .array()
+            .iter()
+            .filter(|message| message.to_text().contains("POST_FAILED"))
+            .collect();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0]["role"].str(), "system");
+        assert_eq!(
+            notes[0]["content"].str(),
+            "PostToolUse:Bash hook blocking error from command: \"bash ../note.sh\": [bash ../note.sh]: POST_FAILED\n"
+        );
+        let read = case["queue"][1]["queuedToolUse"]["id"].str();
+        assert_eq!(
+            sent_result(&run, 2, read)["content"],
+            case["expect"]["toolResults"][1]["content"]
+        );
+    }
+
+    /// bs-read-ended: the recorded PostToolUse hook for Bash runs once at the background start,
+    /// with the start's object as its tool_response, and the command ends while it runs, so that
+    /// the end's records and its notice come before the call's result; a Read whose path a
+    /// PreToolUse hook takes from what the first hook saw then reads the whole output with its
+    /// exit marker, in the recorded three requests and stream order.
+    fn read_ended(case: &Json) {
+        let expect = &case["expect"];
+        let setup = ended_setup(case, NOTE);
         let run = replay(&case["argv"], &setup, case["queue"].array(), &|input| input);
 
         assert_eq!(

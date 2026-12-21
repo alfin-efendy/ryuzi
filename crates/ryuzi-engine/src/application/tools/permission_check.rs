@@ -916,10 +916,12 @@ impl<E: Effects> Actions<E> {
             if command.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\n')) {
                 return refused(BASH_CONTROL_ERROR.into());
             }
-            // A long first sleep is refused unless it runs in the background
-            // (fixtures/authorization/bash-process-control-print.json).
+            // Only suggest a background call when it is available (bash-process-control-print.json,
+            // chunk-apeq4vjx.js Q9i guarded by !vy()).
             let background = call.input.get("run_in_background") == Some(&Value::Bool(true));
-            if let Some(text) = bash::blocked(command).filter(|_| !background) {
+            if let Some(text) =
+                bash::blocked(command).filter(|_| !background && !judged.no_background)
+            {
                 return refused(text);
             }
         }

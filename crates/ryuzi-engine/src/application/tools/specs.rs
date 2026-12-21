@@ -104,7 +104,7 @@ pub const TOOLS: [ToolSpec; 23] = [
 /// without run_in_background, and nothing in its descriptions names it
 /// (fixtures/background/bg-switch-disable-print.json, disable).
 pub const BASH_FOREGROUND: ToolSpec = ToolSpec {
-    schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"}},"required":["command"],"additionalProperties":false}"#,
+    schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"},"description":{"type":"string","description":"What the command does, in a few words"}},"required":["command"],"additionalProperties":false}"#,
     ..TOOLS[0]
 };
 

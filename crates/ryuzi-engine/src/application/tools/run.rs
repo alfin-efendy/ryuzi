@@ -175,8 +175,9 @@ impl<E: Effects> Actions<E> {
                 }
                 // Print mode's main conversation moves a command that reaches its timeout to the
                 // background (fixtures/background/bg-switch-auto-print.json).
-                let moving = self.judged().entrypoint == Entrypoint::Print
+                let moving = shell.interactive.is_none()
                     && self.agent_owner.is_none()
+                    && !self.judged().no_background
                     && bash::moves_at_timeout(command);
                 let run = match moving {
                     true => self.effects.bash_moving(&shell, cancel, session),
