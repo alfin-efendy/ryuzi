@@ -7,6 +7,8 @@
 
 use std::time::{Duration, Instant};
 
+use super::markdown;
+use super::theme::Level;
 use super::view::{Entry, Frame, COMMAND, PRODUCT, VERSION};
 use super::wrap;
 
@@ -146,8 +148,12 @@ pub(super) fn lines(
     {
         lines.extend(text.lines().filter_map(flat));
     }
+    let code = markdown::Code {
+        theme: (!frame.plain_code).then(|| frame.colours.theme_name()),
+        level: Level::None,
+    };
     for entry in frame.transcript {
-        lines.extend(entry_lines(entry, width));
+        lines.extend(entry_lines(entry, width, code));
     }
     match &extra.call {
         Some((call, state)) => {
@@ -191,10 +197,12 @@ pub(super) fn lines(
     (wrapped, caret)
 }
 
-/// The lines of an entry of the transcript: the prompt after `you:`, the reply after the
-/// command's name, a tool call after `tool:` with its state, and every other row without its
-/// glyph.
-fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
+/// The lines of an entry of the transcript: the prompt after `you:`, the reply's Markdown rows
+/// without colours after the command's name, a tool call after `tool:` with its state, and every
+/// other row without its glyph. A reply keeps its blank rows and draws a fence as the reply
+/// renderer does, its language name on a row of its own when `code` finds no grammar for it
+/// (fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-*` and `default-reader-*`).
+fn entry_lines(entry: &Entry, width: usize, code: markdown::Code) -> Vec<String> {
     match entry {
         Entry::Submitted { line, result } => {
             let mut lines: Vec<String> = line
@@ -208,12 +216,12 @@ fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
             lines.extend(result.iter().filter_map(|row| flat(row)));
             lines
         }
-        Entry::Reply { text, .. } => text
-            .split('\n')
-            .filter(|line| !line.trim().is_empty())
+        Entry::Reply { text, .. } => markdown::marked_with(text, width, width, false, code)
+            .0
+            .into_iter()
             .enumerate()
             .map(|(index, line)| match index {
-                0 => format!("{COMMAND}: {line}"),
+                0 => format!("{COMMAND}: {}", line.trim_end()),
                 _ => line.trim_end().to_owned(),
             })
             .collect(),
@@ -927,5 +935,42 @@ mod tests {
             writer.render(owned(&["a", "$"]), None, (80, 24), now).text,
             "a\r\n$\x1b[2G"
         );
+    }
+
+    /// fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-120` and `default-reader-120`:
+    /// a reply keeps its blank rows, a fence no grammar answers to shows its language name on a
+    /// row of its own and the JavaScript fence only its code, without delimiters or margins.
+    #[test]
+    fn a_reply_is_read_as_its_markdown_rows() {
+        let code = markdown::Code {
+            theme: Some("dark"),
+            level: Level::None,
+        };
+        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code);
+        assert_eq!(
+            read("Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"),
+            [
+                format!("{COMMAND}: Before flow"),
+                String::new(),
+                "mermaid".into(),
+                "flowchart LR".into(),
+                "A --> B".into(),
+                String::new(),
+                "After flow".into(),
+            ]
+        );
+        assert_eq!(
+            read("Before ordinary\n\n```js\nconst answer = 42;\n```\n\nAfter ordinary"),
+            [
+                format!("{COMMAND}: Before ordinary"),
+                String::new(),
+                "const answer = 42;".into(),
+                String::new(),
+                "After ordinary".into(),
+            ]
+        );
+        let rows = read(&format!("Wide\n\n```mermaid\nA[{}]\n```", "W".repeat(121)));
+        assert_eq!(rows[3], format!("A[{}", "W".repeat(118)));
+        assert_eq!(rows[4], "WWW]");
     }
 }
