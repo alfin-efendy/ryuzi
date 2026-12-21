@@ -3,13 +3,16 @@
 //! (ADR 0005), read as the comparator reads its own agent folders
 //! (fixtures/discovery/agent-mentions-120x40.json). A file whose front matter lacks a name or a
 //! description holds no agent. Print mode's Agent tool starts these agents
-//! (fixtures/background/subagent-custom-print.json).
+//! (fixtures/background/subagent-custom-print.json). The definitions of `--agents` are read
+//! here too (fixtures/background/agent-options-print.json).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Map, Value};
+
 use super::{files, front_matter, profile};
-use crate::domain::agent::{Agent, Source, Tools};
+use crate::domain::agent::{Agent, Definition, Source, Tools};
 
 /// The user's agents.
 pub fn user() -> Vec<Agent> {
@@ -72,7 +75,166 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         tools,
         disallowed_tools,
         source,
+        definition: Definition::default(),
     })
+}
+
+/// The definitions `--agents` gives: `value` itself when it is a JSON object, or else the file
+/// at that path, relative to `workspace` (fixtures/background/agent-options-print.json,
+/// def-json and def-file). Otherwise the whole text the launch ends with on stderr: the file
+/// is missing, or its text or `value` is no valid set of definitions (file-missing, json-bad,
+/// file-bad, schema-bad).
+pub fn from_option(value: &str, workspace: &Path) -> Result<Vec<Agent>, String> {
+    if value.trim_start().starts_with('{') {
+        return definitions(value).map_err(|error| invalid(&error, None));
+    }
+    let path = workspace.join(value);
+    let text = fs::read_to_string(&path).map_err(|_| {
+        format!(
+            "Error: --agents file not found: {} (a value that is not a JSON object is read as a file path)",
+            path.display()
+        )
+    })?;
+    definitions(&text).map_err(|error| invalid(&error, Some(&path)))
+}
+
+fn invalid(error: &str, path: Option<&Path>) -> String {
+    let read = path.map_or_else(String::new, |path| {
+        format!("\n(read from {})", path.display())
+    });
+    format!("Error: Invalid --agents configuration:\n{error}{read}")
+}
+
+/// The JSON type of `value` as the comparator's schema check names it; `undefined` for none.
+fn received(value: Option<&Value>) -> &'static str {
+    match value {
+        None => "undefined",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    }
+}
+
+/// The agents of a JSON object of definitions, or the lines that say what is wrong with it.
+/// Each definition keeps its prompt whole, and its `model` and `effort` as written (AC3).
+fn definitions(text: &str) -> Result<Vec<Agent>, String> {
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| format!("invalid JSON: JSON Parse error: {error}"))?;
+    let Value::Object(object) = value else {
+        return Err(format!(
+            "Invalid input: expected record, received {}",
+            received(Some(&value))
+        ));
+    };
+    let mut agents = Vec::new();
+    let mut issues = Vec::new();
+    for (name, definition) in &object {
+        match definition {
+            Value::Object(members) => match parse(name, members) {
+                Ok(agent) => agents.push(agent),
+                Err(more) => issues.extend(more),
+            },
+            other => issues.push(format!(
+                "{name}: Invalid input: expected object, received {}",
+                received(Some(other))
+            )),
+        }
+    }
+    match issues.is_empty() {
+        true => Ok(agents),
+        false => Err(issues.join("\n")),
+    }
+}
+
+/// The members of definition `name`, each checked as the comparator's schema checks it.
+struct Members<'a> {
+    name: &'a str,
+    members: &'a Map<String, Value>,
+    issues: Vec<String>,
+}
+
+impl Members<'_> {
+    fn issue(&mut self, member: &str, expected: &str, value: Option<&Value>) {
+        let name = self.name;
+        let received = received(value);
+        (self.issues).push(format!(
+            "{name}.{member}: Invalid input: expected {expected}, received {received}"
+        ));
+    }
+
+    fn text(&mut self, member: &str, required: bool) -> Option<String> {
+        match self.members.get(member) {
+            Some(Value::String(text)) => Some(text.clone()),
+            None if !required => None,
+            value => {
+                self.issue(member, "string", value);
+                None
+            }
+        }
+    }
+
+    fn list(&mut self, member: &str) -> Option<Vec<String>> {
+        match self.members.get(member) {
+            None => None,
+            Some(Value::Array(entries)) => {
+                let mut list = Vec::new();
+                for (index, entry) in entries.iter().enumerate() {
+                    match entry {
+                        Value::String(entry) => list.push(entry.clone()),
+                        other => self.issue(&format!("{member}.{index}"), "string", Some(other)),
+                    }
+                }
+                Some(list)
+            }
+            other => {
+                self.issue(member, "array", other);
+                None
+            }
+        }
+    }
+}
+
+fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>> {
+    let mut checked = Members {
+        name,
+        members,
+        issues: Vec::new(),
+    };
+    let description = checked.text("description", true);
+    let tools = checked.list("tools");
+    let disallowed = checked.list("disallowedTools");
+    let prompt = checked.text("prompt", true);
+    let model = checked.text("model", false);
+    let isolation = checked.text("isolation", false);
+    let effort = match members.get("effort") {
+        Some(Value::String(effort)) => Some(effort.clone()),
+        Some(Value::Number(effort)) => Some(effort.to_string()),
+        _ => None,
+    };
+    let background = members.get("background").and_then(Value::as_bool) == Some(true);
+    match (description, prompt) {
+        (Some(description), Some(instructions)) if checked.issues.is_empty() => Ok(Agent {
+            name: name.to_owned(),
+            description,
+            instructions,
+            tools: match tools {
+                Some(entries) if !entries.iter().any(|entry| entry == "*") => Tools::Only(entries),
+                _ => Tools::All,
+            },
+            disallowed_tools: disallowed.unwrap_or_default(),
+            source: Source::Flag,
+            definition: Definition {
+                model,
+                effort,
+                isolation,
+                background,
+            },
+        }),
+        _ => Err(checked.issues),
+    }
 }
 
 #[cfg(test)]
@@ -199,6 +361,7 @@ mod tests {
                 tools: Tools::All,
                 disallowed_tools: Vec::new(),
                 source: Source::User,
+                definition: Definition::default(),
             })
         );
         assert_eq!(agent("---\nname: no-description-agent\n---\nHi.\n"), None);
@@ -247,6 +410,40 @@ mod tests {
                 "name: fma-top\ndescription: Plain agent description\n"
             )),
             pair("fma-top", "Plain agent description")
+        );
+    }
+
+    /// AC3: a definition's model and effort are kept as written, beside its prompt and tools
+    /// (fixtures/background/agent-options-print.json, main-model).
+    #[test]
+    fn a_definition_keeps_its_model_and_effort() {
+        let json = r#"{"reviewer": {"description": "REVIEWER_DESC", "prompt": "One.\nTwo.",
+            "tools": ["Read", "Grep", "Bash"], "disallowedTools": ["Bash"],
+            "model": "haiku", "effort": "low"}}"#;
+        let agents = from_option(json, Path::new(".")).unwrap();
+        let [reviewer] = &agents[..] else {
+            panic!("{agents:?}")
+        };
+        assert_eq!(reviewer.name, "reviewer");
+        assert_eq!(reviewer.instructions, "One.\nTwo.");
+        assert_eq!(
+            reviewer.tools,
+            Tools::Only(vec!["Read".into(), "Grep".into(), "Bash".into()])
+        );
+        assert_eq!(reviewer.disallowed_tools, ["Bash"]);
+        assert_eq!(reviewer.source, Source::Flag);
+        assert_eq!(reviewer.definition.model.as_deref(), Some("haiku"));
+        assert_eq!(reviewer.definition.effort.as_deref(), Some("low"));
+    }
+
+    /// The recorded schema refusal of a definition without a prompt (schema-bad).
+    #[test]
+    fn a_definition_without_a_prompt_is_refused() {
+        let json = r#"{"reviewer": {"description": "REVIEWER_DESC"}}"#;
+        assert_eq!(
+            from_option(json, Path::new(".")).unwrap_err(),
+            "Error: Invalid --agents configuration:\n\
+             reviewer.prompt: Invalid input: expected string, received undefined"
         );
     }
 }

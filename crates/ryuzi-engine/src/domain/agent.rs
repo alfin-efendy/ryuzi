@@ -10,6 +10,8 @@ pub enum Source {
     User,
     Project,
     Plugin,
+    /// A definition `--agents` gives.
+    Flag,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +34,19 @@ pub struct Agent {
     pub tools: Tools,
     pub disallowed_tools: Vec<String>,
     pub source: Source,
+    /// The members only a `--agents` definition carries.
+    pub definition: Definition,
+}
+
+/// What a `--agents` definition sets besides what an agent file sets: its Model and effort,
+/// kept as written, and the isolation and background members a call of its type takes as its
+/// own (fixtures/background/agent-options-print.json, m-isolation and m-background).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Definition {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub isolation: Option<String>,
+    pub background: bool,
 }
 
 impl Agent {
@@ -100,6 +115,7 @@ pub fn agent(name: &str, description: &str) -> Agent {
         tools: Tools::All,
         disallowed_tools: Vec::new(),
         source: Source::User,
+        definition: Definition::default(),
     }
 }
 

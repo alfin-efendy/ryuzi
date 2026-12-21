@@ -1,7 +1,7 @@
 mod adapters;
 
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::{env, process::ExitCode};
 
@@ -95,6 +95,7 @@ fn main() -> ExitCode {
             spinner_settings,
             prefill,
             worktree: _,
+            agents,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -121,6 +122,13 @@ fn main() -> ExitCode {
                     Ok(servers) => servers,
                     Err(message) => {
                         return cli::refuse(&format!("Error: --mcp-config: {message}"), 1)
+                    }
+                };
+                let (agents, agent_model) = match launch_agents(&agents, opening.workspace()) {
+                    Ok(agents) => agents,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
                     }
                 };
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
@@ -196,7 +204,7 @@ fn main() -> ExitCode {
                 );
                 let models = tui::Models {
                     effort,
-                    option: model,
+                    option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
                 let launched = tui::Launched {
@@ -215,6 +223,7 @@ fn main() -> ExitCode {
                     resume_flags: cli::resume_flags(&args),
                     prefill,
                     screen_reader: cli::screen_reader(&args),
+                    agents,
                 };
                 tui::run(opening, launched)
             }
@@ -234,6 +243,10 @@ fn main() -> ExitCode {
                 Err(message) => return cli::refuse(&message, 1),
             };
             let workspace = env::current_dir().unwrap_or_default();
+            let (agents, agent_model) = match launch_agents(&options.agents, &workspace) {
+                Ok(agents) => agents,
+                Err(message) => return cli::refuse(&message, 1),
+            };
             let added: Vec<PathBuf> = options
                 .permissions
                 .directories
@@ -274,7 +287,7 @@ fn main() -> ExitCode {
             };
             // Print mode uses the shell resolver without granting history consent.
             let sources = ModelSources {
-                option: options.model.take(),
+                option: options.model.take().or(agent_model),
                 environment: var("ANTHROPIC_MODEL"),
                 settings: env::current_dir()
                     .map(|workspace| settings::model_settings(&workspace))
@@ -365,6 +378,7 @@ fn main() -> ExitCode {
                 system,
                 plugins: &plugins,
                 agent_turns: options.limits.max_turns.filter(|&n| n > 0),
+                agents,
                 discard_outputs: !options.persist,
                 skills,
                 environment: &|name| env::var(name).ok(),
@@ -701,6 +715,27 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The definitions of `--agents` and the agent the main conversation runs as, `--agent`'s or
+/// else the `agent` setting's, with the Model a definition of that name selects
+/// (fixtures/background/agent-options-print.json, main-model); or the text the launch ends with.
+fn launch_agents(
+    options: &cli::AgentOptions,
+    workspace: &Path,
+) -> Result<(assembly::LaunchAgents, Option<String>), String> {
+    let definitions = match &options.definitions {
+        Some(value) => adapters::output::agents::from_option(value, workspace)?,
+        None => Vec::new(),
+    };
+    let main = (options.agent.clone().map(assembly::MainAgent::Option))
+        .or_else(|| settings::agent_setting(workspace).map(assembly::MainAgent::Setting));
+    let model = main.as_ref().and_then(|main| {
+        let (assembly::MainAgent::Option(name) | assembly::MainAgent::Setting(name)) = main;
+        let definition = definitions.iter().find(|agent| agent.name == *name)?;
+        definition.definition.model.clone()
+    });
+    Ok((assembly::LaunchAgents { definitions, main }, model))
 }
 
 /// The system prompt options with their files read: a file's text as it is, joined to the text
