@@ -458,7 +458,9 @@ impl Service {
             "shutting down (cause=idle_exit, uptime={}s, leases=0, live_workers=0)",
             self.began.elapsed().as_secs_f64().round()
         ));
-        let lock = (self.lock.lock()).unwrap_or_else(PoisonError::into_inner).take();
+        let lock = (self.lock.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some(lock) = lock {
             if let Err(error) = remove_lock(lock, &self.profile.lock()) {
                 self.log
