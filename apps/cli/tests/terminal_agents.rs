@@ -1,0 +1,564 @@
+//! The agent view, `agents` on a terminal, on a Windows pseudo console driven through
+//! `tools/conpty-capture` (seam AS2), its Sessions checked at AS4 in a temporary profile and
+//! Workspace against the mock Provider: the replay of fixtures/background/agents-filters-120x40.json
+//! over seeded jobs (the label request that names a Session is ticket
+//! f12-background-and-delegated-work/21's), and of agent-view-dispatch-120x40.json, one prompt
+//! dispatched from the view in a profile of its own.
+//!
+//! A dispatch test stops the one Session it started with `stop` (removal from the view is ticket
+//! 23's) and waits for the profile's service to exit by itself. The harness's job holds the view;
+//! the service and its workers, which leave that job, are ended by the profile's records when a
+//! test fails.
+//!
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
+
+#![cfg(windows)]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use common::json::Json;
+use common::mock::{text_script, MockProvider};
+use common::shell::{
+    checkpoint, exit_after_first_ctrl_c, keys, row, text, wait_exit, wait_for, wait_for_within,
+    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+};
+use ryuzi_engine::adapters::output::process;
+use serde_json::{json, Value};
+
+const SIZE: (usize, usize) = (120, 40);
+const MODEL: &str = "claude-opus-5-5";
+const DISPATCH: &str =
+    include_str!("../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
+const FILTERS: &str = include_str!("../../../tests/fixtures/background/agents-filters-120x40.json");
+/// Row 2 with the tests' Model id (ADR 0001), its effort and the Workspace in the home folder, in
+/// place of the recording's `New sessions: Opus 5.5 · medium effort · ~\ws`.
+const NEW_SESSIONS: &str = r"New sessions: claude-opus-5-5 · medium effort · ~\ws";
+
+/// A recorded row with Ryuzi's identity (ADR 0001, ADR 0003): Ryuzi's logo, name and version in
+/// rows 1 to 3, the Model's id in row 2 and Ryuzi's name in the introduction.
+fn ryuzi(index: usize, text: &str) -> String {
+    if let Some(width) = text.strip_prefix("{rule").and_then(|w| w.strip_suffix('}')) {
+        return "─".repeat(width.parse().unwrap());
+    }
+    let text = match index {
+        1 => format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
+        2 => format!("{} {NEW_SESSIONS}", LOGO[1]),
+        3 => format!("{} {}", LOGO[2], text.chars().skip(11).collect::<String>()),
+        _ => text.replace("Claude", PRODUCT),
+    };
+    text.trim_end().to_owned()
+}
+
+/// The recorded screens of `launch`, named by their steps: each step's rows over the one before.
+fn recorded(launch: &Value) -> Vec<(String, Vec<String>)> {
+    let mut rows = vec![String::new(); SIZE.1];
+    let mut screens = Vec::new();
+    for step in launch["steps"].as_array().unwrap() {
+        for (index, text) in step["rows"].as_object().unwrap() {
+            let index: usize = index.parse().unwrap();
+            rows[index] = ryuzi(index, text.as_str().unwrap());
+        }
+        screens.push((step["label"].as_str().unwrap().to_owned(), rows.clone()));
+    }
+    screens
+}
+
+fn screen_of(screens: &[(String, Vec<String>)], label: &str) -> Vec<String> {
+    let (_, rows) = screens.iter().find(|(name, _)| name == label).unwrap();
+    rows.clone()
+}
+
+/// A row without the age at its right edge, and that age in seconds when it ends with one.
+fn aged(text: &str) -> (String, Option<u64>) {
+    let (rest, last) = text.rsplit_once(' ').unwrap_or(("", text));
+    match last.strip_suffix('s').and_then(|n| n.parse().ok()) {
+        Some(seconds) if rest.ends_with("  ") => (rest.trim_end().to_owned(), Some(seconds)),
+        _ => (text.to_owned(), None),
+    }
+}
+
+/// Compares every row of the screen after step `label` with `want`, each row without its age.
+fn assert_rows(capture: &Capture, label: &str, want: &[String]) {
+    let screen = capture.screen(label);
+    for (index, want) in want.iter().enumerate() {
+        assert_eq!(
+            aged(&row(screen, index)).0,
+            aged(want).0,
+            "{label}: row {index}"
+        );
+    }
+}
+
+/// The recorded row of the Session named by its label `ok` in the recording, named `name`, its
+/// name column as wide as the longer name (agents-filters-120x40.json).
+fn named(text: &str, name: &str) -> String {
+    text.replacen(&format!(" {:<12}  ", "ok"), &format!(" {name:<12}  "), 1)
+}
+
+/// A temporary profile and Workspace `~\ws` for one launch series, the Workspace trusted, and the
+/// mock Provider answering the first request for the main Model with `reply`.
+struct Case {
+    probe: Probe,
+    ws: PathBuf,
+    mock: MockProvider,
+}
+
+impl Case {
+    fn new(reply: &str) -> Case {
+        let probe = Probe::new();
+        let ws = probe.home.join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        probe.seed_profile(&[&ws]);
+        probe.write_settings("{\"theme\": \"auto\"}\n");
+        let root = probe.dir("mock");
+        let queue = root.join("queue-1.sse");
+        fs::write(&queue, text_script("msg_avd_1", reply)).unwrap();
+        let queue = queue.display().to_string();
+        let args = [
+            "--target-model",
+            MODEL,
+            "--reply",
+            "ok",
+            "--queue-events",
+            &queue,
+        ];
+        let mock = MockProvider::start_with(&root, &args);
+        Case { probe, ws, mock }
+    }
+
+    fn extra(&self) -> [(&'static str, String); 2] {
+        [
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ]
+    }
+
+    /// Launches `ryuzi agents` with `args` in the Workspace; `observe` sees each step's record.
+    fn launch(&self, args: &[&str], steps: &[Step], observe: impl FnMut(&Json)) -> Capture {
+        let mut argv = vec!["agents"];
+        argv.extend(args);
+        let extra = self.extra();
+        (self.probe).launch_observed(&argv, &self.ws, SIZE, steps, &extra, observe)
+    }
+
+    /// Runs `ryuzi` with `args` piped in the Workspace: its status and stdout.
+    fn piped(&self, args: &[&str]) -> (i32, String) {
+        let output = self.probe.run_piped_with(args, &self.ws, &self.extra());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        (output.status.code().unwrap_or(-1), stdout)
+    }
+
+    fn read(&self, path: &str) -> Option<Value> {
+        serde_json::from_str(&fs::read_to_string(self.probe.profile.join(path)).ok()?).ok()
+    }
+
+    /// The bodies of the mock's requests for the main Model.
+    fn main_requests(&self) -> Vec<Value> {
+        (self.mock.log().iter())
+            .filter(|record| record["type"].str() == "request")
+            .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
+            .filter(|body| body["model"] == MODEL)
+            .collect()
+    }
+
+    /// At the checkpoint after a dispatch of `prompt` (AS4): `agents --json` lists the one
+    /// Session in the view's Workspace under the prompt, its job's Workspace is the view's, its
+    /// first request carries the prompt and the Workspace and its journal the prompt. Then the
+    /// Session is stopped, and the profile's service, which the view started, exits by itself.
+    fn check_and_stop(&self, prompt: &str) {
+        let (status, listed) = self.piped(&["agents", "--json"]);
+        assert_eq!(status, 0, "{listed}");
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        let [entry] = listed.as_array().unwrap().as_slice() else {
+            panic!("one Session is listed: {listed}");
+        };
+        let short = entry["id"].as_str().unwrap().to_owned();
+        let ws = self.ws.to_string_lossy().into_owned();
+        assert_eq!(entry["cwd"], ws.as_str());
+        assert_eq!(entry["name"], prompt);
+        assert_eq!(entry["state"], "working");
+        let job = self.read(&format!("jobs/{short}/state.json")).unwrap();
+        assert_eq!(job["cwd"], ws.as_str());
+        let session = job["sessionId"].as_str().unwrap().to_owned();
+        let requests = self.main_requests();
+        let first = requests.first().expect("the Session's first request");
+        assert_eq!(last_user_text(first), prompt);
+        assert!(
+            first.to_string().contains(&ws.replace('\\', "\\\\")),
+            "{first}"
+        );
+        let journal = journal(&self.probe.profile, &session).expect("the Session's journal");
+        assert!(journal.contains(prompt));
+        let lock = self.read("daemon.lock").expect("the service's lock");
+        let service = (
+            lock["pid"].as_u64().unwrap() as u32,
+            lock["procStartFt"].as_u64(),
+        );
+        let (status, stopped) = self.piped(&["stop", &short]);
+        assert_eq!((status, stopped), (0, format!("stopped {short}\n")));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while process::started(service.0) == service.1 && service.1.is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "the service outlived its Session"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!self.probe.profile.join("daemon.lock").exists());
+    }
+}
+
+/// Ends what the profile's service and workers left running, as a failed test can: each process
+/// the lock and the roster name, when it still runs since the time they recorded, with the
+/// processes beneath it. This test's own process, which the listing test names as a worker, is
+/// passed over. A test that passed has left nothing.
+impl Drop for Case {
+    fn drop(&mut self) {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut owned = Vec::new();
+        if let Some(lock) = self.read("daemon.lock") {
+            owned.extend(lock["pid"].as_u64().zip(lock["procStartFt"].as_u64()));
+        }
+        if let Some(roster) = self.read("daemon/roster.json") {
+            let workers = roster["workers"].as_object().cloned().unwrap_or_default();
+            for worker in workers.values() {
+                owned.extend(worker["pid"].as_u64().zip(worker["procStart"].as_u64()));
+            }
+        }
+        for (pid, started) in owned {
+            let Ok(pid) = u32::try_from(pid) else {
+                continue;
+            };
+            if pid != std::process::id() && process::started(pid) == Some(started) {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output();
+            }
+        }
+    }
+}
+
+/// The text of the last user message of a Messages request.
+fn last_user_text(request: &Value) -> String {
+    let message = (request["messages"].as_array().unwrap().iter())
+        .rfind(|message| message["role"] == "user")
+        .unwrap();
+    match &message["content"] {
+        Value::String(text) => text.clone(),
+        content => (content.as_array().unwrap().iter())
+            .rev()
+            .find_map(|block| block["text"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
+/// The journal of `session` in `profile`.
+fn journal(profile: &Path, session: &str) -> Option<String> {
+    let projects = fs::read_dir(profile.join("projects")).ok()?;
+    (projects.flatten())
+        .map(|project| project.path().join(format!("{session}.jsonl")))
+        .find_map(|path| fs::read_to_string(path).ok())
+}
+
+/// AC2 against agent-view-dispatch-120x40.json `dispatch-ctrlc`: the empty view; the typed
+/// prompt hides the empty sections; Enter dispatches it as a Session in the view's Workspace whose
+/// row is selected under Working with the prompt as its name and detail (AS4 at the checkpoint);
+/// once it is stopped it waits under Completed; the first Ctrl+C names no Session that keeps
+/// running, and the second exits with status 0. Differences: the row keeps the prompt as its name
+/// and detail (no label request, ticket 21), and the Session is stopped with `stop` (removal,
+/// ticket 23).
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
+    let fixture: Value = serde_json::from_str(DISPATCH).unwrap();
+    let screens = recorded(&fixture["launches"][0]);
+    let prompt = "AVD_CTRLC_PROMPT";
+    let case = Case::new("AVD_CTRLC_DONE");
+    let mut steps = vec![
+        wait_for("empty-view", "describe a task for a new session"),
+        text("type", prompt),
+        wait_for("composer", "enter to create"),
+        keys("submit", &["Enter"]),
+        checkpoint(wait_for_within(
+            "dispatched",
+            &format!("✻ {prompt}"),
+            60_000,
+        )),
+        wait_for("stopped", "1 completed"),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut checked = false;
+    let capture = case.launch(&[], &steps, |record| {
+        if record["label"].str() == "dispatched" {
+            case.check_and_stop(prompt);
+            checked = true;
+        }
+    });
+    assert!(checked);
+    assert_eq!(capture.exit_code(), 0);
+    assert_rows(&capture, "empty-view", &screen_of(&screens, "empty-view"));
+    assert_rows(&capture, "composer", &screen_of(&screens, "composer"));
+    let dispatched = capture.screen("dispatched");
+    assert_rows(&capture, "dispatched", &screen_of(&screens, "dispatched"));
+    assert!(aged(&row(dispatched, 6)).1.is_some_and(|age| age < 60));
+    let mut stopped = screen_of(&screens, "stopped");
+    stopped[6] = named(&stopped[6], prompt);
+    assert_rows(&capture, "stopped", &stopped);
+    let exit = screen_of(&screens, "exit-1");
+    assert_eq!(row(capture.screen("exit-1"), 39), exit[39]);
+    assert_eq!(case.main_requests().len(), 1);
+}
+
+/// AC2 against agent-view-dispatch-120x40.json `dispatch-escape`: Escape on a draft names the
+/// second, which clears it and brings the empty view back; the typed prompt is dispatched as above
+/// (AS4 at the checkpoint); Escape with an empty composer exits with status 0.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn escape_clears_a_draft_and_exits_from_an_empty_composer() {
+    let fixture: Value = serde_json::from_str(DISPATCH).unwrap();
+    let screens = recorded(&fixture["launches"][1]);
+    let prompt = "AVD_ESC_PROMPT";
+    let case = Case::new("AVD_ESC_DONE");
+    let steps = [
+        wait_for("empty-view", "describe a task for a new session"),
+        text("type-draft", "AVD_ESC_DRAFT"),
+        wait_for("draft", "enter to create"),
+        keys("draft-esc-1", &["Esc"]),
+        keys("draft-esc-2", &["Esc"]),
+        wait_for("cleared", "Cleared · ctrl+y to restore"),
+        text("type", prompt),
+        wait_for("composer", "enter to create"),
+        keys("submit", &["Enter"]),
+        checkpoint(wait_for_within(
+            "dispatched",
+            &format!("✻ {prompt}"),
+            60_000,
+        )),
+        wait_for("stopped", "1 completed"),
+        keys("esc-exit", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let mut checked = false;
+    let capture = case.launch(&[], &steps, |record| {
+        if record["label"].str() == "dispatched" {
+            case.check_and_stop(prompt);
+            checked = true;
+        }
+    });
+    assert!(checked);
+    assert_eq!(capture.exit_code(), 0);
+    assert_rows(&capture, "empty-view", &screen_of(&screens, "empty-view"));
+    assert_rows(&capture, "draft", &screen_of(&screens, "draft"));
+    assert_rows(&capture, "draft-esc-1", &screen_of(&screens, "draft-esc-1"));
+    assert_rows(&capture, "cleared", &screen_of(&screens, "draft-esc-2"));
+    assert_rows(&capture, "composer", &screen_of(&screens, "composer"));
+    assert_rows(&capture, "dispatched", &screen_of(&screens, "dispatched"));
+    assert_eq!(case.main_requests().len(), 1);
+}
+
+/// The stages of agents-filters-120x40.json's run 2 its launches see.
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// `{short}` in `{ws}` idle after its Turn, named by its label (ticket 21), and `{short2}` in
+    /// `{ws2}`, eight seconds younger, starting.
+    Before,
+    /// `{short}` stopped 24 s after it started.
+    Stopped,
+    /// And `{short2}` done with its Turn under its label.
+    Labelled,
+}
+
+/// Seeds the jobs of `stage` as the service writes them, the working ones held by a worker the
+/// roster names, this test's own process; their short ids.
+fn seed_filters(case: &Case, ws2: &Path, stage: Stage) -> [String; 2] {
+    let shorts = ["0c12c12c".to_owned(), "1d23d23d".to_owned()];
+    let now = process::now_ms();
+    let job = |short: &str, cwd: &Path, intent: &str, age: u64| {
+        let session = format!("{short}-1111-4222-8333-c12c12c00001");
+        json!({"short": short, "sessionId": session, "resumeSessionId": session,
+            "daemonShort": short, "cwd": cwd.to_string_lossy(), "template": "bg",
+            "backend": "daemon", "intent": intent, "name": null, "state": "working",
+            "detail": "starting…", "tempo": "active", "createdAt": now - age, "updatedAt": now})
+    };
+    let mut first = job(&shorts[0], &case.ws, "BG_FILTER_DONE_PROMPT", 14_000);
+    let mut second = job(&shorts[1], ws2, "BG_FILTER_ACTIVE", 6_000);
+    first["name"] = "ok".into();
+    first["detail"] = "BG_FILTER_DONE".into();
+    first["tempo"] = "idle".into();
+    if stage != Stage::Before {
+        let created = now - 32_000;
+        first["createdAt"] = created.into();
+        first["state"] = "stopped".into();
+        first["detail"] = "stopped".into();
+        first["firstTerminalAt"] = (created + 24_000).into();
+        first["lastTerminalAt"] = (created + 24_000).into();
+        second["createdAt"] = (now - 19_000).into();
+    }
+    if stage == Stage::Labelled {
+        second["name"] = "ok".into();
+        second["detail"] = "BG_FILTER_ACTIVE_DONE".into();
+        second["tempo"] = "idle".into();
+    }
+    let pid = std::process::id();
+    let started = process::started(pid).unwrap();
+    let mut workers = serde_json::Map::new();
+    for (short, record) in shorts.iter().zip([first, second]) {
+        let folder = case.probe.profile.join("jobs").join(short);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("state.json"), record.to_string()).unwrap();
+        if record["state"] == "working" {
+            workers.insert(short.clone(), json!({"pid": pid, "procStart": started}));
+        }
+    }
+    let daemon = case.probe.profile.join("daemon");
+    fs::create_dir_all(&daemon).unwrap();
+    let roster = json!({"workers": workers});
+    fs::write(daemon.join("roster.json"), roster.to_string()).unwrap();
+    shorts
+}
+
+/// The selected members of `agents --json --all` in `case`'s profile.
+fn members(case: &Case) -> Vec<Value> {
+    let (status, listed) = case.piped(&["agents", "--json", "--all"]);
+    assert_eq!(status, 0, "{listed}");
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    (listed.as_array().unwrap().iter())
+        .map(|entry| {
+            json!({"id": entry["id"], "cwd": entry["cwd"], "name": entry["name"],
+            "state": entry["state"]})
+        })
+        .collect()
+}
+
+/// `expected.agentsJsonAll` `part`'s members with the seeded ids and folders.
+fn recorded_members(
+    fixture: &Value,
+    part: &str,
+    shorts: &[String],
+    folders: &[&Path],
+) -> Vec<Value> {
+    let fill = |text: &str| {
+        text.replace("{short2}", &shorts[1])
+            .replace("{short}", &shorts[0])
+            .replace("{ws2}", &folders[1].to_string_lossy())
+            .replace("{ws}", &folders[0].to_string_lossy())
+    };
+    (fixture["expected"]["agentsJsonAll"][part]
+        .as_array()
+        .unwrap()
+        .iter())
+    .map(|entry| {
+        json!({"id": fill(entry["id"].as_str().unwrap()),
+            "cwd": fill(entry["cwd"].as_str().unwrap()), "name": entry["name"],
+            "state": entry["state"]})
+    })
+    .collect()
+}
+
+/// The steps of one listing launch: its rows once listed, the first Ctrl+C's hint and the exit.
+fn listing_steps(label: &str) -> Vec<Step> {
+    let mut steps = vec![
+        wait_for(label, "for shortcuts"),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    steps
+}
+
+/// The recorded rows `indexes` of launch `n`'s first step, `{short}` named `name` where given.
+fn listed_rows(fixture: &Value, n: usize, indexes: &[usize]) -> Vec<(usize, String)> {
+    let rows = &fixture["launches"][n]["steps"][0]["rows"];
+    (indexes.iter())
+        .map(|index| {
+            (
+                *index,
+                ryuzi(*index, rows[index.to_string()].as_str().unwrap_or("")),
+            )
+        })
+        .collect()
+}
+
+/// Checks `capture`'s step `label` against `rows`, each without its age; a row recorded with an
+/// age has one, under five minutes.
+fn assert_listed(capture: &Capture, label: &str, rows: &[(usize, String)]) {
+    let screen = capture.screen(label);
+    for (index, want) in rows {
+        let (got, age) = aged(&row(screen, *index));
+        let (want_text, want_age) = aged(want);
+        assert_eq!(got, want_text, "{label}: row {index}");
+        if want_age.is_some() {
+            assert!(age.is_some_and(|age| age < 300), "{label}: row {index}");
+        }
+    }
+}
+
+/// AC1 against agents-filters-120x40.json `agents-all`, `agents-cwd` and `agents-stopped` over
+/// seeded jobs: `agents --json --all` lists the recorded members in their order; the view selects
+/// the Working heading and lists the newer Session first; `--cwd` keeps the one Session of the
+/// first Workspace, selected; after the stop the stopped Session waits under Completed with the
+/// age it stopped at; the first Ctrl+C counts every Session that keeps running, those the filter
+/// leaves out included. Each launch exits with two Ctrl+C. A working Session's age depends on when
+/// the launch starts, so only the stopped one's is compared.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn the_view_lists_the_sessions_by_section_and_filters_by_folder() {
+    let fixture: Value = serde_json::from_str(FILTERS).unwrap();
+    let case = Case::new("unused");
+    let ws2 = case.probe.home.join("ws2");
+    fs::create_dir_all(&ws2).unwrap();
+    let folders = [case.ws.as_path(), ws2.as_path()];
+    let shorts = seed_filters(&case, &ws2, Stage::Before);
+    assert_eq!(
+        members(&case),
+        recorded_members(&fixture, "before", &shorts, &folders)
+    );
+    let ws = case.ws.to_string_lossy().into_owned();
+    let launches: [(&[&str], &str, &[usize]); 2] = [
+        (&[], "agents-all", &[1, 2, 3, 5, 6, 7, 39]),
+        (&["--cwd", &ws], "agents-cwd", &[1, 2, 3, 6]),
+    ];
+    for (n, (args, label, indexes)) in launches.into_iter().enumerate() {
+        let capture = case.launch(args, &listing_steps(label), |_| {});
+        assert_eq!(capture.exit_code(), 0);
+        assert_listed(&capture, label, &listed_rows(&fixture, n, indexes));
+        let hint = fixture["launches"][n]["steps"][1]["rows"]["39"]
+            .as_str()
+            .unwrap();
+        assert_eq!(row(capture.screen("exit-1"), 39), hint);
+        if n == 1 {
+            let screen = capture.screen(label);
+            assert_eq!(row(screen, 5), "  Working");
+            assert_eq!(row(screen, 7), "");
+            let open = "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts";
+            assert_eq!(row(screen, 39), open);
+        }
+    }
+    seed_filters(&case, &ws2, Stage::Stopped);
+    assert_eq!(
+        members(&case),
+        recorded_members(&fixture, "afterStop", &shorts, &folders)
+    );
+    seed_filters(&case, &ws2, Stage::Labelled);
+    let capture = case.launch(&["--all"], &listing_steps("agents-stopped"), |_| {});
+    assert_eq!(capture.exit_code(), 0);
+    let mut rows = listed_rows(&fixture, 2, &[3, 5, 6, 9, 39]);
+    rows.extend([(7, String::new()), (8, "  Completed".to_owned())]);
+    assert_listed(&capture, "agents-stopped", &rows);
+    let (_, age) = aged(&row(capture.screen("agents-stopped"), 9));
+    assert_eq!(age, Some(24), "the stopped Session's age stops with it");
+    let hint = fixture["launches"][2]["steps"][1]["rows"]["39"]
+        .as_str()
+        .unwrap();
+    assert_eq!(row(capture.screen("exit-1"), 39), hint);
+    case.probe.assert_no_provider_request();
+    assert!(case.main_requests().is_empty());
+}

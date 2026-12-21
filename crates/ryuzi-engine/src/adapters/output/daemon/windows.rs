@@ -612,9 +612,9 @@ impl Service {
             return;
         }
         self.activity().had_client = true;
-        // The Client closes the pipe before it prints the block. Wait for its actual exit
-        // unless a stop has already ended the suspended worker.
-        if let Ok(client) = client {
+        // A `--bg` Client closes the pipe before it prints the block. Wait for its actual exit
+        // unless a stop has already ended the suspended worker; the agent view stays open.
+        if let (Ok(client), true) = (client, launch.waits_for_client()) {
             let handles = [client.as_raw_handle(), child.as_raw_handle()];
             // SAFETY: both process handles remain open through the wait.
             unsafe {
@@ -943,7 +943,7 @@ impl Service {
                 "short": short,
                 "sessionId": launch.session_id,
                 "createdAt": launch.created_at,
-                "source": "shell",
+                "source": launch.source.name(),
                 "cwd": launch.workspace,
                 "launch": {"mode": "prompt", "args": arguments},
             },
@@ -1060,6 +1060,7 @@ mod tests {
             prompt: Some("hello".into()),
             options: vec![],
             created_at: 7,
+            source: crate::domain::background::Source::Shell,
         }
     }
 

@@ -38,8 +38,30 @@ pub const IDLE_DETAIL: &str = "(idle — send a prompt to start)";
 /// The detail of a job whose Session is starting its first Turn.
 const STARTING_DETAIL: &str = "starting…";
 
+/// Where a launch request comes from (chunk-06334fgv.js, the dispatch's `source`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--bg` on the command line: the Client prints its block and exits before the Session's
+    /// first request (fixtures/background/bg-launch-piped.json).
+    Shell,
+    /// A prompt the agent view dispatches: the view stays open, the Session runs at once and its
+    /// job's detail is the prompt (fixtures/background/agent-view-dispatch-120x40.json).
+    View,
+}
+
+impl Source {
+    /// The request's name for the source, the reference's (`shell`, `fleet`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Shell => "shell",
+            Source::View => "fleet",
+        }
+    }
+}
+
 /// A Client's request that the background service start a Session: its id, its Workspace, the
-/// prompt of its first Turn, if any, and the Session options it starts with, in order.
+/// prompt of its first Turn, if any, the Session options it starts with, in order, and where it
+/// comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub session_id: String,
@@ -48,6 +70,7 @@ pub struct Launch {
     pub options: Vec<String>,
     /// When the Client made the request, in milliseconds since the epoch.
     pub created_at: u64,
+    pub source: Source,
 }
 
 impl Launch {
@@ -80,8 +103,14 @@ impl Launch {
             "prompt": self.prompt,
             "options": self.options,
             "createdAt": self.created_at,
-            "source": "shell",
+            "source": self.source.name(),
         })
+    }
+
+    /// Whether the service holds the acknowledged Session until the Client has exited: only a
+    /// `--bg` Client exits before the first request; the agent view stays open.
+    pub fn waits_for_client(&self) -> bool {
+        self.source == Source::Shell
     }
 
     /// The request `value` carries, or why the service refuses it.
@@ -110,19 +139,30 @@ impl Launch {
                 .ok_or("the request's options are not text")?,
             None => return Err("the request has no options list".into()),
         };
+        let source = match value["source"].as_str() {
+            Some("fleet") => Source::View,
+            _ => Source::Shell,
+        };
         Ok(Launch {
             session_id,
             workspace,
             prompt,
             options,
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
+            source,
         })
     }
 
     /// The durable record of the job the service accepted at `now`: its id, its Session, its
-    /// Workspace, its times and its state. A job without a prompt waits idle for one.
+    /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
+    /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
         let idle = self.prompt.is_none();
+        let detail = match (&self.prompt, self.source) {
+            (None, _) => IDLE_DETAIL,
+            (Some(prompt), Source::View) => prompt.as_str(),
+            (Some(_), Source::Shell) => STARTING_DETAIL,
+        };
         json!({
             "short": self.short(),
             "sessionId": self.session_id,
@@ -134,7 +174,7 @@ impl Launch {
             "intent": self.prompt.as_deref().unwrap_or_default(),
             "name": null,
             "state": "working",
-            "detail": if idle { IDLE_DETAIL } else { STARTING_DETAIL },
+            "detail": detail,
             "tempo": if idle { "blocked" } else { "active" },
             "createdAt": self.created_at,
             "updatedAt": now,
@@ -514,7 +554,32 @@ mod tests {
             prompt: prompt.map(str::to_owned),
             options: vec![],
             created_at: 7,
+            source: Source::Shell,
         }
+    }
+
+    /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt
+    /// as its detail at once (`profileTimeline`, the first record of `{short}`), and its Session
+    /// runs while the view stays open; a `--bg` job starts as `starting…` (bg-launch-piped.json)
+    /// after its Client has exited. The request names the source as the reference does.
+    #[test]
+    fn a_launch_from_the_agent_view_shows_its_prompt_and_waits_for_no_client() {
+        let view = Launch {
+            source: Source::View,
+            ..launch(Some("AVD_CTRLC_PROMPT"))
+        };
+        let job = view.job(9);
+        assert_eq!(job["state"], "working");
+        assert_eq!(job["detail"], "AVD_CTRLC_PROMPT");
+        assert_eq!(job["tempo"], "active");
+        assert!(!view.waits_for_client());
+        assert_eq!(view.to_json()["source"], "fleet");
+        assert_eq!(Launch::from_json(&view.to_json()).unwrap(), view);
+        let shell = launch(Some("AVD_CTRLC_PROMPT"));
+        assert_eq!(shell.job(9)["detail"], STARTING_DETAIL);
+        assert!(shell.waits_for_client());
+        assert_eq!(shell.to_json()["source"], "shell");
+        assert_eq!(Launch::from_json(&shell.to_json()).unwrap(), shell);
     }
 
     #[test]

@@ -1,0 +1,864 @@
+//! The agent view: `agents` on a terminal (chunk-6cmfpxzf.js `ie`, chunk-d49htyb6.js). It lists
+//! the profile's background Sessions by section and hands a typed prompt to the background service
+//! as a new Session in the view's Workspace, through the launch request of `--bg` (ADR 0089), as
+//! fixtures/background/agent-view-dispatch-120x40.json and agents-filters-120x40.json record. The
+//! view's options (ticket f12-background-and-delegated-work/68), removal (23) and the keys of its
+//! other actions (F02) are not built.
+
+use std::env;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use super::draft::{cells, Draft};
+use super::keys::{Input, Key};
+use super::shell::backend;
+use super::terminal::{self, Console, Event};
+use super::view::{self, COMMAND, CTRL_C_HINT, LOGO, PRODUCT, VERSION};
+use super::{cli, process, profile, wrap, Line, Paragraph, Terminal, EXIT_WINDOW};
+use crate::adapters::output::{catalog, daemon, history};
+use crate::domain::background::{Launch, Source};
+
+/// The composer's placeholder.
+const PLACEHOLDER: &str = "describe a task for a new session";
+/// What the empty view says below its sections, with Ryuzi's name (ADR 0003).
+const INTRODUCTION: &str = "A different way to work with Ryuzi: hand off a bigger task than you would chat through, and Ryuzi organizes it in the sections above so you know when it needs you.";
+/// How often the list is read again, so that ages and states move on.
+const REFRESH: Duration = Duration::from_secs(1);
+
+/// The sections of the list, in their order (chunk-d49htyb6.js `Qd`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Section {
+    NeedsInput,
+    Working,
+    Completed,
+}
+
+impl Section {
+    const ALL: [Section; 3] = [Section::NeedsInput, Section::Working, Section::Completed];
+
+    fn title(self) -> &'static str {
+        match self {
+            Section::NeedsInput => "Needs input",
+            Section::Working => "Working",
+            Section::Completed => "Completed",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Section::NeedsInput => "Sessions that have a question or need your decision land here",
+            Section::Working => {
+                "Sessions at work, even after you exit. New ones default to a git worktree"
+            }
+            Section::Completed => "Finished sessions wait here for you to review",
+        }
+    }
+}
+
+/// One listed Session: its job's short id, its name, its section, whether a Turn runs, its
+/// job's detail, when its job was made and, once it ended, when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Row {
+    short: String,
+    name: String,
+    section: Section,
+    busy: bool,
+    detail: String,
+    created: u64,
+    ended: Option<u64>,
+}
+
+impl Row {
+    /// The row of a listed Session `entry` (`agents --json --all`) and its job's record `job`.
+    fn of(entry: &Value, job: &Value) -> Row {
+        let section = match entry["state"].as_str() {
+            Some("blocked") => Section::NeedsInput,
+            Some("working") => Section::Working,
+            _ => Section::Completed,
+        };
+        let busy = match entry["status"].as_str() {
+            Some(status) => status == "busy",
+            None => job["tempo"] == "active",
+        };
+        let ended = (section == Section::Completed)
+            .then(|| job["lastTerminalAt"].as_u64().or(job["updatedAt"].as_u64()))
+            .flatten();
+        Row {
+            short: entry["id"].as_str().unwrap_or_default().to_owned(),
+            name: entry["name"].as_str().unwrap_or_default().to_owned(),
+            section,
+            busy,
+            detail: job["detail"].as_str().unwrap_or_default().to_owned(),
+            created: job["createdAt"].as_u64().unwrap_or_default(),
+            ended,
+        }
+    }
+
+    /// The mark before the name: a stopped or finished Session's dot, a running Turn's star or
+    /// an idle Session's (agents-filters-120x40.json, agent-view-dispatch-120x40.json).
+    fn glyph(&self) -> char {
+        match (self.section, self.busy) {
+            (Section::Completed, _) => '∙',
+            (_, true) => '✶',
+            (_, false) => '✻',
+        }
+    }
+
+    /// How long the Session has been, until it ended.
+    fn age(&self, now: u64) -> String {
+        let seconds = self.ended.unwrap_or(now).saturating_sub(self.created) / 1000;
+        match seconds {
+            0..60 => format!("{seconds}s"),
+            60..3600 => format!("{}m", seconds / 60),
+            3600..86400 => format!("{}h", seconds / 3600),
+            _ => format!("{}d", seconds / 86400),
+        }
+    }
+}
+
+/// What the cursor rests on: a section's heading or a Session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Selected {
+    Heading(Section),
+    Job(String),
+}
+
+/// What the hint row says for a while.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Notice {
+    None,
+    /// The first Ctrl+C; a second within [`EXIT_WINDOW`] exits.
+    Exit(Instant),
+    /// The first Escape with a draft; a second within [`EXIT_WINDOW`] clears it.
+    Clear(Instant),
+    /// The draft was cleared; Ctrl+Y puts it back.
+    Cleared,
+    /// Why the last prompt was not dispatched.
+    Failed(String),
+}
+
+/// The view's state.
+struct AgentView {
+    /// The Model, effort and Workspace new Sessions start with, as row 2 names them.
+    new_sessions: String,
+    rows: Vec<Row>,
+    /// The running Sessions a `--cwd` filter leaves out of the list.
+    elsewhere: usize,
+    /// Sessions dispatched from here that the list does not hold yet.
+    pending: Vec<Row>,
+    selected: Option<Selected>,
+    draft: Draft,
+    cleared: Option<String>,
+    notice: Notice,
+}
+
+impl AgentView {
+    fn new(new_sessions: String) -> AgentView {
+        AgentView {
+            new_sessions,
+            rows: Vec::new(),
+            elsewhere: 0,
+            pending: Vec::new(),
+            selected: None,
+            draft: Draft::default(),
+            cleared: None,
+            notice: Notice::None,
+        }
+    }
+
+    /// Every row the list shows: the listed ones and those dispatched but not listed yet.
+    fn listed(&self) -> Vec<&Row> {
+        let listed = |short: &str| self.rows.iter().any(|row| row.short == short);
+        (self.rows.iter())
+            .chain(self.pending.iter().filter(|row| !listed(&row.short)))
+            .collect()
+    }
+
+    /// Takes the list `rows` read now; the pending rows it holds are pending no more.
+    fn update(&mut self, rows: Vec<Row>) {
+        self.pending
+            .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
+        self.rows = rows;
+    }
+
+    /// The selection: the one chosen, while it is listed, or else the only Session, or else the
+    /// first section's heading (agents-filters-120x40.json, `agents-all` and `agents-cwd`).
+    fn selection(&self) -> Option<Selected> {
+        let rows = self.listed();
+        let present = |selected: &Selected| match selected {
+            Selected::Job(short) => rows.iter().any(|row| &row.short == short),
+            Selected::Heading(section) => rows.iter().any(|row| row.section == *section),
+        };
+        if let Some(selected) = self.selected.clone().filter(present) {
+            return Some(selected);
+        }
+        match rows.as_slice() {
+            [] => None,
+            [only] => Some(Selected::Job(only.short.clone())),
+            _ => Section::ALL
+                .into_iter()
+                .find(|section| rows.iter().any(|row| row.section == *section))
+                .map(Selected::Heading),
+        }
+    }
+
+    /// The count row beside the logo (chunk-d49htyb6.js).
+    fn counts(&self) -> String {
+        let rows = self.listed();
+        let count = |section| rows.iter().filter(|row| row.section == section).count();
+        let parts: Vec<String> = [
+            (count(Section::NeedsInput), "awaiting input"),
+            (count(Section::Working), "working"),
+            (count(Section::Completed), "completed"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+        match parts.is_empty() {
+            true => "nothing running".into(),
+            false => parts.join(" · "),
+        }
+    }
+
+    /// The Sessions that keep running after the view exits, those a filter leaves out included
+    /// (agents-filters-120x40.json, `agents-cwd` `exit-1`).
+    fn running(&self) -> usize {
+        let listed = self.listed();
+        listed
+            .iter()
+            .filter(|row| row.section != Section::Completed)
+            .count()
+            + self.elsewhere
+    }
+
+    /// The hint row's text.
+    fn hint(&self, now: Instant) -> String {
+        match &self.notice {
+            Notice::Exit(since) if now < *since + EXIT_WINDOW => {
+                let running = self.running();
+                let agents = if running == 1 { "agent" } else { "agents" };
+                match running {
+                    0 => CTRL_C_HINT.into(),
+                    _ => format!("{CTRL_C_HINT} · {running} {agents} will keep running"),
+                }
+            }
+            Notice::Clear(since) if now < *since + EXIT_WINDOW => "esc again to clear".into(),
+            Notice::Cleared => "Cleared · ctrl+y to restore".into(),
+            Notice::Failed(reason) => reason.clone(),
+            _ if !self.draft.is_empty() => {
+                "enter to create · esc×2 to clear · ctrl+f to find".into()
+            }
+            _ => {
+                match self.selection() {
+                    None => "? for shortcuts".into(),
+                    Some(Selected::Heading(_)) => {
+                        "enter to collapse · ctrl+x to remove all · ? for shortcuts".into()
+                    }
+                    Some(Selected::Job(short)) => {
+                        let ended = (self.listed().iter())
+                            .any(|row| row.short == short && row.section == Section::Completed);
+                        let enter = if ended { "resume" } else { "open" };
+                        format!("enter to {enter} · space to reply · ctrl+x to remove · ? for shortcuts")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The view's screen of `width` by `height` cells at `now` (milliseconds since the epoch for the
+/// ages, an instant for the notices), one string per row without trailing spaces.
+fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) -> Vec<String> {
+    let mut rows = vec![String::new(); height];
+    let mut put = |index: usize, text: String| {
+        if let Some(row) = rows.get_mut(index) {
+            *row = text.trim_end().to_owned();
+        }
+    };
+    put(1, format!("{} {PRODUCT} v{VERSION}", LOGO[0]));
+    put(
+        2,
+        format!("{} New sessions: {}", LOGO[1], view.new_sessions),
+    );
+    put(3, format!("{} {}", LOGO[2], view.counts()));
+    // The body runs from row 5 to the blank row above the composer's first rule.
+    let end = height.saturating_sub(5);
+    let listed = view.listed();
+    let mut body = Vec::new();
+    if listed.is_empty() && view.draft.is_empty() {
+        for section in Section::ALL {
+            if !body.is_empty() {
+                body.push(String::new());
+            }
+            body.push(format!("  {}", section.title()));
+            body.push(format!("  {}", section.description()));
+        }
+        let introduction = wrap::words(INTRODUCTION, width.saturating_sub(4));
+        let first = end.saturating_sub(introduction.len());
+        for (offset, line) in introduction.into_iter().enumerate() {
+            put(first + offset, format!("  {line}"));
+        }
+    }
+    let selection = view.selection();
+    let mark = |selected: bool| if selected { "❯ " } else { "  " };
+    let names = (listed.iter()).map(|row| width_of(&row.name)).max();
+    let names = names.unwrap_or_default().max(12);
+    for section in Section::ALL {
+        let mut members: Vec<&Row> = (listed.iter().copied())
+            .filter(|row| row.section == section)
+            .collect();
+        if members.is_empty() {
+            continue;
+        }
+        members.sort_by(|a, b| b.created.cmp(&a.created));
+        if !body.is_empty() {
+            body.push(String::new());
+        }
+        let heading = selection == Some(Selected::Heading(section));
+        body.push(format!("{}{}", mark(heading), section.title()));
+        for row in members {
+            let selected = selection == Some(Selected::Job(row.short.clone()));
+            body.push(entry(row, mark(selected), names, width, now));
+        }
+    }
+    for (offset, line) in body.into_iter().enumerate().take(end.saturating_sub(5)) {
+        put(5 + offset, line);
+    }
+    let rule = "─".repeat(width);
+    put(height.saturating_sub(4), rule.clone());
+    let draft = match view.draft.is_empty() {
+        true => PLACEHOLDER.to_owned(),
+        false => view.draft.text(),
+    };
+    put(height.saturating_sub(3), format!("❯ {draft}"));
+    put(height.saturating_sub(2), rule);
+    put(height.saturating_sub(1), format!("  {}", view.hint(at)));
+    rows
+}
+
+/// A Session's row: the selection mark, its glyph, its name padded to `names` cells and its
+/// detail, with its age at the right edge of `width` (agents-filters-120x40.json); a detail too
+/// long for the row is cut with an ellipsis.
+fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64) -> String {
+    let age = row.age(now);
+    let padding = " ".repeat(names.saturating_sub(width_of(&row.name)));
+    let left = format!("{mark}{} {}{padding}  ", row.glyph(), row.name);
+    let room = width.saturating_sub(width_of(&left) + width_of(&age) + 1);
+    let detail = cut(&row.detail, room);
+    let gap = width.saturating_sub(width_of(&left) + width_of(&detail) + width_of(&age));
+    format!("{left}{detail}{}{age}", " ".repeat(gap))
+}
+
+/// The cells `text` takes.
+fn width_of(text: &str) -> usize {
+    text.chars().map(cells).sum()
+}
+
+/// `text`, cut with an ellipsis to fit `room` cells.
+fn cut(text: &str, room: usize) -> String {
+    if width_of(text) <= room {
+        return text.to_owned();
+    }
+    let mut kept = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        if used + cells(c) + 1 > room {
+            break;
+        }
+        used += cells(c);
+        kept.push(c);
+    }
+    if room > 0 {
+        kept.push('…');
+    }
+    kept
+}
+
+/// `agents` on a terminal: the view of the profile's Sessions under `cwd`, until two Ctrl+C or an
+/// Escape with an empty composer end it with status 0.
+pub fn open(cwd: Option<String>) -> ExitCode {
+    let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
+        return cli::unsupported();
+    };
+    let filter = cwd.map(|cwd| workspace.join(cwd));
+    let new_sessions = new_sessions(&workspace);
+    let ended = Console::open().and_then(|mut console| {
+        let ran = run(
+            &mut console,
+            &profile,
+            &workspace,
+            filter.as_deref(),
+            new_sessions,
+        );
+        console.close(&[], false)?;
+        ran
+    });
+    match ended {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            cli::report(format_args!("{COMMAND}: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The Model and effort a new Session starts with, as the shell would select them here, and the
+/// Workspace, for row 2. The Model's id is shown unchanged (ADR 0001).
+fn new_sessions(workspace: &Path) -> String {
+    let mut parts = Vec::new();
+    if let Some(selected) = crate::configured_model() {
+        // The Providers connect as a launch's do, without a request (ADR 0021), so that a
+        // Model's id resolves to its Provider and its effort.
+        let mut chat = crate::access_chat();
+        chat.login_all();
+        match chat.resolve(&selected) {
+            Ok(model) => {
+                parts.push(model.id.clone());
+                if let Ok(Some(level)) = catalog::Effort::user().level(&model.provider, &model.id) {
+                    parts.push(format!("{level} effort"));
+                }
+            }
+            Err(_) => parts.push(selected),
+        }
+    }
+    parts.push(view::shown_workspace(
+        workspace,
+        profile::home_dir().as_deref(),
+    ));
+    parts.join(" · ")
+}
+
+/// The answer of a dispatch thread: the short id and why it was not dispatched, if it was not.
+type Dispatched = (String, Option<String>);
+
+fn run(
+    console: &mut Console,
+    profile: &daemon::Profile,
+    workspace: &Path,
+    filter: Option<&Path>,
+    new_sessions: String,
+) -> io::Result<()> {
+    console.enter_alternate()?;
+    terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
+    let mut terminal = Terminal::new(backend())?;
+    let mut view = AgentView::new(new_sessions);
+    let (sender, answers) = mpsc::channel::<Dispatched>();
+    let mut refreshed: Option<Instant> = None;
+    loop {
+        while let Ok((short, failure)) = answers.try_recv() {
+            if let Some(reason) = failure {
+                view.pending.retain(|row| row.short != short);
+                view.notice = Notice::Failed(reason);
+            }
+            refreshed = None;
+        }
+        let now = Instant::now();
+        if refreshed.is_none_or(|at| now >= at + REFRESH) {
+            let rows = |filter| -> Vec<Row> {
+                let sessions = daemon::sessions(profile, filter);
+                sessions
+                    .iter()
+                    .map(|(entry, job)| Row::of(entry, job))
+                    .collect()
+            };
+            let listed = rows(filter);
+            view.elsewhere = match filter {
+                Some(_) => (rows(None).iter())
+                    .filter(|row| row.section != Section::Completed)
+                    .filter(|row| !listed.iter().any(|kept| kept.short == row.short))
+                    .count(),
+                None => 0,
+            };
+            view.update(listed);
+            refreshed = Some(now);
+        }
+        let at_ms = process::now_ms();
+        terminal.draw(|frame| {
+            let area = frame.area();
+            let rows = screen(&view, area.width.into(), area.height.into(), at_ms, now);
+            let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+            frame.render_widget(Paragraph::new(lines), area);
+        })?;
+        let mut deadline = refreshed.map_or(now, |at| at + REFRESH);
+        if let Notice::Exit(since) | Notice::Clear(since) = view.notice {
+            deadline = deadline.min(since + EXIT_WINDOW).max(now);
+        }
+        let Some(Event::Input(input)) = console.next(Some(deadline))? else {
+            continue;
+        };
+        let now = Instant::now();
+        match input {
+            Input::Key(Key::CtrlC) => match view.notice {
+                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(()),
+                _ => view.notice = Notice::Exit(now),
+            },
+            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(()),
+            Input::Key(Key::Esc) => match view.notice {
+                Notice::Clear(since) if now < since + EXIT_WINDOW => {
+                    view.cleared = Some(view.draft.text());
+                    view.draft.clear();
+                    view.notice = Notice::Cleared;
+                }
+                _ => view.notice = Notice::Clear(now),
+            },
+            Input::Key(Key::CtrlY) if view.draft.is_empty() && view.cleared.is_some() => {
+                let text = view.cleared.take().unwrap_or_default();
+                view.draft.set(&text, true);
+                view.notice = Notice::None;
+            }
+            Input::Key(Key::Enter) => {
+                view.notice = Notice::None;
+                let prompt = view.draft.text().trim().to_owned();
+                if prompt.is_empty() {
+                    continue;
+                }
+                view.draft.clear();
+                view.cleared = None;
+                let row = dispatch(workspace, prompt, &sender, console.waker());
+                view.selected = Some(Selected::Job(row.short.clone()));
+                view.pending.push(row);
+            }
+            Input::Key(Key::Backspace) => {
+                view.notice = Notice::None;
+                view.draft.backspace();
+            }
+            Input::Key(Key::Char(c)) => {
+                view.notice = Notice::None;
+                view.draft.insert(&c.to_string());
+            }
+            Input::Paste(text) => {
+                view.notice = Notice::None;
+                view.draft.insert(&text);
+            }
+            Input::Key(_) => {}
+        }
+    }
+}
+
+/// Hands `prompt` to the profile's service as a new Session in `workspace` on a thread of its
+/// own, which answers on `answers` and wakes the console; the row it shows until it is listed.
+fn dispatch(
+    workspace: &Path,
+    prompt: String,
+    answers: &mpsc::Sender<Dispatched>,
+    wake: impl Fn() + Send + 'static,
+) -> Row {
+    let launch = Launch {
+        session_id: history::new_session_id(),
+        workspace: workspace.to_string_lossy().into_owned(),
+        prompt: Some(prompt.clone()),
+        options: Vec::new(),
+        created_at: process::now_ms(),
+        source: Source::View,
+    };
+    let row = Row {
+        short: launch.short().to_owned(),
+        name: prompt.clone(),
+        section: Section::Working,
+        busy: true,
+        detail: prompt,
+        created: launch.created_at,
+        ended: None,
+    };
+    let answers = answers.clone();
+    let workspace: PathBuf = workspace.to_path_buf();
+    thread::spawn(move || {
+        let short = launch.short().to_owned();
+        let failure = hand_over(&workspace, &launch).err();
+        let _ = answers.send((short, failure));
+        wake();
+    });
+    row
+}
+
+/// Starts the profile's service when none runs and hands it `launch`; why not, in Ryuzi's words.
+fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String> {
+    if !crate::workspace_trusted() {
+        return Err(format!(
+            "Workspace not trusted. Run `{COMMAND}` in {} once and accept the trust prompt, then retry.",
+            workspace.display()
+        ));
+    }
+    let profile = daemon::Profile::current().ok_or("no profile folder")?;
+    cli::background::start_service(&profile, workspace, || {})
+        .and_then(|()| daemon::dispatch(&profile, launch).map(drop))
+        .map_err(cli::background::failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DISPATCH: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
+    const FILTERS: &str =
+        include_str!("../../../../../../tests/fixtures/background/agents-filters-120x40.json");
+    /// What the tests' new Sessions start with, in place of the recording's `Opus 5.5 · medium
+    /// effort · ~\ws` (ADR 0001: the Model's id unchanged).
+    const NEW_SESSIONS: &str = r"claude-opus-5-5 · medium effort · ~\ws";
+
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// A recorded row with Ryuzi's identity (ADR 0001, ADR 0003): the logo, product and version
+    /// in rows 1-3, the Model's id in row 2 and Ryuzi's name in the introduction, which wraps
+    /// again at its width.
+    fn ryuzi(index: usize, row: &str) -> String {
+        if row.starts_with("{rule") {
+            return "─".repeat(120);
+        }
+        match index {
+            1 => format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
+            2 => format!("{} New sessions: {NEW_SESSIONS}", LOGO[1]),
+            3 => format!("{} {}", LOGO[2], row.chars().skip(11).collect::<String>()),
+            _ => row.replace("Claude", PRODUCT),
+        }
+    }
+
+    /// The recorded screens of one launch, each step's rows applied over the step before it.
+    fn screens(launch: &Value) -> Vec<(String, Vec<String>)> {
+        let mut rows = vec![String::new(); 40];
+        let mut screens = Vec::new();
+        for step in launch["steps"].as_array().unwrap() {
+            for (index, row) in step["rows"].as_object().unwrap() {
+                let index: usize = index.parse().unwrap();
+                rows[index] = ryuzi(index, row.as_str().unwrap());
+            }
+            screens.push((step["label"].as_str().unwrap().to_owned(), rows.clone()));
+        }
+        screens
+    }
+
+    fn recorded(launch: &Value, label: &str) -> Vec<String> {
+        let screens = screens(launch);
+        let (_, rows) = screens.iter().find(|(name, _)| name == label).unwrap();
+        rows.clone()
+    }
+
+    fn assert_rows(got: &[String], want: &[String]) {
+        for (index, (got, want)) in got.iter().zip(want).enumerate() {
+            assert_eq!(got, want, "row {index}");
+        }
+        assert_eq!(got.len(), want.len());
+    }
+
+    fn shown(view: &AgentView, now: u64, at: Instant) -> Vec<String> {
+        screen(view, 120, 40, now, at)
+    }
+
+    fn view() -> AgentView {
+        AgentView::new(NEW_SESSIONS.into())
+    }
+
+    /// AC2, `empty-view` and `after-remove` of both launches: the sections with their
+    /// descriptions, the introduction wrapped above the composer and its placeholder.
+    #[test]
+    fn the_empty_view_shows_the_sections_the_introduction_and_the_placeholder() {
+        let fixture = fixture(DISPATCH);
+        let at = Instant::now();
+        for launch in fixture["launches"].as_array().unwrap() {
+            let want = recorded(launch, "empty-view");
+            assert_rows(&shown(&view(), 0, at), &want);
+            assert_eq!(recorded(launch, "after-remove"), want);
+        }
+    }
+
+    /// AC2, `composer`, `draft`, `draft-esc-1` and `draft-esc-2`: a draft hides the empty view's
+    /// sections and names its keys; the first Escape names the second, which clears it.
+    #[test]
+    fn a_draft_hides_the_empty_sections_and_two_escapes_clear_it() {
+        let fixture = fixture(DISPATCH);
+        let launch = &fixture["launches"][1];
+        let at = Instant::now();
+        let mut view = view();
+        view.draft.insert("AVD_ESC_DRAFT");
+        assert_rows(&shown(&view, 0, at), &recorded(launch, "draft"));
+        view.notice = Notice::Clear(at);
+        assert_rows(&shown(&view, 0, at), &recorded(launch, "draft-esc-1"));
+        view.draft.clear();
+        view.notice = Notice::Cleared;
+        assert_rows(&shown(&view, 0, at), &recorded(launch, "draft-esc-2"));
+        view.notice = Notice::None;
+        view.draft.insert("AVD_ESC_PROMPT");
+        assert_rows(&shown(&view, 0, at), &recorded(launch, "composer"));
+        // The Escape's window has passed: the draft's own hint comes back.
+        view.notice = Notice::Clear(at);
+        let later = shown(&view, 0, at + EXIT_WINDOW);
+        assert_eq!(
+            later[39],
+            "  enter to create · esc×2 to clear · ctrl+f to find"
+        );
+    }
+
+    /// AC2, `dispatched` and `exit-1`: the dispatched prompt is the new row's name and detail,
+    /// selected under Working, 0 s old; after its removal the first Ctrl+C names no Session.
+    #[test]
+    fn a_dispatched_prompt_is_selected_under_working() {
+        let fixture = fixture(DISPATCH);
+        let at = Instant::now();
+        for (launch, prompt) in fixture["launches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(["AVD_CTRLC_PROMPT", "AVD_ESC_PROMPT"])
+        {
+            let mut view = view();
+            let row = Row {
+                short: "0c12c12c".into(),
+                name: prompt.into(),
+                section: Section::Working,
+                busy: false,
+                detail: prompt.into(),
+                created: 10_000,
+                ended: None,
+            };
+            view.pending.push(row);
+            view.selected = Some(Selected::Job("0c12c12c".into()));
+            assert_rows(&shown(&view, 10_999, at), &recorded(launch, "dispatched"));
+        }
+        let launch = &fixture["launches"][0];
+        let mut view = view();
+        view.notice = Notice::Exit(at);
+        assert_rows(&shown(&view, 0, at), &recorded(launch, "exit-1"));
+        assert_eq!(shown(&view, 0, at + EXIT_WINDOW)[39], "  ? for shortcuts");
+    }
+
+    /// The seeded Sessions of agents-filters-120x40.json as rows: `{short}` in `{ws}`, idle,
+    /// named by its label, and `{short2}` in `{ws2}`, eight seconds younger.
+    fn filtered(short_stopped: bool) -> Vec<Row> {
+        let short = Row {
+            short: "0c12c12c".into(),
+            name: "ok".into(),
+            section: Section::Working,
+            busy: false,
+            detail: "BG_FILTER_DONE".into(),
+            created: 100_000,
+            ended: None,
+        };
+        let second = Row {
+            short: "1d23d23d".into(),
+            name: "BG_FILTER_ACTIVE".into(),
+            section: Section::Working,
+            busy: true,
+            detail: "starting…".into(),
+            created: 108_000,
+            ended: None,
+        };
+        match short_stopped {
+            false => vec![short, second],
+            true => vec![
+                Row {
+                    section: Section::Completed,
+                    detail: "stopped".into(),
+                    ended: Some(124_500),
+                    ..short
+                },
+                Row {
+                    name: "ok".into(),
+                    busy: false,
+                    detail: "BG_FILTER_ACTIVE_DONE".into(),
+                    ..second
+                },
+            ],
+        }
+    }
+
+    /// AC1 against agents-filters-120x40.json `agents-all`, `agents-cwd` and `agents-stopped`:
+    /// two working Sessions select the Working heading, the newer one first; the one Session of
+    /// a folder is selected itself; after a stop the stopped one waits under Completed, its age
+    /// kept, and the first Ctrl+C counts the Sessions that keep running.
+    #[test]
+    fn the_list_selects_working_and_orders_each_section_newest_first() {
+        let fixture = fixture(FILTERS);
+        let at = Instant::now();
+        let launches = fixture["launches"].as_array().unwrap();
+        let row = |launch: &Value, step: usize, index: &str| {
+            let text = launch["steps"][step]["rows"][index].as_str().unwrap();
+            ryuzi(index.parse().unwrap(), text)
+        };
+        let mut view = view();
+        view.update(filtered(false));
+        let all = shown(&view, 114_000, at);
+        for index in ["3", "5", "6", "7", "39"] {
+            assert_eq!(
+                all[index.parse::<usize>().unwrap()],
+                row(&launches[0], 0, index)
+            );
+        }
+        view.notice = Notice::Exit(at);
+        assert_eq!(shown(&view, 114_000, at)[39], row(&launches[0], 1, "39"));
+
+        let mut view = self::view();
+        view.update(filtered(false).into_iter().take(1).collect());
+        view.elsewhere = 1;
+        let cwd = shown(&view, 120_000, at);
+        assert_eq!(cwd[3], row(&launches[1], 0, "3"));
+        assert_eq!(cwd[5], "  Working");
+        assert_eq!(cwd[6], row(&launches[1], 0, "6"));
+        assert_eq!(
+            cwd[39],
+            "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+        );
+        view.notice = Notice::Exit(at);
+        assert_eq!(shown(&view, 120_000, at)[39], row(&launches[1], 1, "39"));
+
+        let mut view = self::view();
+        view.update(filtered(true));
+        let stopped = shown(&view, 127_000, at);
+        for index in ["3", "5", "6", "9", "39"] {
+            assert_eq!(
+                stopped[index.parse::<usize>().unwrap()],
+                row(&launches[2], 0, index)
+            );
+        }
+        assert_eq!(stopped[7], "");
+        assert_eq!(stopped[8], "  Completed");
+        view.notice = Notice::Exit(at);
+        assert_eq!(shown(&view, 127_000, at)[39], row(&launches[2], 1, "39"));
+    }
+
+    /// A listed Session's row from `agents --json --all` and its job (agents-list-piped.json
+    /// entries; chunk-fhsb242g.js job records): its section by state, a running Turn by the
+    /// registration's status or else the job's tempo, and an ended job's age kept.
+    #[test]
+    fn a_listed_session_takes_its_section_its_turn_and_its_end() {
+        let job = serde_json::json!({"detail": "d", "createdAt": 1_000, "tempo": "active",
+            "lastTerminalAt": 7_500, "updatedAt": 9_000});
+        let entry = |state: &str, status: Option<&str>| {
+            let mut entry = serde_json::json!({"id": "0c12c12c", "name": "n", "state": state});
+            if let Some(status) = status {
+                entry["status"] = status.into();
+            }
+            entry
+        };
+        let working = Row::of(&entry("working", Some("idle")), &job);
+        assert_eq!((working.section, working.busy), (Section::Working, false));
+        assert_eq!(working.glyph(), '✻');
+        assert_eq!(working.age(62_000), "1m");
+        let starting = Row::of(&entry("working", None), &job);
+        assert!(starting.busy);
+        assert_eq!(starting.glyph(), '✶');
+        assert_eq!(
+            Row::of(&entry("blocked", None), &job).section,
+            Section::NeedsInput
+        );
+        let stopped = Row::of(&entry("stopped", None), &job);
+        assert_eq!(
+            (stopped.section, stopped.glyph()),
+            (Section::Completed, '∙')
+        );
+        assert_eq!(stopped.age(99_000), "6s");
+        assert_eq!(
+            Row::of(&entry("failed", None), &job).section,
+            Section::Completed
+        );
+    }
+}

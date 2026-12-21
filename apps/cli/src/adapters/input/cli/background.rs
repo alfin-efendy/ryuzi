@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, settings};
-use crate::domain::background::{self, ColdStart, Launch, IDLE_DETAIL};
+use crate::domain::background::{self, ColdStart, Launch, Source, IDLE_DETAIL};
 
 /// `--bg` with `--print` (chunk-06334fgv.js, `Bt`).
 const PRINT_CONFLICT: &str = "--bg and --print conflict: --print never starts the interactive session that `ryuzi agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `ryuzi --bg '<task>'`.";
@@ -172,18 +172,8 @@ pub fn launch(prompt: Option<String>, session_id: bool) -> ExitCode {
     let Some(profile) = daemon::Profile::current() else {
         return unsupported();
     };
-    // The reference offers a persistent service for `ask` only behind a flag that is off by
-    // default (chunk-1wrt1neb.js `$t`), and Ryuzi has no installer: both start a transient one.
-    let setting = settings::daemon_cold_start(&workspace);
-    let variable = env::var("RYUZI_DAEMON_COLD_START").ok();
-    let origin = match background::cold_start(variable.as_deref(), setting.as_deref()) {
-        ColdStart::Transient | ColdStart::Ask => "transient",
-    };
-    if !daemon::running(&profile) {
-        report(STARTING);
-        if let Err(failure) = daemon::start(&profile, &workspace, origin) {
-            return refuse(&failed(failure), 1);
-        }
+    if let Err(failure) = start_service(&profile, &workspace, || report(STARTING)) {
+        return refuse(&failed(failure), 1);
     }
     let launch = Launch {
         session_id: history::new_session_id(),
@@ -191,11 +181,33 @@ pub fn launch(prompt: Option<String>, session_id: bool) -> ExitCode {
         prompt,
         options: Vec::new(),
         created_at: process::now_ms(),
+        source: Source::Shell,
     };
     match daemon::dispatch(&profile, &launch) {
         Ok(_) => answer(&block(launch.short(), launch.prompt.is_none())),
         Err(failure) => refuse(&failed(failure), 1),
     }
+}
+
+/// Starts the profile's background service for `workspace` unless one runs, calling `starting`
+/// first.
+pub fn start_service(
+    profile: &daemon::Profile,
+    workspace: &Path,
+    starting: impl FnOnce(),
+) -> Result<(), daemon::Failure> {
+    // The reference offers a persistent service for `ask` only behind a flag that is off by
+    // default (chunk-1wrt1neb.js `$t`), and Ryuzi has no installer: both start a transient one.
+    let setting = settings::daemon_cold_start(workspace);
+    let variable = env::var("RYUZI_DAEMON_COLD_START").ok();
+    let origin = match background::cold_start(variable.as_deref(), setting.as_deref()) {
+        ColdStart::Transient | ColdStart::Ask => "transient",
+    };
+    if daemon::running(profile) {
+        return Ok(());
+    }
+    starting();
+    daemon::start(profile, workspace, origin)
 }
 
 /// The block of an acknowledged launch: the short id, with the idle note when the Session has no
@@ -215,7 +227,7 @@ fn block(short: &str, idle: bool) -> String {
 }
 
 /// Why the launch was not handed over, in Ryuzi's words.
-fn failed(failure: daemon::Failure) -> String {
+pub fn failed(failure: daemon::Failure) -> String {
     use daemon::Failure;
 
     const SERVICE: &str = "Couldn't start the background service";
@@ -336,12 +348,12 @@ fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
 
 /// `agents`: with `json`, the profile's Sessions as a JSON array indented by two spaces, the
 /// ended ones too with `all`, only those under `cwd` with it (chunk-2jcy6e18.js). Without
-/// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; the agent view
-/// on a terminal is not built yet.
+/// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; on a terminal
+/// it opens the agent view, which lists the Sessions under `cwd` and ignores `all`.
 pub fn agents(json: bool, all: bool, cwd: Option<String>) -> ExitCode {
     if !json {
         return match io::stdout().is_terminal() {
-            true => unsupported(),
+            true => super::super::tui::agent_view(cwd),
             false => refuse(AGENTS_PIPED, 1),
         };
     }

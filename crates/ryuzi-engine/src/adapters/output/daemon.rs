@@ -273,6 +273,18 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
     )
 }
 
+/// The background Sessions the agent view lists under `filter`: what `agents --json --all`
+/// lists with an id, each with its job's record (chunk-sk23fbq3.js: `--all` changes only the
+/// JSON list, so the view keeps the ended ones too).
+pub fn sessions(profile: &Profile, filter: Option<&Path>) -> Vec<(Value, Value)> {
+    (agents(profile, filter, true).into_iter())
+        .filter_map(|entry| {
+            let job = profile.job_record(entry["id"].as_str()?)?;
+            Some((entry, job))
+        })
+        .collect()
+}
+
 /// The profile's other Sessions that take messages from local peers: each live registration of
 /// another process that names an inbox's pipe, without the spare and parked ones
 /// (chunk-cappy2yf.js `v`, `Qja` and `pe`). A registration whose process ended, or whose id a
