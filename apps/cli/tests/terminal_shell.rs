@@ -4019,6 +4019,80 @@ fn the_built_in_switch_leaves_the_shell_list_whole() {
     assert!(environment.contains(common::AGENT_TYPES));
 }
 
+/// f12-background-and-delegated-work/05 AC7: the shell started with `--agents` and `--agent`
+/// sends its first request as the agent, as print mode does
+/// (fixtures/background/agent-options-120x40.json): the definition's prompt alone as the
+/// instructions, only the tools its `tools` and `disallowedTools` leave (without the
+/// comparator's DeferredToolPlaceholder, which this build does not have), the prompt as a plain
+/// string and no list of agent types.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_shell_runs_as_the_agent_the_options_name() {
+    let fixture = common::fixture("background/agent-options-120x40.json");
+    let recorded = &fixture["expected"]["requests"][0];
+    let model = recorded["model"].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let queue = probe.dir("queue").join("reply.sse");
+    let reply = fixture["provider"]["queue"][0]["text"].str();
+    fs::write(&queue, text_script("msg_tty", reply)).unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            model,
+            "--queue-events",
+            queue.to_str().unwrap(),
+        ],
+    );
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Do the work."),
+        keys("send", &["Enter"]),
+        wait_for("reply", reply),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let args: Vec<&str> = fixture["args"].array().iter().map(Json::str).collect();
+    let capture = probe.launch_with(
+        &args,
+        &ws,
+        SIZE,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert!(capture.waited("reply"));
+    let bodies: Vec<Json> = (mock.finish().iter())
+        .map(|request| Json::parse(request["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model && body["messages"].array().len() == 2)
+        .collect();
+    let first = &bodies[0];
+    assert_eq!(
+        first["system"][2]["text"].str(),
+        recorded["instructions"].str()
+    );
+    let tools: Vec<&str> = (first["tools"].array().iter())
+        .map(|tool| tool["name"].str())
+        .collect();
+    let expected: Vec<&str> = (recorded["toolsOffered"].array().iter())
+        .map(Json::str)
+        .filter(|name| *name != "DeferredToolPlaceholder")
+        .collect();
+    assert_eq!(tools, expected);
+    assert_eq!(
+        first["messages"][0]["content"].str(),
+        recorded["firstMessage"]["string"].str()
+    );
+    let content = &first["messages"][1]["content"];
+    let environment = match content {
+        Json::String(text) => text.as_str(),
+        blocks => blocks.array()[0]["text"].str(),
+    };
+    assert!(!environment.contains("Agent types the Agent tool can start:"));
+}
+
 #[path = "terminal_shell/detailed.rs"]
 mod detailed;
 #[path = "terminal_shell/focus.rs"]

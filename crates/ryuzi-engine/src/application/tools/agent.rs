@@ -18,6 +18,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 
@@ -306,6 +307,7 @@ impl BuiltIn {
             tools,
             disallowed_tools: excluded.iter().map(|tool| (*tool).to_owned()).collect(),
             source: crate::domain::agent::Source::User,
+            definition: Default::default(),
         })
     }
 
@@ -521,6 +523,9 @@ struct Child {
     limit: Option<usize>,
     /// Whether the call's result is the final message alone ([`BuiltIn::one_shot`]).
     one_shot: bool,
+    /// Whether its type's `--agents` definition launches it in the background whatever the call
+    /// asks (fixtures/background/agent-options-print.json, m-background).
+    background: bool,
     /// A fork's first messages and the tools it is offered: the conversation that started it so
     /// far, then the call's result and its directive, and that conversation's tools
     /// (subagent-types-print.json, fork-unset, request 2).
@@ -713,6 +718,45 @@ impl<E: Effects> Actions<E> {
             stats: Stats::default(),
             ..Runner::default()
         };
+    }
+
+    /// Runs the main conversation of `context` as the agent type of exactly the name `name`,
+    /// once the types are enabled: its instructions alone are the conversation's, it is offered
+    /// only the tools its `tools` and `disallowedTools` leave, none if they leave none, and
+    /// without Bash its prompts carry no attribution reminder
+    /// (fixtures/background/agent-options-print.json, main-agent and main-zero). Otherwise the
+    /// refusal that ends the launch, with the types there are (agent-unknown).
+    pub fn run_as(&mut self, context: &mut Context, name: &str) -> Result<(), String> {
+        let types = types(&self.agents.file_agents, &self.agents.built_ins);
+        let Some((_, kind)) = types.iter().find(|(type_name, _)| *type_name == name) else {
+            let names = names_of(types.iter().map(|(name, _)| *name));
+            return Err(format!(
+                "--agent '{name}' not found. Available agents: {names}"
+            ));
+        };
+        let agent = match kind {
+            Kind::File(agent) => Some((*agent).clone()),
+            Kind::BuiltIn(built_in) => built_in.agent(),
+        };
+        let Some(agent) = agent else {
+            return Ok(());
+        };
+        let shell = self.has_shell();
+        let mut judged = self.judged();
+        // No tool left is no refusal for the main conversation (main-zero).
+        let _ = restrict(&mut judged, &agent, shell);
+        let bash = judged.offered(shell).iter().any(|tool| tool.name == "Bash");
+        drop(judged);
+        if let Some(main) = context.system.get_mut(2) {
+            main.text.clone_from(&agent.instructions);
+        }
+        if !bash {
+            let attribution = attribution_reminder();
+            context
+                .reminders
+                .retain(|reminder| *reminder != attribution);
+        }
+        Ok(())
     }
 }
 
@@ -1027,7 +1071,14 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
-    if let Some(isolation) = call.text("isolation") {
+    if let Some(file) = &file {
+        unsupported(file, actions.judged().shell_mode())?;
+    }
+    // A definition's isolation acts as the call's (agent-options-print.json, m-isolation).
+    let defined = file.as_ref().map(|file| &file.definition);
+    let isolation = (call.text("isolation"))
+        .or_else(|| defined.and_then(|defined| defined.isolation.as_deref()));
+    if let Some(isolation) = isolation {
         // Remote falls back to a worktree in a repository. Never silently use the main workspace.
         if in_repository(actions) {
             return Err(
@@ -1125,9 +1176,32 @@ fn prepare<E: Effects>(
         judgement: Arc::new(Mutex::new(child)),
         shell,
         limit: actions.agents.max_turns,
-        one_shot: built_in.is_some_and(BuiltIn::one_shot),
+        // By the type's name: a file or a definition named Explore hands back its final message
+        // alone too (subagent-types-print.json, explore-file; agent-options-print.json,
+        // clash-builtin).
+        one_shot: BuiltIn::ALL
+            .iter()
+            .any(|kind| kind.one_shot() && kind.name() == name),
+        background: file.as_ref().is_some_and(|file| file.definition.background),
         fork: None,
     })
+}
+
+/// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
+/// and that would otherwise run unrestricted: a permission mode other than `mode`, the one its
+/// sub-agent runs in, or a hook (ruling 05 on agent-options-print.json, m2-permissionMode and
+/// m2-hooks).
+fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
+    let defined = &agent.definition;
+    let member = match &defined.permission_mode {
+        Some(named) if Mode::parse(named) != Some(mode) => "permissionMode",
+        _ if defined.hooks => "hooks",
+        _ => return Ok(()),
+    };
+    Err(format!(
+        "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
+        agent.name
+    ))
 }
 
 /// A new sub-agent's task ID, from when it started: a followed by 16 hexadecimal digits.
@@ -1169,6 +1243,7 @@ fn fork_child<E: Effects>(
         shell,
         limit: actions.agents.max_turns,
         one_shot: false,
+        background: false,
         fork: Some((messages, tools)),
     }
 }
@@ -1551,6 +1626,7 @@ pub(super) fn run_with_questions<E: Effects>(
     };
     if actions.judged().background_agents
         || actions.agents.fork == Fork::Apart
+        || child.background
         || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
     {
         let description = call.text("description").unwrap_or_default();

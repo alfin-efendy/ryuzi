@@ -1,0 +1,118 @@
+# 0089. Run background Sessions under one transient service per profile
+
+- Status: accepted
+- Date: 2026-12-21
+- Decided by: the implementer of ticket f12-background-and-delegated-work/16, under the owner's delegation (the spec leaves the service's names to the builder; the ownership contract is [decision D23](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log))
+- Kind: architecture, with identity substitution
+- Deviates from reference: yes: the pipes, files and variables carry Ryuzi's name, the service is started directly as a detached process instead of through PowerShell and WMI, the lock is held by the operating system, the service writes the job on acceptance and withdraws it when its acknowledgement is not read, and the failure messages are Ryuzi's own
+- Spec: f12-background-and-delegated-work/R39; f12-background-and-delegated-work/R40
+- Amends: none
+- Amended by: none
+- Superseded by: none
+
+## Context
+
+`--bg "<prompt>"` hands a new Session to a background service and returns at once with the Session's short id (R39). The first launch in a profile starts that service; it keeps a lock and a log in the profile, restarts crashed workers and exits after the last Session settles (R40). The reference (Claude Code 2.1.337) runs one service per configuration directory. Its Client starts it through `powershell.exe -EncodedCommand` and `Win32_Process.Create` as `claude.exe daemon run --origin transient --spawned-by {...}`, outside the Client's process tree and job. The service starts one pseudo-console host per Session, `claude.exe --bg-pty-host \\.\pipe\cc-daemon-{nonce}-pty-{short} 200 50 -- claude.exe --session-id {S} "<prompt>"`, which owns a headless conhost and the Session's process (`bg-launch-piped.json`, `expected.processes`). Its pipe names come from a 16-digit nonce in `daemon/pipe.key` (`chunk-he6aan4z.js`, `O`). The spec leaves to the builder how Ryuzi's service names its processes, pipes and profile files.
+
+The root spec requires one writer per Session: a detach succeeds only after the service owns the Session, and a second writer is refused. Tickets 63 (the pseudo-console host), 64 (worker restart) and 17 (list, stop and idle exit) build on this record.
+
+## Decision
+
+**Publication hold, 2026-12-21.** Only a build with the engine's `testing` feature recognizes these three new invocations. The published executable keeps the earlier `ryuzi: unsupported invocation` response to `--bg` and starts no process. The controlled worker cannot run a Turn until ticket 63, and the service has no stop or idle exit until ticket 17. Ticket 17 removes the hold after both are available. Cargo enables the feature for the CLI integration tests through their development dependency.
+
+### Roles of the one executable
+
+Ryuzi stays one executable ([ADR 0074](0074-keep-one-executable-in-layers-with-dependencies-pointing-inward.md)) with four roles in a background Session:
+
+- The Client: `ryuzi --bg [prompt]`. It checks the launch, makes sure the service runs, sends the launch request and prints the block once the service acknowledges it.
+- The service, or supervisor: `ryuzi daemon run --origin transient --spawned-by {"label":"ryuzi --bg","cwd":"<Workspace>","pid":<Client pid>}`. The Client starts it with the Client's environment, in the home folder, as a detached process with no console and no window. Its standard streams are null, and no handle of the Client is inherited. It breaks away from the Client's job when the job allows that. It owns no terminal.
+- The worker: `ryuzi --bg-pty-host \\.\pipe\ryuzi-daemon-<nonce>-pty-<short> 200 50 -- <ryuzi> --session-id <S> [prompt]`. The service starts one worker per Session in the Session's Workspace, without a window. The worker owns the Session's terminal. Ticket 63 makes it host the Session's process in a 200x50 pseudo-console. Until then it is a controlled worker. It registers with the service and holds the Session without running a Turn, and it ends when the service closes its standard input, so a worker never outlives its service.
+- The Session process: `ryuzi --session-id <S> [prompt]` under the worker (ticket 63). It is the only writer of the Session's journal.
+
+### Files in the profile
+
+The profile is the folder that holds the user settings, `RYUZI_CONFIG_DIR` or `.ryuzi` in the home folder ([ADR 0004](0004-own-profile-and-environment-namespace.md)). Its background files are:
+
+| File | Writer | Content |
+|---|---|---|
+| `daemon.lock` | the service | `pid`, `version`, `jsonPath`, `logPath`, `startedAt`, `origin`, `spawnedBy` and `procStartFt`, the service's start time as Windows reports it |
+| `daemon.log` | the service | one line per event, such as `bg dispatched <short>` |
+| `daemon.status.json` | the service | `supervisorPid`, `supervisorProcStart`, `writtenAt` and `workers` |
+| `daemon/pipe.key` | the first process that needs it | the 16 lowercase hexadecimal digits of the pipe nonce |
+| `daemon/control.key` | the first process that needs it | the 32 hexadecimal digits every control request must carry |
+| `daemon/roster.json` | the service | `workers.<short>`: one registration per worker process |
+| `daemon/pty-pids/<short>.pid` | the service | the worker's process id |
+| `jobs/<short>/state.json` | see "One writer" | the durable job |
+| `sessions/<pid>.json` | the Session process (ticket 63) | the Session process's registration |
+
+The two keys are written once, through a staged file that is published only when no key exists yet. The reference's `daemon/dispatch/` file path, `daemon/gateway-routed/`, `jobs/<short>/tmp/` and the provider environment it keeps in the roster are not part of this layout.
+
+### Discovery, the lock and a stale lock
+
+The Client and service check the owner of the open lock file against the Windows user. A service restricts the lock to that user before publishing its identity. A Client requires a live process with the recorded `pid` and `procStartFt` and a ping reply from that process. On each connection, including dispatch, the Client checks the pipe server's Windows process id and the recorded start time before sending the control key.
+
+The service holds `daemon.lock` open for writing for its whole life. Other processes may only read it, so a second service cannot open it, logs `service <pid> found daemon.lock held by another service; exiting` and exits with status 0. The operating system releases the file when its holder ends, however it ends. A lock whose process is gone or started at another time is stale: the Client starts a new service, which takes the file over and writes its own record. Two Clients that find no service both start one. One takes the lock, the other ends, and both Clients send their launches to the one that holds it. A Client whose own service exited with status 0 keeps waiting for the winner. A Client whose service exited with another status, or that hears no answer within 30 seconds, fails.
+
+### Pipes
+
+Each pipe name is `\\.\pipe\ryuzi-daemon-<nonce>-<role>`. The nonce comes from `daemon/pipe.key`, so the pipes belong to one profile, and a service or Client of another profile never reaches them. The roles are:
+
+- `control`: the service's control pipe.
+- `pty-<short>`: the worker's terminal pipe (ticket 63).
+- `rv-<short>`: the Session's message pipe (tickets 63 and 71).
+
+The service creates the control pipe as its first instance, which fails when another process already owns the name. Each instance grants access only to the Windows user running the service and refuses remote clients. The worker pipes must do the same. Each request carries the control key. The service refuses a wrong key, rechecks trust in the requested Workspace and accepts only an empty options list until a later ticket implements options.
+
+### The launch request and its acknowledgement
+
+A request is one JSON line, and so is its answer. The Client sends:
+
+```json
+{"proto":1,"op":"dispatch","auth":"<control key>","d":{"proto":1,"short":"<short>","sessionId":"<S>","cwd":"<Workspace>","prompt":"<prompt or null>","options":[],"createdAt":<ms>,"source":"shell"}}
+```
+
+`short` is the first 8 characters of the new random Session id `<S>`. The Client makes a new id for every launch and ignores `--session-id` with the recorded warning. `options` holds the Session options the Session starts with, in order. `--bg` passes none yet. The service answers `{"ok":true,"op":"dispatch","short":...,"sessionId":...,"pid":<worker pid>}` or `{"ok":false,"code":...,"error":...}`. A ping is `{"proto":1,"op":"ping","auth":...}`, answered with `{"ok":true,"op":"ping","pid":...,"version":...}`.
+
+The service creates `jobs/<short>/`, which fails when that id is taken. It starts the worker and waits up to 5 seconds for the worker to confirm its pid and the Session arguments it received. It writes the job, pid file, roster and status before logging `bg dispatched <short>` and answering. The Client checks the operation, both ids and the worker pid. Ownership passes when the Client reads the answer. If registration fails or the Client leaves before reading, the service ends the worker and removes the job, roster entry and pid file.
+
+The Client waits up to 6 seconds for the answer. It prints `backgrounded · <short>` and the four hints only after an acknowledgement. Without one, it gives the cause in Ryuzi's words, exits with status 1 and prints nothing on stdout. The Session stays with the caller, and no worker or job is left for it. The checks that refuse a launch before anything starts are, in this order: the `--bg` and `--print` conflict, then the Workspace's trust. Both are in the recording's words.
+
+### One writer
+
+- The Session's journal has exactly one writer, the Session process under the worker. The Client never opens it, and the service never writes it. An attached Client (ticket 18) replaces the earlier attached Client as the one that drives the Session's screen. Journal ownership does not move to it ([decision D23](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log)).
+- The job is written by one process at a time. The service writes it at acceptance and after a worker ends (tickets 64 and 17). The Session's worker writes it while it runs (ticket 63).
+
+### Job state and registration
+
+- The job, `jobs/<short>/state.json`, is durable and outlives the service. It holds the id (`short`, `daemonShort`), the Session (`sessionId`, `resumeSessionId`), `cwd`, the times (`createdAt`, `updatedAt`), `name`, `intent`, `template` `bg`, `backend` `daemon`, `state` (`working` at acceptance), `detail` (`starting…`, or `(idle — send a prompt to start)` without a prompt) and `tempo` (`active`, or `blocked` without a prompt).
+- A registration names one running process and ends with it. The service registers each worker in `daemon/roster.json` with `pid`, `procStart`, `sessionId`, `ptySock`, `cliVersion`, `startedAt`, `attempt` (1, and one more per restart), `cwd` and `dispatch`. The Session arguments the worker confirmed go in `dispatch.launch.args`. The Session process registers itself in `sessions/<pid>.json` with its `pid`, `sessionId`, `cwd`, `startedAt`, `kind` `bg`, `jobId`, `name` and `status` (`busy` or `idle`), per ticket 63.
+
+### Cold start, restart and exit
+
+- `RYUZI_DAEMON_COLD_START`, when it is `transient` or `ask`, comes before the `daemonColdStart` setting of the local, project and user settings files, and the default is transient (`chunk-5kmbjrwz.js` `Psi`). The reference offers to install a persistent service for `ask` only behind its `tengu_amber_anchor` flag, which is off by default (`chunk-1wrt1neb.js` `$t`). Ryuzi has no installer, so `ask` starts a transient service.
+- A crashed worker is restarted from its journal by ticket 64.
+- Listing, `stop` and the service's exit 5 seconds after the last Session settles, with its lock, status and pid files removed, belong to ticket 17. Until then the service runs until it is ended from outside.
+- The service is built for Windows. On other platforms `--bg` refuses with Ryuzi's message until a later ticket builds a socket transport.
+
+## Options not chosen
+
+- Start the service through PowerShell and WMI as the reference does. A direct detached start leaves the service outside the Client's console and streams. A job that allows breakaway is left as well. It runs no second interpreter.
+- Let the Client write the job before dispatching it, as the reference does, and remove it on failure. With the service as the only writer at acceptance, a refused or unread launch leaves nothing to clean.
+- A lock file created exclusively and recovered by deleting it. Two services can both judge it stale and delete each other's lock. A file the operating system holds for its owner has no such race.
+- One service for the machine. A Client of one profile could then reach the Sessions and keys of another.
+
+## Consequences
+
+- Each profile, including each test's temporary profile, has its own service, pipes and keys, so tests can run at the same time. A test ends the service and workers its profile records, by process id and start time, until ticket 17 provides `stop`.
+- R39 stays partial until ticket 63 runs the Session's Turn in the worker. R40 stays partial until tickets 63, 64 and 17 land. The persistent installation for `ask` and other platforms also remain partial.
+- The tests are in `apps/cli/tests/background.rs`.
+
+## Evidence
+
+- [bg-launch-piped.json](../../tests/fixtures/background/bg-launch-piped.json): `expected.launches`, `expected.processes`, `expected.profile` (`afterClient` and `roster`), `expected.shortId`, `expected.streams` and `negativePaths` 0, 2, 3 and 4.
+- [agents-list-piped.json](../../tests/fixtures/background/agents-list-piped.json): `expected.afterRestart`. A restarted worker re-registers about 10 seconds after the crash with attempt 2, while the job keeps its id (ticket 64).
+- [stop-and-kill.json](../../tests/fixtures/background/stop-and-kill.json): `expected.stop.service`. The service exits 5 seconds after the last Session settled and removes its lock, status and pid files (ticket 17).
+- `chunk-he6aan4z.js`: `pipe.key`, its 16-digit nonce and `O`, which names every pipe `\\.\pipe\cc-daemon-<nonce>-<role>`, by static reading.
+- The worker schema `De` and roster field list `vt` in `chunk-fhsb242g.js` place the arguments under `dispatch.launch.args` and omit a separate `command` member.
+- `chunk-06334fgv.js`: the launch block (`pJt`, `padEnd(26)`), the conflict and `--session-id` messages and the order of the checks, by static reading.
+- `chunk-5kmbjrwz.js` `Psi` and `chunk-1wrt1neb.js` `$t`: the cold-start order and the flag that gates the installation offer, by static reading.

@@ -1,6 +1,7 @@
 //! The root command line: what an argument list asks for, the diagnostics it can earn, and how a
 //! query's answer reaches stdout.
 
+pub mod background;
 pub mod doctor;
 mod help;
 mod hidden;
@@ -58,6 +59,7 @@ pub enum Invocation {
         /// The text of `--prefill`, the draft at launch.
         prefill: Option<String>,
         worktree: Option<Option<String>>,
+        agents: AgentOptions,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -118,6 +120,21 @@ pub enum Invocation {
     Update,
     /// `doctor`: a short fixed diagnosis that discloses no data.
     Doctor,
+    /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
+    /// `--session-id` was given and is ignored (ADR 0089).
+    Background {
+        prompt: Option<String>,
+        session_id: bool,
+    },
+    /// `daemon run`: the profile's background service (ADR 0089).
+    Service {
+        origin: String,
+        spawned_by: String,
+    },
+    /// `--bg-pty-host`: the worker of one background Session, with the Session's command.
+    Worker {
+        session: Vec<String>,
+    },
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -179,6 +196,33 @@ pub struct PrintOptions {
     pub debug: Box<debug::Options>,
     /// `-w`, `--worktree [name]`: the Session works in a new git worktree, named or not.
     pub worktree: Option<Option<String>>,
+    pub agents: AgentOptions,
+}
+
+/// `--agents` and `--agent`, as given: the definitions' JSON or the path of a file that holds
+/// them, and the agent the main conversation runs as.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentOptions {
+    pub definitions: Option<String>,
+    pub agent: Option<String>,
+}
+
+/// Takes the value of `--agents` or `--agent`, the option `word`, into `agents`: false when it
+/// has none.
+fn agent_option<'a>(
+    word: &str,
+    words: &mut impl Iterator<Item = &'a str>,
+    agents: &mut AgentOptions,
+) -> bool {
+    let Some(value) = words.next().filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let slot = match word {
+        "--agents" => &mut agents.definitions,
+        _ => &mut agents.agent,
+    };
+    *slot = Some(value.to_owned());
+    true
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -396,9 +440,12 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             spinner_settings: None,
             prefill: None,
             worktree: None,
+            agents: AgentOptions::default(),
         })
     };
     match Some(args) {
+        Some(args) if let Some(role) = background::role(args) => Ok(role),
+        Some(args) if let Some(launch) = background::parse(args) => launch,
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
@@ -416,6 +463,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             spinner_settings: None,
             prefill: None,
             worktree: None,
+            agents: AgentOptions::default(),
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -431,6 +479,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
                 spinner_settings: None,
                 prefill: None,
                 worktree: None,
+                agents: AgentOptions::default(),
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -952,6 +1001,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut debug = debug::Options::default();
     let mut sdk_urls = vec![];
     let mut worktree = None;
+    let mut agents = AgentOptions::default();
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -1096,6 +1146,12 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--no-session-persistence" => {
                 persist = false;
+                continue;
+            }
+            "--agents" | "--agent" => {
+                if !agent_option(word, &mut words, &mut agents) {
+                    return Ok(Invocation::Unsupported);
+                }
                 continue;
             }
             // The name is optional: a following option, or none, leaves it out, and an empty one
@@ -1291,6 +1347,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         plugin_dirs,
         debug: Box::new(debug),
         worktree,
+        agents,
     }))
 }
 
@@ -1424,6 +1481,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         spinner_settings: None,
         prefill: None,
         worktree: None,
+        agents: AgentOptions::default(),
     }))
 }
 
@@ -1443,7 +1501,10 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         .iter()
         .any(|arg| matches!(*arg, "--betas" | "--fallback-model"));
     let has_worktree = args.iter().any(|arg| matches!(*arg, "-w" | "--worktree"));
-    if (has_mcp || has_settings || has_system || has_turn_options || has_worktree)
+    let has_agents = args
+        .iter()
+        .any(|arg| matches!(*arg, "--agents" | "--agent"));
+    if (has_mcp || has_settings || has_system || has_turn_options || has_worktree || has_agents)
         && args.iter().any(|arg| matches!(*arg, "-p" | "--print"))
     {
         return None;
@@ -1451,6 +1512,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let bypass = args.iter().any(|arg| BYPASS_OPTIONS.contains(arg));
     if !has_mcp
         && !has_worktree
+        && !has_agents
         && !has_system
         && !has_turn_options
         && !bypass
@@ -1466,6 +1528,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut fallback = None;
     let mut saw_betas = false;
     let mut worktree = None;
+    let mut agents = AgentOptions::default();
     let extended = has_worktree
         || has_mcp
         || has_system
@@ -1484,6 +1547,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     while let Some(word) = words.next() {
         match word {
             "-w" | "--worktree" => worktree = Some(worktree_name(&mut words)),
+            "--agents" | "--agent" if agent_option(word, &mut words, &mut agents) => {}
             "--strict-mcp-config" => strict_mcp_config = true,
             _ if SYSTEM_PROMPT_OPTIONS.contains(&word) => {
                 if let Err(error) = system_prompt_option(word, &mut words, &mut system) {
@@ -1575,6 +1639,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             spinner_settings,
             prefill: None,
             worktree,
+            agents,
         }),
         Err(message) => shell_refused(message),
     }))

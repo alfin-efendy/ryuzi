@@ -261,6 +261,11 @@ impl Judgement {
                     || matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
+            // EnterWorktree and ExitWorktree move print mode's main conversation alone: the
+            // shell's and a sub-agent's are not built yet (F12 R58; ticket 26).
+            || (worktree::is_tool(name)
+                && (self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
             || self.policy.disables(name, server)
     }
 
@@ -307,6 +312,11 @@ impl Judgement {
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
+        // A main conversation that runs as an agent lists its tools in declared order
+        // (fixtures/background/agent-options-print.json, main-agent, init).
+        if let Some(declared) = &self.agent_tools {
+            tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
+        }
         tools
     }
 
@@ -610,6 +620,8 @@ impl<E: Effects> Actions<E> {
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
+            worktree: None,
+            moved: None,
         }
     }
 
