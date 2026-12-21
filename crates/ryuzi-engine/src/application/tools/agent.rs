@@ -22,6 +22,7 @@ use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
+use crate::domain::worktree;
 
 mod nesting;
 pub use nesting::Limits;
@@ -74,7 +75,7 @@ macro_rules! schema {
         concat!(
             r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"],"description":"How much the sub-agent reasons before it answers. Leave it out for the effort its agent type names or, without one, this conversation's effort"},"#,
             $background,
-            r#""isolation":{"type":"string","enum":["worktree","remote"],"description":"This build cannot create a worktree. In a git repository both worktree and remote are refused. Outside a repository remote runs locally and worktree is refused."}},"required":["description","prompt"],"additionalProperties":false}"#
+            r#""isolation":{"type":"string","enum":["worktree","remote"],"description":"worktree: the sub-agent works in a new git worktree of this repository, a separate checkout on a branch of its own. When it ends, a worktree it changed nothing in is deleted with its branch; otherwise both stay, and the result names them. Outside a git repository the call is refused. remote: no remote service is available here, so in a git repository it works as worktree, and elsewhere the sub-agent runs in this working directory."}},"required":["description","prompt"],"additionalProperties":false}"#
         )
     };
 }
@@ -413,6 +414,8 @@ pub struct Runner {
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
     pub(super) live: Option<SharedJudgement>,
+    /// A worker follows the Session's policy, but works in its own checkout.
+    pub(super) worktree_root: Option<PathBuf>,
     /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
@@ -677,6 +680,8 @@ struct Child {
     fork: Option<(Vec<Message>, Vec<ToolSpec>)>,
     /// Its depth, the sub-agent that launched it and its place among the sub-agents running.
     place: nesting::Place,
+    /// Whether it runs in a worktree made for it ([`isolate`]).
+    isolated: bool,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -1215,16 +1220,29 @@ fn tokens(usage: &Usage) -> u64 {
 }
 
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
-/// indented, then its ID and usage, which a one-shot type leaves out
-/// (subagent-types-print.json, types-fg).
-fn hand_back(text: &str, child: &Child, tokens: u64, calls: usize) -> String {
+/// indented, then its ID, the worktree `kept` for it, and its usage, which a one-shot type leaves
+/// out unless a worktree is kept (subagent-types-print.json, types-fg;
+/// subagent-worktree-print.json, fg-write; chunk-g998fret.js, the completed result).
+fn hand_back(
+    text: &str,
+    child: &Child,
+    tokens: u64,
+    calls: usize,
+    kept: Option<&(PathBuf, String)>,
+) -> String {
     let indented = text.replace('\n', "\n  ");
     let head = format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}");
-    if child.one_shot {
+    if child.one_shot && kept.is_none() {
         return head;
     }
     let (id, elapsed) = (&child.turn.id, child.started.elapsed().as_millis());
-    format!("{head}\nagentId: {id}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    let worktree = kept.map_or_else(String::new, |(path, branch)| {
+        format!(
+            "\nworktreePath: {}\nworktreeBranch: {branch}",
+            path.display()
+        )
+    });
+    format!("{head}\nagentId: {id}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
@@ -1272,6 +1290,7 @@ fn notice(
     file: &Path,
     description: &str,
     end: &Result<Final, String>,
+    kept: Option<&(PathBuf, String)>,
 ) -> (String, String) {
     let note = format!("<note>{NOTE}</note>");
     let (status, summary, after) = match end {
@@ -1283,7 +1302,15 @@ fn notice(
                  <duration_ms>{}</duration_ms></usage>",
                 report.tokens, report.tool_uses, report.duration_ms
             );
-            let after: Vec<String> = [Some(note), result, Some(usage)]
+            // The worktree kept for the sub-agent (subagent-worktree-print.json, bg-write).
+            let worktree = kept.map(|(path, branch)| {
+                format!(
+                    "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
+                    monitor::escape(&path.display().to_string()),
+                    monitor::escape(branch)
+                )
+            });
+            let after: Vec<String> = [Some(note), result, Some(usage), worktree]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -1362,20 +1389,9 @@ fn prepare<E: Effects>(
     }
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation).
     let defined = file.as_ref().map(|file| &file.definition);
-    let isolation = (call.text("isolation"))
+    let named_isolation = (call.text("isolation"))
         .or_else(|| defined.and_then(|defined| defined.isolation.as_deref()));
-    if let Some(isolation) = isolation {
-        // Remote falls back to a worktree in a repository. Never silently use the main workspace.
-        if in_repository(actions) {
-            return Err(
-                "This build cannot create a worktree yet. Call Agent again without isolation."
-                    .to_owned(),
-            );
-        }
-        if isolation == "worktree" {
-            return Err(NO_REPOSITORY.to_owned());
-        }
-    }
+    let isolated = isolation(actions, named_isolation, forked)?;
     let place = nesting::place(actions)?;
     let apart = actions.agents.fork == Fork::Apart;
     let stats = &mut actions.agents.stats;
@@ -1495,6 +1511,7 @@ fn prepare<E: Effects>(
         background: file.as_ref().is_some_and(|file| file.definition.background),
         fork: None,
         place,
+        isolated,
     })
 }
 
@@ -1559,6 +1576,7 @@ fn fork_child<E: Effects>(
         background: false,
         fork: Some((messages, tools)),
         place,
+        isolated: false,
     }
 }
 
@@ -1646,6 +1664,164 @@ fn in_repository<E: Effects>(actions: &Actions<E>) -> bool {
     let cwd = actions.cwd();
     let mut folders = cwd.ancestors();
     folders.any(|folder| actions.effects.exists(&folder.join(".git")))
+}
+
+/// Whether the sub-agent runs in a worktree of its own, by the `isolation` its Agent call names
+/// or, without one, its definition (agent-options-print.json, m-isolation), before anything is
+/// counted (fixtures/background/subagent-worktree-print.json; subagent-members-print.json,
+/// listed and remote): in print mode isolation "worktree" in a git repository does, and so does
+/// "remote", which has no remote service to go to; "remote" elsewhere runs here, and "worktree"
+/// elsewhere is refused. The shell, whose Agent tool says it has no isolation, and a fork, whose
+/// isolation is not recorded, still refuse both in a repository.
+fn isolation<E: Effects>(
+    actions: &Actions<E>,
+    isolation: Option<&str>,
+    forked: bool,
+) -> Result<bool, String> {
+    let Some(isolation) = isolation else {
+        return Ok(false);
+    };
+    let repository = in_repository(actions);
+    let print = actions.judged().entrypoint == Entrypoint::Print;
+    match (repository, isolation) {
+        (true, _) if print && !forked => Ok(true),
+        (true, _) => Err(
+            "This build cannot create a worktree yet. Call Agent again without isolation.".into(),
+        ),
+        (false, "worktree") => Err(NO_REPOSITORY.to_owned()),
+        (false, _) => Ok(false),
+    }
+}
+
+/// The checkout this call created. The adapter keeps the original directory open until the
+/// check, so a replacement cannot inherit removal rights by reusing its path and Git metadata.
+pub struct Checkout {
+    pub session: worktree::Session,
+    pub verify: Box<dyn FnOnce(&worktree::Session) -> bool>,
+}
+
+/// Makes the worktree `agent-<agentId>` for `child` when it runs isolated, from the working
+/// directory of the conversation that started it, and moves the child there alone: the primary
+/// working directory of its judgement and of its context, with the worktree's guidance and git
+/// status (subagent-worktree-print.json, fg-noop, the sub-agent's first request). The worktree is
+/// the child's own, apart from the Session's ([`Actions::worktree`]): made for this call, with its
+/// own lock and starting commit, which [`settle`] checks. Why none could be made otherwise.
+fn isolate<E: Effects>(
+    actions: &mut Actions<E>,
+    child: &mut Child,
+) -> Result<Option<Checkout>, String> {
+    if !child.isolated {
+        return Ok(None);
+    }
+    let from = actions.cwd();
+    let name = worktree::agent_name(&child.turn.id);
+    let checkout = (actions.effects)
+        .make_agent_worktree(&from, &name)
+        .map_err(|unmade| match unmade {
+            worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
+            worktree::Unmade::Failed(detail) => detail,
+        })?;
+    let made = &checkout.session;
+    let git = actions.effects.git_status(&made.path);
+    if actions.agents.live.is_some() {
+        actions.agents.worktree_root = Some(made.path.clone());
+    }
+    {
+        let mut judged = judged(&child.judgement);
+        match judged.places.working.first_mut() {
+            Some(root) => root.clone_from(&made.path),
+            None => judged.places.working.push(made.path.clone()),
+        }
+    }
+    let context = (*child.context).clone();
+    let lines = worktree::IN_WORKTREE_LINES;
+    child.context = Arc::new(context.in_worktree(&made.path, lines, git.as_ref()));
+    Ok(Some(checkout))
+}
+
+/// What becomes of the worktree `made` for a sub-agent once it has ended
+/// (subagent-worktree-print.json, fg-noop and fg-write): removed with its branch only when git
+/// shows that the sub-agent changed nothing (no file in `git status`, no commit since the starting
+/// commit) and the removal finds the registration, the folder, the lock and the branch as made;
+/// otherwise release only our lock and name the checkout if it still exists.
+fn settle<E: Effects>(
+    actions: &mut Actions<E>,
+    owner: &str,
+    checkout: Option<Checkout>,
+    ended: &mut Result<Ended, TurnError>,
+) -> Option<(PathBuf, String)> {
+    let Checkout {
+        session: made,
+        verify,
+    } = checkout?;
+    let mut warn = |detail: String| {
+        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text)) =
+            ended
+        {
+            text.push_str(&format!("\nWorktree cleanup: {detail}"));
+        }
+    };
+    let base = made.made_from.as_deref().unwrap_or_default();
+    let verified = verify(&made);
+    let mut gone = false;
+    // A background command can outlive its agent. Git can delete individual files even
+    // when the busy directory prevents removal (chunk-g998fret.js, findOccupant).
+    let commands: Vec<_> = actions
+        .tasks
+        .iter()
+        .filter(|task| task.owner.as_ref().is_some_and(|agent| agent.id == owner))
+        .map(|task| task.task.id.as_str())
+        .collect();
+    if !verified {
+        warn(format!(
+            "could not verify the original checkout at {} on branch {}.",
+            made.path.display(),
+            made.branch.as_deref().unwrap_or_default()
+        ));
+    } else if commands.is_empty()
+        && actions
+            .effects
+            .worktree_changes(&made.path, base)
+            .is_some_and(|changes| !changes.any())
+    {
+        match actions.effects.remove_worktree(&made, false) {
+            Ok(()) => return None,
+            Err(worktree::RemovalError::Branch(detail)) => {
+                warn(detail);
+                return None;
+            }
+            // Git deletes the folder before its own records: after a late failure only the
+            // branch is left to name.
+            Err(worktree::RemovalError::Worktree(detail))
+                if !actions.effects.exists(&made.path) =>
+            {
+                warn(format!(
+                    "removed {} but git could not finish: {detail}. Branch {} was kept.",
+                    made.path.display(),
+                    made.branch.as_deref().unwrap_or_default()
+                ));
+                gone = true;
+            }
+            Err(worktree::RemovalError::Worktree(detail)) => {
+                warn(format!(
+                    "could not remove {}: {detail}. The remaining folder may be incomplete.",
+                    made.path.display()
+                ));
+            }
+        }
+    }
+    let release = if commands.is_empty() {
+        actions.effects.unlock_worktree(&made)
+    } else {
+        actions.effects.defer_worktree_unlock(&made, &commands)
+    };
+    if let Err(detail) = release {
+        warn(format!(
+            "could not unlock {}: {detail}",
+            made.path.display()
+        ));
+    }
+    (verified && !gone).then(|| (made.path, made.branch.unwrap_or_default()))
 }
 
 /// Keep the live shell policy, mode and places under the same lock the UI edits.
@@ -1977,7 +2153,7 @@ pub(super) fn run_with_questions<E: Effects>(
         shell: None,
         change: None,
     };
-    let child = match prepare(actions, call, history, model) {
+    let mut child = match prepare(actions, call, history, model) {
         Ok(child) => child,
         Err(text) => return refused(text),
     };
@@ -1994,11 +2170,19 @@ pub(super) fn run_with_questions<E: Effects>(
             Err(text) => refused(text),
         };
     }
+    let made = match isolate(actions, &mut child) {
+        Ok(made) => made,
+        Err(reason) => {
+            actions.agents.stats.failed += 1;
+            let text = format!("The sub-agent was not started: {reason}");
+            return Ok((ToolResult::ran(&call.id, text, Some(true)), ran));
+        }
+    };
     let delegated = delegated(actions, &child, call);
     if let Some(started) = &delegated {
         observe(Step::Delegated(started), Meta::Ordinary);
     }
-    let ended = drive(
+    let mut ended = drive(
         actions,
         &child,
         &call.id,
@@ -2010,7 +2194,9 @@ pub(super) fn run_with_questions<E: Effects>(
         ask,
         &mut |_, _| Ok(()),
         observe,
-    )?;
+    );
+    let kept = settle(actions, &child.turn.id, made, &mut ended);
+    let ended = ended?;
     let end = match &ended {
         Ended::Stopped => None,
         Ended::Completed(text, tokens, calls) => Some(Ok(Final {
@@ -2035,7 +2221,8 @@ pub(super) fn run_with_questions<E: Effects>(
             ))
         }
         Ended::Completed(text, tokens, calls) => {
-            ToolResult::ran(&call.id, hand_back(&text, &child, tokens, calls), None)
+            let text = hand_back(&text, &child, tokens, calls, kept.as_ref());
+            ToolResult::ran(&call.id, text, None)
         }
         Ended::Failed(reason) => ToolResult::ran(
             &call.id,
@@ -2090,21 +2277,33 @@ fn run_launched<E: Effects>(
     ask: &mut Ask<'_>,
     record: &mut super::RecordMessage<'_>,
 ) {
-    while let Some(queued) = actions.agents.queued.pop_front() {
+    while let Some(mut queued) = actions.agents.queued.pop_front() {
+        let (ended, kept) = match isolate(actions, &mut queued.child) {
+            Ok(made) => {
+                let mut ended = drive(
+                    actions,
+                    &queued.child,
+                    &queued.call,
+                    true,
+                    send,
+                    cancel,
+                    denials,
+                    before,
+                    ask,
+                    record,
+                    observe,
+                );
+                let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
+                (ended, kept)
+            }
+            Err(reason) => {
+                actions.agents.stats.failed += 1;
+                let reason = format!("The sub-agent was not started: {reason}");
+                (Ok(Ended::Failed(reason)), None)
+            }
+        };
         let child = &queued.child;
-        let end = match drive(
-            actions,
-            child,
-            &queued.call,
-            true,
-            send,
-            cancel,
-            denials,
-            before,
-            ask,
-            record,
-            observe,
-        ) {
+        let end = match ended {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
                 tokens,
@@ -2129,6 +2328,7 @@ fn run_launched<E: Effects>(
             &queued.file,
             &queued.description,
             &end,
+            kept.as_ref(),
         );
         let notification = Notification {
             told: Told::Ended,
@@ -2351,6 +2551,7 @@ mod tests {
             file,
             "Say \"it\" & go",
             &report("1 < 2\nend"),
+            None,
         );
         assert_eq!(summary, "Agent \"Say \"it\" & go\" finished");
         assert_eq!(
@@ -2370,10 +2571,25 @@ mod tests {
             bash::summary_of(&bash::notification(&told)),
             Some(monitor::escape(&summary).as_str())
         );
-        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""));
+        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), None);
         assert!(!told.contains("<result>"), "{told}");
         assert!(
             told.contains("</note>\n<usage><subagent_tokens>17"),
+            "{told}"
+        );
+        // A worktree kept for the sub-agent follows its usage
+        // (fixtures/background/subagent-worktree-print.json, bg-write).
+        let kept = (
+            PathBuf::from(r"D:\w\.ryuzi\worktrees\agent-a1"),
+            "worktree-agent-a1".to_owned(),
+        );
+        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), Some(&kept));
+        assert!(
+            told.ends_with(
+                "</duration_ms></usage>\n<worktree><worktreePath>D:\\w\\.ryuzi\\worktrees\\\
+                 agent-a1</worktreePath><worktreeBranch>worktree-agent-a1</worktreeBranch>\
+                 </worktree>\n</task-notification>"
+            ),
             "{told}"
         );
     }
@@ -2382,7 +2598,7 @@ mod tests {
     fn a_notice_tells_a_failed_sub_agent_with_its_reason_alone() {
         let file = Path::new(r"D:\t\a1.output");
         let end = Err("Error: Reached max turns (2)".to_owned());
-        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end);
+        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end, None);
         assert_eq!(
             summary,
             "Agent \"Say it\" failed: Error: Reached max turns (2)"
@@ -2440,6 +2656,199 @@ mod tests {
             tools(&["Agent"]).unwrap_err(),
             refusal("not available to subagents [Agent]")
         );
+    }
+
+    /// A worktree port whose answers each test sets: what git says the worktree holds, whether
+    /// the removal's own checks pass, and what was asked of it.
+    #[derive(Default)]
+    struct Worktrees {
+        changes: Option<worktree::Changes>,
+        removable: bool,
+        removed: bool,
+        unlocked: bool,
+        repository: bool,
+    }
+
+    impl Effects for &mut Worktrees {
+        fn has_shell(&self) -> bool {
+            false
+        }
+        fn bash(
+            &mut self,
+            _: &super::super::ShellCommand<'_>,
+            _: &Cancel,
+        ) -> Result<super::super::ShellRun, String> {
+            Err("no shell".into())
+        }
+        fn read(&mut self, _: &Path) -> std::io::Result<Vec<u8>> {
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+        fn open_read(&mut self, _: &Path) -> std::io::Result<(u64, Box<dyn std::io::Read>)> {
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+        fn write(&mut self, _: &Path, _: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn exists(&self, path: &Path) -> bool {
+            // The agent's worktree folder is there until a removal succeeds.
+            (self.repository && path.ends_with(".git")) || path == made().path
+        }
+        fn is_dir(&self, _: &Path) -> bool {
+            false
+        }
+        fn resolved(&self, path: &Path) -> Option<PathBuf> {
+            Some(path.to_owned())
+        }
+        fn find_files(
+            &mut self,
+            _: &super::super::search::FileQuery,
+        ) -> Result<super::super::search::SearchResult<super::super::search::Found>, String>
+        {
+            Err("none".into())
+        }
+        fn search(
+            &mut self,
+            _: &super::super::search::LineQuery,
+        ) -> Result<super::super::search::SearchResult<super::super::search::FileHits>, String>
+        {
+            Err("none".into())
+        }
+        fn worktree_changes(&self, _: &Path, base: &str) -> Option<worktree::Changes> {
+            assert_eq!(base, "base");
+            self.changes
+        }
+        fn remove_worktree(
+            &mut self,
+            session: &worktree::Session,
+            discard: bool,
+        ) -> Result<(), worktree::RemovalError> {
+            assert!(!discard, "an agent's worktree is never removed by force");
+            assert_eq!(
+                session.lock.as_deref(),
+                Some("ryuzi agent agent-a1 (pid 7)")
+            );
+            self.removed = true;
+            match self.removable {
+                true => Ok(()),
+                false => Err(worktree::RemovalError::Worktree("not the owner".into())),
+            }
+        }
+        fn unlock_worktree(&mut self, _: &worktree::Session) -> Result<(), String> {
+            self.unlocked = true;
+            Ok(())
+        }
+    }
+
+    /// The worktree made for sub-agent `a1`, as [`isolate`] keeps it.
+    fn made() -> worktree::Session {
+        worktree::Made {
+            path: PathBuf::from(r"D:\p\ws\.ryuzi\worktrees\agent-a1"),
+            branch: "worktree-agent-a1".into(),
+            repository: PathBuf::from(r"D:\p\ws"),
+            base: "base".into(),
+            lock: worktree::agent_lock_reason("agent-a1", 7),
+        }
+        .entered(PathBuf::from(r"D:\p\ws"))
+    }
+
+    /// What [`settle`] does with the worktree of a sub-agent that ended, when the port answers as
+    /// `port` says: whether it was kept, and what was asked of the port.
+    fn settled(mut port: Worktrees) -> (Option<(PathBuf, String)>, Worktrees) {
+        let kept = {
+            let places = super::super::tests::places();
+            let mut actions = Actions::new(Default::default(), places, &mut port);
+            let checkout = Checkout {
+                session: made(),
+                verify: Box::new(|_| true),
+            };
+            settle(&mut actions, "a1", Some(checkout), &mut Ok(Ended::Stopped))
+        };
+        (kept, port)
+    }
+
+    /// A worktree whose state git could not tell is never removed: it stays, unlocked, with its
+    /// branch, and the result names it.
+    #[test]
+    fn an_agent_worktree_of_unknown_state_stays() {
+        let (kept, port) = settled(Worktrees::default());
+        let want = (made().path, "worktree-agent-a1".to_owned());
+        assert_eq!(kept, Some(want));
+        assert!(!port.removed);
+        assert!(port.unlocked);
+    }
+
+    /// An uncommitted file or a commit since the starting commit keeps the worktree.
+    #[test]
+    fn an_agent_worktree_with_work_stays() {
+        let file = worktree::Changes {
+            files: 1,
+            commits: 0,
+        };
+        let commit = worktree::Changes {
+            files: 0,
+            commits: 1,
+        };
+        for changes in [file, commit] {
+            let (kept, port) = settled(Worktrees {
+                changes: Some(changes),
+                removable: true,
+                ..Worktrees::default()
+            });
+            assert!(kept.is_some(), "{changes:?}");
+            assert!(!port.removed, "{changes:?}");
+            assert!(port.unlocked);
+        }
+    }
+
+    /// A clean worktree whose removal finds the registration, the folder, the lock or the branch
+    /// not as made (another owner's lock, say) stays as it is, and the result names it.
+    #[test]
+    fn an_agent_worktree_another_owner_holds_stays() {
+        let (kept, port) = settled(Worktrees {
+            changes: Some(worktree::Changes::default()),
+            ..Worktrees::default()
+        });
+        assert!(kept.is_some());
+        assert!(port.removed, "the removal's own checks were asked");
+        assert!(port.unlocked);
+    }
+
+    /// A clean worktree the removal finds as made is removed, and the result names none.
+    #[test]
+    fn an_unchanged_agent_worktree_is_removed() {
+        let (kept, port) = settled(Worktrees {
+            changes: Some(worktree::Changes::default()),
+            removable: true,
+            ..Worktrees::default()
+        });
+        assert_eq!(kept, None);
+        assert!(port.removed);
+        assert!(!port.unlocked);
+    }
+
+    /// In a git repository print mode isolates both kinds; the shell, whose Agent tool has no
+    /// isolation, and a fork refuse them. Outside one, remote runs here and worktree is refused.
+    #[test]
+    fn isolation_follows_the_repository_and_the_client() {
+        let cases = [
+            (true, Entrypoint::Print, false, "worktree", Ok(true)),
+            (true, Entrypoint::Print, false, "remote", Ok(true)),
+            (true, Entrypoint::Print, true, "worktree", Err(())),
+            (true, Entrypoint::Shell, false, "worktree", Err(())),
+            (false, Entrypoint::Print, false, "worktree", Err(())),
+            (false, Entrypoint::Print, false, "remote", Ok(false)),
+        ];
+        for (repository, entrypoint, forked, kind, want) in cases {
+            let mut port = Worktrees {
+                repository,
+                ..Worktrees::default()
+            };
+            let places = super::super::tests::places();
+            let actions = Actions::new(Default::default(), places, &mut port);
+            actions.judged().entrypoint = entrypoint;
+            let got = isolation(&actions, Some(kind), forked).map_err(|_| ());
+            assert_eq!(got, want, "{repository} {entrypoint:?} {forked} {kind}");
+        }
     }
 
     fn agent_call(input: &str) -> ToolUse {

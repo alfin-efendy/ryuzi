@@ -16,12 +16,10 @@ const ARGS: &[&str] = &[
 const LIST: &str = "Agent types the Agent tool can start:\n- Explore:";
 
 /// The deferred tools a sub-agent is told of: the main conversation's without Monitor, which is
-/// the main conversation's alone, and without EnterWorktree and ExitWorktree, which a sub-agent
-/// is not offered yet (F12 R58, its gap: ticket 26).
+/// the main conversation's alone. EnterWorktree and ExitWorktree are among them
+/// (fixtures/background/subagent-worktree-print.json, child-enter).
 fn child_announcement() -> String {
-    common::ANNOUNCEMENT
-        .replace("EnterWorktree\nExitWorktree\n", "")
-        .replace("Monitor\n", "")
+    common::ANNOUNCEMENT.replace("Monitor\n", "")
 }
 
 fn fixture(name: &str) -> Value {
@@ -1512,9 +1510,10 @@ fn exclusions_leave_nothing() {
     check_zero_tools(&run, "probe-agent");
 
     // With no tools declaration the exclusions can also exhaust the ordinary child set, which
-    // holds Agent below the spawn depth limit (f12-background-and-delegated-work/02).
-    let all =
-        "Bash, Edit, Glob, Grep, Read, Skill, Write, NotebookEdit, TaskStop, WebFetch, WebSearch";
+    // holds the worktree tools (fixtures/background/subagent-worktree-print.json, child-enter)
+    // and Agent below the spawn depth limit (f12-background-and-delegated-work/02).
+    let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
+               NotebookEdit, TaskStop, WebFetch, WebSearch";
     let setup = probe(&format!("disallowedTools: {all}, Agent"));
     let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
     assert_eq!(

@@ -305,6 +305,32 @@ mod tests {
         assert_eq!(second.agents.running.count(), 0);
     }
 
+    /// A launch its isolation refuses is refused before it takes a place: with every place
+    /// taken it still gets the isolation's refusal, and neither the count of running sub-agents
+    /// nor the concurrency refusals change.
+    #[test]
+    fn a_launch_refused_for_its_isolation_takes_no_place() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Default::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.agents.limits.concurrent = 1;
+        let call = ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(
+                r#"{"description":"D","prompt":"P.","isolation":"worktree"}"#,
+            )
+            .unwrap(),
+        };
+        for held in [0, 1] {
+            let _held = (held == 1).then(|| place(&mut actions).unwrap());
+            let refused = super::super::prepare(&mut actions, &call, &[], "model").err();
+            assert_eq!(refused.as_deref(), Some(super::super::NO_REPOSITORY));
+            assert_eq!(actions.agents.running.count(), held);
+            assert_eq!(actions.agents.stats.refused_concurrency, 0);
+        }
+    }
+
     #[test]
     fn a_queued_subtask_counts_until_it_is_discarded() {
         let mut memory = Memory::default();
