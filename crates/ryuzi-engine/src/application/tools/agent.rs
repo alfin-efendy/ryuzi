@@ -1192,13 +1192,15 @@ fn delegated<E: Effects>(
     Some(child.task(&call.id, description, file, None))
 }
 
-/// Runs the background sub-agent queued in a worker's Actions ([`Actions::run_agent`]) to its
-/// end, with the worker's `send`, `cancel` and `before`, its denied calls joining `denials`. Its
-/// end is told to `observe` and its notification queued in the worker's Actions, for the main
-/// conversation to take up. A sub-agent that an interrupt or a refused call stopped is dropped
-/// without a notification.
+/// Runs the background sub-agents queued in `actions`: in a worker's Actions the one it holds
+/// ([`Actions::run_agent`]); in Actions whose client neither starts a launch at its call nor
+/// takes it over after the Turn, those the Turn launched, once its last reply is recorded. Each
+/// runs to its end, in launch order, with the given `send`, `cancel` and `before`, its denied
+/// calls joining `denials`. Each one's end is told to `observe` and its notification queued in
+/// `actions` ([`Actions::notification`]). A sub-agent that an interrupt or a refused call stopped
+/// is dropped without a notification, and so are those behind it.
 #[allow(clippy::too_many_arguments)]
-fn run_launched<E: Effects>(
+pub(super) fn run_launched<E: Effects>(
     actions: &mut Actions<E>,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,

@@ -26,7 +26,7 @@ Print mode starts each background sub-agent (an Agent call with `run_in_backgrou
 
 Accounting: each reply of a sub-agent is charged to the Session's running total as it comes (ticket 38), so it counts against `--max-budget-usd`; the run's usage by Model counts it once its end is told (`Launched::usage`, `Stats::usage`), the launching Turn's own usage does not. A Turn that reaches the budget stops the sub-agents still running, with the comparator's line on stderr (`Budget limit reached ($T of $B); stopping background agents.`, the total in cents) and their stop's task records before the Turn's error result (budget-within). A sub-agent's tool uses are told with its end (task_progress before task_updated), and the calls it was denied join the denials of the result written after its end (not measured).
 
-The shell keeps its own use of the launcher: it hands its sub-agents over once the Turn has ended, and their ends reach its Actions under their lock.
+The shell keeps its own use of the launcher: it hands its sub-agents over once the Turn has ended, and their ends reach its Actions under their lock. Actions whose client does neither, which no client of Ryuzi's opens (only tests do), still run the launched sub-agents one after another once the Turn's last reply is recorded.
 
 It amends ADR 0066, whose dated note of 2026-12-21 records that the shell offers the Agent tool.
 

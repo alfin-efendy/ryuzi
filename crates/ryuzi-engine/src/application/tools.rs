@@ -1418,6 +1418,8 @@ mod tests {
         let mut other = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.enable_agents(&Default::default(), Vec::new(), None);
+        // The client starts the launch itself, below, as print mode's starter does on a thread.
+        actions.start_agents_with(|_, _| {}, Box::new(()));
         let mut replies = vec![
             reply(vec![Content::Text("Done.".into())], "end_turn"),
             reply(vec![Content::ToolUse(launch("a1"))], "tool_use"),
