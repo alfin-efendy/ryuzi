@@ -844,7 +844,7 @@ fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
     !is_link && path == plain
 }
 
-fn canonical_path(path: &Path) -> Option<PathBuf> {
+pub(super) fn canonical_path(path: &Path) -> Option<PathBuf> {
     let resolved = fs::canonicalize(path).ok()?;
     let text = resolved.to_str()?;
     #[cfg(windows)]
