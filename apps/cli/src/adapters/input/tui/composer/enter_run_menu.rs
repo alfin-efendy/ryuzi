@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// What /agents prints: the comparator's notice in Ryuzi's identity, with Ryuzi's agent folders.
+const AGENTS_REMOVED: &[&str] = &[
+    "The /agents wizard has been removed.",
+    "",
+    "Ask Ryuzi to create or update subagents for you (e.g. \"create a code-reviewer subagent that ...\"),",
+    "or edit the files directly:",
+    "  • .ryuzi/agents/       (this project)",
+    "  • ~/.ryuzi/agents/     (all projects)",
+];
+
 impl Composer {
     /// A Chat command shortcut runs the catalog entry without submitting the user's draft.
     pub(in super::super) fn bound_command(&mut self, name: &str) -> Vec<Effect> {
@@ -179,6 +189,17 @@ impl Composer {
                 self.effort_notice = None;
                 Effect::Tasks
             }
+            ("subtask", task) => Effect::Subtask {
+                line: line.clone(),
+                task: task.to_owned(),
+            },
+            // The removed command's notice, without its last row, which links the comparator's
+            // documentation (fixtures/background/agents-command-with-project-agent-120x40.json,
+            // agents-open; ADR 0005, ADR 0023).
+            ("agents", _) => Effect::Transcript(Entry::Submitted {
+                line: line.clone(),
+                result: AGENTS_REMOVED.iter().map(|row| row.to_string()).collect(),
+            }),
             ("hooks", "") => {
                 effects.clear(); // Browsing hooks leaves no history file.
                 self.effort_notice = None;

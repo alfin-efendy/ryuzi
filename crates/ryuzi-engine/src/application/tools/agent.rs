@@ -1059,7 +1059,7 @@ fn prepare<E: Effects>(
         None => stats.by_type.push((name.to_owned(), 1)),
     }
     let started = Instant::now();
-    let id = format!("a{:016x}", RandomState::new().hash_one(started));
+    let id = task_id(started);
     let prompt = call.text("prompt").expect("validated Agent prompt");
     let shell = actions.has_shell();
     let mut context = actions.agents.context.clone();
@@ -1067,10 +1067,6 @@ fn prepare<E: Effects>(
     child.agents = Scope::Child(Vec::new());
     child.active_agent = Some(name.to_owned());
     if forked {
-        // The fork's request is the conversation's own: its context, tools, Model and effort
-        // (subagent-types-print.json, fork-unset, request 2: fork, and model and effort of the
-        // call ignored). The driver gives it the conversation's context (AgentTurn::fork).
-        let tools = actions.judged().offered_for(shell, model);
         let mut messages = history.to_vec();
         let mut blocks: Vec<Content> = (history.last().into_iter())
             .flat_map(|message| match message {
@@ -1088,21 +1084,11 @@ fn prepare<E: Effects>(
             .collect();
         blocks.push(Content::Text(format!("{FORK_FRAME}{prompt}")));
         messages.push(Message::UserBlocks(blocks));
-        return Ok(Child {
-            turn: AgentTurn::fork(id),
-            call: call.id.clone(),
-            description: call.text("description").unwrap_or_default().to_owned(),
-            started,
-            kind: name.to_owned(),
-            built_in: true,
-            prompt: prompt.to_owned(),
-            context: Arc::new(context),
-            judgement: Arc::new(Mutex::new(child)),
-            shell,
-            limit: actions.agents.max_turns,
-            one_shot: false,
-            fork: Some((messages, tools)),
-        });
+        let description = call.text("description").unwrap_or_default();
+        let named = (call.id.as_str(), name, description);
+        return Ok(fork_child(
+            actions, id, started, named, prompt, messages, model,
+        ));
     }
     let turn = AgentTurn::new(id);
     child.mcp_tools.clear();
@@ -1142,6 +1128,116 @@ fn prepare<E: Effects>(
         one_shot: built_in.is_some_and(BuiltIn::one_shot),
         fork: None,
     })
+}
+
+/// A new sub-agent's task ID, from when it started: a followed by 16 hexadecimal digits.
+fn task_id(started: Instant) -> String {
+    format!("a{:016x}", RandomState::new().hash_one(started))
+}
+
+/// A fork of the main conversation with task ID `id`, started by the Agent call, its type and
+/// its description in `named`, or by /subtask without a call. Its request is the conversation's
+/// own: `messages`, the conversation so far followed by the directive with `prompt`, the
+/// conversation's tools on `model`, its Model and effort (subagent-types-print.json, fork-unset,
+/// request 2: fork, and model and effort of the call ignored;
+/// subtask-command-120x40.json, fork). The driver gives it the conversation's context
+/// (AgentTurn::fork).
+fn fork_child<E: Effects>(
+    actions: &Actions<E>,
+    id: String,
+    started: Instant,
+    (call, kind, description): (&str, &str, &str),
+    prompt: &str,
+    messages: Vec<Message>,
+    model: &str,
+) -> Child {
+    let shell = actions.has_shell();
+    let mut child = actions.judged().clone();
+    child.agents = Scope::Child(Vec::new());
+    child.active_agent = Some(FORK.to_owned());
+    let tools = actions.judged().offered_for(shell, model);
+    Child {
+        turn: AgentTurn::fork(id),
+        call: call.to_owned(),
+        description: description.to_owned(),
+        started,
+        kind: kind.to_owned(),
+        built_in: true,
+        prompt: prompt.to_owned(),
+        context: Arc::new(actions.agents.context.clone()),
+        judgement: Arc::new(Mutex::new(child)),
+        shell,
+        limit: actions.agents.max_turns,
+        one_shot: false,
+        fork: Some((messages, tools)),
+    }
+}
+
+/// A fork /subtask sent off: its task ID and the name the shell lists it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subtask {
+    pub id: String,
+    pub name: String,
+}
+
+/// The name of /subtask's fork for `task`: its first three words joined by '-', lower case,
+/// without other characters than a to z, digits and '-', at most 24 characters, or fork
+/// (chunk-axrrp8bz.js, `ne`; subtask-command-120x40.json: say-subtaskresult).
+fn subtask_name(task: &str) -> String {
+    let words: Vec<&str> = task.split_whitespace().take(3).collect();
+    let joined = words.join("-").to_lowercase();
+    let kept: String = joined
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+        .collect();
+    let mut name = String::new();
+    for c in kept.chars() {
+        if !(c == '-' && name.ends_with('-')) {
+            name.push(c);
+        }
+    }
+    let name: String = name.trim_matches('-').chars().take(24).collect();
+    match name.is_empty() {
+        true => FORK.to_owned(),
+        false => name,
+    }
+}
+
+/// /subtask's fork's description: `task` on one line, cut to 49 characters and an ellipsis
+/// when longer than 50 (chunk-axrrp8bz.js, `K`).
+fn subtask_description(task: &str) -> String {
+    let line = task.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.chars().count() > 50 {
+        true => format!("{}…", line.chars().take(49).collect::<String>()),
+        false => line,
+    }
+}
+
+impl<E: Effects> Actions<E> {
+    /// Sends a fork of the main conversation off with `task` as its directive, as /subtask does
+    /// (fixtures/background/subtask-command-120x40.json): `history` is the conversation so far
+    /// and `model` its Model. Like an Agent call's background sub-agent it is queued to run once
+    /// the Client launches it, and its end comes back as a notification, which names no call.
+    /// Otherwise why nothing was sent off.
+    pub fn queue_subtask(
+        &mut self,
+        task: &str,
+        history: &[Message],
+        model: &str,
+    ) -> Result<Subtask, String> {
+        let started = Instant::now();
+        let id = task_id(started);
+        let name = subtask_name(task);
+        let description = subtask_description(task);
+        // The directive is the fork's prompt: the reminders open it and the environment follows
+        // it when the conversation has no prompt yet (subtask-first, fork).
+        let mut messages = history.to_vec();
+        messages.push(Message::User(format!("{FORK_FRAME}{task}")));
+        let named = ("", name.as_str(), description.as_str());
+        let child = fork_child(self, id.clone(), started, named, task, messages, model);
+        launch(self, "", &description, child)?;
+        Ok(Subtask { id, name })
+    }
 }
 
 /// Why an Agent call with isolation "worktree" outside a git repository was refused.
@@ -1368,12 +1464,14 @@ fn drive<E: Effects>(
     }
 }
 
-/// Launches `child` in the background for the Agent `call`: creates its empty output file among
-/// the Session's background output and queues it to run once the Turn has ended
-/// ([`run_launched`]). The call's result, or why nothing was launched, which counts as failed.
+/// Launches `child` in the background for the Agent call `call`, described as `description`, or
+/// for /subtask with no call: creates its empty output file among the Session's background
+/// output and queues it to run once the Turn has ended ([`run_launched`]). The call's result, or
+/// why nothing was launched, which counts as failed.
 fn launch<E: Effects>(
     actions: &mut Actions<E>,
-    call: &ToolUse,
+    call: &str,
+    description: &str,
     child: Child,
 ) -> Result<String, String> {
     let session = actions.session.as_ref().map(|(id, _)| id.clone());
@@ -1387,8 +1485,8 @@ fn launch<E: Effects>(
     let text = launch_text(id, &file);
     actions.agents.stats.launched += 1;
     actions.agents.queued.push_back(Queued {
-        description: call.text("description").unwrap_or_default().to_owned(),
-        call: call.id.clone(),
+        description: description.to_owned(),
+        call: call.to_owned(),
         child,
         file,
     });
@@ -1455,7 +1553,8 @@ pub(super) fn run_with_questions<E: Effects>(
         || actions.agents.fork == Fork::Apart
         || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
     {
-        return match launch(actions, call, child) {
+        let description = call.text("description").unwrap_or_default();
+        return match launch(actions, &call.id, description, child) {
             Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
             Err(text) => refused(text),
         };
@@ -1612,6 +1711,26 @@ pub(super) fn run_launched<E: Effects>(
 mod tests {
     use super::*;
     use crate::domain::agent::{agent, merged};
+
+    /// The fork /subtask sends off is named after its task's first three words
+    /// (subtask-command-120x40.json: say-subtaskresult, say-firstresult; chunk-axrrp8bz.js, `ne`).
+    #[test]
+    fn a_subtask_is_named_after_its_first_three_words() {
+        assert_eq!(subtask_name("Say SUBTASK_RESULT."), "say-subtaskresult");
+        assert_eq!(
+            subtask_name("  Say  FIRST_RESULT. now please "),
+            "say-firstresult-now"
+        );
+        assert_eq!(subtask_name("-- ?? !!"), "fork");
+        assert_eq!(
+            subtask_name("Abcdefghijklmnop qrstuvwxyz0123"),
+            "abcdefghijklmnop-qrstuvw"
+        );
+        assert_eq!(subtask_description("Say\n  it."), "Say it.");
+        let long = "x".repeat(51);
+        assert_eq!(subtask_description(&long), format!("{}…", "x".repeat(49)));
+        assert_eq!(subtask_description(&long[1..]), "x".repeat(50));
+    }
 
     #[test]
     fn agent_validation_accepts_the_offered_enums() {

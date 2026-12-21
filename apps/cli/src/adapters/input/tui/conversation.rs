@@ -15,6 +15,7 @@ mod poll;
 mod running;
 mod spinner;
 mod submit;
+mod subtask;
 mod summarize;
 mod usage;
 mod user_shell;

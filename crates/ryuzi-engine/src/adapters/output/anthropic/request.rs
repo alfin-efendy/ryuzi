@@ -340,13 +340,17 @@ pub(super) fn wire_messages(
 }
 
 /// Whether `message` holds a command the user ran in the composer's shell mode: its blocks start
-/// with its input or with the caveat before it.
+/// with its input or with the caveat before it; or a slash command's line, which the reminders
+/// open as they open a shell command (fixtures/background/subtask-command-120x40.json,
+/// emptyCommandBlocks).
 fn is_shell_input(message: &Message) -> bool {
     let Message::UserBlocks(content) = message else {
         return false;
     };
     matches!(content.first(), Some(Content::Text(text))
-        if text.starts_with("<bash-input>") || text.starts_with("<local-command-caveat>"))
+        if text.starts_with("<bash-input>")
+            || text.starts_with("<local-command-caveat>")
+            || text.starts_with("<command-name>"))
 }
 
 /// A content block as the Messages API takes it. A tool_result's members follow the
