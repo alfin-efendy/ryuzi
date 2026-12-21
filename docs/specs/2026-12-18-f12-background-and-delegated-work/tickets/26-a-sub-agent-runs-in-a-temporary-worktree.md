@@ -30,7 +30,7 @@ The open work of R61, R78. Spec: f12-background-and-delegated-work R61, R78. The
 Consumes (exists at this ticket's base):
 - The code, tests and fixtures that the ledger rows of R61, R78 name (existing).
 - The Agent launch and completion notification (existing, R3).
-- `ledger rows R1 of the family are delivered` (from 01)
+- `Agent` validation and the `isolation` `remote` recording of AC3 (from 01)
 - `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 - `an accepted ADR in docs/adr/ that records the folder where Ryuzi creates a worktree, the rule that names its branch and the reason text of its git lock` (from 22)
 - `EnterWorktree and ExitWorktree change and restore the working directory` (from 25)
@@ -44,6 +44,8 @@ Produces (exact, because later tickets and the ledger build on it):
 - [ ] AC3 R78: given print mode with the prompt `/batch` and no instruction, then the request carries a request for the missing instruction and the kinds of examples in the recording. Given `/batch migrate from react to vue` in a git repository, then the request carries Ryuzi's own expansion, which carries these facts: research and plan first, then a split into independent units (5 to 30), one background Agent call with `isolation` `worktree` for each unit, and a pull request opened by each unit's agent. Given the same prompt in a folder that is no git repository and no worktree hook, then the request carries the short refusal that says worktrees cannot be created here. `/batch` is offered only to the user and not to the Model's Skill tool. The test compares the usage, refusal and expansion by the facts above, and lists each fact beside the test (ADR 0025, ADR 0079). Verify: an AS3 test with the mock Provider against a new recording of the reference that this ticket adds, taken in print mode with the three cases, in a repository the driver made. The recording does not run `gh`: the harness reaches loopback only.
 - [ ] AC4 The ledger rows of R61 and R78 in `ledger.md` read `delivered` with the tests of AC1 to AC3 as their proof and 26 as their ticket, or `partial` with a `gap:` that names unrecorded cases and any missing F10 worktree hooks (root spec, ledger states and D37). The row of R58 also names the test of AC2 in its proof. `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
 
+- [ ] AC5 Without a remote service, use 01’s recorded outcome for Agent `isolation: "remote"`. For an ordinary local spawn `chunk-g998fret.js` `uo` falls back to worktree isolation with a Git root and local execution without one. Keep any recorded validation refusal. Verify: AS3 reuse 01 AC3 and record whichever of repository and non-repository it lacks. Compare the working directory, child request or refusal and retained or removed checkout. Add the proof to R61.
+
 ## Test seam
 
 Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079). In the case's `env`, add Git's `cmd` directory to the harness PATH, set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and point `GIT_SSH_COMMAND` at a logging stub that exits 255. Check it never runs (product-parity/D38, register wave 9). Seed commits and local repositories in `prepare`. Use separate print cases with a no-op child and an allowed relative Write, and seed the switch target before launch. Test foreground completion and a background launch separately. For the background case compare only worktree effects and completed result members `worktreePath` and `worktreeBranch`. Ticket 39 owns notification timing (R3). The batch bounds come from `chunk-q28p4etq.js` (`Ht`, `Wt`).
@@ -54,7 +56,7 @@ The family spec's Testing decisions: an AS3 test with the mock Provider, which c
 
 Owns: agent-worktree, and the state and proof of the ledger rows of R61, R78.
 Touches shared: the slash-command table (one entry for `batch`) and the expansion of a bundled prompt command in print mode, the Agent tool's `isolation` handling from 01. 02, 03, 05 and 26 change Agent launch preparation in `application/tools/agent.rs`. Land one change at a time and rebase after each landing.
-Out of scope: `isolation` `remote` (it runs the sub-agent in the vendor's cloud and belongs to the server and web-app phase, spec note under R61), the hook events of worktrees (F10), and the opening of real pull requests.
+Out of scope: actual cloud execution (server and web-app phase, spec note under R61), the hook events of worktrees (F10), and the opening of real pull requests.
 
 ## Hints (may be stale)
 

@@ -136,7 +136,7 @@ Notes on the rows:
 - R27 owns the background task: its id, its output file and its notification. The Bash and PowerShell input `run_in_background` and the Bash timeout belong to F08.
 - R31 and R8 own what the background views show. Their keys are keybinding actions of F02 (`task:background`, `chat:killAgents`, the `agents:*` actions).
 - R36 takes the tools of background MCP tasks, by the run notes' rule that the tools of background tasks are F12's. The MCP client itself belongs to F11.
-- R61's `isolation: "remote"` runs the sub-agent in the vendor's cloud; that part belongs with R21 to the server and web-app phase.
+- R61 includes the local fallback for `isolation: "remote"`. Cloud execution waits with R21 for the server and web-app phase. Workflow’s `agent()` refuses remote isolation in this build (R66).
 
 ## Current state
 

@@ -37,7 +37,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 - [ ] AC1 With `isolation: 'worktree'` start in a private worktree. Compare the script result, retained branch and checkout after a relative Write and cleanup after no changes. Verify: AS3 and AS4 replay both cases plus a non-repository refusal against `chunk-dy1shxyf.js` isolation handling and the recorded repository state.
 - [ ] AC2 Concurrent isolated children leave the Session's directory unchanged. Verify: hold both requests, compare the two working directories and check each child's files and branches after completion. Include an interrupted child in an AS4 cleanup test and mark any unmeasured cancellation in the gap.
-- [ ] AC3 Add the tests and fixture members to R66 with ticket 50. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
+- [ ] AC3 Refuse `agent()` with `isolation: "remote"` before starting a worker (`chunk-dy1shxyf.js`, `fe?.isolation`). The script receives an error identifying remote isolation as unavailable in this build. Verify: AS3 record a script that catches and returns the error. Compare its facts and assert no child request or worktree.
+- [ ] AC4 Add the tests and fixture members to R66 with ticket 50. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
 
 ## Test seam
 
@@ -49,7 +50,7 @@ Record the print cases above separately. In the case's `env`, add Git's `cmd` di
 
 Owns: workflow-isolation.
 Touches shared: workflow agent working directory and cleanup. 47 to 51 change 44’s `agent()` host callback. Land one change at a time and rebase after each landing.
-Out of scope: remote isolation and F10 worktree hook events.
+Out of scope: actual remote execution and F10 worktree hook events.
 
 ## Open questions
 
