@@ -18,6 +18,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 
@@ -1070,6 +1071,9 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
+    if let Some(file) = &file {
+        unsupported(file, actions.judged().shell_mode())?;
+    }
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation).
     let defined = file.as_ref().map(|file| &file.definition);
     let isolation = (call.text("isolation"))
@@ -1187,10 +1191,32 @@ fn prepare<E: Effects>(
         judgement: Arc::new(Mutex::new(child)),
         shell,
         limit: actions.agents.max_turns,
-        one_shot: built_in.is_some_and(BuiltIn::one_shot),
+        // By the type's name: a file or a definition named Explore hands back its final message
+        // alone too (subagent-types-print.json, explore-file; agent-options-print.json,
+        // clash-builtin).
+        one_shot: BuiltIn::ALL
+            .iter()
+            .any(|kind| kind.one_shot() && kind.name() == name),
         background: file.as_ref().is_some_and(|file| file.definition.background),
         fork: None,
     })
+}
+
+/// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
+/// and that would otherwise run unrestricted: a permission mode other than `mode`, the one its
+/// sub-agent runs in, or a hook (ruling 05 on agent-options-print.json, m2-permissionMode and
+/// m2-hooks).
+fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
+    let defined = &agent.definition;
+    let member = match &defined.permission_mode {
+        Some(named) if Mode::parse(named) != Some(mode) => "permissionMode",
+        _ if defined.hooks => "hooks",
+        _ => return Ok(()),
+    };
+    Err(format!(
+        "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
+        agent.name
+    ))
 }
 
 /// Why an Agent call with isolation "worktree" outside a git repository was refused.

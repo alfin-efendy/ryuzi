@@ -463,3 +463,135 @@ fn a_definitions_isolation_and_background_act_as_the_calls() {
         assert_eq!(stats[key], recorded[key], "{key}");
     }
 }
+
+/// def-json's case with `members` added to its definition and `extra` after its argv.
+fn def_json_with(members: Value, extra: &[&str]) -> Value {
+    let mut case = case("def-json");
+    let mut definition: Value = serde_json::from_str(case["argv"][5].as_str().unwrap()).unwrap();
+    for (member, value) in members.as_object().unwrap() {
+        definition["reviewer"][member] = value.clone();
+    }
+    case["argv"][5] = Value::String(definition.to_string());
+    let argv = case["argv"].as_array_mut().unwrap();
+    argv.extend(extra.iter().map(|arg| Value::String((*arg).to_owned())));
+    case
+}
+
+/// The tool result request `n` carries last, with its error flag.
+fn last_result_flag(request: &Value) -> bool {
+    let messages = request["messages"].as_array().unwrap();
+    let content = &messages.last().unwrap()["content"];
+    let block = (content.as_array().unwrap().iter())
+        .find(|block| block["type"] == "tool_result")
+        .unwrap();
+    block["is_error"] == true
+}
+
+/// Ruling 05 (AC4): a definition whose permissionMode differs from the mode the sub-agent would
+/// run in (m-permissionMode: plan, in the default mode), or that has a hook (m-hooks), is not
+/// started until Ryuzi applies these members: the Agent call is refused and no sub-agent request
+/// is sent. The refusal is Ryuzi's own wording, compared by the facts it carries: the type, the
+/// member, that it is not supported yet, and that the member can be taken out of the definition.
+#[test]
+fn a_definition_with_a_mode_in_force_it_differs_from_or_a_hook_is_refused() {
+    for (name, member) in [("m-permissionMode", "permissionMode"), ("m-hooks", "hooks")] {
+        let case = case(name);
+        let run = run(&case);
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.requests.len(), 2, "{name}: no sub-agent request");
+        let main = body(&run, 1);
+        let refusal = last_result(&main);
+        assert!(last_result_flag(&main), "{name}: {refusal}");
+        let first = refusal.split(". ").next().unwrap();
+        assert!(first.contains("'reviewer'"), "{name}: {refusal}");
+        assert!(first.contains(member), "{name}: {refusal}");
+        assert!(first.contains("not supported yet"), "{name}: {refusal}");
+        assert!(
+            refusal.contains(&format!("Take {member} out of the definition")),
+            "{name}: {refusal}"
+        );
+        assert_eq!(result(&run)["subagent_stats"]["spawned"], 0, "{name}");
+    }
+}
+
+/// Ruling 05: a definition whose permissionMode is the mode the sub-agent runs in anyway runs.
+#[test]
+fn a_definition_whose_mode_is_the_mode_in_force_runs() {
+    for (mode, extra) in [
+        ("default", &[][..]),
+        ("acceptEdits", &["--permission-mode", "acceptEdits"][..]),
+    ] {
+        let case = def_json_with(json!({ "permissionMode": mode }), extra);
+        let run = run(&case);
+        assert_eq!(run.code(), Some(0), "{mode}: {}", run.stderr());
+        assert_eq!(
+            run.requests.len(),
+            3,
+            "{mode}: the sub-agent's request is sent"
+        );
+        assert!(instructions(&body(&run, 1)).starts_with("REVIEWER_PROMPT line one."));
+        let hand_back = last_result(&body(&run, 2));
+        assert!(
+            hand_back.contains("\n  CHILD_DONE_05"),
+            "{mode}: {hand_back}"
+        );
+    }
+}
+
+/// The parts of a sub-agent's request that its definition shapes, with the run's folders named
+/// alike.
+fn child_request(run: &ToolRun) -> Value {
+    let child = body(run, 1);
+    let parts = json!({
+        "system": child["system"],
+        "messages": child["messages"],
+        "tools": child["tools"],
+    });
+    let root = run.dirs.harness().to_string_lossy().replace('\\', "\\\\");
+    serde_json::from_str(&parts.to_string().replace(&root, "{root}")).unwrap()
+}
+
+/// Ruling 05: skills and mcpServers are left out without a refusal: the sub-agent's request is
+/// the one the definition without them gives (m-skills, m-mcpServers against def-json). What
+/// the recording shows them do is the follow-up ticket's measure, not replayed here.
+#[test]
+fn skills_and_tool_servers_leave_the_sub_agents_request_as_it_is_without_them() {
+    let without = run(&case("def-json"));
+    let expected = child_request(&without);
+    for name in ["m-skills", "m-mcpServers"] {
+        let run = run(&case(name));
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.requests.len(), 3, "{name}");
+        assert_eq!(child_request(&run), expected, "{name}");
+    }
+}
+
+/// A type named Explore that a definition gives hands back its final message alone, as the
+/// built-in Explore does (clash-builtin: the hand-back has no agentId and no usage line), while
+/// a definition of another name hands back its ID and usage (clash-file).
+#[test]
+fn a_definition_named_explore_hands_back_its_final_message_alone() {
+    for name in ["clash-builtin", "clash-file"] {
+        let case = case(name);
+        let run = run(&case);
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        let hand_back = last_result(&body(&run, 2));
+        let recorded = &recorded(&case, 3)["toolResults"][0]["handBack"]["afterMarker"];
+        let recorded = recorded.as_array().unwrap();
+        assert_eq!(
+            hand_back.lines().count(),
+            1 + recorded.len(),
+            "{name}: {hand_back}"
+        );
+        assert!(
+            hand_back.ends_with(&format!("\n{}", recorded[0].as_str().unwrap()))
+                || recorded.len() > 1,
+            "{name}: {hand_back}"
+        );
+        assert_eq!(
+            hand_back.contains("\nagentId: "),
+            recorded.len() > 1,
+            "{name}"
+        );
+    }
+}

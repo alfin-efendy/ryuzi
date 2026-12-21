@@ -215,6 +215,15 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
         _ => None,
     };
     let background = members.get("background").and_then(Value::as_bool) == Some(true);
+    let permission_mode = members.get("permissionMode").map(|mode| match mode {
+        Value::String(mode) => mode.clone(),
+        other => other.to_string(),
+    });
+    let hooks = match members.get("hooks") {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(events)) => !events.is_empty(),
+        Some(_) => true,
+    };
     match (description, prompt) {
         (Some(description), Some(instructions)) if checked.issues.is_empty() => Ok(Agent {
             name: name.to_owned(),
@@ -231,6 +240,8 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
                 effort,
                 isolation,
                 background,
+                permission_mode,
+                hooks,
             },
         }),
         _ => Err(checked.issues),

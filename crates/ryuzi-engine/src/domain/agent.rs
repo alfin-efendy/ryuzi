@@ -47,6 +47,11 @@ pub struct Definition {
     pub effort: Option<String>,
     pub isolation: Option<String>,
     pub background: bool,
+    /// The permission mode it names, as written; Ryuzi refuses a call of its type in another
+    /// mode until it applies the member (ruling 05).
+    pub permission_mode: Option<String>,
+    /// Whether it has hooks, which Ryuzi refuses a call of its type for until it runs them.
+    pub hooks: bool,
 }
 
 impl Agent {
