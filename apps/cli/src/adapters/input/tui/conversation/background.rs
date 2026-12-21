@@ -840,7 +840,7 @@ impl Conversation {
                         reply,
                     }))
                 }
-                Event::Collect(dialog) => Panel::Collect(dialog),
+                Event::Collect(dialog) => Panel::Collect(Box::new(dialog)),
                 Event::Plan(plan, reply) => {
                     Panel::Plan(PlanDialog::new(plan, self.places.as_ref(), reply))
                 }

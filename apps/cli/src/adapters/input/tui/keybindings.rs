@@ -670,7 +670,7 @@ fn written(keys: &str, context: Context) -> String {
 /// another bare named key, a bare character; the first of equals. Written in the reference's
 /// default style (chunk-nxhd1es2.js `TUs`): `ctrl+k ctrl+e`, `Enter`, `Esc`, `↑`.
 pub fn hint_keys(table: &[Binding], action: &str, context: Context) -> Option<String> {
-    hint_chord(table, action, context).map(|chord| written(&chord))
+    hint_chord(table, action, context).map(|chord| chord_written(&chord))
 }
 
 /// The keys a hint names for a pair of moves, such as `select:previous` and `select:next`
@@ -682,7 +682,7 @@ pub fn hint_pair(table: &[Binding], pair: [&str; 2], context: Context) -> Option
         .filter_map(|action| hint_chord(table, action, context))
         .collect();
     match chords.as_slice() {
-        [chord] => Some(written(chord)),
+        [chord] => Some(chord_written(chord)),
         [first, second] => match (first.as_slice(), second.as_slice()) {
             ([one], [two]) if one.modifiers() == two.modifiers() => Some(format!(
                 "{}{}/{}",
@@ -693,7 +693,11 @@ pub fn hint_pair(table: &[Binding], pair: [&str; 2], context: Context) -> Option
                 one.name_written(),
                 two.name_written()
             )),
-            _ => Some(format!("{}/{}", written(first), written(second))),
+            _ => Some(format!(
+                "{}/{}",
+                chord_written(first),
+                chord_written(second)
+            )),
         },
         _ => None,
     }
@@ -726,7 +730,9 @@ fn hint_chord(table: &[Binding], action: &str, context: Context) -> Option<Vec<S
     best.map(|(_, chord)| chord)
 }
 
-fn written(chord: &[Stroke]) -> String {
+/// A chord as a list or lesson hint writes it; [`written`] writes a pattern for a dialog hint
+/// or the Chat notice.
+fn chord_written(chord: &[Stroke]) -> String {
     chord
         .iter()
         .map(|stroke| {

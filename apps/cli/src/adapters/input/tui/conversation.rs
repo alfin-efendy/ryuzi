@@ -1173,7 +1173,7 @@ enum Panel {
     },
     /// The permission prompt of a call that needs approval.
     Permission(Box<Prompt>),
-    Collect(Dialog),
+    Collect(Box<Dialog>),
     Plan(PlanDialog),
     Switch(Switch),
     /// The one Provider panel: the Provider list and its sign-in screens.

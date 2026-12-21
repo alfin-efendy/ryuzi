@@ -249,27 +249,13 @@ impl Composer {
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        let table = match (&self.bindings, &mut self.keybindings) {
-            (Some(table), _) => table.as_slice(),
-            (None, Some(file)) => {
-                file.refresh(std::time::SystemTime::now());
-                file.bindings()
-            }
-            (None, None) => keybindings::table(),
-        };
+        let table = in_force(&mut self.keybindings);
         self.chords.press_kept(table, focused, key, at, kept)
     }
 
     /// The bindings a list reads now: the profile's, after any change to its file.
     pub(in super::super) fn list_table(&mut self) -> &[keybindings::Binding] {
-        match (&self.bindings, &mut self.keybindings) {
-            (Some(table), _) => table.as_slice(),
-            (None, Some(file)) => {
-                file.refresh(std::time::SystemTime::now());
-                file.bindings()
-            }
-            (None, None) => keybindings::table(),
-        }
+        in_force(&mut self.keybindings)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.

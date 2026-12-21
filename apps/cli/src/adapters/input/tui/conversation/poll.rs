@@ -167,8 +167,8 @@ impl Conversation {
                     continue;
                 }
                 Event::Collect(dialog) => match self.panel.is_some() {
-                    true => running.waiting = Some(Panel::Collect(dialog)),
-                    false => self.panel = Some(Panel::Collect(dialog)),
+                    true => running.waiting = Some(Panel::Collect(Box::new(dialog))),
+                    false => self.panel = Some(Panel::Collect(Box::new(dialog))),
                 },
                 Event::Plan(approval, reply) => {
                     if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
