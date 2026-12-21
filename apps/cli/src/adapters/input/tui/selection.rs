@@ -142,6 +142,24 @@ impl Selection {
         }
     }
 
+    /// A double press past the last character of a painted result selects the
+    /// remaining spaces (result-hover-120x40.json, multi).
+    pub(super) fn select_padding(&mut self, cell: Cell, text: &str) {
+        if self.clicks == 2 && self.anchor.is_none() {
+            let start = wrap::cells(text.trim_end_matches(' '));
+            if cell.column >= start {
+                self.anchor = Some(Cell {
+                    column: start,
+                    ..cell
+                });
+                self.focus = Some(Cell {
+                    column: self.screen.0.saturating_sub(1),
+                    ..cell
+                });
+            }
+        }
+    }
+
     /// A motion with the button held, to `cell`.
     pub fn drag(&mut self, cell: Cell) {
         if self.dragging && self.anchor.is_some() && self.clicks == 1 {

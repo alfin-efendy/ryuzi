@@ -6,8 +6,6 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use unicode_segmentation::UnicodeSegmentation;
-
 use super::shell::Shell;
 use super::wrap;
 
@@ -15,10 +13,38 @@ use super::wrap;
 /// and a selection made meanwhile cancels it (chunk-95501bc6.js `wm`: `Mi` and `Cp`).
 pub const CLOSE_DELAY: Duration = Duration::from_millis(250);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    Result(usize),
+    Jump,
+}
+
+/// On leave the comparator restores the dim foreground through the cell after
+/// the label. Closing a painted group instead clears the full row.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Hover {
+    pub target: Option<Target>,
+    pub left: Option<usize>,
+}
+
+impl Hover {
+    pub fn update(&mut self, target: Option<Target>) {
+        if self.target != target {
+            if let Some(Target::Result(index)) = self.target {
+                self.left = Some(index);
+            }
+            self.target = target;
+        }
+    }
+}
+
 /// The transcript entries a click opened, and the closes their clicks scheduled.
 #[derive(Debug, Default)]
 pub struct Expanded {
     opened: Vec<usize>,
+    pub(super) hover: Hover,
+    pub(super) layout: super::view::LayoutCache,
+    pub(super) pressed_on_selection: bool,
     /// The layout still on screen until the console has dispatched a batch of mouse reports.
     pub(super) batch: Option<(Vec<usize>, usize)>,
     /// Each closing entry and when it closes.
@@ -38,6 +64,7 @@ impl Expanded {
     /// A click at `now` on `entry`: a closing one closes at once, a closed one opens, and an open
     /// one closes after [`CLOSE_DELAY`].
     pub fn click(&mut self, entry: usize, now: Instant) {
+        self.hover.left = None;
         if self.closing.remove(&entry).is_some() {
             self.opened.retain(|&open| open != entry);
         } else if !self.opened.contains(&entry) {
@@ -77,6 +104,7 @@ impl Expanded {
     /// The transcript was switched to or from the detailed one: every entry is closed.
     pub fn clear(&mut self) {
         self.batch = None;
+        self.hover = Hover::default();
         self.opened.clear();
         self.closing.clear();
     }
@@ -96,18 +124,10 @@ impl Expanded {
     }
 }
 
-/// Whether the cell at `column` of `row` shows no character: a click there opens and closes
-/// nothing (chunk-95501bc6.js `wm`: `Mi` returns on `cellIsBlank`).
+/// Internal spaces in a text node are hit cells too (chunk-jejvrp4j.js, br).
 pub fn blank(row: &str, column: usize) -> bool {
-    let mut at = 0;
-    for grapheme in row.graphemes(true) {
-        let width = wrap::cells(grapheme);
-        if (at..at + width.max(1)).contains(&column) {
-            return grapheme == " ";
-        }
-        at += width;
-    }
-    true
+    column < row.len() - row.trim_start_matches(' ').len()
+        || column >= wrap::cells(row.trim_end_matches(' '))
 }
 
 impl Shell<'_> {
@@ -121,24 +141,9 @@ impl Shell<'_> {
         frame
     }
 
-    /// A click on `cell` of the fullscreen transcript `rows` on a screen `width` x `height`, at
-    /// `now`: on a grouped row's character it opens or closes that group.
-    pub(super) fn click_result(
-        &mut self,
-        row: usize,
-        column: usize,
-        rows: &[String],
-        now: Instant,
-        (width, height): (usize, usize),
-    ) {
-        if rows.get(row).is_none_or(|text| blank(text, column)) {
-            return;
-        }
-        let entry = self.mouse_frame(width, height).entry_at(width, height, row);
-        if let Some(entry) = entry {
-            self.expanded.screen = (width, height);
-            self.keeping_top(|expanded| expanded.click(entry, now));
-        }
+    pub(super) fn click_result(&mut self, entry: usize, now: Instant, screen: (usize, usize)) {
+        self.expanded.screen = screen;
+        self.keeping_top(|expanded| expanded.click(entry, now));
     }
 
     /// Closes the opened entries whose close is due at `now`.
@@ -163,12 +168,14 @@ impl Shell<'_> {
                 .scroll_bounds(width, height)
                 .map_or(0, |(_, limit)| limit)
         };
+        if self.scroll == 0 {
+            change(&mut self.expanded);
+            return;
+        }
         let before = limit(self);
         change(&mut self.expanded);
-        if self.scroll > 0 {
-            let after = limit(self);
-            self.scroll = (self.scroll + after).saturating_sub(before);
-        }
+        let after = limit(self);
+        self.scroll = (self.scroll + after).saturating_sub(before);
     }
 }
 

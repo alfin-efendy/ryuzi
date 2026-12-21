@@ -1070,3 +1070,287 @@ fn an_opened_group_has_the_recorded_colours() {
 fn a_scrolled_group_opens_and_closes_in_place_as_recorded() {
     assert_clicks("scroll");
 }
+
+// See result-hover-120x40.json. The input and expected runs come from the same recording.
+const HOVER: &str = "terminal/result-hover-120x40.json";
+
+fn pointer_step<'a>(case: &'a Json, label: &str) -> &'a Json {
+    case["steps"]
+        .array()
+        .iter()
+        .find(|s| s["label"].str() == label)
+        .unwrap()
+}
+
+fn pointer_input(case: &Json, label: &str) -> Step {
+    raw(
+        &format!("send-{label}"),
+        pointer_step(case, label)["action"]["raw"].str(),
+    )
+}
+
+fn pointer_styles(screen: &Json, y: i64) -> Vec<Json> {
+    screen["styles"]
+        .array()
+        .iter()
+        .filter(|s| s[0].integer() == y)
+        .cloned()
+        .collect()
+}
+
+fn pointer_run(name: &str, steps: impl FnOnce(&Json, &MockProvider, &mut Vec<Step>)) -> Capture {
+    let fixture = common::fixture(HOVER);
+    let case = clicks_case(&fixture, name);
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(r#"{"theme":"auto"}"#);
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        r#"{"permissions":{"allow":["Read","Write"]}}"#,
+    )
+    .unwrap();
+    let mut scripts = Vec::new();
+    let (prompt, done) = match name {
+        "group" | "edges" => {
+            for f in ["sample", "other"] {
+                let file = ws.join(format!("{f}.txt"));
+                fs::write(&file, "alpha\nneedle one\nbeta\n").unwrap();
+                scripts.push(tool_use_script(
+                    &format!("msg_{f}"),
+                    &format!("toolu_{f}"),
+                    "Read",
+                    &serde_json::json!({"file_path":file}).to_string(),
+                ));
+            }
+            ("Read both.", "READ-DONE".to_string())
+        }
+        "single" => {
+            let content: String = (0..25).map(|n| format!("line {n:02}\n")).collect();
+            scripts.push(tool_use_script(
+                "msg_write",
+                "toolu_write",
+                "Write",
+                &serde_json::json!({"file_path":ws.join("new.txt"),"content":content}).to_string(),
+            ));
+            ("Write lines.", "WRITE-DONE".to_string())
+        }
+        _ => (
+            "Show rows.",
+            (1..=70)
+                .map(|i| format!("Row{i:03} sierra tango"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    };
+    scripts.push(text_script("msg_done", &done));
+    let ticks = scripts.len() * 6;
+    scripts.push(text_script(
+        "msg_next",
+        if name == "group" {
+            "BUSY-DONE"
+        } else {
+            "NEW-DONE"
+        },
+    ));
+    let mut args = vec![
+        "--target-model".to_string(),
+        MODEL.into(),
+        "--manual-ticks".into(),
+    ];
+    for (i, script) in scripts.into_iter().enumerate() {
+        args.extend([
+            "--queue-events".into(),
+            queue(&probe, &format!("pointer-{i}"), script),
+        ]);
+    }
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let mut actions = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        post(
+            "replies",
+            &format!("{}/__mock/tick?n={ticks}", mock.base_url()),
+        ),
+        text("prompt", prompt),
+        keys("submit", &["Enter"]),
+        wait_for("ready", &format!("{}\n\n✻ ", done.lines().last().unwrap())),
+    ];
+    steps(case, &mock, &mut actions);
+    actions.extend(exit_by_ctrl_c_twice());
+    let size = if name == "narrow" {
+        (80, 24)
+    } else {
+        (120, 40)
+    };
+    let capture = probe.launch_coloured(
+        &["--permission-mode", "default"],
+        &ws,
+        size,
+        &actions,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+            (
+                "CLIPBOARD_STAND_IN_LOG",
+                probe.dir("clipboard").join("writes").display().to_string(),
+            ),
+        ],
+    );
+    mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+    capture
+}
+
+// A draft character after the motion is a draw barrier for a colour-only change.
+fn hover_step(case: &Json, label: &str, draft: &str, actions: &mut Vec<Step>) {
+    actions.extend([
+        pointer_input(case, label),
+        text(&format!("mark-{label}"), draft),
+        wait_for(label, draft),
+    ]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_hover_and_leave_on_a_read_group() {
+    let fixture = common::fixture(HOVER);
+    let case = clicks_case(&fixture, "group");
+    let labels = ["text", "text-off", "space", "blank"];
+    let capture = pointer_run("group", |case, _, steps| {
+        for label in labels {
+            hover_step(case, label, &format!("mark-{label}!"), steps);
+        }
+    });
+    for label in labels {
+        assert_eq!(
+            pointer_styles(capture.screen(label), 8),
+            pointer_styles(pointer_step(case, label), 8),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_blank_closes_and_a_click_during_a_turn_opens() {
+    let capture = pointer_run("group", |case, mock, steps| {
+        steps.extend([
+            pointer_input(case, "blank-click"),
+            pointer_input(case, "open"),
+            wait_for("opened", "Read 3 lines"),
+            pointer_input(case, "close-empty"),
+            wait_for("closed", "Read 2 files"),
+            text("wait", "Wait."),
+            keys("send", &["Enter"]),
+            wait_for("busy", "❯ Wait."),
+            pointer_input(case, "while-running"),
+            wait_for("running", "Read 3 lines"),
+            post("finish", &format!("{}/__mock/tick?n=6", mock.base_url())),
+            wait_for("done", "BUSY-DONE"),
+        ]);
+    });
+    assert_eq!(row(capture.screen("closed"), 8), "  Read 2 files");
+    assert!(row(capture.screen("running"), 8).contains("Read("));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_release_cell_and_padding() {
+    let capture = pointer_run("edges", |case, _, steps| {
+        steps.extend([
+            pointer_input(case, "split"),
+            wait_for("split", "Read 3 lines"),
+            pointer_input(case, "pad"),
+            wait_for("pad", "Read 2 files"),
+            pointer_input(case, "inside-space"),
+            wait_for("inside", "Read 3 lines"),
+            pointer_input(case, "close-text"),
+            wait_for("closed", "Read 2 files"),
+        ]);
+    });
+    assert_eq!(row(capture.screen("closed"), 8), "  Read 2 files");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_truncated_write_opens_and_closes() {
+    let capture = pointer_run("single", |case, _, steps| {
+        hover_step(case, "single", "marker", steps);
+        steps.extend([
+            pointer_input(case, "single-click"),
+            wait_for("expanded", "line 24"),
+            pointer_input(case, "empty"),
+            wait_for("folded", "… +15 lines"),
+        ]);
+    });
+    let fixture = common::fixture(HOVER);
+    let case = clicks_case(&fixture, "single");
+    for y in [9, 12, 20] {
+        assert_eq!(
+            pointer_styles(capture.screen("single"), y),
+            pointer_styles(pointer_step(case, "single"), y)
+        );
+    }
+    assert!(row(capture.screen("expanded"), 29).contains("line 24"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_jump_on_text_padding_and_after_selection() {
+    for (name, y) in [("pill", 34), ("narrow", 18)] {
+        let capture = pointer_run(name, |case, _, steps| {
+            steps.extend([pointer_input(case, "up"), wait_for("up", "Jump to bottom")]);
+            hover_step(case, "pill", "marker", steps);
+            hover_step(case, "off", "leave", steps);
+            steps.extend([
+                pointer_input(case, "jump"),
+                wait_for("jump", "Row070"),
+                pointer_input(case, "up2"),
+                wait_for("up2", "Jump to bottom"),
+                pointer_input(case, "jump-pad"),
+                wait_for("bottom", "Row070"),
+                pointer_input(case, "up3"),
+                wait_for("up3", "Jump to bottom"),
+                pointer_input(case, "select"),
+                common::shell::wait_for_inverse("selected", 3, 4),
+                pointer_input(case, "selected-click"),
+                wait_for("again", "Jump to bottom"),
+            ]);
+        });
+        let fixture = common::fixture(HOVER);
+        let case = clicks_case(&fixture, name);
+        for label in ["up", "pill", "off"] {
+            assert_eq!(
+                pointer_styles(capture.screen(label), y),
+                pointer_styles(pointer_step(case, label), y),
+                "{label}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn pointer_jump_with_new_messages() {
+    for (name, click) in [("pill", "new-jump"), ("newpad", "new-pad")] {
+        let capture = pointer_run(name, |case, mock, steps| {
+            steps.extend([
+                text("second", "Again."),
+                keys("send", &["Enter"]),
+                wait_for("pending", "❯ Again."),
+                pointer_input(case, "scroll-live"),
+                wait_for("held", "Jump to bottom"),
+                post("finish", &format!("{}/__mock/tick?n=6", mock.base_url())),
+                wait_for("new", "1 new message"),
+            ]);
+            if name == "pill" {
+                hover_step(case, "new-over", "marker", steps);
+            }
+            steps.extend([pointer_input(case, click), wait_for("bottom", "NEW-DONE")]);
+        });
+        assert!(!row(capture.screen("bottom"), 34).contains("new message"));
+    }
+}
