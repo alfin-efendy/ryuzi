@@ -112,10 +112,10 @@ pub(super) struct Shell<'a> {
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
-    /// The transcript text selected with the mouse.
-    pub(super) selection: Selection,
     /// A background Session's registration, which follows whether the Session is busy.
     pub(super) registration: Option<daemon::Registration>,
+    /// The transcript text selected with the mouse.
+    pub(super) selection: Selection,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,

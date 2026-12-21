@@ -679,8 +679,8 @@ pub(super) fn session<P: Profile>(
         subagent_line: None,
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
-        selection: Default::default(),
         registration,
+        selection: Default::default(),
     };
     shell.run(console, renderer, picked, initial_prompt)
 }
