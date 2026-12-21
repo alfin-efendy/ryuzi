@@ -396,6 +396,19 @@ fn the_flowchart_draws_the_recorded_simple_paths() {
     }
 }
 
+/// AC1 of ticket 94: Ryuzi's own flowchart draws the split and join of `branch` (`seed-*`) and
+/// the tighter spacing of `compact` (`more-*`) as recorded, in both renderers at both sizes, every
+/// cell's style included.
+#[test]
+fn the_flowchart_draws_the_recorded_branch_and_compact_spacing() {
+    for columns in [120, 80] {
+        assert_fullscreen(&format!("seed-full-{columns}"), "branch", false);
+        assert_classic(&format!("seed-classic-{columns}"), "branch");
+        assert_fullscreen(&format!("more-full-{columns}"), "compact", false);
+        assert_classic(&format!("more-classic-{columns}"), "compact");
+    }
+}
+
 /// AC1 of ticket 90 and 89's source cases, with the kinds as they are: the unsupported, malformed
 /// and too wide fences and the ordinary control stay source in both renderers at both sizes.
 #[test]
