@@ -77,3 +77,4 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R75 | unmeasured | gap: no recording of proactivity | f12-background-and-delegated-work/35 |
 | R78 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f12-background-and-delegated-work/26 |
 | R79 | unmeasured | gap: no recording of the bundled deep-research run and no Ryuzi workflow for it | f12-background-and-delegated-work/55 |
+| R80 | unmeasured | gap: no recording of custom workflow command expansion and no Ryuzi command generator | f12-background-and-delegated-work/58 |

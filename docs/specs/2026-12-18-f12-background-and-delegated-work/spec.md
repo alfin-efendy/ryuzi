@@ -119,6 +119,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R77** | The SendFile tool, which sends files to another Session on the same machine; this build enables it only under `S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on. | chunk-9183rhzk.js: "function fKt(){return Yl()&&S("tengu_send_file",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 | **R78** | `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. | chunk-q28p4etq.js: "name:"batch",menuDescription:"Plan a large change; background agents each open a PR",description:"Rese" | in |
 | **R79** | With workflows and bundled skills enabled, the user runs `/deep-research <question>` by name. The command asks for Workflow with `name` set to `deep-research` and the question in `args`. The Model cannot invoke the command on its own by default. The workflow searches the web, checks claims and returns a cited report. | chunk-5zsab5k8.js: "disableModelInvocation:i,offeredToTenants:!0", "e="deep-research"" and chunk-g2z69syr.js: "kind:"workflow"" | in |
+| **R80** | Each available named workflow contributes a slash command tagged `[dynamic workflow]`. Submitting it prompts the Model to call Workflow with that name and any trimmed argument. The command’s invocation settings govern Model selection. | chunk-g2z69syr.js: "kind:"workflow"", "getPromptForCommand", "disableModelInvocation" | in |
 
 Acceptance examples:
 
@@ -221,6 +222,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D18 | Defer SubagentHandback with auto permission mode under product-parity/D21. Both the spawning conversation and the derived child mode must be auto. Progress summaries remain in scope (2026-12-21) | defer R17 or offer it in default mode | defer R17 | the orchestrator's ruling under the owner's delegation |
 | D19 | Continue a completed local sub-agent with its history on SendMessage, including a message pending when it finishes (2026-12-21) | resume or lose pending delivery | resume and notify again | the orchestrator's ruling under the owner's delegation |
 | D20 | Read literal workflow metadata and scan refusal tokens without rewriting scripts. Use QuickJS compilation and interrupts. Track parser-dependent refusal differences in R66 (2026-12-21) | local reader or vendored parser | local reader and existing engine | the orchestrator's ruling under the owner's delegation |
+| D21 | Expose named workflows as prompt commands. The Model makes the Workflow call under its normal permission rules (2026-12-21) | direct dispatch or prompt expansion | prompt expansion | the orchestrator's ruling under the owner's delegation |
 
 ## Left to the builder
 
