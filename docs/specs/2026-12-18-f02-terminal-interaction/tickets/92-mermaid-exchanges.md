@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/92
 type: story
 title: "Draw Mermaid self messages, notes and numbered exchanges"
-status: ready-for-agent
+status: done
 blocked_by: [91]
 covers: [R85, R83]
 areas: [screen/mermaid-sequence]

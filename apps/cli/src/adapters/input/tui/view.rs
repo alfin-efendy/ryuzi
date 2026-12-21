@@ -1634,9 +1634,9 @@ impl Frame<'_> {
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text, Role::Plain);
             }
-            if self.panel.is_none() {
-                self.draw_selection(area, buf, &above, skipped, top);
-            }
+            // A selection stays drawn on the transcript rows a dialog leaves above it
+            // (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
+            self.draw_selection(area, buf, &above, skipped, top);
             if self.panel.is_some() {
                 for &(row, from, to, style) in &self.panel_styles {
                     let Some(y) = (top + row).checked_sub(hidden) else {
@@ -2231,7 +2231,15 @@ impl Frame<'_> {
         width: usize,
         height: usize,
     ) -> Option<(Vec<String>, usize, usize)> {
-        let room = if self.detailed && self.panel.is_none() {
+        // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
+        // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
+        if let Some(panel) = &self.panel {
+            let room = height.saturating_sub(fitted(panel.clone(), height).0.len());
+            let above = self.above(width).rows;
+            let skipped = above.len().saturating_sub(room);
+            return Some((above, skipped, room));
+        }
+        let room = if self.detailed {
             height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
