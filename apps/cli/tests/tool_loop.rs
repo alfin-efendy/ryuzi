@@ -927,7 +927,7 @@ fn tool_search_disabled_for_a_model_without_it() {
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
         // The five Task tools.
-        for tool in body["tools"].array()[11..16]
+        for tool in body["tools"].array()[14..19]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {
