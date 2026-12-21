@@ -237,9 +237,14 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
         for (x, cell) in cells.iter().enumerate() {
             let x = u16::try_from(x).unwrap();
             let actual = attributes(&buf, x, y);
-            if (launch, case, offset, x) == ("more-full-80", "mixed", 0, 1) {
-                // The frame resets after the bullet. On conhost this space is white, checked
-                // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80.
+            if matches!(
+                (launch, case, offset, x),
+                ("more-full-80", "mixed" | "notes", 0, 1) | ("more-full-80", "self", 1, 1)
+            ) {
+                // Conhost recorded white after the bullet in mixed and notes, and on the
+                // blank row below the opening paragraph in self. Pin the frame's default
+                // foreground here, including the blanks the exchange replays check by
+                // background and inverse video only (R83).
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
             } else if (launch, case, offset) == ("seed-full-120", "fit", 4) && cell == "fg=#999999"
@@ -393,6 +398,42 @@ fn the_flowchart_draws_the_recorded_simple_paths() {
             assert_fullscreen(&format!("more-full-{columns}"), case, false);
             assert_classic(&format!("more-classic-{columns}"), case);
         }
+    }
+}
+
+/// AC1 of ticket 94: Ryuzi's own flowchart draws the split and join of `branch` (`seed-*`) and
+/// the tighter spacing of `compact` (`more-*`) as recorded, in both renderers at both sizes, every
+/// cell's style included.
+#[test]
+fn the_flowchart_draws_the_recorded_branch_and_compact_spacing() {
+    for columns in [120, 80] {
+        assert_fullscreen(&format!("seed-full-{columns}"), "branch", false);
+        assert_classic(&format!("seed-classic-{columns}"), "branch");
+        assert_fullscreen(&format!("more-full-{columns}"), "compact", false);
+        assert_classic(&format!("more-classic-{columns}"), "compact");
+    }
+}
+
+#[test]
+fn the_reader_and_exports_keep_the_branch_source() {
+    let source = recorded("default-full-80", "branch");
+    let transcript = [Entry::reply(source.reply)];
+    let exported = view::export("workspace", None, &transcript, &Default::default());
+    assert!(exported.ends_with(&source.rows.join("\n")), "{exported}");
+
+    let frame = Frame {
+        transcript: &transcript,
+        ..Default::default()
+    };
+    for columns in [80, 120] {
+        let expected = recorded(&format!("seed-reader-{columns}"), "branch");
+        let lines = reader::lines(&frame, &reader::Extra::default(), columns).0;
+        assert!(
+            lines
+                .windows(expected.rows.len())
+                .any(|rows| rows == expected.rows),
+            "{lines:#?}"
+        );
     }
 }
 
@@ -574,12 +615,49 @@ fn the_sequence_diagram_draws_the_recorded_rows() {
     }
 }
 
+/// Ticket 92, AC1 (R85): with the real kinds, `exchange` (`seed-*`) and `notes` and `self`
+/// (`more-*`) take the recorded rows and every cell in the fullscreen frame and the classic
+/// renderer at 120x40 and 80x24; where the recording is clipped, its visible suffix.
+#[test]
+fn the_exchange_notes_and_self_draw_the_recorded_rows() {
+    for size in ["120", "80"] {
+        assert_fullscreen(&format!("seed-full-{size}"), "exchange", false);
+        assert_classic(&format!("seed-classic-{size}"), "exchange");
+        for case in ["notes", "self"] {
+            assert_fullscreen(&format!("more-full-{size}"), case, false);
+            assert_classic(&format!("more-classic-{size}"), case);
+        }
+    }
+}
+
 #[test]
 fn exporting_a_drawable_sequence_keeps_the_original_message() {
     let source = recorded("default-full-80", "sequence");
     let entries = [Entry::reply(source.reply)];
     let exported = view::export("workspace", None, &entries, &Default::default());
     assert!(exported.ends_with(&source.rows.join("\n")), "{exported}");
+}
+
+#[test]
+fn reader_and_exports_keep_the_exchange_source() {
+    for (launch, case) in [
+        ("seed-full-120", "exchange"),
+        ("more-full-120", "notes"),
+        ("more-full-120", "self"),
+    ] {
+        let reply = recorded(launch, case).reply;
+        let source = reply.split("```").nth(1).unwrap().trim_end().to_owned();
+        let transcript = [Entry::reply(reply)];
+        let frame = Frame {
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let lines = reader::lines(&frame, &reader::Extra::default(), 120).0;
+        assert!(lines.join("\n").contains(&source), "{case}: {lines:?}");
+        let exported = view::export("workspace", None, &transcript, &Default::default());
+        let expected = source.replace('\n', "\n  ");
+        assert!(exported.contains(&format!("  {expected}")), "{exported}");
+    }
 }
 
 /// The reference's flowchart of `pair` (ticket 93's) beside the real sequence diagram, or, when
