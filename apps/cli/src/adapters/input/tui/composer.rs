@@ -24,11 +24,12 @@ mod vim;
 use std::time::{Duration, Instant};
 
 pub(super) use editor_helpers::{command_name, editor_command, editor_name, normalize_paste};
+pub(super) use types::ESC_WINDOW;
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
-    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, NO_IMAGE_NOTICE,
+    PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 
@@ -62,7 +63,6 @@ pub struct Composer {
     /// The chord waiting for its next key.
     chords: Chords,
     pub(super) keybindings: Option<keybindings::file::Profile>,
-    pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
@@ -111,6 +111,9 @@ pub struct Composer {
     history: Vec<Draft>,
     /// When each history entry was added, for the ages the history search shows.
     history_at: Vec<Instant>,
+    /// Up and Down skip prompts taken back from the queue. The history file and Ctrl+R
+    /// still see the original entries.
+    recall_order: Vec<RecallEntry>,
     /// The history search Ctrl+R opened, while it is open.
     search: Option<history_search::Search>,
     /// The draft Ctrl+S stashed, which the next submit brings back.
@@ -140,6 +143,13 @@ pub struct Composer {
     /// The shell commands of the prompt history file for this Workspace, newest first, which a
     /// shell draft is completed from.
     shell_commands: Vec<String>,
+}
+
+/// Repeated submissions can share a history entry. Taking one back keeps the earlier one.
+#[derive(Debug)]
+struct RecallEntry {
+    at: usize,
+    submitted: bool,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
@@ -926,6 +936,69 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [Effect::History("/quit".into()), Effect::Exit]
         );
+    }
+
+    /// suggestion-queue-keys-120x40.json, lists: Ctrl+P and Ctrl+N move an open list as Up and
+    /// Down do, wrapping at both ends, and recall no history; the no-match row takes neither, so
+    /// they recall as on a closed list, and the kept draft Down brings back draws no no-match row
+    /// until it is typed in (chunk-7efwbsvy.js `Ni`, `Wi`, `q0`).
+    #[test]
+    fn ctrl_p_and_ctrl_n_move_an_open_list_as_up_and_down_do() {
+        let start = Instant::now();
+        // A composer whose history holds one prompt, with `text` typed.
+        let open = |text: &str| {
+            let paths = Listed(vec!["alpha.txt", "bravo.txt", "charlie.txt"]);
+            let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+            let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+            typed(&mut composer, "bravo two", start);
+            press(&mut composer, Key::Enter, start);
+            typed(&mut composer, text, start);
+            composer
+        };
+        for (up, down) in [(Key::CtrlP, Key::CtrlN), (Key::Up, Key::Down)] {
+            for (text, keys, expected) in [
+                (
+                    "/",
+                    [down, up, up, down],
+                    [
+                        "/auto-mode-setup",
+                        "/add-dir",
+                        "/team-onboarding",
+                        "/add-dir",
+                    ],
+                ),
+                (
+                    "@",
+                    [down, down, up, up],
+                    ["alpha.txt", "bravo.txt", "alpha.txt", "charlie.txt"],
+                ),
+                (
+                    "/color ",
+                    [down, up, up, down],
+                    ["red", "default", "cyan", "default"],
+                ),
+            ] {
+                let mut composer = open(text);
+                for (key, expected) in keys.into_iter().zip(expected) {
+                    assert!(press(&mut composer, key, start).is_empty(), "{key:?}");
+                    assert_eq!(selected(&composer).as_deref(), Some(expected), "{key:?}");
+                    assert_eq!(composer.draft().text(), text, "{key:?} recalled");
+                }
+            }
+            let mut composer = open("/zzzq");
+            press(&mut composer, up, start);
+            assert_eq!(composer.draft().text(), "bravo two", "{up:?} on no match");
+            press(&mut composer, down, start);
+            assert_eq!(composer.draft().text(), "/zzzq", "{down:?} on no match");
+            assert_eq!(
+                composer.menu(),
+                None,
+                "{down:?} brings no no-match row back"
+            );
+            press(&mut composer, Key::End, start);
+            typed(&mut composer, "x", start);
+            assert_eq!(selected(&composer).as_deref(), Some("no match for /zzzqx"));
+        }
     }
 
     #[test]

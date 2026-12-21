@@ -2,14 +2,12 @@
 
 use super::*;
 
-/// How long a wait for a background command's end goes before it looks again whether to stop.
-const WAIT_STEP: Duration = Duration::from_millis(50);
-
 /// What the call that started the background command `began` gives besides its result text, in
 /// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
 /// monitor's, with the timeout in force under `entrypoint`. An Agent call that launched a
-/// sub-agent gives, in the stream alone, the launch's object, with the ID `model` of the Model the
-/// Turn's requests go to.
+/// sub-agent gives, in the stream alone, the launch's object, with the ID of the Model its
+/// requests go to: the one chosen for it, else `model`, the Turn's
+/// (fixtures/background/subagent-model-print.json, x-bg-c).
 pub fn start_record(
     call: &ToolUse,
     began: &Background,
@@ -18,6 +16,7 @@ pub fn start_record(
 ) -> Value {
     let task = &began.task;
     if let Some(launched) = &began.launched {
+        let model = launched.model.as_deref().unwrap_or(model);
         return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
     }
     match monitor::input(&call.input, entrypoint) {
@@ -157,7 +156,18 @@ impl<E: Effects> Actions<E> {
     /// sub-agents launched in the background that have not run yet.
     pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
         let agents = self.agents.queued.iter().map(agent::Queued::shell);
-        let mut running: Vec<RunningShell> = self.shells().cloned().chain(agents).collect();
+        // Print mode's sub-agents run from their calls on ([`Actions::start_agents`]); the
+        // shell lists its running ones itself.
+        let print = self.judged().entrypoint == Entrypoint::Print;
+        let started = (self.agents.active())
+            .filter(|_| print)
+            .map(|task| task.shell.clone());
+        let mut running: Vec<RunningShell> = self
+            .shells()
+            .cloned()
+            .chain(agents)
+            .chain(started)
+            .collect();
         running.sort_by_key(|task| task.started);
         running
     }
@@ -212,10 +222,28 @@ impl<E: Effects> Actions<E> {
         true
     }
 
-    /// A background Bash has its own deadline. Print mode's idle ceiling
-    /// applies when only monitors remain (chunk-jweyq8hm.js, Hv.park and RD).
-    pub fn only_monitors_running(&self) -> bool {
-        !self.tasks.is_empty() && self.tasks.iter().all(|task| task.watch.is_some())
+    /// A Bash Task has its own deadline. Print mode's wait ceiling applies
+    /// when the remaining work consists of monitors and background sub-agents.
+    pub fn wait_ceiling_applies(&self) -> bool {
+        (!self.tasks.is_empty() || !self.agents.active.is_empty())
+            && self.tasks.iter().all(|task| task.watch.is_some())
+    }
+
+    /// Stops every background sub-agent still running, as print mode does once a Turn reached
+    /// its budget (fixtures/background/print-concurrency-print.json, budget-within): their tasks,
+    /// each with the tasks still running after it. Their ends tell nothing more.
+    pub fn stop_agents(&mut self) -> Vec<Background> {
+        let ids: Vec<String> = (self.agents.active())
+            .map(|task| task.task.id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| {
+                let mut task = self.agents.stop(id)?;
+                self.agents.stats.stopped_by_system += 1;
+                task.running = self.running_tasks();
+                Some(task)
+            })
+            .collect()
     }
 
     pub(in crate::application) fn monitor_ids(&self) -> Vec<String> {
@@ -316,12 +344,12 @@ impl<E: Effects> Actions<E> {
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
     }
 
-    /// Agent completions already waiting together form a single shell Turn.
+    /// Agent completions already waiting together form a single notification Turn.
     /// Do not cross a command notification or wait for an unfinished agent. So do the events of
     /// monitors that wait together, with the end of a monitor whose event is among them
     /// (fixtures/background/bg-monitor-tty-120x40.json, request 4: three events and the end).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
-        let Some(first) = self.notification(None) else {
+        let Some(first) = self.notification() else {
             return Vec::new();
         };
         let mut batch = vec![first];
@@ -330,7 +358,7 @@ impl<E: Effects> Actions<E> {
                 batch.push(next);
             }
         } else if batch[0].event.is_some() {
-            while let Some(next) = self.notification(None) {
+            while let Some(next) = self.notification() {
                 let watched = |told: &Notification| told.ended.task.id == next.ended.task.id;
                 let ends = next.told == Told::Ended && batch.iter().any(watched);
                 if next.event.is_none() && !ends {
@@ -343,38 +371,21 @@ impl<E: Effects> Actions<E> {
         batch
     }
 
-    /// The notification of a background command that ended: the prompt its end sends, and its
-    /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
-    /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
-    /// the Actions. The ends taken up already ([`Actions::take_up_ends`]) come first.
-    pub fn notification(&mut self, stop: Option<&dyn Fn() -> bool>) -> Option<Notification> {
-        let stopped = || stop.is_some_and(|stop| stop());
+    /// Takes the next notification without blocking. Clients wait between
+    /// polls after releasing the Session's Actions.
+    pub fn notification(&mut self) -> Option<Notification> {
         loop {
-            if stopped() {
-                return None;
-            }
+            self.take_arrivals();
             if let Some(taken) = self.taken.pop_front() {
                 return Some(taken);
             }
             if self.watch(Instant::now()) {
                 continue;
             }
-            let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
-            let Some((id, code)) = self.effects.ended_task(wait) else {
-                match wait {
-                    Some(_) => continue,
-                    None => return None,
-                }
-            };
+            let (id, code) = self.effects.ended_task(None)?;
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
             };
-            // The interrupt reaches the console's background commands too, which may end
-            // before the wait sees it.
-            if stopped() {
-                self.tasks.remove(at);
-                return None;
-            }
             // A monitor's end comes after the events that were still due, and carries the lines
             // that waited when its command ended; its notice holds its summary as an event's
             // holds its description (fixtures/background/bg-monitor-print.json).
@@ -528,21 +539,17 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands whose ends were taken up while a Turn runs
-    /// ([`Actions::ended_now`] just before), in the order they ended, whose notices the Turn's
-    /// next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive
-    /// shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn). The end of a sub-agent launched in the background
-    /// is never among them: it stays for the wait after the Turn, where it is the prompt of a
-    /// Turn of its own, also while another notification's Turn runs.
+    /// The notifications of the background commands and sub-agents whose ends were taken up
+    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
+    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
+    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
+    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
+    /// narrowed.interactiveNotificationTurn).
     pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.ended.launched.is_some());
-        self.taken.extend(kept);
-        within
+        self.taken.drain(..).collect()
     }
 
     /// Takes up the ends of the background commands that ended by now, as the Turn does between
@@ -601,8 +608,10 @@ impl<E: Effects> Actions<E> {
     /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
     /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
     pub fn take_up_ends(&mut self) {
+        // The ends of sub-agents that arrived since are new ends here too
+        // ([`Actions::notification`] takes them up).
         let mut taken = std::mem::take(&mut self.taken);
-        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
+        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification()).collect();
         if self.judged().entrypoint == Entrypoint::Print {
             // A monitor's event ends nothing: it is delivered, and no end is told for it.
             let ends = ended.iter().filter(|ended| ended.told != Told::Event);

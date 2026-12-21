@@ -103,6 +103,8 @@ pub struct RequestTurn {
     pub(crate) helper: bool,
     pub started: std::time::SystemTime,
     account: Mutex<Option<AccountTurn>>,
+    /// The effort a sub-agent's requests ask for in place of the Model's level in force.
+    pub(crate) effort: Option<String>,
 }
 
 struct AccountTurn {
@@ -119,7 +121,13 @@ impl RequestTurn {
             helper: false,
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
+            effort: None,
         }
+    }
+
+    /// This turn, its requests asking for `effort` when given.
+    pub(super) fn asking(self, effort: Option<String>) -> Self {
+        Self { effort, ..self }
     }
 
     pub(super) fn child(parent: &str, role: &str) -> Self {

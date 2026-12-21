@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/04
 type: story
 title: "A sub-agent's Model, effort and history follow the recorded order"
-status: ready-for-agent
+status: done
 blocked_by: [01, 05]
 covers: [R12, R24]
 areas: [agent-model]

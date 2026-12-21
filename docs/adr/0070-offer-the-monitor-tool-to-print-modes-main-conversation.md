@@ -7,7 +7,7 @@
 - Deviates from reference: yes: Monitor is offered only to print mode's main conversation, and a call with `ws` alone is refused in Ryuzi's own text
 - Spec: none
 - Amends: none
-- Amended by: 0090
+- Amended by: 0092
 - Superseded by: none
 
 ## Context

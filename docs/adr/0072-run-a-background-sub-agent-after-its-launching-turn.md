@@ -1,6 +1,6 @@
 # 0072. Run a background sub-agent after its launching Turn has ended
 
-- Status: accepted
+- Status: superseded by 0091
 - Date: 2026-12-17
 - Decided by: not recorded
 - Kind: deliberate difference (agent's call)
@@ -8,7 +8,7 @@
 - Spec: none
 - Amends: 0066
 - Amended by: none
-- Superseded by: none
+- Superseded by: 0091
 
 ## Context
 

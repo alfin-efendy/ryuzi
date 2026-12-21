@@ -300,7 +300,7 @@ fn every_capability_with_the_print_entrypoint_behaves_as_print_mode() {
 }
 
 /// The shell's entrypoint keeps the shell's uses with no capability at all: Monitor among them
-/// (fixtures/background/bg-monitor-tty-120x40.json, ADR 0090).
+/// (fixtures/background/bg-monitor-tty-120x40.json, ADR 0092).
 #[test]
 fn the_shell_entrypoint_decides_the_uses_the_table_gives_it() {
     let mut memory = Memory::default();

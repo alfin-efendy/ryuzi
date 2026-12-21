@@ -1,4 +1,4 @@
-# 0090. Offer the Monitor tool to the interactive shell's main conversation, bounded as recorded
+# 0092. Offer the Monitor tool to the interactive shell's main conversation, bounded as recorded
 
 - Status: accepted
 - Date: 2026-12-21

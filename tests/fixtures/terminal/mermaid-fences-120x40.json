@@ -1,0 +1,3223 @@
+{
+  "case": "mermaid-fences-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "2c7566cc-b394-4b4e-9384-e0fe96ae791c",
+  "platform": "Windows",
+  "host": "conpty-capture on inbox conhost with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "2026-12-21. Stock b2.main m88, driver/mermaid.py, detail.py and controls.py. One new onboarded profile and trusted Workspace per launch. No inherited environment. Synthetic approved key and loopback mock Provider only. No tools. Other requests get ok.",
+    "Harness HOME and USERPROFILE are <run>, CLAUDE_CONFIG_DIR is <run>/profile. No paths retained in the reply rows. WT_SESSION set, NO_COLOR removed, FORCE_COLOR=3, COLORTERM=truecolor. DISABLE_TELEMETRY, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL and CLAUDE_CODE_DISABLE_CLAUDE_MDS all 1. Dead loopback proxies, NO_PROXY=127.0.0.1,localhost.",
+    "Set CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1 except stock and disk-off. Settings theme dark, disableAutoMode disable. Classic adds tui default. Reader adds --ax-screen-reader to argv. Full leaves tui unset. Start 120x40. For -80 resize to 80x24 after startup before typing.",
+    "default and stock have no seed. seed, more and disk-off add cachedFeatureFlags = {tengu_mermaid_mod: true} to the fresh profile's .claude.json via prepare. This is a seeded value. No server supplied it.",
+    "Other controls use full 120. plugin-on adds enabledPlugins cc-plugin-mermaid@builtin true to default. plugin-off sets it false on seed. flags-off adds CLAUDE_CODE_DISABLE_FEATURE_FLAGS=1 to seed. hooks-off adds tengu_plugin_hooks_modules false to the seeded map. old-key moves the seed to cachedGrowthBookFeatures. both keeps the seed and adds cachedGrowthBookFeatures with tengu_mermaid_mod false.",
+    "Submit each input in order with Enter, wait for After plus the case name, snapshot after 1500 ms. End with Ctrl+C twice. Expected arrays follow the same order. Each entry refers to a block of exact cells from Before to After inclusive, with blank lines and left padding, trailing blanks omitted. Styles are [relative row, start column, exclusive end, attributes], zero based. Unlisted cells have default style. Identical blocks share a key. A clipped block begins at screen row zero.",
+    "Each main request contains the submitted prompt. For every input except the last per launch the next main request carries the original reply exactly. The last input has no follow-up."
+  ],
+  "inputs": {
+    "matrix": [
+      {
+        "case": "flow",
+        "prompt": "Show flow.",
+        "reply": "Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"
+      },
+      {
+        "case": "sequence",
+        "prompt": "Show sequence.",
+        "reply": "Before sequence\n\n```mermaid\nsequenceDiagram\nA->>B: ping\n```\n\nAfter sequence"
+      },
+      {
+        "case": "branch",
+        "prompt": "Show branch.",
+        "reply": "Before branch\n\n```mermaid\ngraph LR\nA(Start) -->|yes| B{Read}\nA -.-> C[Wait]\nB ==> D((End))\nC --> D\n```\n\nAfter branch"
+      },
+      {
+        "case": "exchange",
+        "prompt": "Show exchange.",
+        "reply": "Before exchange\n\n```mermaid\nsequenceDiagram\nparticipant A as Ada\nactor B as Bob\nautonumber\nloop twice\nA->>B: ask\nB-->>A: say\nend\nnote over A,B: done\n```\n\nAfter exchange"
+      },
+      {
+        "case": "unsupported",
+        "prompt": "Show unsupported.",
+        "reply": "Before unsupported\n\n```mermaid\npie\n\"one\" : 1\n```\n\nAfter unsupported"
+      },
+      {
+        "case": "malformed",
+        "prompt": "Show malformed.",
+        "reply": "Before malformed\n\n```mermaid\ngraph TD\nA -->\n```\n\nAfter malformed"
+      },
+      {
+        "case": "wide",
+        "prompt": "Show wide.",
+        "reply": "Before wide\n\n```mermaid\nflowchart LR\nA[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW] --> B\n```\n\nAfter wide"
+      },
+      {
+        "case": "fit",
+        "prompt": "Show fit.",
+        "reply": "Before fit\n\n```mermaid\nflowchart LR\nA[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B\n```\n\nAfter fit"
+      },
+      {
+        "case": "list",
+        "prompt": "Show list.",
+        "reply": "Before list\n\n- Item\n\n  ```mermaid\n  graph LR\n  A --> B\n  ```\n\nAfter list"
+      },
+      {
+        "case": "pair",
+        "prompt": "Show pair.",
+        "reply": "Before pair\n\n```mermaid\ngraph LR\nX --> Y\n```\n\nBetween\n\n```mermaid\nsequenceDiagram\nC-->>D: go\n```\n\nAfter pair"
+      },
+      {
+        "case": "ordinary",
+        "prompt": "Show ordinary.",
+        "reply": "Before ordinary\n\n```js\nconst answer = 42;\n```\n\nAfter ordinary"
+      }
+    ],
+    "more80": [
+      {
+        "case": "notes",
+        "prompt": "Show notes.",
+        "reply": "Before notes\n\n```mermaid\nsequenceDiagram\nactor A as Ann\nA->>B: send\nnote over A,B: read\n```\n\nAfter notes"
+      },
+      {
+        "case": "twice",
+        "prompt": "Show twice.",
+        "reply": "Before twice\n\n```mermaid\ngraph LR\nA\n```\n\nBetween\n\n```mermaid\nflowchart RL\nB --> C\n```\n\nAfter twice"
+      },
+      {
+        "case": "self",
+        "prompt": "Show self.",
+        "reply": "Before self\n\n```mermaid\nsequenceDiagram\nA--)A: next<br>one\nA-xB: stop\n```\n\nAfter self"
+      },
+      {
+        "case": "group",
+        "prompt": "Show group.",
+        "reply": "Before group\n\n```mermaid\nflowchart TB\nsubgraph key[One]\nA[Top] -->|go| B(Done)\nend\n```\n\nAfter group"
+      },
+      {
+        "case": "cycle",
+        "prompt": "Show cycle.",
+        "reply": "Before cycle\n\n```mermaid\ngraph BT\nA --> B --> A\n```\n\nAfter cycle"
+      },
+      {
+        "case": "compact",
+        "prompt": "Show compact.",
+        "reply": "Before compact\n\n```mermaid\ngraph TD\nA[XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX] & B[YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY]\n```\n\nAfter compact"
+      },
+      {
+        "case": "edge",
+        "prompt": "Show edge.",
+        "reply": "Before edge\n\n```mermaid\ngraph LR\nA[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B\n```\n\nAfter edge"
+      },
+      {
+        "case": "over",
+        "prompt": "Show over.",
+        "reply": "Before over\n\n```mermaid\ngraph LR\nA[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B\n```\n\nAfter over"
+      },
+      {
+        "case": "mixed",
+        "prompt": "Show mixed.",
+        "reply": "Before mixed\n\n```mermaid\ngraph LR\nA --> B\n```\n\nBetween\n\n~~~Mermaid\npie\n\"one\" : 1\n~~~\n\n```txt\nOK\n```\n\nAfter mixed"
+      },
+      {
+        "case": "verify",
+        "prompt": "Show verify.",
+        "reply": "Before verify\n\n```mermaid\nend\n```\n\nAfter verify"
+      }
+    ],
+    "more120": [
+      {
+        "case": "notes",
+        "prompt": "Show notes.",
+        "reply": "Before notes\n\n```mermaid\nsequenceDiagram\nactor A as Ann\nA->>B: send\nnote over A,B: read\n```\n\nAfter notes"
+      },
+      {
+        "case": "twice",
+        "prompt": "Show twice.",
+        "reply": "Before twice\n\n```mermaid\ngraph LR\nA\n```\n\nBetween\n\n```mermaid\nflowchart RL\nB --> C\n```\n\nAfter twice"
+      },
+      {
+        "case": "self",
+        "prompt": "Show self.",
+        "reply": "Before self\n\n```mermaid\nsequenceDiagram\nA--)A: next<br>one\nA-xB: stop\n```\n\nAfter self"
+      },
+      {
+        "case": "group",
+        "prompt": "Show group.",
+        "reply": "Before group\n\n```mermaid\nflowchart TB\nsubgraph key[One]\nA[Top] -->|go| B(Done)\nend\n```\n\nAfter group"
+      },
+      {
+        "case": "cycle",
+        "prompt": "Show cycle.",
+        "reply": "Before cycle\n\n```mermaid\ngraph BT\nA --> B --> A\n```\n\nAfter cycle"
+      },
+      {
+        "case": "compact",
+        "prompt": "Show compact.",
+        "reply": "Before compact\n\n```mermaid\ngraph TD\nA[XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX] & B[YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY]\n```\n\nAfter compact"
+      },
+      {
+        "case": "edge",
+        "prompt": "Show edge.",
+        "reply": "Before edge\n\n```mermaid\ngraph LR\nA[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B\n```\n\nAfter edge"
+      },
+      {
+        "case": "over",
+        "prompt": "Show over.",
+        "reply": "Before over\n\n```mermaid\ngraph LR\nA[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B\n```\n\nAfter over"
+      },
+      {
+        "case": "mixed",
+        "prompt": "Show mixed.",
+        "reply": "Before mixed\n\n```mermaid\ngraph LR\nA --> B\n```\n\nBetween\n\n~~~Mermaid\npie\n\"one\" : 1\n~~~\n\n```txt\nOK\n```\n\nAfter mixed"
+      },
+      {
+        "case": "verify",
+        "prompt": "Show verify.",
+        "reply": "Before verify\n\n```mermaid\nend\n```\n\nAfter verify"
+      }
+    ],
+    "control": [
+      {
+        "case": "flow",
+        "prompt": "Show flow.",
+        "reply": "Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"
+      }
+    ]
+  },
+  "expected": {
+    "seed-full-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow",
+        "sequence",
+        "branch",
+        "exchange",
+        "unsupported",
+        "malformed",
+        "wide",
+        "fit",
+        "list",
+        "pair",
+        "ordinary"
+      ]
+    },
+    "seed-full-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow",
+        "sequence",
+        "branch",
+        "exchange2",
+        "unsupported",
+        "malformed",
+        "wide2",
+        "fit2",
+        "list",
+        "pair2",
+        "ordinary"
+      ]
+    },
+    "seed-classic-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow2",
+        "sequence2",
+        "branch2",
+        "exchange3",
+        "unsupported2",
+        "malformed2",
+        "wide3",
+        "fit3",
+        "list2",
+        "pair3",
+        "ordinary2"
+      ]
+    },
+    "seed-classic-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow2",
+        "sequence2",
+        "branch2",
+        "exchange4",
+        "unsupported2",
+        "malformed2",
+        "wide4",
+        "fit4",
+        "list2",
+        "pair4",
+        "ordinary2"
+      ]
+    },
+    "seed-reader-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow3",
+        "sequence3",
+        "branch3",
+        "exchange5",
+        "unsupported3",
+        "malformed3",
+        "wide5",
+        "fit5",
+        "list3",
+        "pair5",
+        "ordinary3"
+      ]
+    },
+    "seed-reader-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow3",
+        "sequence3",
+        "branch3",
+        "exchange5",
+        "unsupported3",
+        "malformed3",
+        "wide6",
+        "fit6",
+        "list3",
+        "pair5",
+        "ordinary3"
+      ]
+    },
+    "default-full-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow4",
+        "sequence4",
+        "branch4",
+        "exchange6",
+        "unsupported",
+        "malformed",
+        "wide",
+        "fit7",
+        "list4",
+        "pair6",
+        "ordinary"
+      ]
+    },
+    "default-full-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow4",
+        "sequence4",
+        "branch4",
+        "exchange6",
+        "unsupported",
+        "malformed",
+        "wide2",
+        "fit2",
+        "list4",
+        "pair6",
+        "ordinary"
+      ]
+    },
+    "default-classic-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow5",
+        "sequence5",
+        "branch5",
+        "exchange7",
+        "unsupported2",
+        "malformed2",
+        "wide3",
+        "fit8",
+        "list5",
+        "pair7",
+        "ordinary2"
+      ]
+    },
+    "default-classic-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow5",
+        "sequence5",
+        "branch5",
+        "exchange7",
+        "unsupported2",
+        "malformed2",
+        "wide4",
+        "fit4",
+        "list5",
+        "pair7",
+        "ordinary2"
+      ]
+    },
+    "default-reader-120": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow3",
+        "sequence3",
+        "branch3",
+        "exchange5",
+        "unsupported3",
+        "malformed3",
+        "wide5",
+        "fit5",
+        "list3",
+        "pair5",
+        "ordinary3"
+      ]
+    },
+    "default-reader-80": {
+      "inputs": "matrix",
+      "blocks": [
+        "flow3",
+        "sequence3",
+        "branch3",
+        "exchange5",
+        "unsupported3",
+        "malformed3",
+        "wide6",
+        "fit6",
+        "list3",
+        "pair5",
+        "ordinary3"
+      ]
+    },
+    "stock": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "disk-off": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "plugin-off": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "old-key": {
+      "inputs": "control",
+      "blocks": [
+        "flow"
+      ]
+    },
+    "both": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "hooks-off": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "flags-off": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "plugin-on": {
+      "inputs": "control",
+      "blocks": [
+        "flow4"
+      ]
+    },
+    "more-full-80": {
+      "inputs": "more80",
+      "blocks": [
+        "notes",
+        "twice",
+        "self",
+        "group",
+        "cycle",
+        "compact",
+        "edge",
+        "over",
+        "mixed",
+        "verify"
+      ]
+    },
+    "more-full-120": {
+      "inputs": "more120",
+      "blocks": [
+        "notes2",
+        "twice",
+        "self2",
+        "group",
+        "cycle2",
+        "compact2",
+        "edge2",
+        "over2",
+        "mixed2",
+        "verify"
+      ]
+    },
+    "more-classic-80": {
+      "inputs": "more80",
+      "blocks": [
+        "notes3",
+        "twice2",
+        "self3",
+        "group2",
+        "cycle3",
+        "compact3",
+        "edge3",
+        "over3",
+        "mixed3",
+        "verify2"
+      ]
+    },
+    "more-classic-120": {
+      "inputs": "more120",
+      "blocks": [
+        "notes3",
+        "twice2",
+        "self4",
+        "group2",
+        "cycle4",
+        "compact4",
+        "edge4",
+        "over4",
+        "mixed3",
+        "verify2"
+      ]
+    }
+  },
+  "blocks": {
+    "flow": {
+      "rows": [
+        "● Before flow",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After flow"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "sequence": {
+      "rows": [
+        "● Before sequence",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ ping  │",
+        "    ├──────▶│",
+        "    │       │",
+        "",
+        "  After sequence"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "branch": {
+      "rows": [
+        "● Before branch",
+        "",
+        "  mermaid · flowchart",
+        "                     ┌──────┐",
+        "            ┌─ yes ─▶│ Read ├━┐",
+        "  ╭───────╮ │        └──────┘ ┃   ╭─────╮",
+        "  │ Start ├┄┤                 ├━━▶│ End │",
+        "  ╰───────╯ ┆        ┌──────┐ │   ╰─────╯",
+        "            └┄┄┄┄┄┄┄▶│ Wait ├─┘",
+        "                     └──────┘",
+        "",
+        "  After branch"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "exchange": {
+      "rows": [
+        "● Before exchange",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌─────┐   ┌─────┐",
+        "  │ Ada │   │ Bob │",
+        "  └──┬──┘   └──┬──┘",
+        "     │         │",
+        "  ── loop twice ────",
+        "     │         │",
+        "     │ 1. ask  │",
+        "     ├────────▶│",
+        "     │         │",
+        "     │ 2. say  │",
+        "     │◀┄┄┄┄┄┄┄┄┤",
+        "     │         │",
+        "  ── end ───────────",
+        "     │         │",
+        "   ┌─────────────┐",
+        "   │    done     │",
+        "   └─────────────┘",
+        "     │         │",
+        "",
+        "  After exchange"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "unsupported": {
+      "rows": [
+        "● Before unsupported",
+        "",
+        "  mermaid",
+        "  pie",
+        "  \"one\" : 1",
+        "",
+        "  After unsupported"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "malformed": {
+      "rows": [
+        "● Before malformed",
+        "",
+        "  mermaid",
+        "  graph TD",
+        "  A -->",
+        "",
+        "  After malformed"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "wide": {
+      "rows": [
+        "● Before wide",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "  WWWWW] --> B",
+        "",
+        "  After wide"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid · flowchart",
+        "  ┌──────────────────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └──────────────────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          4,
+          84,
+          85,
+          "fg=#999999"
+        ],
+        [
+          4,
+          90,
+          91,
+          "fg=#999999"
+        ],
+        [
+          4,
+          92,
+          93,
+          "fg=#999999"
+        ],
+        [
+          4,
+          94,
+          120,
+          "fg=#999999"
+        ]
+      ]
+    },
+    "list": {
+      "rows": [
+        "● Before list",
+        "",
+        "  - Item",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After list"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          4,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "pair": {
+      "rows": [
+        "● Before pair",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ X ├──▶│ Y │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ C │   │ D │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │  go   │",
+        "    ├┄┄┄┄┄┄▶│",
+        "    │       │",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "ordinary": {
+      "rows": [
+        "● Before ordinary",
+        "",
+        "  const answer = 42;",
+        "",
+        "  After ordinary"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=12"
+        ],
+        [
+          2,
+          17,
+          19,
+          "fg=2"
+        ]
+      ]
+    },
+    "exchange2": {
+      "rows": [
+        "     │         │",
+        "  ── loop twice ────",
+        "     │         │",
+        "     │ 1. ask  │",
+        "     ├────────▶│",
+        "     │         │",
+        "     │ 2. say  │",
+        "     │◀┄┄┄┄┄┄┄┄┤",
+        "     │         │",
+        "  ── end ───────────",
+        "     │         │",
+        "   ┌─────────────┐",
+        "   │    done     │",
+        "   └─────────────┘",
+        "     │         │",
+        "",
+        "  After exchange"
+      ],
+      "styles": [],
+      "clipped": true
+    },
+    "wide2": {
+      "rows": [
+        "● Before wide",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "  WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW] --> B",
+        "",
+        "  After wide"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit2": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+        "  ZZZZ] --> B",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "pair2": {
+      "rows": [
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ X ├──▶│ Y │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ C │   │ D │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │  go   │",
+        "    ├┄┄┄┄┄┄▶│",
+        "    │       │",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          0,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          7,
+          2,
+          28,
+          "dim"
+        ]
+      ],
+      "clipped": true
+    },
+    "flow2": {
+      "rows": [
+        "● Before flow",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After flow"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "sequence2": {
+      "rows": [
+        "● Before sequence",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ ping  │",
+        "    ├──────▶│",
+        "    │       │",
+        "",
+        "  After sequence"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "branch2": {
+      "rows": [
+        "● Before branch",
+        "",
+        "  mermaid · flowchart",
+        "                     ┌──────┐",
+        "            ┌─ yes ─▶│ Read ├━┐",
+        "  ╭───────╮ │        └──────┘ ┃   ╭─────╮",
+        "  │ Start ├┄┤                 ├━━▶│ End │",
+        "  ╰───────╯ ┆        ┌──────┐ │   ╰─────╯",
+        "            └┄┄┄┄┄┄┄▶│ Wait ├─┘",
+        "                     └──────┘",
+        "",
+        "  After branch"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "exchange3": {
+      "rows": [
+        "● Before exchange",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌─────┐   ┌─────┐",
+        "  │ Ada │   │ Bob │",
+        "  └──┬──┘   └──┬──┘",
+        "     │         │",
+        "  ── loop twice ────",
+        "     │         │",
+        "     │ 1. ask  │",
+        "     ├────────▶│",
+        "     │         │",
+        "     │ 2. say  │",
+        "     │◀┄┄┄┄┄┄┄┄┤",
+        "     │         │",
+        "  ── end ───────────",
+        "     │         │",
+        "   ┌─────────────┐",
+        "   │    done     │",
+        "   └─────────────┘",
+        "     │         │",
+        "",
+        "  After exchange"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "unsupported2": {
+      "rows": [
+        "● Before unsupported",
+        "",
+        "  mermaid",
+        "  pie",
+        "  \"one\" : 1",
+        "",
+        "  After unsupported"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "malformed2": {
+      "rows": [
+        "● Before malformed",
+        "",
+        "  mermaid",
+        "  graph TD",
+        "  A -->",
+        "",
+        "  After malformed"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "wide3": {
+      "rows": [
+        "● Before wide",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "  WWWWW] --> B",
+        "",
+        "  After wide"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit3": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid · flowchart",
+        "  ┌──────────────────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └──────────────────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "list2": {
+      "rows": [
+        "● Before list",
+        "",
+        "  - Item",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After list"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          4,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "pair3": {
+      "rows": [
+        "● Before pair",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ X ├──▶│ Y │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ C │   │ D │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │  go   │",
+        "    ├┄┄┄┄┄┄▶│",
+        "    │       │",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          9,
+          "dim"
+        ],
+        [
+          9,
+          10,
+          11,
+          "dim"
+        ],
+        [
+          9,
+          12,
+          20,
+          "dim"
+        ],
+        [
+          9,
+          21,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "ordinary2": {
+      "rows": [
+        "● Before ordinary",
+        "",
+        "  const answer = 42;",
+        "",
+        "  After ordinary"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          7,
+          "fg=12"
+        ],
+        [
+          2,
+          17,
+          19,
+          "fg=2"
+        ]
+      ]
+    },
+    "exchange4": {
+      "rows": [
+        "  ── loop twice ────",
+        "     │         │",
+        "     │ 1. ask  │",
+        "     ├────────▶│",
+        "     │         │",
+        "     │ 2. say  │",
+        "     │◀┄┄┄┄┄┄┄┄┤",
+        "     │         │",
+        "  ── end ───────────",
+        "     │         │",
+        "   ┌─────────────┐",
+        "   │    done     │",
+        "   └─────────────┘",
+        "     │         │",
+        "",
+        "  After exchange"
+      ],
+      "styles": [],
+      "clipped": true
+    },
+    "wide4": {
+      "rows": [
+        "● Before wide",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "  WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW] --> B",
+        "",
+        "  After wide"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit4": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+        "  ZZZZ] --> B",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "pair4": {
+      "rows": [
+        "  ┌───┐   ┌───┐",
+        "  │ X ├──▶│ Y │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ C │   │ D │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │  go   │",
+        "    ├┄┄┄┄┄┄▶│",
+        "    │       │",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          6,
+          2,
+          9,
+          "dim"
+        ],
+        [
+          6,
+          10,
+          11,
+          "dim"
+        ],
+        [
+          6,
+          12,
+          20,
+          "dim"
+        ],
+        [
+          6,
+          21,
+          28,
+          "dim"
+        ]
+      ],
+      "clipped": true
+    },
+    "flow3": {
+      "rows": [
+        "claude: Before flow",
+        "",
+        "mermaid",
+        "flowchart LR",
+        "A --> B",
+        "",
+        "After flow"
+      ],
+      "styles": []
+    },
+    "sequence3": {
+      "rows": [
+        "claude: Before sequence",
+        "",
+        "mermaid",
+        "sequenceDiagram",
+        "A->>B: ping",
+        "",
+        "After sequence"
+      ],
+      "styles": []
+    },
+    "branch3": {
+      "rows": [
+        "claude: Before branch",
+        "",
+        "mermaid",
+        "graph LR",
+        "A(Start) -->|yes| B{Read}",
+        "A -.-> C[Wait]",
+        "B ==> D((End))",
+        "C --> D",
+        "",
+        "After branch"
+      ],
+      "styles": []
+    },
+    "exchange5": {
+      "rows": [
+        "claude: Before exchange",
+        "",
+        "mermaid",
+        "sequenceDiagram",
+        "participant A as Ada",
+        "actor B as Bob",
+        "autonumber",
+        "loop twice",
+        "A->>B: ask",
+        "B-->>A: say",
+        "end",
+        "note over A,B: done",
+        "",
+        "After exchange"
+      ],
+      "styles": []
+    },
+    "unsupported3": {
+      "rows": [
+        "claude: Before unsupported",
+        "",
+        "mermaid",
+        "pie",
+        "\"one\" : 1",
+        "",
+        "After unsupported"
+      ],
+      "styles": []
+    },
+    "malformed3": {
+      "rows": [
+        "claude: Before malformed",
+        "",
+        "mermaid",
+        "graph TD",
+        "A -->",
+        "",
+        "After malformed"
+      ],
+      "styles": []
+    },
+    "wide5": {
+      "rows": [
+        "claude: Before wide",
+        "",
+        "mermaid",
+        "flowchart LR",
+        "A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "WWW] --> B",
+        "",
+        "After wide"
+      ],
+      "styles": []
+    },
+    "fit5": {
+      "rows": [
+        "claude: Before fit",
+        "",
+        "mermaid",
+        "flowchart LR",
+        "A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "After fit"
+      ],
+      "styles": []
+    },
+    "list3": {
+      "rows": [
+        "claude: Before list",
+        "",
+        "- Item",
+        "",
+        "mermaid",
+        "graph LR",
+        "A --> B",
+        "",
+        "After list"
+      ],
+      "styles": []
+    },
+    "pair5": {
+      "rows": [
+        "claude: Before pair",
+        "",
+        "mermaid",
+        "graph LR",
+        "X --> Y",
+        "",
+        "Between",
+        "",
+        "mermaid",
+        "sequenceDiagram",
+        "C-->>D: go",
+        "",
+        "After pair"
+      ],
+      "styles": []
+    },
+    "ordinary3": {
+      "rows": [
+        "claude: Before ordinary",
+        "",
+        "const answer = 42;",
+        "",
+        "After ordinary"
+      ],
+      "styles": []
+    },
+    "wide6": {
+      "rows": [
+        "claude: Before wide",
+        "",
+        "mermaid",
+        "flowchart LR",
+        "A[WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW] --> B",
+        "",
+        "After wide"
+      ],
+      "styles": []
+    },
+    "fit6": {
+      "rows": [
+        "claude: Before fit",
+        "",
+        "mermaid",
+        "flowchart LR",
+        "A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+        "ZZ] --> B",
+        "",
+        "After fit"
+      ],
+      "styles": []
+    },
+    "flow4": {
+      "rows": [
+        "● Before flow",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A --> B",
+        "",
+        "  After flow"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "sequence4": {
+      "rows": [
+        "● Before sequence",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  A->>B: ping",
+        "",
+        "  After sequence"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "branch4": {
+      "rows": [
+        "● Before branch",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A(Start) -->|yes| B{Read}",
+        "  A -.-> C[Wait]",
+        "  B ==> D((End))",
+        "  C --> D",
+        "",
+        "  After branch"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "exchange6": {
+      "rows": [
+        "● Before exchange",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  participant A as Ada",
+        "  actor B as Bob",
+        "  autonumber",
+        "  loop twice",
+        "  A->>B: ask",
+        "  B-->>A: say",
+        "  end",
+        "  note over A,B: done",
+        "",
+        "  After exchange"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit7": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "list4": {
+      "rows": [
+        "● Before list",
+        "",
+        "  - Item",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A --> B",
+        "",
+        "  After list"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          4,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "pair6": {
+      "rows": [
+        "● Before pair",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  X --> Y",
+        "",
+        "  Between",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  C-->>D: go",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ],
+        [
+          8,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "flow5": {
+      "rows": [
+        "● Before flow",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A --> B",
+        "",
+        "  After flow"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "sequence5": {
+      "rows": [
+        "● Before sequence",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  A->>B: ping",
+        "",
+        "  After sequence"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "branch5": {
+      "rows": [
+        "● Before branch",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A(Start) -->|yes| B{Read}",
+        "  A -.-> C[Wait]",
+        "  B ==> D((End))",
+        "  C --> D",
+        "",
+        "  After branch"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "exchange7": {
+      "rows": [
+        "● Before exchange",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  participant A as Ada",
+        "  actor B as Bob",
+        "  autonumber",
+        "  loop twice",
+        "  A->>B: ask",
+        "  B-->>A: say",
+        "  end",
+        "  note over A,B: done",
+        "",
+        "  After exchange"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "fit8": {
+      "rows": [
+        "● Before fit",
+        "",
+        "  mermaid",
+        "  flowchart LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After fit"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "list5": {
+      "rows": [
+        "● Before list",
+        "",
+        "  - Item",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A --> B",
+        "",
+        "  After list"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          4,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "pair7": {
+      "rows": [
+        "● Before pair",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  X --> Y",
+        "",
+        "  Between",
+        "",
+        "  mermaid",
+        "  sequenceDiagram",
+        "  C-->>D: go",
+        "",
+        "  After pair"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ],
+        [
+          8,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "notes": {
+      "rows": [
+        "● Before notes",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌─────┐   ┌───┐",
+        "  │ Ann │   │ B │",
+        "  └──┬──┘   └─┬─┘",
+        "     │        │",
+        "     │  send  │",
+        "     ├───────▶│",
+        "     │        │",
+        "  ┌────────────┐",
+        "  │    read    │",
+        "  └────────────┘",
+        "     │        │",
+        "",
+        "  After notes"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "twice": {
+      "rows": [
+        "● Before twice",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐",
+        "  │ A │",
+        "  └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ C │◀──┤ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After twice"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "self": {
+      "rows": [
+        "● Before self",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ next  │",
+        "    │ one   │",
+        "    ├┄┄┄┐   │",
+        "    │<┄┄┘   │",
+        "    │       │",
+        "    │ stop  │",
+        "    ├──────x│",
+        "    │       │",
+        "",
+        "  After self"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          1,
+          1,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "group": {
+      "rows": [
+        "● Before group",
+        "",
+        "  mermaid · flowchart",
+        "   ┌─────┐",
+        "   │ Top │",
+        "   └──┬──┘",
+        "      │",
+        "     go",
+        "      ▼",
+        "  ╭──────╮",
+        "  │ Done │",
+        "  ╰──────╯",
+        "  subgraph One: Top, Done",
+        "",
+        "  After group"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "cycle": {
+      "rows": [
+        "● Before cycle",
+        "",
+        "  mermaid · flowchart",
+        "    ┌───┐",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ B │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ A │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    └───┘",
+        "",
+        "  After cycle"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          1,
+          1,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "compact": {
+      "rows": [
+        "● Before compact",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────┐ ┌────────────────────────────────────┐",
+        "  │ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX │ │ YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY │",
+        "  └────────────────────────────────────┘ └────────────────────────────────────┘",
+        "",
+        "  After compact"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "edge": {
+      "rows": [
+        "● Before edge",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After edge"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "over": {
+      "rows": [
+        "● Before over",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After over"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "mixed": {
+      "rows": [
+        "● Before mixed",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  Mermaid",
+        "  pie",
+        "  \"one\" : 1",
+        "",
+        "  OK",
+        "",
+        "  After mixed"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          2,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "verify": {
+      "rows": [
+        "● Before verify",
+        "",
+        "  mermaid",
+        "  end",
+        "",
+        "  After verify"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "notes2": {
+      "rows": [
+        "● Before notes",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌─────┐   ┌───┐",
+        "  │ Ann │   │ B │",
+        "  └──┬──┘   └─┬─┘",
+        "     │        │",
+        "     │  send  │",
+        "     ├───────▶│",
+        "     │        │",
+        "  ┌────────────┐",
+        "  │    read    │",
+        "  └────────────┘",
+        "     │        │",
+        "",
+        "  After notes"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "self2": {
+      "rows": [
+        "● Before self",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ next  │",
+        "    │ one   │",
+        "    ├┄┄┄┐   │",
+        "    │<┄┄┘   │",
+        "    │       │",
+        "    │ stop  │",
+        "    ├──────x│",
+        "    │       │",
+        "",
+        "  After self"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "cycle2": {
+      "rows": [
+        "● Before cycle",
+        "",
+        "  mermaid · flowchart",
+        "    ┌───┐",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ B │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ A │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    └───┘",
+        "",
+        "  After cycle"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "compact2": {
+      "rows": [
+        "● Before compact",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────┐ ┌────────────────────────────────────────────────────────┐",
+        "  │ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX │ │ YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY │",
+        "  └────────────────────────────────────────────────────────┘ └────────────────────────────────────────────────────────┘",
+        "",
+        "  After compact"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "edge2": {
+      "rows": [
+        "● Before edge",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After edge"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "over2": {
+      "rows": [
+        "● Before over",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After over"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "mixed2": {
+      "rows": [
+        "● Before mixed",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  Mermaid",
+        "  pie",
+        "  \"one\" : 1",
+        "",
+        "  OK",
+        "",
+        "  After mixed"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "notes3": {
+      "rows": [
+        "● Before notes",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌─────┐   ┌───┐",
+        "  │ Ann │   │ B │",
+        "  └──┬──┘   └─┬─┘",
+        "     │        │",
+        "     │  send  │",
+        "     ├───────▶│",
+        "     │        │",
+        "  ┌────────────┐",
+        "  │    read    │",
+        "  └────────────┘",
+        "     │        │",
+        "",
+        "  After notes"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "twice2": {
+      "rows": [
+        "● Before twice",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐",
+        "  │ A │",
+        "  └───┘",
+        "",
+        "  Between",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ C │◀──┤ B │",
+        "  └───┘   └───┘",
+        "",
+        "  After twice"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          9,
+          "dim"
+        ],
+        [
+          9,
+          10,
+          11,
+          "dim"
+        ],
+        [
+          9,
+          12,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "self3": {
+      "rows": [
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ next  │",
+        "    │ one   │",
+        "    ├┄┄┄┐   │",
+        "    │<┄┄┘   │",
+        "    │       │",
+        "    │ stop  │",
+        "    ├──────x│",
+        "    │       │",
+        "",
+        "  After self"
+      ],
+      "styles": [
+        [
+          1,
+          2,
+          28,
+          "dim"
+        ]
+      ],
+      "clipped": true
+    },
+    "group2": {
+      "rows": [
+        "● Before group",
+        "",
+        "  mermaid · flowchart",
+        "   ┌─────┐",
+        "   │ Top │",
+        "   └──┬──┘",
+        "      │",
+        "     go",
+        "      ▼",
+        "  ╭──────╮",
+        "  │ Done │",
+        "  ╰──────╯",
+        "  subgraph One: Top, Done",
+        "",
+        "  After group"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "cycle3": {
+      "rows": [
+        "",
+        "  mermaid · flowchart",
+        "    ┌───┐",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ B │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ A │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    └───┘",
+        "",
+        "  After cycle"
+      ],
+      "styles": [
+        [
+          1,
+          2,
+          21,
+          "dim"
+        ]
+      ],
+      "clipped": true
+    },
+    "compact3": {
+      "rows": [
+        "● Before compact",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────┐ ┌────────────────────────────────────┐",
+        "  │ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX │ │ YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY │",
+        "  └────────────────────────────────────┘ └────────────────────────────────────┘",
+        "",
+        "  After compact"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "edge3": {
+      "rows": [
+        "● Before edge",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After edge"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "over3": {
+      "rows": [
+        "● Before over",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After over"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "mixed3": {
+      "rows": [
+        "● Before mixed",
+        "",
+        "  mermaid · flowchart",
+        "  ┌───┐   ┌───┐",
+        "  │ A ├──▶│ B │",
+        "  └───┘   └───┘",
+        "",
+        "  Between",
+        "",
+        "  Mermaid",
+        "  pie",
+        "  \"one\" : 1",
+        "",
+        "  OK",
+        "",
+        "  After mixed"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ],
+        [
+          9,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "verify2": {
+      "rows": [
+        "● Before verify",
+        "",
+        "  mermaid",
+        "  end",
+        "",
+        "  After verify"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    },
+    "self4": {
+      "rows": [
+        "● Before self",
+        "",
+        "  mermaid · sequence diagram",
+        "  ┌───┐   ┌───┐",
+        "  │ A │   │ B │",
+        "  └─┬─┘   └─┬─┘",
+        "    │       │",
+        "    │ next  │",
+        "    │ one   │",
+        "    ├┄┄┄┐   │",
+        "    │<┄┄┘   │",
+        "    │       │",
+        "    │ stop  │",
+        "    ├──────x│",
+        "    │       │",
+        "",
+        "  After self"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          28,
+          "dim"
+        ]
+      ]
+    },
+    "cycle4": {
+      "rows": [
+        "● Before cycle",
+        "",
+        "  mermaid · flowchart",
+        "    ┌───┐",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ B │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    │   │",
+        "  ┌─┴─┐ │",
+        "  │ A │ │",
+        "  └───┘ │",
+        "    ▲   │",
+        "    └───┘",
+        "",
+        "  After cycle"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "compact4": {
+      "rows": [
+        "● Before compact",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────┐ ┌────────────────────────────────────────────────────────┐",
+        "  │ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX │ │ YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY │",
+        "  └────────────────────────────────────────────────────────┘ └────────────────────────────────────────────────────────┘",
+        "",
+        "  After compact"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "edge4": {
+      "rows": [
+        "● Before edge",
+        "",
+        "  mermaid · flowchart",
+        "  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐   ┌───┐",
+        "  │ ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ ├──▶│ B │",
+        "  └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘   └───┘",
+        "",
+        "  After edge"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          21,
+          "dim"
+        ]
+      ]
+    },
+    "over4": {
+      "rows": [
+        "● Before over",
+        "",
+        "  mermaid",
+        "  graph LR",
+        "  A[ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ] --> B",
+        "",
+        "  After over"
+      ],
+      "styles": [
+        [
+          0,
+          0,
+          1,
+          "fg=#ffffff"
+        ],
+        [
+          0,
+          1,
+          2,
+          "fg=#d77757"
+        ],
+        [
+          2,
+          2,
+          9,
+          "dim"
+        ]
+      ]
+    }
+  },
+  "coverage": [
+    "Recorded at both sizes and all three modes in the matrix. The two more sets add width boundaries, complete shorter multi-step and two-fence examples, cycles, groups and self messages. The controls isolate activation. No live rollout measured.",
+    "Top of reply scrolled out of the snapshot in seed-full-80/exchange, seed-full-80/pair, seed-classic-80/exchange, seed-classic-80/pair, more-classic-80/self, more-classic-80/cycle. Only visible cells are asserted there.",
+    "Source only in chunk-916hpqcv.js: xe source and row ceilings, Fe aggregate growth ceiling, Ke missing viewport, malformed or unclosed fence variations beyond the recorded inputs, Unicode width tables and internal routing limits. No synthetic expected cells for these."
+  ]
+}

@@ -235,6 +235,8 @@ pub struct Conversation {
     pub(super) preferences: Preferences,
     /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
     reduced_motion: bool,
+    /// The screen-reader mode draws the conversation, whose calls group as it groups them.
+    flat: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
     placeholder: Option<&'static str>,
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
@@ -1174,7 +1176,7 @@ enum Panel {
     },
     /// The permission prompt of a call that needs approval.
     Permission(Box<Prompt>),
-    Collect(Dialog),
+    Collect(Box<Dialog>),
     Plan(PlanDialog),
     Switch(Switch),
     /// The one Provider panel: the Provider list and its sign-in screens.
@@ -1758,6 +1760,7 @@ impl Conversation {
             show_all: false,
             preferences: Preferences::default(),
             reduced_motion: false,
+            flat: false,
             placeholder: None,
             actions: None,
             hooks: None,
@@ -2167,6 +2170,11 @@ impl Conversation {
         self
     }
 
+    /// The screen-reader mode draws the conversation: its calls group as that mode groups them.
+    pub fn read_flat(&mut self) {
+        self.flat = true;
+    }
+
     /// Shows and changes the Actions' policy and working directories in the /permissions panel
     /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
     /// takes the Actions [`Conversation::with_actions`] gave.
@@ -2450,6 +2458,52 @@ impl Conversation {
                 Some(true)
             }
             Some(Panel::Plan(_)) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The running call's group in the screen-reader mode once the call ran, as the classic
+    /// renderer draws it while it is active, and whether a call of it failed: the group then
+    /// stands for the call (screen-reader-questions-and-groups-120x40.json, r1-active and
+    /// r3-active).
+    pub fn reader_group(
+        &self,
+        now: Instant,
+        width: usize,
+        previous: Option<&Entry>,
+    ) -> Option<(Vec<String>, bool)> {
+        let call = self.running.as_ref()?.call.as_ref()?;
+        let rows = call.classic_group(previous, now, width, self.reduced_motion)?;
+        let failed = call.failed
+            || matches!(previous, Some(Entry::Group(members)) if members.iter().any(|m| m.failed));
+        Some((rows, failed))
+    }
+
+    /// The running Bash call in the screen-reader mode once it ran without joining a group, as
+    /// the transcript will hold it: its output, or its error after `tool error:`
+    /// (screen-reader-questions-and-groups-120x40.json, b2-active and o1-active).
+    pub fn reader_ran(&self) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        if let Some(call) = self
+            .running
+            .as_ref()
+            .and_then(|running| running.call.as_ref())
+        {
+            if call.phase == Phase::Ran && call.tool == "Bash" && call.kind().is_none() {
+                call.record_run(&mut entries);
+            }
+        }
+        entries
+    }
+
+    /// The flat lines of an open question in the screen-reader mode and the caret's column on
+    /// the last; the dialog then takes its keys as the mode reads them.
+    pub fn reader_question(&self) -> Option<(Vec<String>, usize)> {
+        match &self.panel {
+            Some(Panel::Collect(dialog)) => {
+                dialog.reader.set(true);
+                Some(dialog.reader_lines())
+            }
             _ => None,
         }
     }

@@ -254,7 +254,7 @@ impl Judgement {
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             // Monitor is the main conversation's alone, in print mode and in the shell (ADR
-            // 0090), and a deny rule for the whole Bash tool takes it away too
+            // 0092), and a deny rule for the whole Bash tool takes it away too
             // (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell does: it is deferred, so that
             // the search for deferred tools must not find it.
             || (name == monitor::SPEC.name
@@ -370,7 +370,7 @@ impl Judgement {
         {
             *question = self.question_format.spec();
         }
-        // The shell's Monitor states the shell's cap (ADR 0090).
+        // The shell's Monitor states the shell's cap (ADR 0092).
         if let Some(watch) = (tools.iter_mut())
             .find(|tool| tool.name == monitor::SPEC.name && self.entrypoint == Entrypoint::Shell)
         {
@@ -626,6 +626,8 @@ impl<E: Effects> Actions<E> {
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
+            starter: None,
+            arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
         }

@@ -34,10 +34,10 @@
   ],
   "coverage": [
     "The tool result reaches the Provider verbatim. The transcript groups cat as Read 1 file. Expanded tool output is unmeasured (chunk-wt4btwz5.js, CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS).",
-    "Compared by ticket f02-terminal-interaction/43 (terminal_composer hidden_characters_follow_the_variable_as_recorded, R54): the draft row 37 and its drawn cursor at column 20, the console cursor being hidden, the reply row and its inverse marker cells, the echo row, the call row's place with no marker text, the composer's drawn cursor, and the request's no-break space and four spaces with no marker text.",
+    "Compared by ticket f02-terminal-interaction/43 (terminal_composer hidden_characters_follow_the_variable_as_recorded, R54): the draft row 37 and its drawn cursor at column 20, the console cursor being hidden, the reply row and its inverse marker cells, the echo row, the call row with no marker text, the composer's drawn cursor, and the request's no-break space and four spaces with no marker text.",
     "Compared by ticket f02-terminal-interaction/74 (terminal_composer hidden_characters_follow_the_variable_as_recorded, R78, the cleaning of the prompt on Enter): the key-send notice row 35, the U+200B missing from the request, and the echo row without the U+200B.",
     "The composer snapshot's rows 5 to 8 are the comparator's announcement of auto permission mode, which Ryuzi does not show (auto mode is out of the first release), so ticket 43's test compares the transcript four rows higher: recorded rows 10, 12 and 14 at rows 6, 8 and 10, and the inverse runs above the composer moved by the same four.",
-    "The call row's label waits for the ticket on read and search commands in grouped tool rows: the comparator groups cat sample.txt as Read 1 file, and ticket 43's test compares only the row's place and that it holds no marker text, not its label.",
+    "Compared by ticket f02-terminal-interaction/84 (terminal_composer hidden_characters_follow_the_variable_as_recorded): the whole call row 12, '  Read 1 file' (the comparator groups cat sample.txt as one file read), with its indentation, at the moved place, in each case.",
     "The hidden console cursor's resting place is recorded and not compared: (119, 39) at ready is where the last write of the footer row ended, (117, 35) at reply where the last write of the effort hint ended; only its visibility is compared, and the cursor a person sees is the composer's drawn cell at row 37, columns 20 to 21."
   ],
   "cases": {

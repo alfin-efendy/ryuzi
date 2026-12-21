@@ -549,7 +549,7 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
 "#;
 
 /// TaskStop with the ID the Monitor result gave ends a shell's watch as print mode's (ADR 0070,
-/// ADR 0090; not measured: the comparator's queue cannot name the generated ID): its result is
+/// ADR 0092; not measured: the comparator's queue cannot name the generated ID): its result is
 /// the stop's object as text. Hold the command at a gate until the stop is acknowledged, even
 /// if the Provider or hook takes several seconds. The stopped process cannot print another line.
 #[test]
