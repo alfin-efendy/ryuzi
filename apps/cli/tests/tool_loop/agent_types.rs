@@ -635,6 +635,33 @@ fn a_fork_carries_the_conversation_on_its_model_and_effort() {
     }
 }
 
+#[test]
+fn a_fork_keeps_the_parent_offer_on_a_model_without_tool_search() {
+    let recorded_case = case("fork-unset");
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fork the work.",
+            "--model",
+            "claude-3-5-sonnet-20241022",
+        ],
+        &Setup::default(),
+        |_| {
+            vec![
+                call(&recorded_case, 0),
+                text_script("msg_sub", "FORK_OK done"),
+                text_script("msg_main", "MAIN_DONE"),
+            ]
+        },
+    );
+    assert_eq!(run.requests.len(), 3);
+    let parent = body(&run, 0);
+    let fork = body(&run, 1);
+    assert!(!tools_of(&parent).iter().any(|name| name == "ToolSearch"));
+    assert_eq!(tools_of(&fork), tools_of(&parent));
+    assert_eq!(fork["tools"], parent["tools"]);
+}
+
 /// The fork's first request `child` against the conversation's first request `first`, as
 /// request `seq` of the recording shows it.
 fn check_fork(recorded_case: &Value, first: &Value, child: &Value, seq: usize) {

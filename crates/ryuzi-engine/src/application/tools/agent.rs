@@ -988,6 +988,7 @@ fn prepare<E: Effects>(
     actions: &mut Actions<E>,
     call: &ToolUse,
     history: &[Message],
+    model: &str,
 ) -> Result<Child, String> {
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
@@ -1059,7 +1060,7 @@ fn prepare<E: Effects>(
         // The fork's request is the conversation's own: its context, tools, Model and effort
         // (subagent-types-print.json, fork-unset, request 2: fork, and model and effort of the
         // call ignored). The driver gives it the conversation's context (AgentTurn::fork).
-        let tools = actions.judged().offered(shell);
+        let tools = actions.judged().offered_for(shell, model);
         let mut messages = history.to_vec();
         let mut blocks: Vec<Content> = (history.last().into_iter())
             .flat_map(|message| match message {
@@ -1405,6 +1406,7 @@ pub(super) fn run<E: Effects>(
         &mut |_, _| Answer::Unanswerable,
         &mut |_, _| {},
         &[],
+        "",
     )
 }
 
@@ -1427,6 +1429,7 @@ pub(super) fn run_with_questions<E: Effects>(
     ask: &mut Ask<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
     history: &[Message],
+    model: &str,
 ) -> Result<(ToolResult, Report), TurnError> {
     let refused = |text: String| Ok((ToolResult::not_run(&call.id, text), Report::Refused));
     let ran = Report::Ran {
@@ -1434,7 +1437,7 @@ pub(super) fn run_with_questions<E: Effects>(
         shell: None,
         change: None,
     };
-    let child = match prepare(actions, call, history) {
+    let child = match prepare(actions, call, history, model) {
         Ok(child) => child,
         Err(text) => return refused(text),
     };
