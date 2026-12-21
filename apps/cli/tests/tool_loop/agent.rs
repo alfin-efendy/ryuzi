@@ -13,7 +13,7 @@ const ARGS: &[&str] = &[
     "--output-format",
     "json",
 ];
-const LIST: &str = "Agent types the Agent tool can start:\n- general-purpose:";
+const LIST: &str = "Agent types the Agent tool can start:\n- Explore:";
 
 /// The deferred tools a sub-agent is told of: the main conversation's without Monitor, which is
 /// the main conversation's alone, and without EnterWorktree and ExitWorktree, which a sub-agent
@@ -362,7 +362,7 @@ fn unknown_type() {
     refusal(
         "subagent_type",
         json!("other"),
-        "Agent type 'other' not found. Available agents: general-purpose",
+        "Agent type 'other' not found. Available agents: Explore, general-purpose, Plan, statusline-setup",
     )
 }
 
@@ -1640,7 +1640,17 @@ fn file_agents_are_listed_with_their_tools() {
     let run = ToolRun::new(ARGS, &files(&[PROBE, HELPER]), |_| {
         vec![text_script("msg_ok", "OK.")]
     });
-    let expected = format!("Agent types the Agent tool can start:\n{GENERAL_LINE}\n- probe-agent: PROBE_AGENT_DESC (Tools: Read)\n- user-helper: USER_DESC (Tools: All tools)");
+    let line = common::agent_type_line;
+    let expected = [
+        "Agent types the Agent tool can start:",
+        line("Explore"),
+        GENERAL_LINE,
+        line("Plan"),
+        "- probe-agent: PROBE_AGENT_DESC (Tools: Read)",
+        line("statusline-setup"),
+        "- user-helper: USER_DESC (Tools: All tools)",
+    ]
+    .join("\n");
     assert!(environment(&body(&run, 0)).contains(&expected));
 }
 
@@ -1725,7 +1735,7 @@ fn unknown_type_lists_the_types() {
     let (run, text) = refused(&files(&[PROBE, HELPER]), ARGS, typed("nope"));
     assert_eq!(
         text,
-        "Agent type 'nope' not found. Available agents: general-purpose, probe-agent, user-helper"
+        "Agent type 'nope' not found. Available agents: Explore, general-purpose, Plan, probe-agent, statusline-setup, user-helper"
     );
     let stats = stats(&run);
     assert_eq!(stats["spawned"], 0);
@@ -1994,7 +2004,7 @@ fn unknown_type_in_the_background() {
     let (run, text) = refused(&files(&[PROBE]), ARGS, args);
     assert_eq!(
         text,
-        "Agent type 'nope' not found. Available agents: general-purpose, probe-agent"
+        "Agent type 'nope' not found. Available agents: Explore, general-purpose, Plan, probe-agent, statusline-setup"
     );
     let stats = stats(&run);
     assert_eq!(stats["spawned"], 0);
@@ -2105,9 +2115,29 @@ fn check_plugin_agent_listing(run: &ToolRun, case: &Value) {
         .filter(|line| line.starts_with("- general-purpose:") || line.contains(" (Tools: "))
         .map(|line| line.split_once(": ").unwrap().0)
         .collect();
+    // The recorded types without the comparator's claude, with this run's own probe-agent and
+    // user-helper among them.
+    let recorded: Vec<String> = (case["expect"]["agentTypes"].as_array().unwrap().iter())
+        .map(|name| format!("- {}", name.as_str().unwrap()))
+        .filter(|name| name != "- claude")
+        .collect();
+    let own = ["- probe-agent", "- user-helper"];
+    let without_own: Vec<String> = (types.iter())
+        .filter(|name| !own.contains(name))
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(without_own, recorded);
     assert_eq!(
         types,
-        ["- general-purpose", name, "- probe-agent", "- user-helper"]
+        [
+            "- Explore",
+            "- general-purpose",
+            name,
+            "- Plan",
+            "- probe-agent",
+            "- statusline-setup",
+            "- user-helper"
+        ]
     );
     assert!(
         environment.lines().any(|actual| actual == line),

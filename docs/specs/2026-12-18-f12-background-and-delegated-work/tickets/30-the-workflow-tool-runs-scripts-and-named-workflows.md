@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/30
 type: task
 title: "A bounded QuickJS context runs a workflow body"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R66]
 areas: [workflow-runtime]

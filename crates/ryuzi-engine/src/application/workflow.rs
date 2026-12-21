@@ -1,0 +1,235 @@
+//! Running the body of a workflow script (ADR 0088): the port a runner implements, what a run is
+//! given, and what it gives back. The Workflow tool hands a runner the body that follows the
+//! script's `meta` statement and its arguments; the runner runs the body in a context of its own,
+//! bounded in time, memory and stack, and calls the host for each function the host offers. No
+//! Provider is involved: the host decides what a function does, now or later.
+//!
+//! A body is plain JavaScript run as the body of an async function in strict mode, so it may
+//! `await` and `return` at its top level (chunk-dy1shxyf.js `vBt`). Its arguments are the global
+//! `args`, a copy made from their JSON. What it returns, and what it hands a host function, crosses
+//! as JSON too, so nothing of the context reaches the host and nothing of the host the context.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use serde_json::Value;
+
+pub mod validation;
+
+/// The script limit (chunk-xs8qwraz.js `qP`), in bytes for a file and UTF-16 code units for text.
+pub const SCRIPT_BYTES: usize = 524_288;
+
+/// The length in UTF-16 code units if the inline script or the runner's body is too long.
+pub(crate) fn overlong_script(text: &str) -> Option<usize> {
+    let units = text.encode_utf16().count();
+    (units > SCRIPT_BYTES).then_some(units)
+}
+
+/// The bounds of every run outside tests. The time is the reference's: a script that runs this
+/// long without waiting for the host is stopped (chunk-dy1shxyf.js `co`). The memory and the stack
+/// are Ryuzi's own, chosen in ADR 0088.
+pub const BOUNDS: Bounds = Bounds {
+    stretch: Duration::from_secs(30),
+    memory: 256 << 20,
+    stack: 4 << 20,
+};
+
+/// How far a run may go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bounds {
+    /// How long the script may run without waiting for a host function's answer. The time it
+    /// waits is not counted, and every answer that arrives starts a new stretch.
+    pub stretch: Duration,
+    /// How many bytes the run's engine may hold.
+    pub memory: usize,
+    /// How many bytes of stack the script may use; a deeper recursion throws a `RangeError` the
+    /// script may catch.
+    pub stack: usize,
+}
+
+/// One run: a body and its arguments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Script {
+    /// The script after its `meta` statement.
+    pub body: String,
+    /// The value of the global `args`; without arguments `args` is `undefined`.
+    pub args: Option<Value>,
+}
+
+/// A function the host offers the script, as a global of that name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostFunction {
+    pub name: String,
+    pub returns: Returns,
+}
+
+/// What a host function gives the script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Returns {
+    /// The value the host answers during the call, or `undefined` when it answers nothing then;
+    /// an error answer is thrown. A later answer is dropped.
+    Value,
+    /// A promise that settles with the host's answer, given during the call or later: it is
+    /// fulfilled with the value, or rejected with an `Error` of the message.
+    Promise,
+}
+
+/// The host side of a run: the functions it offers and what each call does. A runner calls it on
+/// the thread the run is on, which may be one of its own.
+pub trait Host: Send {
+    /// The functions the script sees, installed after the context's own globals.
+    fn functions(&self) -> Vec<HostFunction>;
+
+    /// The script called `name` with `arguments`, each the JSON of one argument (`null` for one
+    /// JSON cannot hold). Answer through `answer`, during the call or later from any thread; an
+    /// answer never given leaves a promise pending until the run is stopped.
+    fn call(&mut self, name: &str, arguments: Vec<Value>, answer: Answer);
+}
+
+/// How a host function's call ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Settlement {
+    /// A copy of the value made from its JSON, or `undefined` for `None`.
+    Value(Option<Value>),
+    /// An `Error` with this message.
+    Error(String),
+}
+
+/// The answer to one host function call. It can be moved to another thread.
+pub struct Answer {
+    id: u64,
+    slot: Arc<Mutex<Slot>>,
+}
+
+/// Where an answer goes: kept for the runner while the call lasts, sent to the run once the call
+/// returned without one, or dropped.
+enum Slot {
+    During(Option<Settlement>),
+    After(Sender<(u64, Settlement)>),
+    Dropped,
+}
+
+impl Answer {
+    /// Fulfils the call with a copy of `value`, or with `undefined` for `None`.
+    pub fn value(self, value: Option<Value>) {
+        self.settle(Settlement::Value(value));
+    }
+
+    /// Fails the call with an `Error` whose message is `message`.
+    pub fn error(self, message: impl Into<String>) {
+        self.settle(Settlement::Error(message.into()));
+    }
+
+    fn settle(self, settlement: Settlement) {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match &mut *slot {
+            Slot::During(during) => *during = Some(settlement),
+            // The run may have ended; then nobody waits for the answer.
+            Slot::After(run) => drop(run.send((self.id, settlement))),
+            Slot::Dropped => {}
+        }
+    }
+}
+
+/// The runner's side of one call's [`Answer`].
+pub(crate) struct Call {
+    slot: Arc<Mutex<Slot>>,
+}
+
+impl Call {
+    /// A call numbered `id` and the answer to hand the host.
+    pub(crate) fn new(id: u64) -> (Call, Answer) {
+        let slot = Arc::new(Mutex::new(Slot::During(None)));
+        let answer = Answer {
+            id,
+            slot: slot.clone(),
+        };
+        (Call { slot }, answer)
+    }
+
+    /// Once the host's `call` returned: the answer it gave during the call, if any. Otherwise a
+    /// later answer goes to `later` with the call's number, or nowhere without one.
+    pub(crate) fn returned(self, later: Option<&Sender<(u64, Settlement)>>) -> Option<Settlement> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match std::mem::replace(&mut *slot, Slot::Dropped) {
+            Slot::During(Some(settlement)) => Some(settlement),
+            _ => {
+                if let Some(run) = later {
+                    *slot = Slot::After(run.clone());
+                }
+                None
+            }
+        }
+    }
+}
+
+/// Stops a run from another thread: a running script at its next check, a waiting run at once.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// How a run ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// The body returned: the JSON of its value, or `None` for a value JSON cannot hold, such as
+    /// `undefined`.
+    Returned(Option<Value>),
+    /// The body threw, or its promise was rejected: the value as text (`Error: message` for an
+    /// error) and an error's stack.
+    Threw {
+        error: String,
+        stack: Option<String>,
+    },
+    /// Nothing ran.
+    Refused(Refusal),
+    /// A bound of [`Bounds`] ended the run.
+    Exhausted(Bound),
+    /// [`Stop`] ended the run.
+    Stopped,
+}
+
+/// Why a body was not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The body exceeds the UTF-16 limit. Report its actual size in UTF-8 bytes.
+    TooLarge { bytes: usize },
+    /// The body is not the body of one async function: the engine's `SyntaxError`.
+    Syntax(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound {
+    Time,
+    Memory,
+}
+
+/// Why the engine would not start a body: its own message, such as `SyntaxError: …`, and the
+/// byte offset in the body it points at, when it points at one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub message: String,
+    pub at: Option<usize>,
+}
+
+/// The port: runs a body in a context of its own.
+pub trait Runner {
+    /// Runs `script` until its body settles, a bound ends it or `stop` is set, and holds the
+    /// calling thread until then.
+    fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome;
+
+    /// Compiles `body` as [`Runner::run`] compiles it before it starts, and runs none of it:
+    /// `Ok` when a run would start the body, else the engine's diagnostic. It does not bound the
+    /// body's length; the caller does.
+    fn check(&self, body: &str) -> Result<(), Diagnostic>;
+}

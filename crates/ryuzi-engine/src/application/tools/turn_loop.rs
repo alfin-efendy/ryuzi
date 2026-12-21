@@ -809,6 +809,8 @@ pub fn run_with_hooks<E: Effects>(
                         before,
                         ask,
                         observe,
+                        &wire,
+                        &model,
                     )?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(
