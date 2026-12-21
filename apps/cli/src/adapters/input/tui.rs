@@ -44,6 +44,7 @@ mod powerup;
 mod prompt_cleaning;
 mod question;
 mod reader;
+mod result_clicks;
 mod resume;
 mod rewind;
 mod selection;

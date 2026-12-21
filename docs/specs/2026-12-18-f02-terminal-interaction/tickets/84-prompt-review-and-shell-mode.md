@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/84
 type: story
 title: "Review cleaned prompts before queuing and respect shell mode"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R78, R53, R54]
 areas: [composer/cleaning-by-mode]

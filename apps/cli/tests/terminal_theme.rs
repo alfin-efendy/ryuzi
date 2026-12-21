@@ -2955,6 +2955,79 @@ fn mermaid_fallback_classic_80() {
     mermaid_source_arm("classic", 80);
 }
 
+/// The recorded rows of `case` in `launch` from its row `label` on, aligned on that row: a
+/// drawing's part of a reply, compared on its own whatever the reply draws above it.
+fn mermaid_replay_from(launch: &str, case: &str, label: &str) -> MermaidReplay {
+    let mut replay = mermaid_replay(launch, case);
+    let at = replay
+        .rows
+        .iter()
+        .position(|row| row == label)
+        .unwrap_or_else(|| panic!("{launch} {case}: no {label:?}"));
+    replay.rows.drain(..at);
+    replay.cells.drain(..at);
+    replay.clipped = false;
+    replay
+}
+
+/// Ticket 91, AC1 (R85, R86): `sequence` takes its recorded rows and cells, and the sequence part
+/// of `pair`, from its label to the last paragraph, its own, aligned apart from the flowchart
+/// above it (ticket 93's; at 80 the recording shows only `pair`'s end), in the seeded launch of
+/// `renderer` at `columns`. The composer is unchanged and each next request carries the original
+/// reply. The classic sequence label keeps its recorded plain spaces even when the flowchart
+/// label has scrolled off the screen.
+fn mermaid_sequence_arm(renderer: &str, columns: usize) {
+    let launch = format!("seed-{renderer}-{columns}");
+    let label = "  mermaid · sequence diagram";
+    let cases = ["sequence", "pair"];
+    let (capture, requests, composer) = mermaid_launch(&launch, &cases);
+    assert_mermaid_reply(&capture, &launch, "sequence", &composer);
+    let pair = mermaid_replay_from(&launch, "pair", label);
+    assert_mermaid_replay(
+        &capture,
+        &launch,
+        "pair",
+        &pair,
+        &composer,
+        mermaid_cell_matches,
+    );
+    // Since ticket 93 the flowchart of `pair` draws too: the whole reply, both drawings in order,
+    // with the comparison of the flowchart replays (blank cells by background and inverse video).
+    assert_mermaid_replay(
+        &capture,
+        &launch,
+        "pair",
+        &mermaid_replay(&launch, "pair"),
+        &composer,
+        mermaid_path_cell_matches,
+    );
+    assert_original_replies(&requests, &launch, &cases);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_fullscreen_120() {
+    mermaid_sequence_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_fullscreen_80() {
+    mermaid_sequence_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_classic_120() {
+    mermaid_sequence_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_classic_80() {
+    mermaid_sequence_arm("classic", 80);
+}
+
 /// The cases the reader arms replay: the four source cases, and a flowchart and a sequence
 /// diagram, which screen-reader mode keeps as source too (D28).
 const MERMAID_READER_CASES: [&str; 6] = [

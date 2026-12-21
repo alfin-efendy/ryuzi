@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/79
 type: story
 title: "Route Ctrl+P and Ctrl+N through suggestions and queued prompts"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R57, R55]
 areas: [composer/suggestion-history]

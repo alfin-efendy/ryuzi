@@ -1,0 +1,1717 @@
+{
+  "case": "prompt-review-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "78050b5e-591b-4c64-81eb-239ccfeb657f",
+  "platform": "Windows",
+  "host": "conhost via conpty-capture, fullscreen 120x40",
+  "conditions": [
+    "Reference build 2.1.337 (SHA-256 prefix 22c67de30d21ccd5), one interactive launch per case with a fresh home, profile and trusted workspace, loopback mock Provider. The profile's settings.json is {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"} (spell adds {\"spellcheck\":{\"enabled\":true}} and puts copies of the stand-in checker tools/spell-peer first on PATH as aspell.exe, hunspell.exe and ispell.exe, with NO_COLOR removed); no CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS. other-bidi launches with --permission-mode default.",
+    "The turn cases send 'Hold on.' first; the mock answers it after hold milliseconds (holds), so the Turn runs while the next draft is pasted and Enter pressed. A held draft is edited and confirmed during the Turn (turn-bidi-edit) or left in the draft until the Turn ends and confirmed after it (turn-bidi-release).",
+    "Every snapshot is taken 1.5 s after its step (spell: after the sleepMs before it), except the *-notice snapshots, which are the screen at the end of the Enter step itself (the step waited for quiet output, 4 s at most, while the spinner ran), so that the 5 s notice is still drawn. Row and column numbers start at zero; rows 0 to 4 (the header) and the composer's rules are left out, blank rows are left out and only trailing blanks are trimmed. The spinner row is masked as '{spinner}' and the completion row as '\u273b {pastVerb} for {seconds}s \u00b7 done {clock}'.",
+    "requests lists the user text of the last user message of each main request in order (title requests left out); a tool result is {\"tool_result\": text}. history lists the display of each line of the profile's history.jsonl after the launch. checker lists the stand-in checker's log lines."
+  ],
+  "holds": {
+    "turn-clean": 35000,
+    "turn-one": 35000,
+    "turn-empty": 35000,
+    "turn-bidi-edit": 60000,
+    "turn-bidi-release": 45000
+  },
+  "steps": {
+    "turn-clean": [
+      {
+        "type": "Hold on."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "esc to interrupt"
+      },
+      {
+        "snapshot": "held"
+      },
+      {
+        "paste": "Plain words here"
+      },
+      {
+        "snapshot": "clean-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "clean-enter"
+      },
+      {
+        "waitFor": "R-HOLD"
+      },
+      {
+        "waitFor": "R-NEXT"
+      },
+      {
+        "snapshot": "clean-release"
+      },
+      {
+        "replies": [
+          "R-HOLD",
+          "R-NEXT"
+        ]
+      }
+    ],
+    "turn-one": [
+      {
+        "type": "Hold on."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "esc to interrupt"
+      },
+      {
+        "snapshot": "held"
+      },
+      {
+        "paste": "Mint\u200bBee"
+      },
+      {
+        "snapshot": "one-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "one-notice"
+      },
+      {
+        "snapshot": "one-enter"
+      },
+      {
+        "waitFor": "R-HOLD"
+      },
+      {
+        "waitFor": "R-NEXT"
+      },
+      {
+        "snapshot": "one-release"
+      },
+      {
+        "replies": [
+          "R-HOLD",
+          "R-NEXT"
+        ]
+      }
+    ],
+    "turn-empty": [
+      {
+        "type": "Hold on."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "esc to interrupt"
+      },
+      {
+        "snapshot": "held"
+      },
+      {
+        "paste": "\u200b"
+      },
+      {
+        "snapshot": "empty-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "empty-notice"
+      },
+      {
+        "snapshot": "empty-enter"
+      },
+      {
+        "waitFor": "R-HOLD"
+      },
+      {
+        "snapshot": "empty-release"
+      },
+      {
+        "sleepMs": 4000
+      },
+      {
+        "snapshot": "empty-after"
+      },
+      {
+        "replies": [
+          "R-HOLD",
+          "R-NEXT"
+        ]
+      }
+    ],
+    "turn-bidi-edit": [
+      {
+        "type": "Hold on."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "esc to interrupt"
+      },
+      {
+        "snapshot": "held"
+      },
+      {
+        "paste": "abc\u202edef"
+      },
+      {
+        "snapshot": "bidi-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bidi-notice"
+      },
+      {
+        "snapshot": "bidi-enter"
+      },
+      {
+        "type": " more"
+      },
+      {
+        "snapshot": "bidi-edited"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bidi-confirm"
+      },
+      {
+        "waitFor": "R-HOLD"
+      },
+      {
+        "waitFor": "R-NEXT"
+      },
+      {
+        "snapshot": "bidi-release"
+      },
+      {
+        "replies": [
+          "R-HOLD",
+          "R-NEXT"
+        ]
+      }
+    ],
+    "turn-bidi-release": [
+      {
+        "type": "Hold on."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "esc to interrupt"
+      },
+      {
+        "snapshot": "held"
+      },
+      {
+        "paste": "abc\u202edef"
+      },
+      {
+        "snapshot": "bidi-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "bidi-notice"
+      },
+      {
+        "snapshot": "bidi-enter"
+      },
+      {
+        "waitFor": "R-HOLD"
+      },
+      {
+        "snapshot": "bidi-release"
+      },
+      {
+        "sleepMs": 4000
+      },
+      {
+        "snapshot": "bidi-after"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "R-NEXT"
+      },
+      {
+        "snapshot": "bidi-next"
+      },
+      {
+        "replies": [
+          "R-HOLD",
+          "R-NEXT"
+        ]
+      }
+    ],
+    "other-bidi": [
+      {
+        "type": "Ask me."
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "Which color?"
+      },
+      {
+        "snapshot": "dialog"
+      },
+      {
+        "keys": [
+          "Down"
+        ]
+      },
+      {
+        "keys": [
+          "Down"
+        ]
+      },
+      {
+        "snapshot": "other-row"
+      },
+      {
+        "paste": "abc\u202edef"
+      },
+      {
+        "snapshot": "other-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "R-OTHER"
+      },
+      {
+        "snapshot": "other-reply"
+      },
+      {
+        "replies": [
+          "tool_use AskUserQuestion",
+          "R-OTHER"
+        ]
+      }
+    ],
+    "shell": [
+      {
+        "type": "!"
+      },
+      {
+        "snapshot": "shell-mode"
+      },
+      {
+        "paste": "echo\u200b hi"
+      },
+      {
+        "snapshot": "shell-ready"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "snapshot": "shell-enter"
+      },
+      {
+        "keys": [
+          "Enter"
+        ]
+      },
+      {
+        "waitFor": "R-SHELL"
+      },
+      {
+        "snapshot": "shell-confirm"
+      },
+      {
+        "replies": [
+          "R-SHELL"
+        ]
+      }
+    ],
+    "spell": [
+      {
+        "type": "teh wrold "
+      },
+      {
+        "sleepMs": 2500
+      },
+      {
+        "snapshot": "prompt"
+      },
+      {
+        "keys": [
+          "Ctrl+U"
+        ]
+      },
+      {
+        "sleepMs": 1500
+      },
+      {
+        "snapshot": "cleared-1"
+      },
+      {
+        "type": "!"
+      },
+      {
+        "sleepMs": 1500
+      },
+      {
+        "snapshot": "shell-mode"
+      },
+      {
+        "type": "teh wrold "
+      },
+      {
+        "sleepMs": 2500
+      },
+      {
+        "snapshot": "shell"
+      },
+      {
+        "type": "recieve qzxv "
+      },
+      {
+        "sleepMs": 2500
+      },
+      {
+        "snapshot": "shell-new"
+      },
+      {
+        "keys": [
+          "Ctrl+U"
+        ]
+      },
+      {
+        "sleepMs": 1500
+      },
+      {
+        "snapshot": "cleared-2"
+      },
+      {
+        "keys": [
+          "Backspace"
+        ]
+      },
+      {
+        "sleepMs": 1500
+      },
+      {
+        "snapshot": "left"
+      },
+      {
+        "type": "teh wrold recieve qzxv "
+      },
+      {
+        "sleepMs": 2500
+      },
+      {
+        "snapshot": "back"
+      },
+      {
+        "replies": []
+      }
+    ]
+  },
+  "coverage": [
+    "Compared by ticket f02-terminal-interaction/84 (terminal_composer prompt_review_queues_only_the_confirmed_prompt, prompt_review_holds_through_the_turn_end and prompt_review_keeps_question_enter_on_the_answer, R78): in each turn case the queued row and its hint, the echo rows, the notice row 35 of the *-notice snapshots, the draft row 37 with its drawn cursor, the requests in order and the history; in other-bidi the answer reaching the Provider, no cleaning notice and no prompt queued. Not compared: the spinner row (masked {spinner}), the masked completion rows, row 35 where it holds the timed effort hint, and the draft rows before Enter of the bidi cases (U+202E drawn as U+FFFD, R54).",
+    "Compared by ticket f02-terminal-interaction/84 (terminal_composer prompt_cleaning_holds_a_shell_draft_for_review, R78): the shell case: the first Enter holds the cleaned draft in shell mode with the review notice and records no history line; the second runs it and records '!echo hi' once.",
+    "Compared by ticket f02-terminal-interaction/84 (terminal_spelling shell_mode_turns_spell_checking_off, R53): in the spell case, the draft row 37 and its underlined cells in each snapshot, and the stand-in checker's input lines. The words typed in shell mode are neither marked (also those already known as misspelled) nor asked for; back in prompt mode the unknown ones are asked for and all four are marked (chunk-7efwbsvy.js $Ie, its active flag 'prompt' mode only). The checker's log has no times: that 'recieve qzxv' was asked for after the return to prompt mode, not in shell mode, is the source's (an inactive $Ie lists no words, so none is asked for).",
+    "Recorded, not compared: the other-bidi answer row draws U+202E as the marker <U+202E> with CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS unset; that is how the question's answer is displayed (R54, R65), not the composer's cleaning.",
+    "Unmeasured: the classic renderer, other screen sizes, a typed invisible character, Ctrl+X Ctrl+S on a held draft, an answer of the checker that arrives after the switch to shell mode (built from chunk-7efwbsvy.js $Ie: the marks are computed from the active words only, so a late verdict marks nothing in shell mode; a unit test checks it)."
+  ],
+  "cases": {
+    "turn-clean": {
+      "held": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "clean-ready": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0Plain words here",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            18,
+            19,
+            "inverse"
+          ]
+        ]
+      },
+      "clean-enter": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u276f Plain words here",
+          "9": "  \u23bf  Queued \u00b7 ctrl+x ctrl+s to send now",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0Press up to edit queued messages",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "clean-release": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f Plain words here",
+          "14": "\u25cf R-NEXT",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Hold on.",
+        "Plain words here"
+      ],
+      "history": [
+        "Hold on.",
+        "Plain words here"
+      ]
+    },
+    "turn-one": {
+      "held": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "one-ready": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0MintBee",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "one-notice": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u276f MintBee",
+          "9": "  \u23bf  Queued \u00b7 ctrl+x ctrl+s to send now",
+          "34": "{spinner}",
+          "35": "                                                                        Removed 1 invisible character from your prompt",
+          "37": "\u276f\u00a0Press up to edit queued messages",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "one-enter": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u276f MintBee",
+          "9": "  \u23bf  Queued \u00b7 ctrl+x ctrl+s to send now",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0Press up to edit queued messages",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "one-release": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f MintBee",
+          "14": "\u25cf R-NEXT",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Hold on.",
+        "MintBee"
+      ],
+      "history": [
+        "Hold on.",
+        "MintBee"
+      ]
+    },
+    "turn-empty": {
+      "held": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-ready": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-notice": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                                  Removed 1 invisible character \u00b7 nothing left to send",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-enter": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-release": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "empty-after": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Hold on."
+      ],
+      "history": [
+        "Hold on."
+      ]
+    },
+    "turn-bidi-edit": {
+      "held": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-ready": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0abc\ufffddef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-notice": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-enter": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-edited": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0abcdef more",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            13,
+            14,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-confirm": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u276f abcdef more",
+          "9": "  \u23bf  Queued \u00b7 ctrl+x ctrl+s to send now",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0Press up to edit queued messages",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-release": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f abcdef more",
+          "14": "\u25cf R-NEXT",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Hold on.",
+        "abcdef more"
+      ],
+      "history": [
+        "Hold on.",
+        "abcdef more"
+      ]
+    },
+    "turn-bidi-release": {
+      "held": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 esc to interrupt \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-ready": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0abc\ufffddef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-notice": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-enter": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "34": "{spinner}",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 1,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-release": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-after": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f\u00a0abcdef",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 34,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            8,
+            9,
+            "inverse"
+          ]
+        ]
+      },
+      "bidi-next": {
+        "rows": {
+          "6": "\u276f Hold on.",
+          "8": "\u25cf R-HOLD",
+          "10": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "12": "\u276f abcdef",
+          "14": "\u25cf R-NEXT",
+          "16": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Hold on.",
+        "abcdef"
+      ],
+      "history": [
+        "Hold on.",
+        "abcdef"
+      ]
+    },
+    "other-bidi": {
+      "dialog": {
+        "rows": {
+          "6": "\u276f Ask me.",
+          "27": " \u2610 Color",
+          "29": "Which color?",
+          "31": "\u276f 1. Red",
+          "32": "     Red option",
+          "33": "  2. Blue",
+          "34": "     Blue option",
+          "35": "  3. Type something.",
+          "37": "  4. Chat about this",
+          "39": "Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": []
+      },
+      "other-row": {
+        "rows": {
+          "6": "\u276f Ask me.",
+          "27": " \u2610 Color",
+          "29": "Which color?",
+          "31": "  1. Red",
+          "32": "     Red option",
+          "33": "  2. Blue",
+          "34": "     Blue option",
+          "35": "\u276f 3. Type something.",
+          "37": "  4. Chat about this",
+          "39": "Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 ctrl+g to edit in Notepad \u00b7 Esc to cancel"
+        },
+        "cursor": {
+          "col": 77,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            35,
+            5,
+            6,
+            "inverse"
+          ]
+        ]
+      },
+      "other-ready": {
+        "rows": {
+          "6": "\u276f Ask me.",
+          "27": " \u2610 Color",
+          "29": "Which color?",
+          "31": "  1. Red",
+          "32": "     Red option",
+          "33": "  2. Blue",
+          "34": "     Blue option",
+          "35": "\u276f 3. abc\ufffddef",
+          "37": "  4. Chat about this",
+          "39": "Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 ctrl+g to edit in Notepad \u00b7 Esc to cancel"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            35,
+            12,
+            13,
+            "inverse"
+          ]
+        ]
+      },
+      "other-reply": {
+        "rows": {
+          "6": "\u276f Ask me.",
+          "8": "\u25cf Answered Claude's questions:",
+          "9": "  \u23bf \u00a0\u00b7 Which color? \u2192 abc<U+202E>def",
+          "11": "\u25cf R-OTHER",
+          "13": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        "Ask me.",
+        {
+          "tool_result": "The user answered: \"Which color?\"=\"abc\u202edef\". Read the answers carefully \u2014 they may request clarification, changes, or that you not proceed \u2014 and follow what they actually say."
+        }
+      ],
+      "history": [
+        "Ask me."
+      ]
+    },
+    "shell": {
+      "shell-mode": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-ready": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!\u00a0echo hi",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 10,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-enter": {
+        "rows": {
+          "35": "                                                        Removed 1 invisible character \u00b7 review and press Enter to send",
+          "37": "!\u00a0echo hi",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            9,
+            10,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-confirm": {
+        "rows": {
+          "6": "! echo hi",
+          "7": "  \u23bf \u00a0hi",
+          "9": "\u25cf R-SHELL",
+          "11": "\u273b {pastVerb} for {seconds}s \u00b7 done {clock}",
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 118,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [
+        [
+          "<bash-input>echo hi</bash-input>\n",
+          "<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>"
+        ]
+      ],
+      "history": [
+        "!echo hi"
+      ]
+    },
+    "spell": {
+      "prompt": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0teh wrold",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 11,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            12,
+            13,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            2,
+            5,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            6,
+            11,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            12,
+            13,
+            "inverse"
+          ]
+        ]
+      },
+      "cleared-1": {
+        "rows": {
+          "35": "                                                                                          ctrl+y to paste deleted text",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts \u00b7 \u2190 for agents"
+        },
+        "cursor": {
+          "col": 51,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-mode": {
+        "rows": {
+          "35": "                                                                                          ctrl+y to paste deleted text",
+          "37": "!",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            0,
+            2,
+            "fg=#fd5db1"
+          ],
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "shell": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!\u00a0teh wrold",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 117,
+          "pendingWrap": false,
+          "row": 35,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            12,
+            13,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            0,
+            2,
+            "fg=#fd5db1"
+          ],
+          [
+            37,
+            12,
+            13,
+            "inverse"
+          ]
+        ]
+      },
+      "shell-new": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "!\u00a0teh wrold recieve qzxv",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 26,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            25,
+            26,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            0,
+            2,
+            "fg=#fd5db1"
+          ],
+          [
+            37,
+            25,
+            26,
+            "inverse"
+          ]
+        ]
+      },
+      "cleared-2": {
+        "rows": {
+          "35": "                                                                                          ctrl+y to paste deleted text",
+          "37": "!",
+          "39": "  ! for shell mode"
+        },
+        "cursor": {
+          "col": 119,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            0,
+            2,
+            "fg=#fd5db1"
+          ],
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "left": {
+        "rows": {
+          "35": "                                                                                          ctrl+y to paste deleted text",
+          "37": "\u276f",
+          "39": "  \u23f8 manual mode on \u00b7 ? for shortcuts"
+        },
+        "cursor": {
+          "col": 36,
+          "pendingWrap": false,
+          "row": 39,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            2,
+            3,
+            "inverse"
+          ]
+        ]
+      },
+      "back": {
+        "rows": {
+          "35": "                                                                                                    \u25d0 medium \u00b7 /effort",
+          "37": "\u276f\u00a0teh wrold recieve qzxv",
+          "39": "  \u23f8 manual mode on"
+        },
+        "cursor": {
+          "col": 24,
+          "pendingWrap": false,
+          "row": 37,
+          "visible": false
+        },
+        "inverse": [
+          [
+            37,
+            25,
+            26,
+            "inverse"
+          ]
+        ],
+        "styles": [
+          [
+            37,
+            2,
+            5,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            6,
+            11,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            12,
+            19,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            20,
+            24,
+            "underline,fg=#ff6b80"
+          ],
+          [
+            37,
+            25,
+            26,
+            "inverse"
+          ]
+        ]
+      },
+      "requests": [],
+      "history": [],
+      "checker": [
+        "args\t[\"-a\",\"--encoding=utf-8\",\"--sug-mode=ultra\"]",
+        "out\t\"@(#) International Ispell Version 3.1.20 (but really Aspell 0.60.8)\"",
+        "in\t\"!\"",
+        "in\t\"^teh wrold\"",
+        "out\t\"& teh 3 0: the, ten, tea\"",
+        "out\t\"& wrold 2 4: world, would\"",
+        "out\t\"\"",
+        "in\t\"^recieve qzxv\"",
+        "out\t\"? recieve 0 0: receive\"",
+        "out\t\"# qzxv 8\"",
+        "out\t\"\""
+      ]
+    }
+  }
+}
