@@ -255,19 +255,18 @@ impl Judgement {
                 && !self.capabilities.plan_approval)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
-            // Monitor is print mode's main conversation's alone, and a deny rule for the whole
-            // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
-            // does: it is deferred, so that the search for deferred tools must not find it.
+            // Monitor is the main conversation's alone, in print mode and in the shell (ADR
+            // 0092), and a deny rule for the whole Bash tool takes it away too
+            // (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell does: it is deferred, so that
+            // the search for deferred tools must not find it.
             || (name == monitor::SPEC.name
-                && (self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))
+                && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
-            // EnterWorktree and ExitWorktree move print mode's main conversation alone: the
-            // shell's and a sub-agent's are not built yet (F12 R58; ticket 26).
-            || (worktree::is_tool(name)
-                && (self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))))
+            // EnterWorktree and ExitWorktree are print mode's: the shell's are not built yet (F12
+            // R58). A sub-agent is offered both, and refused what would move it
+            // (fixtures/background/subagent-worktree-print.json, child-enter).
+            || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
             // Workflow is print mode's main conversation's, where the build runs scripts: the
             // shell's is ticket 53's, and a sub-agent is offered none
             // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
@@ -378,6 +377,12 @@ impl Judgement {
             .find(|tool| tool.name == question::SPEC.name)
         {
             *question = self.question_format.spec();
+        }
+        // The shell's Monitor states the shell's cap (ADR 0092).
+        if let Some(watch) = (tools.iter_mut())
+            .find(|tool| tool.name == monitor::SPEC.name && self.entrypoint == Entrypoint::Shell)
+        {
+            *watch = monitor::SHELL;
         }
         tools.sort_by_key(|tool| tool.name);
         if searching {
@@ -762,6 +767,12 @@ impl<E: Effects> Actions<E> {
             let session = judged(live);
             child.policy.clone_from(&session.policy);
             child.places.clone_from(&session.places);
+            if let Some(root) = &self.agents.worktree_root {
+                match child.places.working.first_mut() {
+                    Some(place) => place.clone_from(root),
+                    None => child.places.working.push(root.clone()),
+                }
+            }
             child.mode_revision = session.mode_revision;
             child.root_granted = session.root_granted;
             child.plan.clone_from(&session.plan);

@@ -121,6 +121,31 @@ fn one_down() {
 }
 
 #[test]
+fn focus_after_changing_mode() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = started(&mut boot, 1);
+    shell.key(Key::BackTab);
+    shell.key(Key::Down);
+    let prefix = "  ⏵⏵ accept edits on · ";
+    let start = wrap::cells(prefix);
+    let focused: Vec<_> = (start..start + 7).map(|x| (39, x)).collect();
+    assert_eq!(
+        shell
+            .inverse()
+            .into_iter()
+            .filter(|&(y, _)| y == 39)
+            .collect::<Vec<_>>(),
+        focused
+    );
+    assert_eq!(
+        shell.screen()[39],
+        format!("{prefix}1 shell · enter to view tasks")
+    );
+    shell.key(Key::Enter);
+    assert!(shell.conversation.modal());
+}
+
+#[test]
 fn two_down() {
     assert_eq!(after_keys(2, &[Key::Down]), footer(TWO, 1));
 }

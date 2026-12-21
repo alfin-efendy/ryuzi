@@ -131,9 +131,30 @@ pub enum Invocation {
         origin: String,
         spawned_by: String,
     },
-    /// `--bg-pty-host`: the worker of one background Session, with the Session's command.
+    /// `--bg-pty-host`: the worker of one background Session, with its terminal pipe, the size of
+    /// its pseudo-console and the Session's command.
     Worker {
+        pipe: String,
+        columns: u16,
+        rows: u16,
         session: Vec<String>,
+    },
+    /// `--session-id <id> [--] [prompt]` started by a background Session's worker: the shell of
+    /// that Session, which submits `prompt` at once (ADR 0089).
+    Hosted {
+        session_id: String,
+        prompt: Option<String>,
+    },
+    /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
+    /// `all`, only those under `cwd` when given.
+    Agents {
+        json: bool,
+        all: bool,
+        cwd: Option<String>,
+    },
+    /// `stop` or its alias `kill`, with the words that follow it.
+    Stop {
+        words: Vec<String>,
     },
     /// Not implemented yet; it must not report success.
     Unsupported,
@@ -446,6 +467,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
     match Some(args) {
         Some(args) if let Some(role) = background::role(args) => Ok(role),
         Some(args) if let Some(launch) = background::parse(args) => launch,
+        Some(args) if let Some(command) = background::command(args) => command,
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),

@@ -11,6 +11,9 @@ mod agent_gates;
 #[cfg(windows)]
 #[path = "print/agents.rs"]
 mod agents;
+#[cfg(windows)]
+#[path = "print/batch_command.rs"]
+mod batch_command;
 mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
@@ -34,6 +37,9 @@ mod stdin;
 mod structured_output;
 #[path = "print/workflow.rs"]
 mod workflow;
+#[cfg(windows)]
+#[path = "print/subagent_worktree.rs"]
+mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;

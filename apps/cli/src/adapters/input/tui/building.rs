@@ -24,8 +24,8 @@ use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, instructions, mcp, peers, plugins, profile,
-    settings, tools,
+    agents, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers, plugins,
+    profile, settings, tools,
 };
 use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
@@ -201,8 +201,10 @@ pub(super) fn session<P: Profile>(
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
     let mut key = launch.key;
+    let hosted = launch.hosted;
     let home = profile::home_dir();
-    let mut initial_prompt = None;
+    // A background Session submits its prompt as soon as its shell opens.
+    let mut initial_prompt = hosted.as_ref().and_then(|hosted| hosted.prompt.clone());
     let mut mcp_notices = Vec::new();
     let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
     let mut mcp_checked = false;
@@ -635,6 +637,14 @@ pub(super) fn session<P: Profile>(
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }
+    let busy = initial_prompt.is_some();
+    let registration = match hosted {
+        Some(hosted) => {
+            let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy)
+        }
+        None => daemon::Registration::interactive(&opened.id, &workspace, busy),
+    };
     let mut shell = Shell {
         first_composer: true,
         announcement_layout: None,
@@ -669,8 +679,10 @@ pub(super) fn session<P: Profile>(
         subagent_line: None,
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
+        registration,
         selection: Default::default(),
         expanded: Default::default(),
+        draft_press: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

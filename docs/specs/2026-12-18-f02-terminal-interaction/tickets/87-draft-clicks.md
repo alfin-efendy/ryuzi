@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/87
 type: story
 title: "Move the draft cursor with a click"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R81]
 areas: [composer/draft-clicks]

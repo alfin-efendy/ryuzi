@@ -377,7 +377,7 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             (ToolResult::not_run(&call.id, text), Report::Refused)
         };
-        let Ok(input) = monitor::input(&call.input) else {
+        let Ok(input) = monitor::input(&call.input, self.judged().entrypoint) else {
             return refused("Monitor failed due to missing or invalid input");
         };
         let Some(cwd) = self.judged().places.root().map(Path::to_path_buf) else {
@@ -423,7 +423,11 @@ impl<E: Effects> Actions<E> {
                         (text, Some(false), None)
                     }
                     Start::Monitor(timeout, watch) => {
-                        (monitor::started(&task.id, timeout), None, Some(watch))
+                        let text = match self.judged().entrypoint {
+                            Entrypoint::Print => monitor::started(&task.id, timeout),
+                            Entrypoint::Shell => monitor::shell_started(&task.id, timeout),
+                        };
+                        (text, None, Some(watch))
                     }
                 };
                 self.tasks.push(Started {

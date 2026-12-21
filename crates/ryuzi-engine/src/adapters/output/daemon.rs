@@ -4,14 +4,19 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod console;
+#[cfg(windows)]
 mod detached;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod private;
 #[cfg(windows)]
+mod terminal;
+#[cfg(windows)]
 mod windows;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,12 +25,12 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{files, history, process};
+use crate::domain::background;
 
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
-
-/// Ticket 17 removes this hold when the service can be stopped and exit when idle.
-pub const ENABLED: bool = cfg!(feature = "testing");
+#[cfg(windows)]
+use windows::{held, kill};
 
 /// Whether this platform has the background service.
 pub const SUPPORTED: bool = cfg!(windows);
@@ -36,10 +41,32 @@ pub const COLD_WAIT: Duration = Duration::from_secs(30);
 pub const ACKNOWLEDGEMENT_WAIT: Duration = Duration::from_secs(6);
 /// How long the service waits for a new worker to register.
 const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
+/// Maximum Session registration size (chunk-xpddsh3c.js Hqn).
+const REGISTRATION_LIMIT: u64 = 256 * 1024;
+/// The variable through which a worker tells the Session's process the short id of its job.
+pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
 
 /// The background files of one profile.
 pub struct Profile {
     root: PathBuf,
+}
+
+/// Read a bounded profile record. Check the open file, including a file that grows
+/// after the metadata check, and accept only JSON objects.
+fn read_record(path: &Path, limit: u64) -> Option<Value> {
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > limit {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > limit {
+        return None;
+    }
+    let record: Value = serde_json::from_slice(&bytes).ok()?;
+    record.is_object().then_some(record)
 }
 
 impl Profile {
@@ -76,6 +103,195 @@ impl Profile {
 
     fn job(&self, short: &str) -> PathBuf {
         self.root.join("jobs").join(short)
+    }
+
+    fn sessions(&self) -> PathBuf {
+        self.root.join("sessions")
+    }
+
+    /// Only regular job records up to 8 MiB (chunk-fhsb242g.js). A launch can have a
+    /// directory before it has a record. Don't turn missing or invalid data into job state.
+    fn job_record(&self, short: &str) -> Option<Value> {
+        let job = read_record(&self.job(short).join("state.json"), 8 * 1024 * 1024)?;
+        (job["short"] == short
+            && ["sessionId", "cwd", "state", "detail", "template", "intent"]
+                .iter()
+                .all(|key| job[*key].is_string())
+            && job["createdAt"].is_u64()
+            && job["updatedAt"].is_u64())
+        .then_some(job)
+    }
+
+    /// The names of the profile's job folders, in order.
+    fn job_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.root.join("jobs"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|short| background::is_short(short))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The registrations in `sessions/` whose process still runs. A registration whose process
+    /// is gone is removed (chunk-cappy2yf.js `rne`); one whose id another process has taken is
+    /// passed over.
+    fn live_registrations(&self) -> Vec<Value> {
+        let entries = fs::read_dir(self.sessions())
+            .into_iter()
+            .flatten()
+            .flatten();
+        let mut live = Vec::new();
+        for entry in entries {
+            let path = entry.path();
+            // The decimal file name identifies the process (chunk-cappy2yf.js v and q).
+            let Some(pid) = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if entry.file_name() != format!("{pid}.json").as_str() {
+                continue;
+            }
+            let Some(mut record) = read_record(&path, REGISTRATION_LIMIT) else {
+                continue;
+            };
+            if process::gone(pid) {
+                let _ = fs::remove_file(&path);
+                continue;
+            }
+            let same = match record["procStart"].as_u64() {
+                Some(started) => process::started(pid) == Some(started),
+                None => true,
+            };
+            if same {
+                record["pid"] = pid.into();
+                // Defaults and optional fields of a live registration (chunk-xpddsh3c.js
+                // Sec and chunk-cappy2yf.js q). The file on disk stays untouched.
+                if !record["cwd"].is_string() {
+                    record["cwd"] = "?".into();
+                }
+                if !record["startedAt"]
+                    .as_f64()
+                    .is_some_and(|at| (0.0..=4e15).contains(&at))
+                {
+                    record["startedAt"] = 0.into();
+                }
+                if let Some(fields) = record.as_object_mut() {
+                    fields.retain(|key, value| match key.as_str() {
+                        "sessionId" | "jobId" | "parkedJobId" | "waitingFor" => value.is_string(),
+                        "status" => {
+                            matches!(value.as_str(), Some("busy" | "shell" | "idle" | "waiting"))
+                        }
+                        _ => true,
+                    });
+                }
+                live.push(record);
+            }
+        }
+        live
+    }
+
+    /// The jobs whose worker the roster names as a running process, read when no service
+    /// answers (chunk-yw9syv6a.js `GLo`).
+    fn roster_workers(&self) -> BTreeSet<String> {
+        let roster: Option<Value> =
+            (fs::read(self.roster()).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let workers = roster
+            .as_ref()
+            .and_then(|roster| roster["workers"].as_object());
+        (workers.into_iter().flatten())
+            .filter(|(_, worker)| worker_runs(worker))
+            .map(|(short, _)| short.clone())
+            .collect()
+    }
+}
+
+/// Whether the worker a roster entry names still runs: its process with its start time.
+fn worker_runs(worker: &Value) -> bool {
+    let pid = worker["pid"]
+        .as_u64()
+        .and_then(|pid| u32::try_from(pid).ok());
+    match (pid, worker["procStart"].as_u64()) {
+        (Some(pid), Some(started)) => process::started(pid) == Some(started) && !process::gone(pid),
+        _ => false,
+    }
+}
+
+/// `agents --json`: the profile's Sessions under `filter`, the ended ones too with `all`
+/// (chunk-2jcy6e18.js `N`). The filter is made absolute and real, as far as it exists; the
+/// jobs a worker holds are the service's when it answers, and the roster's live workers when it
+/// does not.
+pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value> {
+    let filter = filter.map(|path| {
+        let real = super::tools::canonical_path(path).unwrap_or_else(|| path.to_path_buf());
+        real.to_string_lossy().into_owned()
+    });
+    let registrations = profile.live_registrations();
+    let jobs: Vec<(String, Value)> = (profile.job_names().into_iter())
+        .filter_map(|short| profile.job_record(&short).map(|job| (short, job)))
+        .collect();
+    let live = held(profile).unwrap_or_else(|| profile.roster_workers());
+    background::listed(
+        &jobs,
+        &registrations,
+        &live,
+        filter.as_deref(),
+        all,
+        process::now_ms(),
+    )
+}
+
+/// What `stop <id>` did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// The Session of this job is stopped.
+    Stopped(String),
+    /// No job's id starts with the text.
+    NoMatch,
+    /// These jobs' ids all start with the text.
+    Ambiguous(Vec<String>),
+    /// The stop of this job could not be confirmed, for the service's reason when it gave one.
+    Unconfirmed(String, Option<String>),
+}
+
+/// `stop <id>` (chunk-06334fgv.js, the stop handler, and chunk-yw9syv6a.js `Olt`): the job whose
+/// id starts with `id`, its Session ended by the service that holds it. Only the service
+/// writes the job. Without a worker to confirm, only a repeat stop of an already settled job
+/// can succeed. A stale pid or roster entry cannot confirm a stop.
+pub fn stop(profile: &Profile, id: &str) -> Stop {
+    let names = profile.job_names();
+    let found = background::matching(names.iter().map(String::as_str), id);
+    let short = match found.as_slice() {
+        [short] => short.clone(),
+        [] => return Stop::NoMatch,
+        _ => return Stop::Ambiguous(found),
+    };
+    let unconfirmed =
+        |reason: Option<&str>| Stop::Unconfirmed(short.clone(), reason.map(str::to_owned));
+    match kill(profile, &short) {
+        Some(answer) if answer["ok"] == true && answer["op"] == "kill" => Stop::Stopped(short),
+        Some(answer) if answer["code"] != "ENOJOB" => unconfirmed(answer["error"].as_str()),
+        _ => {
+            if profile
+                .job_record(&short)
+                .is_some_and(|job| background::settled(&job))
+                && !profile.roster_workers().contains(&short)
+                && !profile
+                    .live_registrations()
+                    .iter()
+                    .any(|record| record["jobId"] == short)
+            {
+                Stop::Stopped(short)
+            } else {
+                unconfirmed(None)
+            }
+        }
     }
 }
 
@@ -231,6 +447,128 @@ impl Log {
     }
 }
 
+/// A Session's own registration, `sessions/<pid>.json` in the profile: written by the Session's
+/// process when its shell opens, rewritten when the Session turns busy or idle or takes another
+/// id, and removed when the process ends on its own (ADR 0089). A process that is ended from
+/// outside leaves it behind, and a listing removes it. A background Session's process registers
+/// with its job, an interactive shell as `interactive` (chunk-48dbct1s.js `PB`).
+pub struct Registration {
+    path: PathBuf,
+    record: Value,
+}
+
+impl Registration {
+    /// Registers this process as the Session `session_id` of the job `job`, working in
+    /// `workspace` under `name`, `busy` or idle.
+    pub fn start(
+        job: &str,
+        session_id: &str,
+        workspace: &Path,
+        name: &str,
+        busy: bool,
+    ) -> Option<Registration> {
+        Registration::write("bg", Some(job), session_id, workspace, name, busy)
+    }
+
+    /// Registers this process as the interactive shell of the Session `session_id`, working in
+    /// `workspace`, `busy` or idle, under the name its Workspace gives it.
+    pub fn interactive(session_id: &str, workspace: &Path, busy: bool) -> Option<Registration> {
+        let name = derived_name(workspace, &random_hex(1).ok()?);
+        Registration::write("interactive", None, session_id, workspace, &name, busy)
+    }
+
+    fn write(
+        kind: &str,
+        job: Option<&str>,
+        session_id: &str,
+        workspace: &Path,
+        name: &str,
+        busy: bool,
+    ) -> Option<Registration> {
+        let pid = std::process::id();
+        let path = super::profile::data_dir()?
+            .join("sessions")
+            .join(format!("{pid}.json"));
+        let mut record = serde_json::json!({
+            "pid": pid,
+            "procStart": process::started(pid),
+            "sessionId": session_id,
+            "cwd": workspace.to_string_lossy(),
+            "startedAt": process::now_ms(),
+            "kind": kind,
+            "jobId": job,
+            "name": name,
+            "status": status(busy),
+        });
+        if job.is_none() {
+            record.as_object_mut()?.remove("jobId");
+        }
+        publish(&path, &record).ok()?;
+        Some(Registration { path, record })
+    }
+
+    /// Records whether the Session is `busy` and which Session it is, when that changed.
+    pub fn update(&mut self, busy: bool, session_id: &str) {
+        if self.record["status"] != status(busy) || self.record["sessionId"] != session_id {
+            self.record["status"] = status(busy).into();
+            self.record["sessionId"] = session_id.into();
+            let _ = publish(&self.path, &self.record);
+        }
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        // A profile keeps no empty `sessions` folder: one another process still uses is not
+        // empty, and is left.
+        if let Some(folder) = self.path.parent() {
+            let _ = fs::remove_dir(folder);
+        }
+    }
+}
+
+/// Writes a registration, again when another process removed its emptied folder meanwhile.
+fn publish(path: &Path, record: &Value) -> io::Result<()> {
+    write_json(path, record).or_else(|error| match error.kind() {
+        io::ErrorKind::NotFound => write_json(path, record),
+        _ => Err(error),
+    })
+}
+
+/// The name an interactive Session registers under (chunk-48dbct1s.js `kd` and `WPi`): the first
+/// four words of its Workspace's folder name, lowercase, each run of other characters than
+/// letters and digits a dash, cut at 40 characters and trimmed of dashes, or `ryuzi` when
+/// nothing is left; then a dash and `suffix`.
+fn derived_name(workspace: &Path, suffix: &str) -> String {
+    let folder = workspace.file_name().unwrap_or_default().to_string_lossy();
+    let words = folder
+        .split_whitespace()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut slug = String::new();
+    for c in words.to_lowercase().chars() {
+        match c {
+            'a'..='z' | '0'..='9' => slug.push(c),
+            _ if !slug.ends_with('-') => slug.push('-'),
+            _ => {}
+        }
+    }
+    let slug: String = slug.chars().take(40).collect();
+    let slug = slug.trim_matches('-');
+    let slug = if slug.is_empty() { "ryuzi" } else { slug };
+    format!("{slug}-{suffix}")
+}
+
+fn status(busy: bool) -> &'static str {
+    if busy {
+        "busy"
+    } else {
+        "idle"
+    }
+}
+
 /// The fault a test asks the service for, in builds made for tests only.
 #[cfg(feature = "testing")]
 fn fault(name: &str) -> bool {
@@ -246,10 +584,20 @@ fn fault(_: &str) -> bool {
 mod elsewhere {
     use super::{Accepted, Failure, Profile};
     use crate::domain::background::Launch;
+    use serde_json::Value;
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     pub fn running(_: &Profile) -> bool {
         false
+    }
+
+    pub fn held(_: &Profile) -> Option<BTreeSet<String>> {
+        None
+    }
+
+    pub fn kill(_: &Profile, _: &str) -> Option<Value> {
+        None
     }
 
     pub fn start(_: &Profile, _: &Path, _: &str) -> Result<(), Failure> {
@@ -264,10 +612,32 @@ mod elsewhere {
         1
     }
 
-    pub fn host(_: &[String]) -> u8 {
+    pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
 }
 
 #[cfg(not(windows))]
 pub use elsewhere::{dispatch, host, running, start, supervise};
+#[cfg(not(windows))]
+use elsewhere::{held, kill};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// chunk-48dbct1s.js `kd` and `WPi`: the folder name's first four words as a slug of at most
+    /// 40 characters, or the product's name, then the suffix.
+    #[test]
+    fn an_interactive_session_is_named_after_its_workspace_folder() {
+        let name = |folder: &str| derived_name(&Path::new(r"D:\work").join(folder), "3f");
+        assert_eq!(name("workspace"), "workspace-3f");
+        assert_eq!(
+            name("My  Project_v2 (copy) one two"),
+            "my-project-v2-copy-one-3f"
+        );
+        assert_eq!(name("--Ünïcode--"), "n-code-3f");
+        assert_eq!(name("___"), "ryuzi-3f");
+        assert_eq!(name(&"a".repeat(50)), format!("{}-3f", "a".repeat(40)));
+    }
+}

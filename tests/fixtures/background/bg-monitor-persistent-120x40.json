@@ -1,0 +1,674 @@
+{
+  "case": "bg-monitor-persistent-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Case persistent-tty of ticket f12-background-and-delegated-work/12 (case file driver/f12_12_persistent.py, label f12-12). The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5 (smoke check pin). One run on the host, outside any command sandbox.",
+    "Interactive 120x40 with the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the approved key tail and hasTrustDialogAccepted true for {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5; argv is --model claude-haiku-5-5 --permission-mode default. Provider args describe the queue in fixture notation; the fallback reply is ok; the third reply is sent 5000 ms after its request arrives. No title request occurred.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleep 1500 ms and take the start snapshot. Then type PER_PROBE, press Enter, take ten snapshots one second apart (PER_T1 to PER_T10; each snapshot also waits for quiet output, so PER_T1 was taken after the notification Turn had ended), wait up to 5000 ms for Ack, sleep 1500 ms, take PER_END, then Ctrl+C twice. No dialog appeared.",
+    "The Monitor call sends persistent true with timeout_ms 1000; its command prints the marker MON_LATE three seconds after it starts, two seconds after a watch of 1000 ms would have ended, and exits four seconds later."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-haiku-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "summary": "In an interactive Session a Monitor call with persistent true and timeout_ms 1000 starts a watch of 1s: the schema the shell offers has no persistent member, the start result reports timeoutMs 1000 and persistent false, the watch expires after 1s with one notice, and the marker the command prints after three seconds is never delivered.",
+  "seededFiles": {
+    "{profile}\\settings.json": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-haiku-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_tu_pmtty_1",
+            "toolUse": {
+              "id": "tu_pmtty_1",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:Monitor"
+              }
+            },
+            "request": 1
+          },
+          {
+            "id": "msg_tu_pmtty_2",
+            "toolUse": {
+              "id": "tu_pmtty_2",
+              "name": "Monitor",
+              "input": {
+                "command": "sleep 3; echo MON_LATE; sleep 4",
+                "description": "p",
+                "timeout_ms": 1000,
+                "persistent": true
+              }
+            },
+            "request": 2
+          },
+          {
+            "id": "msg_pmtty_3",
+            "delayMs": 5000,
+            "text": "Watching.",
+            "request": 3
+          },
+          {
+            "id": "msg_pmtty_ack1",
+            "text": "Ack 1.",
+            "request": 4
+          },
+          {
+            "id": "msg_pmtty_ack2",
+            "text": "Ack 2.",
+            "request": null
+          },
+          {
+            "id": "msg_pmtty_ack3",
+            "text": "Ack 3.",
+            "request": null
+          },
+          {
+            "id": "msg_pmtty_ack4",
+            "text": "Ack 4.",
+            "request": null
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "composer",
+          "input": {
+            "waitFor": [
+              "for shortcuts",
+              "/effort",
+              "shift+tab to cycle"
+            ],
+            "timeoutMs": 90000,
+            "required": true
+          }
+        },
+        {
+          "label": "start-idle",
+          "input": {
+            "sleepMs": 1500
+          }
+        },
+        {
+          "label": "start",
+          "input": {
+            "snapshot": true
+          }
+        },
+        {
+          "label": "type-per",
+          "input": {
+            "text": "PER_PROBE"
+          }
+        },
+        {
+          "label": "submit-per",
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          }
+        },
+        {
+          "label": "PER_T1-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T1",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T2-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T2",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T3-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T3",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T4-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T4",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T5-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T5",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T6-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T6",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T7-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T7",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T8-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T8",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T9-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T9",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "PER_T10-wait",
+          "input": {
+            "sleepMs": 1000
+          }
+        },
+        {
+          "label": "PER_T10",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "wait-ack",
+          "input": {
+            "waitFor": "Ack",
+            "timeoutMs": 5000,
+            "required": false
+          }
+        },
+        {
+          "label": "PER_END-idle",
+          "input": {
+            "sleepMs": 1500
+          }
+        },
+        {
+          "label": "PER_END",
+          "input": {
+            "snapshot": true
+          },
+          "rows": {
+            "6": "❯ PER_PROBE",
+            "8": "● Monitor(p)",
+            "9": "  ⎿  Monitor started · task {taskId} · timeout 1s",
+            "11": "● Watching.",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Monitor event: [Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen …",
+            "17": "● Ack 1.",
+            "19": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          }
+        },
+        {
+          "label": "wait-exit",
+          "input": {
+            "waitExit": true,
+            "timeoutMs": 20000
+          },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "requestOrder": "Requests 1 to 4 receive scripts 1 to 4; scripts 5, 6 and 7 are unused. Request 2 replays ToolSearch; request 3 replays the Monitor call with persistent true and its result; request 4 replays Watching. and the one notification block at messages[9] block 0, the expiry notice, answered by Ack 1. No request carries MON_LATE.",
+    "requests": [
+      {
+        "n": 3,
+        "newMessages": [
+          {
+            "index": 5,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_pmtty_2",
+                "name": "Monitor",
+                "input": {
+                  "command": "sleep 3; echo MON_LATE; sleep 4",
+                  "description": "p",
+                  "timeout_ms": 1000,
+                  "persistent": true
+                }
+              }
+            ]
+          },
+          {
+            "index": 6,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_pmtty_2",
+                "is_error": "no is_error member",
+                "content": "expected.toolResults[0].content"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 4,
+        "newMessages": [
+          {
+            "index": 8,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Watching."
+              }
+            ]
+          },
+          {
+            "index": 9,
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "kind": "taskNotification",
+                "length": 794,
+                "notification": "expected.notifications[0]"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "definitions": {
+      "Monitor": {
+        "descriptionChars": 6357,
+        "defer_loading": true,
+        "properties": [
+          "description",
+          "timeout_ms",
+          "command",
+          "ws"
+        ],
+        "required": [
+          "description",
+          "timeout_ms"
+        ],
+        "timeoutMsDescription": "Kill the monitor after this deadline. Default 300000ms. Deadlines above 1800000ms are capped to 1800000ms. You are notified at expiry and can re-arm.",
+        "input_schema": "fixtures/context/bg-select-print.json expected.definitions.Monitor.input_schema with timeout_ms descriptionChars 149 and its description stating the cap as 1800000ms, as in fixtures/background/bg-monitor-tty-120x40.json: no persistent member."
+      }
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 6,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_pmtty_2",
+        "is_error": "no is_error member",
+        "content": "Monitor started (task {taskId}",
+        "contentLength": 301,
+        "guidanceMarkers": [
+          "expires in 1s",
+          "source ends first",
+          "one notice at expiry",
+          "re-arm if you still need the watch"
+        ]
+      }
+    ],
+    "journal": {
+      "toolUseResults": [
+        {
+          "line": 28,
+          "tool_use_ids": [
+            "tu_pmtty_1"
+          ],
+          "value": {
+            "matches": [
+              "Monitor"
+            ],
+            "query": "select:Monitor",
+            "total_deferred_tools": 13
+          }
+        },
+        {
+          "line": 39,
+          "tool_use_ids": [
+            "tu_pmtty_2"
+          ],
+          "value": {
+            "taskId": "{taskId}",
+            "timeoutMs": 1000,
+            "persistent": false
+          }
+        }
+      ]
+    },
+    "taskIdForm": "^b[a-z0-9]{8}$",
+    "notifications": [
+      {
+        "request": 4,
+        "message": 9,
+        "block": 0,
+        "type": "text",
+        "length": 794,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "<task-id>{taskId}</task-id>",
+          "Monitor event: \"p\"",
+          "[Monitor expired after 1s with no events delivered."
+        ],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"p\"",
+          "event": "[Monitor expired after 1s with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]"
+        }
+      }
+    ],
+    "captureExit": 0,
+    "exit": {
+      "code": 0,
+      "terminatedByHarness": false
+    },
+    "stepFailures": [],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "temporary": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output exists with content \"\\n[killed]\\n\".",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded.",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the comparator conditions and the start screen row 1; Claude Haiku 5.5 in the start screen row 2; the Model ID claude-haiku-5-5 is recorded as sent.",
+        "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json, workspace .claude\\settings.local.json and temporary claude directory."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "{taskId} is the 9-character background task identifier matching ^b[a-z0-9]{8}$; {hex16} is the 16-digit lowercase hexadecimal directory under temp\\claude; {sessionId} is the Session UUID.",
+    "Message and block numbers start at 0; request numbers start at 1. Lengths count Unicode characters before substitutions. A result without the member is written \"is_error\": \"no is_error member\". contentLength counts the full captured tool result string; content is its functional prefix.",
+    "Rows are zero-based in the alternate buffer, from row 6; rows 1 to 3 hold the start screen's header. Shown rows retain spaces and U+00A0; trailing spaces are dropped. {rule120} is 120 box drawing dashes and {pad100} is 100 spaces. {clock} replaces the local completion time. Capture times in milliseconds, elapsed seconds, spinner and completion verbs and timed hints are observations only."
+  ],
+  "coverage": "One run; repeatability was not measured. Every snapshot shows the Monitor call with timeout 1s, Watching., the expiry notice as a Monitor event row cut at the screen's edge, and Ack 1. The comparator's Monitor schema in the interactive shell is its bounded variant (chunk-d822kf2c.js `Bje` is true while the vendor flag tengu_breezy_crescent keeps its default), so persistent is dropped from the input; the persistent variant (chunk-pttehbb1.js `Re`, result timeoutMs 0) is not reachable offline. Not covered: a watch that outlives its timeout, TaskStop on the watch (the queue cannot name the generated task ID), the session end while a watch runs, a permission dialog, the ws WebSocket input, other keys, and title requests."
+}

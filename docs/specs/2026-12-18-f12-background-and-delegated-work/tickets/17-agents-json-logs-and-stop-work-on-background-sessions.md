@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/17
 type: story
 title: "List and stop background Sessions on a pipe"
-status: ready-for-agent
+status: done
 blocked_by: [63]
 covers: [R40, R41, R45]
 areas: [background-commands]

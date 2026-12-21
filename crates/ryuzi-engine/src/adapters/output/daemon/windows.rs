@@ -1,34 +1,46 @@
 //! The background service on Windows: the Client's start and launch, the service's loop over its
 //! control pipe, and the worker it starts for each Session (ADR 0089).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::pipe::{self, Connection, Listener};
+use super::terminal::Terminal;
 use super::{
     fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
-    COLD_WAIT, REGISTRATION_WAIT,
+    COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
 };
 use crate::adapters::output::process;
-use crate::domain::background::Launch;
+use crate::domain::background::{self, Launch};
 use crate::identity::VERSION;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A worker has no console of its own and so no window: the pseudo-console it makes is the only
+/// one beneath it.
+const DETACHED_PROCESS: u32 = 0x0000_0008;
 const FILE_SHARE_READ: u32 = 0x0000_0001;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
+/// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
+const ENDED: &str = "session not found — it may have already ended";
+/// How long the service stays without a Session once it has had one (chunk-ff125bag.js `Gt`).
+const IDLE_GRACE: Duration = Duration::from_secs(5);
+/// How long it stays without a Session when it never had one (chunk-ff125bag.js `Hr`).
+const STARTUP_IDLE_GRACE: Duration = Duration::from_secs(50);
+/// How long a stopped worker may take to end before the service ends it.
+const KILL_WAIT: Duration = Duration::from_secs(2);
 
 /// Whether the profile's service runs: the lock names a live process, and that process answers a
 /// ping on the profile's control pipe.
@@ -134,6 +146,11 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
         }
         Err(error) => return Err(Failure::Unreachable(error)),
     };
+    // Model a Client descheduled after closing the pipe but before printing its block.
+    #[cfg(feature = "testing")]
+    if fault("slow-client") {
+        thread::sleep(Duration::from_secs(2));
+    }
     accepted(launch, &answer)
 }
 
@@ -160,9 +177,35 @@ fn accepted(launch: &Launch, answer: &Value) -> Result<Accepted, Failure> {
     }
 }
 
+/// The jobs the profile's service holds a worker for, or `None` when no service answers.
+pub fn held(profile: &Profile) -> Option<BTreeSet<String>> {
+    let holder = Holder::read(profile).filter(Holder::alive)?;
+    let keys = Keys::load(profile).ok()?;
+    let answer = request(&keys, &holder, json!({"proto": 1, "op": "list"}), LINE_WAIT).ok()?;
+    if answer["ok"] != true || answer["op"] != "list" {
+        return None;
+    }
+    let jobs = answer["jobs"].as_array()?;
+    Some(
+        (jobs.iter())
+            .filter_map(|job| job["short"].as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// The answer of the profile's service to stopping the Session of `short`, or `None` when no
+/// service answers.
+pub fn kill(profile: &Profile, short: &str) -> Option<Value> {
+    let holder = Holder::read(profile).filter(Holder::alive)?;
+    let keys = Keys::load(profile).ok()?;
+    let message = json!({"proto": 1, "op": "kill", "short": short});
+    request(&keys, &holder, message, LINE_WAIT).ok()
+}
+
 /// `daemon run`: the profile's service. It takes the lock, or exits with status 0 when another
-/// service holds it, then serves its control pipe until it is ended. Status 1 means it could not
-/// start.
+/// service holds it, then serves its control pipe until it has been without a Session for a
+/// while: five seconds once it had one, and fifty when it never had one (chunk-ff125bag.js).
+/// Status 1 means it could not start.
 pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
     let Some(profile) = Profile::current() else {
         return 1;
@@ -220,14 +263,7 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
         ));
         return 1;
     }
-    let service = Arc::new(Service {
-        profile,
-        keys,
-        pid,
-        started,
-        log,
-        workers: Mutex::new(BTreeMap::new()),
-    });
+    let service = Arc::new(Service::new(profile, keys, pid, started, log, Some(lock)));
     if let Err(error) = service.write_registrations(&service.workers()) {
         service
             .log
@@ -237,6 +273,10 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
     service
         .log
         .line(&format!("service {pid} started (origin={origin})"));
+    thread::spawn({
+        let service = Arc::clone(&service);
+        move || service.idle()
+    });
     loop {
         match listener.accept() {
             Ok(connection) => {
@@ -281,11 +321,23 @@ fn write_lock(mut lock: &File, record: &Value) -> io::Result<()> {
     lock.sync_all()
 }
 
+/// Closes the held lock at `path` and removes it. A service that has taken it meanwhile holds it
+/// open for itself alone, so the removal fails and its lock stays.
+fn remove_lock(lock: File, path: &Path) -> io::Result<()> {
+    drop(lock);
+    fs::remove_file(path)
+}
+
 /// A Session's worker, registered with the service.
 struct Worker {
-    child: Child,
-    /// Its input, which the worker reads until the service closes it.
+    session_pid: u32,
+    /// When a client asked the service to stop the Session.
+    killed: Option<Instant>,
+    /// Its input, which the worker reads until the service closes it: `start` lets the
+    /// Session's process run once the Client has the acknowledgement.
     input: Option<ChildStdin>,
+    /// The Session's terminal: its output, input and size.
+    terminal: Terminal,
     /// Its roster entry.
     entry: Value,
 }
@@ -297,11 +349,143 @@ struct Service {
     started: u64,
     log: Log,
     workers: Mutex<BTreeMap<String, Worker>>,
+    /// Wakes every Client waiting for a worker to leave the roster.
+    unregistered: Condvar,
+    /// The lock, removed when the service exits on its own.
+    lock: Mutex<Option<File>>,
+    /// What keeps the service: its launches and Sessions.
+    activity: Mutex<Activity>,
+    /// Signalled when the activity changes.
+    changed: Condvar,
+    /// When the service started, for its uptime.
+    began: Instant,
+}
+
+/// The service's launches and Sessions, which keep it running.
+#[derive(Default)]
+struct Activity {
+    /// The launches in progress and the Sessions they started, until each Session settles.
+    live: usize,
+    /// Whether a Session has ever started.
+    had_client: bool,
+    /// When the last launch or Session left, even if the idle thread missed both wakes.
+    idle_since: Option<Instant>,
+    /// Whether the service is exiting, so it takes no further launch.
+    exiting: bool,
+}
+
+/// One launch or Session counted in the service's activity while it lasts.
+struct Live<'a>(&'a Service);
+
+impl Drop for Live<'_> {
+    fn drop(&mut self) {
+        let mut activity = self.0.activity();
+        activity.live -= 1;
+        if activity.live == 0 {
+            activity.idle_since = Some(Instant::now());
+        }
+        self.0.changed.notify_all();
+    }
 }
 
 impl Service {
-    fn workers(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Worker>> {
+    fn new(
+        profile: Profile,
+        keys: Keys,
+        pid: u32,
+        started: u64,
+        log: Log,
+        lock: Option<File>,
+    ) -> Service {
+        Service {
+            profile,
+            keys,
+            pid,
+            started,
+            log,
+            workers: Mutex::new(BTreeMap::new()),
+            unregistered: Condvar::new(),
+            lock: Mutex::new(lock),
+            activity: Mutex::new(Activity::default()),
+            changed: Condvar::new(),
+            began: Instant::now(),
+        }
+    }
+
+    fn workers(&self) -> MutexGuard<'_, BTreeMap<String, Worker>> {
         self.workers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn activity(&self) -> MutexGuard<'_, Activity> {
+        self.activity.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts a launch in the service's activity until the guard drops, unless it is exiting.
+    fn live(&self) -> Option<Live<'_>> {
+        let mut activity = self.activity();
+        if activity.exiting {
+            return None;
+        }
+        activity.live += 1;
+        self.changed.notify_all();
+        Some(Live(self))
+    }
+
+    /// Waits until the service has had no launch and no Session for its grace, then exits
+    /// (chunk-ff125bag.js): the lock, the status and the pid files go, the roster and the jobs
+    /// stay. Listings and other requests do not count.
+    fn idle(&self) {
+        let mut activity = self.activity();
+        let grace = loop {
+            if activity.live > 0 {
+                activity = (self.changed.wait(activity)).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            }
+            let grace = match activity.had_client {
+                true => IDLE_GRACE,
+                false => STARTUP_IDLE_GRACE,
+            };
+            let deadline = activity.idle_since.unwrap_or(self.began) + grace;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                activity.exiting = true;
+                break grace;
+            }
+            activity = (self.changed.wait_timeout(activity, left))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            // Model an idle thread that doesn't run between the two notifications.
+            #[cfg(feature = "testing")]
+            if fault("slow-idle") {
+                drop(activity);
+                held_while(|| !self.profile.root.join("release").exists());
+                activity = self.activity();
+            }
+        };
+        drop(activity);
+        self.log.line(&format!(
+            "idle {}s with no clients — exiting",
+            grace.as_secs()
+        ));
+        #[cfg(feature = "testing")]
+        if fault("exiting") {
+            held_while(|| !self.profile.root.join("release").exists());
+        }
+        let _ = fs::remove_file(self.profile.status());
+        self.log.line(&format!(
+            "shutting down (cause=idle_exit, uptime={}s, leases=0, live_workers=0)",
+            self.began.elapsed().as_secs_f64().round()
+        ));
+        let lock = (self.lock.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(lock) = lock {
+            if let Err(error) = remove_lock(lock, &self.profile.lock()) {
+                self.log
+                    .line(&format!("could not remove daemon.lock: {error}"));
+            }
+        }
+        std::process::exit(0);
     }
 
     /// Answers one control connection.
@@ -322,6 +506,11 @@ impl Service {
                 let _ = reply(&mut connection, &answer);
             }
             Some("dispatch") => self.dispatch(connection, &request["d"]),
+            Some("resize") => self.resize(&mut connection, &request),
+            Some("list") => self.list(&mut connection),
+            Some("kill") => self.kill(&mut connection, &request),
+            #[cfg(feature = "testing")]
+            Some("terminal") => self.terminal(&mut connection, &request),
             _ => refuse(&mut connection, "EUNKNOWN", "unknown op"),
         }
     }
@@ -329,6 +518,13 @@ impl Service {
     /// Takes the launch `request`: its job, its worker and its registration, acknowledged once
     /// the Client has read the answer, and withdrawn when it has not.
     fn dispatch(&self, mut connection: Connection, request: &Value) {
+        let Some(_live) = self.live() else {
+            return refuse(
+                &mut connection,
+                "EEXITING",
+                "the background service is shutting down",
+            );
+        };
         if fault("silent") {
             // Hold the request unanswered until the Client leaves.
             while connection
@@ -352,7 +548,7 @@ impl Service {
             };
             return refuse(&mut connection, "ETAKEN", &error);
         }
-        let mut worker = match self.start_worker(&launch) {
+        let (worker, mut child) = match self.start_worker(&launch) {
             Ok(worker) => worker,
             Err(error) => {
                 let _ = fs::remove_dir_all(&job);
@@ -365,11 +561,12 @@ impl Service {
                 );
             }
         };
-        let worker_pid = worker.child.id();
+        let worker_pid = child.id();
         let written = write_json(&job.join("state.json"), &launch.job(process::now_ms()))
             .and_then(|()| write_text(&self.profile.pid_file(&short), &worker_pid.to_string()));
         if let Err(error) = written {
-            end(&mut worker);
+            drop(worker);
+            end(&mut child);
             let _ = fs::remove_file(self.profile.pid_file(&short));
             let _ = fs::remove_dir_all(&job);
             return refuse(
@@ -383,7 +580,7 @@ impl Service {
             workers.insert(short.clone(), worker);
             if let Err(error) = self.write_registrations(&workers) {
                 drop(workers);
-                self.withdraw(&short);
+                self.withdraw(&short, &mut child);
                 return refuse(
                     &mut connection,
                     "EREGISTER",
@@ -400,34 +597,282 @@ impl Service {
             "sessionId": launch.session_id,
             "pid": worker_pid,
         });
-        if reply(&mut connection, &answer).is_err() {
-            self.withdraw(&short);
+        // A test holds the answer until it writes `release` or ends the service, however slowly
+        // it runs; the bound only frees this thread after a test that failed.
+        #[cfg(feature = "testing")]
+        if fault("before-ack") {
+            held_while(|| !self.profile.root.join("release").exists());
+        }
+        let client = connection.client();
+        if client.is_err() || reply(&mut connection, &answer).is_err() {
+            self.withdraw(&short, &mut child);
             self.log.line(&format!(
                 "bg dispatch {short} was not acknowledged; withdrawn"
             ));
+            return;
+        }
+        self.activity().had_client = true;
+        // The Client closes the pipe before it prints the block. Wait for its actual exit
+        // unless a stop has already ended the suspended worker.
+        if let Ok(client) = client {
+            let handles = [client.as_raw_handle(), child.as_raw_handle()];
+            // SAFETY: both process handles remain open through the wait.
+            unsafe {
+                windows_sys::Win32::System::Threading::WaitForMultipleObjects(
+                    2,
+                    handles.as_ptr(),
+                    0,
+                    LINE_WAIT.as_millis() as u32,
+                )
+            };
+        }
+        drop(connection);
+        // A test keeps the acknowledged Session suspended while `hold-<short>` exists.
+        #[cfg(feature = "testing")]
+        held_while(|| {
+            self.profile.root.join(format!("hold-{short}")).exists()
+                && self
+                    .workers()
+                    .get(&short)
+                    .is_some_and(|worker| worker.killed.is_none())
+        });
+        self.start(&short);
+        // This dispatch thread owns the child handle. Wait outside the workers lock so other
+        // Sessions and requests keep running. The job survives the worker (ADR 0089).
+        match self.wait(&short, &mut child) {
+            Ok(()) => {
+                if self.unregister(&short, true) {
+                    self.log.line(&format!("bg settled {short} (killed)"));
+                }
+            }
+            Err(error) => {
+                self.log.line(&format!("bg {short} wait failed: {error}"));
+                end(&mut child);
+                self.unregister(&short, false);
+            }
+        }
+    }
+
+    /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
+    /// not within [`KILL_WAIT`].
+    fn wait(&self, short: &str, child: &mut Child) -> io::Result<()> {
+        loop {
+            if child.try_wait()?.is_some() {
+                return Ok(());
+            }
+            let killed = self.workers().get(short).and_then(|worker| worker.killed);
+            if killed.is_some_and(|at| at.elapsed() >= KILL_WAIT) {
+                let _ = child.kill();
+            }
+            // SAFETY: this thread owns the child, whose handle stays open while it waits.
+            unsafe {
+                windows_sys::Win32::System::Threading::WaitForSingleObject(
+                    child.as_raw_handle(),
+                    100,
+                )
+            };
+        }
+    }
+
+    /// `list`: the jobs the service holds a worker for (chunk-1wrt1neb.js).
+    fn list(&self, connection: &mut Connection) {
+        let jobs: Vec<Value> = (self.workers().keys())
+            .map(|short| json!({"short": short}))
+            .collect();
+        let _ = reply(connection, &json!({"ok": true, "op": "list", "jobs": jobs}));
+    }
+
+    /// `kill`: stops the Session `short` names (chunk-1wrt1neb.js): its worker's input closes,
+    /// so the worker ends and its pseudo-console and the Session's process with it. Wait for
+    /// the dispatch thread to reap it and save the job before confirming, leaving the workers
+    /// lock free for other requests. A Session the service does not hold is `ENOJOB`.
+    fn kill(&self, connection: &mut Connection, request: &Value) {
+        let Some(short) = requested_short(request) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        // A stop the service does not confirm, in builds made for tests only.
+        if fault("kill") {
+            return refuse(connection, "EKILL", "its worker did not confirm the stop");
+        }
+        let mut workers = self.workers();
+        let Some(worker) = workers.get_mut(short) else {
+            drop(workers);
+            return refuse(connection, "ENOJOB", ENDED);
+        };
+        let session_id = worker.entry["sessionId"].clone();
+        worker.killed.get_or_insert_with(Instant::now);
+        drop(worker.input.take());
+        let (workers, _) = self
+            .unregistered
+            .wait_timeout_while(workers, KILL_WAIT * 2, |workers| {
+                workers.contains_key(short)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        let pending = workers.contains_key(short);
+        drop(workers);
+        if pending {
+            return refuse(connection, "EKILL", "its worker did not confirm the stop");
+        }
+        if !self
+            .profile
+            .job_record(short)
+            .is_some_and(|job| job["sessionId"] == session_id && background::settled(&job))
+        {
+            return refuse(
+                connection,
+                "EJOB",
+                "the stop could not be recorded on its job",
+            );
+        }
+        let _ = reply(connection, &json!({"ok": true, "op": "kill"}));
+    }
+
+    /// Lets the Session of `short` run, now that the service owns it.
+    fn start(&self, short: &str) {
+        let mut workers = self.workers();
+        if workers
+            .get(short)
+            .is_some_and(|worker| worker.killed.is_some())
+        {
+            return;
+        }
+        let started = (workers.get_mut(short))
+            .and_then(|worker| worker.input.as_mut())
+            .map(|input| input.write_all(b"start\n").and_then(|()| input.flush()));
+        if !matches!(started, Some(Ok(()))) {
+            self.log.line(&format!("bg {short} could not be started"));
+        }
+    }
+
+    /// `resize`: gives the terminal of the Session `short` names `cols` by `rows`.
+    fn resize(&self, connection: &mut Connection, request: &Value) {
+        // chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt.
+        // A whole number written with a fraction (`80.0`) is an integer there too.
+        let size = |key: &str| {
+            let whole = |value: &f64| value.fract() == 0.0 && (1.0..=10_000.0).contains(value);
+            (request[key].as_u64())
+                .or_else(|| {
+                    request[key]
+                        .as_f64()
+                        .filter(whole)
+                        .map(|value| value as u64)
+                })
+                .and_then(|value| u16::try_from(value).ok())
+                .filter(|value| (1..=10_000).contains(value))
+        };
+        let Some(short) = requested_short(request) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        let (Some(columns), Some(rows)) = (size("cols"), size("rows")) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: dimensions must be integers from 1 to 10000",
+            );
+        };
+        let workers = self.workers();
+        let Some(worker) = workers.get(short) else {
+            drop(workers);
+            return refuse(connection, "ENOJOB", ENDED);
+        };
+        let resized = worker.terminal.resize(columns, rows);
+        drop(workers);
+        match resized {
+            Ok(()) => {
+                let _ = reply(connection, &json!({"ok": true, "op": "resize"}));
+            }
+            Err(_) => refuse(connection, "ENOJOB", ENDED),
+        }
+    }
+
+    /// `terminal`, in builds made for tests only: types the request's `input`, if any, into the
+    /// Session's terminal and answers with the output the service has kept.
+    #[cfg(feature = "testing")]
+    fn terminal(&self, connection: &mut Connection, request: &Value) {
+        let workers = self.workers();
+        let Some(worker) = request["short"]
+            .as_str()
+            .and_then(|short| workers.get(short))
+        else {
+            drop(workers);
+            return refuse(connection, "ENOJOB", ENDED);
+        };
+        let typed = match request["input"].as_str() {
+            Some(input) => worker.terminal.write(input.as_bytes()),
+            None => Ok(()),
+        };
+        let output = String::from_utf8_lossy(&worker.terminal.output()).into_owned();
+        drop(workers);
+        match typed {
+            Ok(()) => {
+                let _ = reply(
+                    connection,
+                    &json!({"ok": true, "op": "terminal", "output": output}),
+                );
+            }
+            Err(_) => refuse(connection, "ENOJOB", ENDED),
         }
     }
 
     /// Ends the worker of `short` and removes its job and registration.
-    fn withdraw(&self, short: &str) {
-        let worker = {
-            let mut workers = self.workers();
-            let worker = workers.remove(short);
-            if let Err(error) = self.write_registrations(&workers) {
-                self.log
-                    .line(&format!("could not restore registrations: {error}"));
-            }
-            worker
-        };
-        if let Some(mut worker) = worker {
-            end(&mut worker);
-        }
-        let _ = fs::remove_file(self.profile.pid_file(short));
+    fn withdraw(&self, short: &str, child: &mut Child) {
+        self.unregister(short, false);
+        end(child);
         let _ = fs::remove_dir_all(self.profile.job(short));
     }
 
+    /// Removes the worker of `short`; whether a client had asked to stop it.
+    fn unregister(&self, short: &str, acknowledged: bool) -> bool {
+        let mut workers = self.workers();
+        let Some(worker) = workers.remove(short) else {
+            return false;
+        };
+        let killed = worker.killed.is_some();
+        // Only the dispatch thread writes the job, once, after the worker has ended.
+        if acknowledged && killed {
+            if let Some(job) = self.profile.job_record(short).filter(|job| {
+                job["sessionId"] == worker.entry["sessionId"] && !background::settled(job)
+            }) {
+                let path = self.profile.job(short).join("state.json");
+                let stopped = background::stopped(&job, process::now_ms());
+                if let Err(error) = write_json(&path, &stopped) {
+                    self.log
+                        .line(&format!("bg {short} stop not recorded on its job: {error}"));
+                }
+            }
+        }
+        // A normal shell removes its own registration. A hard stop bypasses Drop. Check the
+        // Session id before deleting a file whose process id could have been reused.
+        let path = self
+            .profile
+            .root
+            .join("sessions")
+            .join(format!("{}.json", worker.session_pid));
+        if super::read_record(&path, super::REGISTRATION_LIMIT)
+            .is_some_and(|record| record["sessionId"] == worker.entry["sessionId"])
+        {
+            let _ = fs::remove_file(path);
+        }
+        drop(worker);
+        let _ = fs::remove_file(self.profile.pid_file(short));
+        if let Err(error) = self.write_registrations(&workers) {
+            self.log
+                .line(&format!("could not restore registrations: {error}"));
+        }
+        self.unregistered.notify_all();
+        killed
+    }
+
     /// Starts the worker of `launch` and waits for its registration line.
-    fn start_worker(&self, launch: &Launch) -> io::Result<Worker> {
+    fn start_worker(&self, launch: &Launch) -> io::Result<(Worker, Child)> {
         let program = env::current_exe()?;
         let worker = if fault("worker") {
             self.profile.root.join("no-such-worker.exe")
@@ -443,10 +888,11 @@ impl Service {
             .arg(&program)
             .args(launch.arguments())
             .current_dir(&launch.workspace)
+            .env(JOB_VARIABLE, short)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
+            .creation_flags(DETACHED_PROCESS)
             .spawn()?;
         let registration = match child.stdout.take() {
             Some(mut output) => pipe::read_line(&mut output, Instant::now() + REGISTRATION_WAIT)
@@ -459,7 +905,15 @@ impl Service {
             .filter(|line| line["ready"] == true && line["pid"] == child.id())
             .and_then(|line| line["session"].as_array())
             .and_then(|session| session.get(1..));
-        let Some(arguments) = arguments.filter(|args| *args == launch.arguments()) else {
+        let session_pid = registration
+            .as_ref()
+            .and_then(|line| line["sessionPid"].as_u64())
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid != 0);
+        let Some((arguments, session_pid)) = arguments
+            .filter(|args| *args == launch.arguments())
+            .zip(session_pid)
+        else {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::other(
@@ -467,6 +921,14 @@ impl Service {
             ));
         };
         let pid = child.id();
+        let console = match Terminal::connect(&terminal, pid, &self.keys.control) {
+            Ok(console) => console,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
         let entry = json!({
             "pid": pid,
             "procStart": process::started(pid).unwrap_or_default(),
@@ -486,11 +948,16 @@ impl Service {
                 "launch": {"mode": "prompt", "args": arguments},
             },
         });
-        Ok(Worker {
-            input: child.stdin.take(),
+        Ok((
+            Worker {
+                input: child.stdin.take(),
+                killed: None,
+                session_pid,
+                terminal: console,
+                entry,
+            },
             child,
-            entry,
-        })
+        ))
     }
 
     /// Writes the roster and the status from `workers`.
@@ -520,6 +987,13 @@ impl Service {
     }
 }
 
+/// The short id a request names: 8 lowercase hexadecimal digits (chunk-fhsb242g.js `sOa`).
+fn requested_short(request: &Value) -> Option<&str> {
+    request["short"]
+        .as_str()
+        .filter(|short| background::is_short(short))
+}
+
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
     if !launch.options.is_empty() {
@@ -546,11 +1020,19 @@ fn refuse(connection: &mut Connection, code: &str, error: &str) {
     );
 }
 
-/// Ends `worker`: its input closes and its process is ended and waited for.
-fn end(worker: &mut Worker) {
-    drop(worker.input.take());
-    let _ = worker.child.kill();
-    let _ = worker.child.wait();
+/// Ends a worker whose dispatch failed, after its input closed.
+fn end(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Waits while `holding`, for a minute at most: a test's gate in the service.
+#[cfg(feature = "testing")]
+fn held_while(holding: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while holding() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn write_text(path: &Path, text: &str) -> io::Result<()> {
@@ -560,24 +1042,10 @@ fn write_text(path: &Path, text: &str) -> io::Result<()> {
     fs::write(path, text)
 }
 
-/// `--bg-pty-host <pipe> <columns> <rows> -- <session command>`: the worker of one Session. It
-/// registers with the service by one line on its output, naming the Session's command as it
-/// received it. Until ticket 63 hosts the Session's process here, it holds the Session without
-/// running a Turn, and it ends when the service closes its input.
-pub fn host(session: &[String]) -> u8 {
-    let registration = json!({"ready": true, "pid": std::process::id(), "session": session});
-    let mut output = io::stdout().lock();
-    if writeln!(output, "{registration}")
-        .and_then(|()| output.flush())
-        .is_err()
-    {
-        return 1;
-    }
-    drop(output);
-    let mut input = io::stdin().lock();
-    let mut buffer = [0; 1024];
-    while matches!(input.read(&mut buffer), Ok(read) if read > 0) {}
-    0
+/// `--bg-pty-host <pipe> <columns> <rows> -- <session command>`: the worker of one Session, which
+/// hosts the Session's process in a pseudo-console of `columns` by `rows` and serves it on `pipe`.
+pub fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u8 {
+    super::terminal::host(pipe, columns, rows, session)
 }
 
 #[cfg(test)]
@@ -600,6 +1068,141 @@ mod tests {
         let scratch = Scratch::new("private-lock");
         let lock = hold(&scratch.0.join("daemon.lock")).unwrap().unwrap();
         super::super::private::check_private(&lock);
+    }
+
+    /// Exercise the actual dispatcher in the engine build without the CLI's dev-dependency.
+    #[cfg(not(feature = "testing"))]
+    #[test]
+    fn the_published_service_does_not_recognize_terminal() {
+        let scratch = Scratch::new("no-terminal");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let name = keys.pipe("control");
+        let mut listener = Listener::bind(&name).unwrap();
+        let mut client = Connection::connect(&name, Instant::now() + LINE_WAIT).unwrap();
+        let connection = listener.accept().unwrap();
+        let request = json!({"proto":1,"op":"terminal","auth":keys.control,"short":"12345678"});
+        let log = Log(profile.log());
+        let service = Service::new(profile, keys, std::process::id(), 0, log, None);
+        let serving = thread::spawn(move || service.serve(connection));
+        client.send(&request).unwrap();
+        let line = client.receive(Instant::now() + LINE_WAIT).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap(),
+            json!({"ok":false,"code":"EUNKNOWN","error":"unknown op"})
+        );
+        serving.join().unwrap();
+    }
+
+    /// `resize` as the reference validates it (chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt): an
+    /// 8-digit lowercase hex short and whole numbers from 1 to 10,000, a whole number written
+    /// with a fraction included. Anything else is malformed and reaches no worker; a well-formed
+    /// short the service does not hold is ENOJOB. The fake worker's frames show what reached it.
+    #[test]
+    fn resize_passes_only_well_formed_sizes_to_the_worker() {
+        use std::io::Read;
+        let scratch = Scratch::new("resize");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let name = keys.pipe("pty-0c12c12c");
+        let mut worker_end = Listener::bind(&name).unwrap();
+        let (frames, received) = std::sync::mpsc::channel();
+        let read_frame = |file: &mut File| -> io::Result<(u8, Vec<u8>)> {
+            let mut head = [0; 5];
+            file.read_exact(&mut head)?;
+            let mut payload =
+                vec![0; u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize];
+            file.read_exact(&mut payload)?;
+            Ok((head[0], payload))
+        };
+        let worker = thread::spawn(move || {
+            let mut connections = Vec::new();
+            for role in *b"oi" {
+                let mut file = worker_end.accept().unwrap().into_file();
+                assert_eq!(read_frame(&mut file).unwrap().1[0], role);
+                file.write_all(&[b'h', 1, 0, 0, 0, role]).unwrap();
+                connections.push(file);
+            }
+            let mut input = connections.pop().unwrap();
+            while let Ok(frame) = read_frame(&mut input) {
+                frames.send(frame).unwrap();
+            }
+        });
+        let terminal = Terminal::connect(&name, std::process::id(), &keys.control).unwrap();
+        let control = keys.pipe("control");
+        let auth = keys.control.clone();
+        let log = Log(profile.log());
+        let service = Service::new(profile, keys, std::process::id(), 0, log, None);
+        let worker_entry = Worker {
+            killed: None,
+            session_pid: 0,
+            input: None,
+            terminal,
+            entry: json!({}),
+        };
+        service.workers().insert("0c12c12c".into(), worker_entry);
+        let mut listener = Listener::bind(&control).unwrap();
+        let mut ask = |short: Value, cols: Value, rows: Value| -> Value {
+            let request =
+                json!({"proto":1,"op":"resize","auth":auth,"short":short,"cols":cols,"rows":rows});
+            let mut client = Connection::connect(&control, Instant::now() + LINE_WAIT).unwrap();
+            let connection = listener.accept().unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| service.serve(connection));
+                client.send(&request).unwrap();
+                serde_json::from_str(&client.receive(Instant::now() + LINE_WAIT).unwrap()).unwrap()
+            })
+        };
+        let held = json!("0c12c12c");
+        for short in [
+            json!("0C12C12C"),
+            json!("0c12c12"),
+            json!("0c12c12g"),
+            json!(12345678),
+            Value::Null,
+        ] {
+            let answer = ask(short, json!(80), json!(24));
+            assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+        }
+        for bad in [
+            json!(0),
+            json!(-1),
+            json!(10_001),
+            json!(65_536),
+            json!("80"),
+            json!(1.5),
+            Value::Null,
+        ] {
+            for answer in [
+                ask(held.clone(), bad.clone(), json!(24)),
+                ask(held.clone(), json!(80), bad.clone()),
+            ] {
+                assert_eq!(answer["ok"], false, "{answer}");
+                assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+                assert!(answer["error"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("malformed request: "));
+            }
+        }
+        assert_eq!(
+            ask(json!("00000000"), json!(80), json!(24)),
+            json!({"ok":false,"code":"ENOJOB","error":ENDED})
+        );
+        let resized = json!({"ok":true,"op":"resize"});
+        assert_eq!(ask(held.clone(), json!(120.0), json!(40)), resized);
+        assert_eq!(ask(held, json!(10_000), json!(1)), resized);
+        drop(service);
+        worker.join().unwrap();
+        let frames: Vec<_> = received.try_iter().collect();
+        assert_eq!(
+            frames,
+            [(b'r', vec![120, 0, 40, 0]), (b'r', vec![0x10, 0x27, 1, 0])]
+        );
     }
 
     #[test]
@@ -641,5 +1244,45 @@ mod tests {
         answer["sessionId"] = launch.session_id.clone().into();
         answer["op"] = "ping".into();
         assert!(accepted(&launch, &answer).is_err());
+    }
+
+    /// `list` and `kill` of a service that holds no Session (chunk-1wrt1neb.js): the list is
+    /// empty, a malformed short is refused, and a well-formed one is ENOJOB with the reference's
+    /// text.
+    #[test]
+    fn a_service_without_sessions_lists_none_and_stops_none() {
+        let scratch = Scratch::new("kill-none");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let control = keys.pipe("control");
+        let auth = keys.control.clone();
+        let log = Log(profile.log());
+        let service = Service::new(profile, keys, std::process::id(), 0, log, None);
+        let mut listener = Listener::bind(&control).unwrap();
+        let mut ask = |mut request: Value| -> Value {
+            request["proto"] = 1.into();
+            request["auth"] = auth.clone().into();
+            let mut client = Connection::connect(&control, Instant::now() + LINE_WAIT).unwrap();
+            let connection = listener.accept().unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| service.serve(connection));
+                client.send(&request).unwrap();
+                serde_json::from_str(&client.receive(Instant::now() + LINE_WAIT).unwrap()).unwrap()
+            })
+        };
+        assert_eq!(
+            ask(json!({"op": "list"})),
+            json!({"ok": true, "op": "list", "jobs": []})
+        );
+        for short in [json!("0C12C12C"), json!("0c12c12"), Value::Null] {
+            let answer = ask(json!({"op": "kill", "short": short}));
+            assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+        }
+        assert_eq!(
+            ask(json!({"op": "kill", "short": "0c12c12c"})),
+            json!({"ok": false, "code": "ENOJOB", "error": ENDED})
+        );
     }
 }

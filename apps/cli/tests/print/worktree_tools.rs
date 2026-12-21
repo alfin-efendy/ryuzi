@@ -34,7 +34,7 @@ fn ryuzi(recorded: &str) -> String {
 }
 
 /// The workspace as a repository with one commit of README.md and `files`: its commit as `head`.
-fn repository(dirs: &FreshDirs, files: &[(&str, &str)]) -> BTreeMap<String, String> {
+pub(super) fn repository(dirs: &FreshDirs, files: &[(&str, &str)]) -> BTreeMap<String, String> {
     let ws = &dirs.workspace;
     git(dirs, ws, &["init", "-q", "-b", "main"]);
     git(dirs, ws, &["config", "user.name", "Probe"]);
@@ -52,7 +52,7 @@ fn repository(dirs: &FreshDirs, files: &[(&str, &str)]) -> BTreeMap<String, Stri
 /// The settings case's origin layout: a bare origin at A with the settings file, the workspace
 /// cloned from it over file://, origin moved on to C by another clone, and the workspace's own
 /// unpushed commit B; an ignored node_modules folder in the workspace.
-fn with_origin(dirs: &FreshDirs, settings: &Value) -> BTreeMap<String, String> {
+pub(super) fn with_origin(dirs: &FreshDirs, settings: &Value) -> BTreeMap<String, String> {
     let root = dirs.harness();
     let origin = root.join("origin.git");
     let seed = root.join("seed");

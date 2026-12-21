@@ -77,7 +77,7 @@ impl Conversation {
         if !self.modal() && self.agent_input(input, empty) {
             return true;
         }
-        if self.modal() || !empty || self.mode() != Mode::Default {
+        if self.modal() || !empty {
             return false;
         }
         match input {
