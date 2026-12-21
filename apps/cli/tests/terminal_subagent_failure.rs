@@ -331,3 +331,99 @@ fn a_completed_background_agent_leaves_the_list_and_keeps_the_elapsed_suffix() {
         }
     }
 }
+
+/// R24, AC4: with RYUZI_SUBAGENT_HISTORY=0 (the comparator's CLAUDE_CODE_SUBAGENT_HISTORY, ADR
+/// 0004) Down, Down and Enter open a running background sub-agent's view without the row
+/// `› From main`: its prompt takes row 6 and its answer row 8
+/// (fixtures/background/subagent-history-120x40.json, launch 1; launch 2, without the variable,
+/// keeps the row as subagent-navigation-120x40.json does).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
+    use common::shell::{post, terminate};
+
+    let fixture = common::fixture("background/subagent-history-120x40.json");
+    let launch = &fixture["launches"][0];
+    assert_eq!(launch["env"]["CLAUDE_CODE_SUBAGENT_HISTORY"].str(), "0");
+    let step = |label: &str| {
+        let steps = launch["steps"].array();
+        let found = steps.iter().find(|step| step["label"].str() == label);
+        found.unwrap()["rows"].clone()
+    };
+    let (opened, done) = (step("after-enter"), step("sub-done"));
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let script = probe.dir("queue").join("agent.sse");
+    let input = r#"{"description":"Say SUB_DOWN","prompt":"Say SUB_DOWN.","subagent_type":"general-purpose","run_in_background":true}"#;
+    fs::write(
+        &script,
+        tool_use_script("msg_ag_down", "toolu_ag_down_1", "Agent", input),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--manual-ticks",
+            "--queue-events",
+            script.to_str().unwrap(),
+            "--respond",
+            "reply",
+            "--respond",
+            "reply:DOWN_LAUNCHED",
+            "--respond",
+            "reply:SUB_DOWN done",
+            "--respond",
+            "reply:DOWN_DONE",
+        ],
+    );
+    let tick = |label, count| post(label, &format!("{}/__mock/tick?n={count}", mock.base_url()));
+    let mut steps = vec![
+        wait_for("composer", "claude-opus-5-5"),
+        text("prompt", "Run the sub-agent."),
+        keys("submit", &["Enter"]),
+        // The Agent call and the main reply; the sub-agent's reply stays held.
+        tick("main replies", 12),
+        wait_for("launched", "DOWN_LAUNCHED"),
+        keys("after-down", &["Down"]),
+        keys("after-down-2", &["Down"]),
+        keys("after-enter", &["Enter"]),
+        // The sub-agent's reply, and the main conversation's reply to its notification.
+        tick("sub-agent reply", 24),
+        wait_for("sub-done", "SUB_DOWN done"),
+        keys("key-esc", &["Escape"]),
+        wait_for("main-done", "DOWN_DONE"),
+    ];
+    steps.push(terminate("end"));
+    let capture = probe.launch_with(
+        &["--model", "claude-opus-5-5"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("RYUZI_SUBAGENT_HISTORY", "0".into()),
+        ],
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 4);
+    for (label, recorded) in [("after-enter", &opened), ("sub-done", &done)] {
+        let rows = capture.screen(label)["rows"].strings();
+        assert!(
+            !rows.iter().any(|row| row.contains("From main")),
+            "{label}: {rows:#?}"
+        );
+        for row in [6, 7, 8, 9, 33, 34] {
+            let wanted = recorded.get(&row.to_string()).map_or("", |row| row.str());
+            let actual = rows[row].trim_end();
+            match wanted.starts_with('─') {
+                // The border's rule fills the row before the description.
+                true => assert!(
+                    actual.ends_with(" Say SUB_DOWN ─"),
+                    "{label} {row}: {actual}"
+                ),
+                false => assert_eq!(actual, wanted, "{label} {row}"),
+            }
+        }
+    }
+}

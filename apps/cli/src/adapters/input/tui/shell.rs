@@ -37,7 +37,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -113,10 +113,15 @@ pub(super) struct Shell<'a> {
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
+    /// A background Session's registration, which follows whether the Session is busy.
+    pub(super) registration: Option<daemon::Registration>,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The screen cell, as row and column, of a press on the draft's text while the button is
+    /// held there: a release on it is a click.
+    pub(super) draft_press: Option<(usize, usize)>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -1085,8 +1090,9 @@ impl Shell<'_> {
 
     /// A report of the left mouse button: in the fullscreen transcript a press starts a
     /// selection, or selects a word or a row as a second or third press, a motion moves its end,
-    /// and the release copies it unless `copyOnSelect` is false. Reports elsewhere, and all of them
-    /// while `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
+    /// and the release copies it unless `copyOnSelect` is false. A click on the draft's text moves
+    /// its cursor ([`Self::draft_mouse`]). Reports elsewhere, and all of them while
+    /// `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
     /// (fixtures/terminal/mouse-selection-120x40.json).
     fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
         if self.composer.classic
@@ -1095,16 +1101,16 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = {
-            let frame = self.mouse_frame(width, height);
-            // Under a panel no report selects: the reference's drag under the question dialog
-            // (scroll-bindings-120x40.json, under-false) is not built.
-            frame
-                .panel
-                .is_none()
-                .then(|| frame.transcript_view(width, height))
-                .flatten()
-        };
+        let frame = self.mouse_frame(width, height);
+        let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
+        // Under a panel no report selects: the reference's drag under the question dialog
+        // (scroll-bindings-120x40.json, under-false) is not built.
+        let view = frame
+            .panel
+            .is_none()
+            .then(|| frame.transcript_view(width, height))
+            .flatten();
+        self.draft_mouse(mouse, draft, width);
         let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
@@ -1136,6 +1142,26 @@ impl Shell<'_> {
         }
         if self.selection.shown() {
             self.expanded.cancel();
+        }
+    }
+
+    /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
+    /// there and a release on the same cell are a click, which puts the cursor at the character
+    /// under it; a press moved off its cell is a drag and moves nothing
+    /// (fixtures/terminal/draft-clicks-120x40.json, drag). Every report also goes on to the
+    /// transcript's selection, which a press on the draft clears.
+    fn draft_mouse(&mut self, mouse: Mouse, draft: Option<(usize, usize)>, width: usize) {
+        let cell = Some((mouse.row, mouse.column));
+        match mouse.action {
+            MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
+            MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
+            MouseAction::Drag => {}
+            MouseAction::Release => {
+                if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
+                    self.composer
+                        .click_draft(row, column, view::text_width(width));
+                }
+            }
         }
     }
 
@@ -2104,6 +2130,9 @@ impl Shell<'_> {
                 }
             }
         }
+        if let Some(registration) = &mut self.registration {
+            registration.update(self.conversation.busy());
+        }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
             let name = self.conversation.session_title.as_deref();
@@ -2727,7 +2756,13 @@ impl Shell<'_> {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
                 let prompt = conversation::web_permission_text(&child.prompt, true);
-                let mut rows = vec!["› From main".into()];
+                // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
+                // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
+                // subagent-history-120x40.json; ADR 0004).
+                let mut rows: Vec<String> = match subagent_history() {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                };
                 let pointer = super::glyphs::glyphs().pointer;
                 rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
                 tip = None;
@@ -3213,6 +3248,16 @@ impl Shell<'_> {
         });
         Ok(offered)
     }
+}
+
+/// Whether a sub-agent's view opens with the row that names where its task came from:
+/// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
+fn subagent_history() -> bool {
+    let value = std::env::var("RYUZI_SUBAGENT_HISTORY").unwrap_or_default();
+    !matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
+    )
 }
 
 /// The mode as an announcement names it: the mode row's words without its key hint.

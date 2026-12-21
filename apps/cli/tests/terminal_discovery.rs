@@ -1899,13 +1899,19 @@ fn the_mention_list_in_git_workspaces() {
         (probe, sub)
     };
     let (probe, sub) = subfolder(true);
+    let sub_cmd = [(
+        35,
+        entry(true, "/sub-cmd", "Sub project command (project)", COLUMN),
+    )];
+    let [sub_input, sub_drawn] = drawn_rows(text("sub", "/sub-c"), &sub_cmd, 40);
     let steps = [
         composer(),
         text("at", "@"),
         keys("at cleared", &["Esc", "Backspace"]),
         text("root", "/root-c"),
         keys("root cleared", &["Backspace"; 7]),
-        text("sub", "/sub-c"),
+        sub_input,
+        sub_drawn,
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
         wait_exit("exited"),
     ];
@@ -1918,10 +1924,6 @@ fn the_mention_list_in_git_workspaces() {
         entry(true, "/root-cmd", "Root project command (project)", COLUMN),
     )];
     assert_rows(capture.screen("root"), &root, "the root's project command");
-    let sub_cmd = [(
-        35,
-        entry(true, "/sub-cmd", "Sub project command (project)", COLUMN),
-    )];
     assert_rows(
         capture.screen("sub"),
         &sub_cmd,
@@ -2010,9 +2012,16 @@ fn the_mention_list_in_git_workspaces() {
         (probe, wt)
     };
     let (probe, wt) = worktree(false);
+    let app = list(
+        35,
+        &["src/app\\", "src/app/main.rs", "src/app/util.rs"],
+        None,
+    );
+    let [app_input, app_drawn] = drawn_rows(text("app", "@app"), &app, 40);
     let steps = [
         composer(),
-        text("app", "@app"),
+        app_input,
+        app_drawn,
         keys("app cleared", &["Backspace"; 4]),
         text("read", "@READ"),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
@@ -2020,12 +2029,7 @@ fn the_mention_list_in_git_workspaces() {
     ];
     let capture = probe.launch_with(&[], &wt, (120, 40), &steps, &with_git(&probe));
     assert_no_ssh(&probe);
-    let app = ["src/app\\", "src/app/main.rs", "src/app/util.rs"];
-    assert_rows(
-        capture.screen("app"),
-        &list(35, &app, None),
-        "worktree @app",
-    );
+    assert_rows(capture.screen("app"), &app, "worktree @app");
     assert_rows(
         capture.screen("read"),
         &list(35, &["README.md"], None),

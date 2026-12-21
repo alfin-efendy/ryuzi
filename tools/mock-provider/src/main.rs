@@ -518,8 +518,29 @@ fn stream_reply(
     // such as session titles get the plain reply at once.
     let held = shared.config.manual_ticks && targeted;
     let queued = targeted
-        .then(|| shared.queued.lock().unwrap().pop_front())
+        .then(|| take_script(&mut shared.queued.lock().unwrap(), stream.body))
         .flatten();
+    let (queued, answer) = match queued {
+        Some((script, answer)) => (Some(script), answer),
+        None => (None, Answer::default()),
+    };
+    if let Some(gate) = &answer.gate {
+        if !wait_gate(shared, writer, seq, gate) {
+            log_closed(shared, seq, 0);
+            return (200, 0, false);
+        }
+    }
+    if let Some(ms) = answer.delay {
+        thread::sleep(Duration::from_millis(ms));
+    }
+    if let Some(status) = answer.status {
+        let id = request_id(shared, seq, stream.api);
+        let body = error_body(stream.api, status, None);
+        return match write_json(writer, status, &id, &body, &[]) {
+            Ok(_) => (status, 0, true),
+            Err(_) => (0, 0, false),
+        };
+    }
     let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
         Some(script) => script
             .iter()
@@ -600,6 +621,85 @@ fn stream_reply(
         .and_then(|_| writer.flush())
         .is_ok();
     (200, written, done)
+}
+
+/// How a queued script's directives answer: after the file `gate` exists, `delay` ms after the
+/// request arrived, with an API error of `status` in place of the stream.
+#[derive(Default)]
+struct Answer {
+    gate: Option<String>,
+    delay: Option<u64>,
+    status: Option<u16>,
+}
+
+/// Takes the first queued script whose directives accept a request with `body`, and gives its
+/// events with how it answers. A script opens with directive lines: `@match TEXT` (the body holds
+/// TEXT), `@unless TEXT` (it does not), `@hold PATH` (the reply waits until the file PATH
+/// exists), `@delay MS` (it waits MS milliseconds) and `@status CODE` (it is that API error). A
+/// script without directives accepts every request.
+fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<String>, Answer)> {
+    let accepts = |script: &Vec<String>| {
+        directives(script).all(|(name, value)| match name {
+            "@match" => body.contains(value),
+            "@unless" => !body.contains(value),
+            _ => true,
+        })
+    };
+    let at = queued.iter().position(accepts)?;
+    let script = queued.remove(at)?;
+    let value = |directive: &str| {
+        directives(&script)
+            .find(|(name, _)| *name == directive)
+            .map(|(_, value)| value.to_owned())
+    };
+    let answer = Answer {
+        gate: value("@hold"),
+        delay: value("@delay").and_then(|ms| ms.parse().ok()),
+        status: value("@status").and_then(|code| code.parse().ok()),
+    };
+    let mut events = script;
+    if directives(&events).next().is_some() {
+        events.remove(0);
+    }
+    Some((events, answer))
+}
+
+/// Only an opening block made entirely of known directives controls the script.
+/// All other blocks pass through as raw events.
+fn directives(script: &[String]) -> impl Iterator<Item = (&str, &str)> {
+    let opening = script.first().filter(|block| {
+        block.lines().all(|line| {
+            matches!(
+                line.split_once(' '),
+                Some(("@match" | "@unless" | "@hold" | "@delay" | "@status", _))
+            )
+        })
+    });
+    opening
+        .into_iter()
+        .flat_map(|block| block.lines())
+        .filter_map(|line| line.split_once(' '))
+}
+
+/// Holds a reply until the file `gate` exists, logged as `{"type":"held"}` and
+/// `{"type":"released"}`; false if the client closes the connection first.
+fn wait_gate(shared: &Shared, peer: &TcpStream, seq: u64, gate: &str) -> bool {
+    let at = || shared.started.elapsed().as_millis();
+    log_line(
+        shared,
+        &format!("{{\"type\":\"held\",\"seq\":{seq},\"tMs\":{}}}", at()),
+    );
+    while !std::path::Path::new(gate).exists() {
+        if peer_closed(peer) {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    log_line(
+        shared,
+        &format!("{{\"type\":\"released\",\"seq\":{seq},\"tMs\":{}}}", at()),
+    );
+    true
 }
 
 /// Waits for the next release. A held stream waits for a manual tick and
@@ -1513,6 +1613,67 @@ mod tests {
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(text.contains("event: message_start") && !text.contains("content_block_start"));
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    #[test]
+    fn plain_event_blocks_are_not_queue_directives() {
+        for text in [
+            "@other value\n\nevent: reply",
+            "event: reply\n\n@hold text",
+            "@match text\ndata: reply",
+        ] {
+            let original = split_events(text);
+            let mut queue = VecDeque::from([original.clone()]);
+            let (events, _) = take_script(&mut queue, "body").expect("an ordinary reply");
+            assert_eq!(events, original);
+        }
+    }
+
+    #[test]
+    fn directives_route_a_queued_script_and_hold_it_until_its_file_exists() {
+        let gate = env::temp_dir().join(format!("mock-provider-gate-{}", std::process::id()));
+        let _ = fs::remove_file(&gate);
+        let child = format!(
+            "@match sub-agent
+@hold {}",
+            gate.display()
+        );
+        let mut shared = shared_with(&[]);
+        shared.queued = Mutex::new(
+            vec![
+                vec![
+                    child,
+                    "event: child
+data: {}"
+                        .to_owned(),
+                ],
+                vec![
+                    "@unless sub-agent".to_owned(),
+                    "event: main
+data: {}"
+                        .to_owned(),
+                ],
+            ]
+            .into(),
+        );
+        let main = answer_at(&shared, 1, "/v1/messages", r#"{"model":"m","stream":true}"#);
+        assert!(main.contains("event: main") && !main.contains('@'));
+        let opened = Instant::now();
+        let release = gate.clone();
+        let releasing = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            fs::write(release, "").unwrap();
+        });
+        let body = r#"{"model":"m","stream":true,"system":"a sub-agent"}"#;
+        let child = answer_at(&shared, 2, "/v1/messages", body);
+        releasing.join().unwrap();
+        let _ = fs::remove_file(&gate);
+        assert!(
+            opened.elapsed() >= Duration::from_millis(300),
+            "held until the file exists"
+        );
+        assert!(child.contains("event: child") && !child.contains("@hold"));
+        assert!(shared.queued.lock().unwrap().is_empty());
     }
 
     #[test]

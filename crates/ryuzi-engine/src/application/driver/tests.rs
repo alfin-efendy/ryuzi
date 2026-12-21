@@ -469,6 +469,40 @@ fn session_start_runs_once_and_its_context_goes_with_the_first_accepted_prompt_o
 }
 
 #[test]
+fn an_agent_call_with_an_unknown_alias_returns_the_resolvers_refusal_without_sending() {
+    let agent = call(
+        "agent",
+        "Agent",
+        serde_json::json!({"description": "Check", "prompt": "Check the marker",
+            "model": "haiku", "subagent_type": "general-purpose", "run_in_background": false}),
+    );
+    let provider = provider(vec![vec![agent], vec![text("Went on.")]]);
+    let mut chat = signed_in(&provider);
+    // This Provider lists only main-model. The same alias resolves on an open catalog.
+    let expected = chat.resolve("haiku").unwrap_err();
+    assert_eq!(
+        expected,
+        crate::domain::model::Unresolved::Unknown("haiku".into())
+    );
+    let resolve = chat.resolver();
+    let actions = print_actions(&Ran::default());
+    actions
+        .lock()
+        .unwrap()
+        .resolve_subagent_models(Arc::new(move |selected| {
+            resolve(selected).map(|model| model.id).map_err(|why| {
+                assert_eq!(why, expected);
+                "alias refused by resolver".into()
+            })
+        }));
+    let mut handle = Handle::new(environment());
+    let (_, result, _, _) = limited(&mut handle, &mut chat, "check", actions, Options::default());
+    let turn = result.unwrap().unwrap();
+    assert!(format!("{:?}", turn.messages).contains("alias refused by resolver"));
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
 fn a_sub_agent_goes_out_isolated_and_a_web_fetch_prompt_goes_to_the_helper_model() {
     let provider = provider(vec![
         vec![
@@ -1298,9 +1332,10 @@ fn a_free_sub_agents_follow_up_is_not_refused() {
     assert_eq!(provider.requests().len(), 3);
 }
 
-/// a_background_sub_agent_is_told_with_the_comparators_records_in_their_order: a sub-agent the
-/// Turn launches in the background spends apart from the Turn: 24 input tokens in the Turn's
-/// usage, 12 apart.
+/// a_sub_agent_ending_within_its_turn_is_told_there_and_in_a_turn_of_its_own: a sub-agent the
+/// Turn launches in the background runs from its call on, beside the Turn (ADR 0091), and spends
+/// apart from it: 24 input tokens in the Turn's usage, its own 12 charged to the Session's total
+/// and counted with its end once the main conversation took it up.
 #[test]
 fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
     let launch = call(
@@ -1308,15 +1343,14 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
         "Agent",
         serde_json::json!({"description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA."}),
     );
-    let provider = priced_provider(vec![
-        vec![launch],
-        vec![text("MAIN_SAYS")],
-        vec![text("CHILD_SAYS")],
-    ]);
+    let provider = priced_provider(vec![vec![launch], vec![text("SAID")], vec![text("SAID")]]);
     let mut chat = signed_in(&provider);
     let mut handle = Handle::new(environment());
     handle.price_with(prices(false));
-    let actions = print_actions(&Ran::default());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
     let (seen, result, spent, _) = limited(
         &mut handle,
         &mut chat,
@@ -1325,14 +1359,21 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
         Options::default(),
     );
     let turn = result.unwrap().expect("a Turn with Actions");
-    assert_eq!(turn.reply.text, "MAIN_SAYS", "{seen:?}");
+    assert_eq!(turn.reply.text, "SAID", "{seen:?}");
     assert_eq!(turn.reply.usage.input_tokens, 24);
-    assert_eq!(spent.apart.input_tokens, 12);
+    assert_eq!(spent.apart.input_tokens, 0);
     assert_eq!(spent.isolated.input_tokens, 0);
+    let started = std::time::Instant::now();
+    while actions.lock().unwrap().agents.stats.completed == 0 {
+        assert!(started.elapsed() < WAIT, "the sub-agent's end");
+        actions.lock().unwrap().take_up_ends();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(provider.requests().len(), 3);
     assert_eq!(handle.total(), usd("0.000444"));
     let stats = &actions.lock().unwrap().agents.stats;
     assert_eq!((stats.launched, stats.completed, stats.failed), (1, 1, 0));
+    assert_eq!(stats.usage.input_tokens, 12);
 }
 
 /// print_budget_stops_before_tool_results_and_updates_the_remaining_amount: the second request
@@ -3311,9 +3352,9 @@ fn print_can_leave_background_ends_until_after_the_stream_for_text_and_json() {
     assert_eq!(inner.requests().len(), 2);
     assert!(!seen.contains(&"Ended(b1)".to_owned()), "{seen:?}");
     let mut actions = actions.lock().unwrap();
-    let notification = actions.notification(None).unwrap();
+    let notification = actions.notification().unwrap();
     assert_eq!(notification.ended.call, "bg");
-    assert!(actions.notification(None).is_none());
+    assert!(actions.notification().is_none());
     let records = kept.0.lock().unwrap();
     assert!(
         matches!(

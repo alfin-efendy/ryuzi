@@ -494,8 +494,10 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         subagent_line: None,
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
+        registration: None,
         selection: Default::default(),
         expanded: Default::default(),
+        draft_press: None,
     }
 }
 
@@ -14962,6 +14964,149 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         start + Duration::from_secs(2),
     );
     assert_eq!(shell.screen(), pinned);
+}
+
+/// fixtures/terminal/draft-clicks-120x40.json, single and drag: a press and a release on one cell
+/// of the draft's text put its cursor there; a press moved off its cell, or released on another,
+/// moves nothing, nor does a click on the pointer's cells.
+#[test]
+fn a_click_on_the_draft_moves_its_cursor_and_a_drag_does_not() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    let start = Instant::now();
+    shell.composer.prefill("alpha bravo charlie", start);
+    let row = shell
+        .screen()
+        .iter()
+        .position(|row| row == "❯\u{a0}alpha bravo charlie")
+        .expect("the draft's row");
+    // Each report at the one-based column of the screen and the draft's one-based row.
+    let mouse = |shell: &mut Shell, reports: &[(u8, usize, char)]| {
+        let text: String = reports
+            .iter()
+            .map(|(button, column, end)| format!("\x1b[<{button};{column};{}{end}", row + 1))
+            .collect();
+        for input in keys::Parser::default().push(&text) {
+            shell.input(input, start, WIDTH, HEIGHT);
+        }
+    };
+    // Column 11: the 'a' of "bravo".
+    mouse(&mut shell, &[(0, 11, 'M'), (0, 11, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 8);
+    mouse(&mut shell, &[(0, 5, 'M'), (32, 13, 'M'), (0, 13, 'm')]);
+    mouse(&mut shell, &[(0, 5, 'M'), (0, 13, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 8);
+    // A motion report inside the pressed cell leaves it a click.
+    mouse(&mut shell, &[(0, 17, 'M'), (32, 17, 'M'), (0, 17, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 14);
+    mouse(&mut shell, &[(0, 1, 'M'), (0, 1, 'm')]);
+    assert_eq!(shell.composer.draft().cursor(), 14);
+}
+
+/// A covered input box has no click handler (chunk-7efwbsvy.js, ZRt returns null when
+/// hidden). The detailed transcript also replaces the draft (draft-clicks, ctrlo).
+#[test]
+fn a_draft_click_behind_help_a_dialog_or_the_detailed_transcript_moves_nothing() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    type_text(&mut shell, "alpha bravo charlie");
+    assert_eq!(shell.screen()[37], "❯\u{a0}alpha bravo charlie");
+    let click = |shell: &mut Shell| {
+        assert!(shell.conversation.modal());
+        for input in keys::Parser::default().push("\x1b[<0;11;38M\x1b[<0;11;38m") {
+            shell.input(input, Instant::now(), WIDTH, HEIGHT);
+        }
+        assert!(shell.conversation.modal());
+        assert_eq!(shell.composer.draft().cursor(), 19);
+    };
+    shell
+        .conversation
+        .show_help(super::help::Panel::new(Vec::new(), view::SHORTCUTS, false));
+    click(&mut shell);
+    shell.key(Key::Esc);
+    shell.conversation.show_theme();
+    click(&mut shell);
+    shell.key(Key::Esc);
+    shell.key(Key::CtrlO);
+    assert!(shell.conversation.detailed());
+    click(&mut shell);
+    shell.key(Key::CtrlO);
+    shell.key(Key::Char('X'));
+    assert_eq!(shell.composer.draft().text(), "alpha bravo charlieX");
+}
+
+/// draft-clicks, scrolled: dispatch first-shown, top-row and batch with no intervening draw.
+/// Even if all the reports queue together, only the transcript layout stays fixed.
+#[test]
+fn a_draft_click_uses_the_previous_clicks_view_even_before_a_draw() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    let rows: Vec<_> = (1..=22)
+        .map(|i| format!("row{i:02} {}", "ab".repeat(i % 4)))
+        .collect();
+    for (i, line) in rows.iter().enumerate() {
+        if i > 0 {
+            shell.key(Key::Newline);
+        }
+        type_text(&mut shell, line);
+    }
+    assert_eq!(shell.screen()[23], "  row08");
+    let start = Instant::now();
+    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    for (reports, marker, expected) in [
+        ("\x1b[<0;5;24M\x1b[<0;5;24m", 'A', "roAw08"),
+        ("\x1b[<0;4;24M\x1b[<0;4;24m", 'B', "rBow01"),
+        (
+            "\x1b[<0;5;38M\x1b[<0;5;38m\x1b[<0;6;26M\x1b[<0;6;26m",
+            'C',
+            "rowC10",
+        ),
+    ] {
+        for input in keys::Parser::default().push(reports) {
+            shell.input(input, start, WIDTH, HEIGHT);
+        }
+        shell.input(Input::Key(Key::Char(marker)), start, WIDTH, HEIGHT);
+        assert!(
+            shell.composer.draft().text().contains(expected),
+            "{expected}"
+        );
+        shell.input(Input::Key(Key::Backspace), start, WIDTH, HEIGHT);
+    }
+    assert_eq!(shell.composer.draft().text(), rows.join("\n"));
+}
+
+/// A single read can open a group and then place the cursor in the draft. The transcript
+/// keeps the layout from the start of that read (result-clicks), even as the draft moves.
+#[test]
+fn a_draft_click_in_the_same_read_as_a_result_click() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    type_text(&mut shell, "alpha bravo charlie");
+    assert_eq!(shell.screen()[37], "❯\u{a0}alpha bravo charlie");
+    let start = Instant::now();
+    shell.transcript = vec![Entry::Group(vec![grouped::Folded {
+        kind: grouped::Kind::Command,
+        path: None,
+        failed: false,
+        detail: Some(("● Bash(seq 1 2)".into(), vec!["1".into(), "2".into()])),
+    }])];
+    let row = shell
+        .screen()
+        .iter()
+        .position(|line| line == "  Ran 1 shell command")
+        .unwrap()
+        + 1;
+    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    let read = format!("\x1b[<0;5;{row}M\x1b[<0;5;{row}m\x1b[<0;11;38M\x1b[<0;11;38m");
+    for input in keys::Parser::default().push(&read) {
+        shell.input(input, start, WIDTH, HEIGHT);
+    }
+    shell.expanded.batch = None;
+    assert_eq!(shell.screen()[row - 1], "● Bash(seq 1 2)");
+    shell.key(Key::Char('X'));
+    assert_eq!(shell.composer.draft().text(), "alpha brXavo charlie");
 }
 
 /// grouped-bash-120x40.json, classic c4-active-2: the read before printf appears once, even

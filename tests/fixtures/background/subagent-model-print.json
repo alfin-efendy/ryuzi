@@ -1,0 +1,6690 @@
+{
+  "case": "subagent-model-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-04 with the offline harness on the host (driver f12_04_model.py and f12_04_history.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are {\"disableAutoMode\": \"disable\"}.",
+    "Every case but p-h0 and p-unset runs with --model claude-opus-5-5 (n-parent-haiku: claude-haiku-5-5) and --agents defining worker (description WORKER_DESC_04, prompt WORKER_PROMPT_04, and the model or effort the case names). The main conversation calls Agent once with subagent_type worker and run_in_background false unless the queue says otherwise; the sub-agent answers CHILD_DONE_04 and the main conversation MAIN_DONE_04.",
+    "env lists the variables set besides the harness's own, under the comparator's names (Ryuzi reads them as RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE, RYUZI_SUBAGENT_NO_SMALL_MODELS, RYUZI_SUBAGENT_EFFORT and RYUZI_SUBAGENT_HISTORY, ADR 0004)."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "summary": "The sub-agent's Model is the call's model, else its definition's (inherit: the main Model), else CLAUDE_CODE_SUBAGENT_MODEL (inherit: the main Model), else the main Model; aliases go out as the comparator's Model IDs (sonnet claude-sonnet-5-5, opus claude-opus-5-5, haiku claude-haiku-5-5, fable claude-fable-5-2), a full ID unchanged. With CLAUDE_CODE_SUBAGENT_MODEL_FORCE set the Agent tool has no model member, and the sub-agent runs on CLAUDE_CODE_SUBAGENT_MODEL, or without it on the main Model, whatever the call or the definition name. The effort is the call's, else the definition's, else CLAUDE_CODE_SUBAGENT_EFFORT when it names a level, else the Model's own default (medium on the comparator's Models, high on an ID it does not know). CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS alone changes nothing here: the enum keeps sonnet and haiku and calls naming them run on them; only with CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST does the enum lose them and such calls run on opus. CLAUDE_CODE_SUBAGENT_HISTORY=0 leaves the sub-agent's request unchanged. A background launch names the sub-agent's Model as resolvedModel.",
+  "normalizations": [
+    "requests lists every Provider request with a message list in arrival order. conversation is sub-agent when system[0] carries cc_is_subagent=true. effort is output_config.effort, null without it. agentTool gives the Agent tool's property names and its model and effort members of request 1 (null when absent), the description by its length.",
+    "toolResults: a hand-back result by its marker and whether it carries the sub-agent's answer, a launch by its opening, any other result as text with {agentId} for an agent ID and {uuid} for a UUID.",
+    "resolvedModel lists the tool_use_result.resolvedModel members of the stream's records.",
+    "stderrUtf8: the comparator's diagnostic line for a Model ID it does not know is kept as printed."
+  ],
+  "coverage": "One run per case. Not covered: a fork with these variables (forks keep the main Model, subagent-types-print.json), a definition's effort that names no level, CLAUDE_CODE_SUBAGENT_MODEL_FORCE with an empty CLAUDE_CODE_SUBAGENT_MODEL, the shell's Agent tool under these variables, the Ee() launch condition of CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS (a hosted, diskless launch, which the harness cannot start), and CLAUDE_CODE_SUBAGENT_CONFIG_WARNING.",
+  "cases": [
+    {
+      "name": "m-none",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-c",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-d",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-v",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "m-cd",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-cv",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-dv",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "m-cdv",
+      "note": "Model order. C: the call's model sonnet; D: the definition's model haiku; V: CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04. The case name lists the sources set.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "f-none",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "f-c",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "f-d",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "f-v",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "f-cd",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "f-cv",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "f-dv",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "f-cdv",
+      "note": "As the m case of the same sources, with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "e-none",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-c",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-d",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"effort\": \"low\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "low",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-v",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "xhigh"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "xhigh",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-cd",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"effort\": \"low\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-cv",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "xhigh"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-dv",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"effort\": \"low\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "xhigh"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "low",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "e-cdv",
+      "note": "Effort order on the main Model. C: the call's effort high; D: the definition's effort low; V: CLAUDE_CODE_SUBAGENT_EFFORT xhigh.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"effort\": \"low\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "xhigh"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-c-opus",
+      "note": "The call's model opus.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-c-haiku",
+      "note": "The call's model haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "haiku"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-c-fable",
+      "note": "The call's model fable.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "fable"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-fable-5-2",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-fable-5-2"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-c-bad",
+      "note": "The call's model gpt-probe, outside the enum.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "gpt-probe"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 2,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": true,
+                "text": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"sonnet\",\n      \"opus\",\n      \"haiku\",\n      \"fable\"\n    ],\n    \"path\": [\n      \"model\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"sonnet\\\"|\\\"opus\\\"|\\\"haiku\\\"|\\\"fable\\\"\"\n  }\n]</tool_use_error>"
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-v-alias",
+      "note": "CLAUDE_CODE_SUBAGENT_MODEL haiku, an alias.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-d-full",
+      "note": "The definition's model claude-probe-def-04, a full Model ID.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"claude-probe-def-04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-def-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-def-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-def-04\",\"query_source\":\"agent:custom:worker\"}\n"
+      }
+    },
+    {
+      "name": "x-d-inherit",
+      "note": "The definition's model inherit, CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"inherit\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-v-inherit",
+      "note": "The call's model sonnet, CLAUDE_CODE_SUBAGENT_MODEL inherit.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "inherit"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-v-inherit-d",
+      "note": "The definition's model haiku, CLAUDE_CODE_SUBAGENT_MODEL inherit.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "inherit"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-v-inherit-only",
+      "note": "CLAUDE_CODE_SUBAGENT_MODEL inherit alone.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "inherit"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-f-inherit",
+      "note": "The call's model sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_MODEL inherit.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "inherit"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-f-alias",
+      "note": "The call's model sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_MODEL haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-force-only",
+      "note": "The call's model sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 alone.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": null,
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-gp-v",
+      "note": "CLAUDE_CODE_SUBAGENT_MODEL claude-probe-env-04 with subagent_type general-purpose.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_MODEL": "claude-probe-env-04"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-probe-env-04",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-probe-env-04"
+        ],
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-probe-env-04\",\"query_source\":\"agent:builtin:general-purpose\"}\n"
+      }
+    },
+    {
+      "name": "x-bg-c",
+      "note": "The call's model sonnet with run_in_background true.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": true,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "launch": {
+                  "opens": "Async agent launched successfully."
+                }
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "launch": {
+                  "opens": "Async agent launched successfully."
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-e-inherit",
+      "note": "CLAUDE_CODE_SUBAGENT_EFFORT inherit.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "inherit"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-e-bad",
+      "note": "CLAUDE_CODE_SUBAGENT_EFFORT bogus.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_EFFORT": "bogus"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-e-c-lower",
+      "note": "The call's effort lower, outside the offered enum.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "effort": "lower"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "x-e-haiku",
+      "note": "The call's model haiku with the call's effort high.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "haiku",
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "high",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-none",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, no other source.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-c-sonnet",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, the call's model sonnet.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-sonnet-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-c-haiku",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, the call's model haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "haiku"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-c-opus",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, the call's model opus.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "opus"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-d-haiku",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, the definition's model haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\", \"model\": \"haiku\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-v-haiku",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, CLAUDE_CODE_SUBAGENT_MODEL haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "n-parent-haiku",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1, --model claude-haiku-5-5 (the mock's target Model too).",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-haiku-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      },
+      "targetModel": "claude-haiku-5-5"
+    },
+    {
+      "name": "h-none",
+      "note": "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS=1 and CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "opus",
+                  "fable"
+                ],
+                "descriptionChars": 477
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "h-c-sonnet",
+      "note": "As h-none, the call's model sonnet.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "sonnet"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "opus",
+                  "fable"
+                ],
+                "descriptionChars": 477
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "h-c-haiku",
+      "note": "As h-none, the call's model haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS": "1",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "haiku"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "opus",
+                  "fable"
+                ],
+                "descriptionChars": 477
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "h-only",
+      "note": "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1 alone, the call's model haiku.",
+      "argv": [
+        "-p",
+        "Do the work.",
+        "--model",
+        "claude-opus-5-5",
+        "--agents",
+        "{\"worker\": {\"description\": \"WORKER_DESC_04\", \"prompt\": \"WORKER_PROMPT_04\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f1204_a",
+            "name": "Agent",
+            "input": {
+              "description": "Do it",
+              "prompt": "Do CHILD_TASK_04.",
+              "subagent_type": "worker",
+              "run_in_background": false,
+              "model": "haiku"
+            }
+          }
+        },
+        {
+          "text": "CHILD_DONE_04"
+        },
+        {
+          "text": "MAIN_DONE_04"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_f1204_a",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": false
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-haiku-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "p-h0",
+      "note": "CLAUDE_CODE_SUBAGENT_HISTORY=0, a general-purpose sub-agent in the foreground.",
+      "argv": [
+        "-p",
+        "Run the sub-agent.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_HISTORY": "0"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_h_1",
+            "name": "Agent",
+            "input": {
+              "description": "Say SUB_H",
+              "prompt": "Say SUB_H.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "SUB_H done"
+        },
+        {
+          "text": "MAIN_H done"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_h_1",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "p-unset",
+      "note": "As p-h0 without the variable.",
+      "argv": [
+        "-p",
+        "Run the sub-agent.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_h_1",
+            "name": "Agent",
+            "input": {
+              "description": "Say SUB_H",
+              "prompt": "Say SUB_H.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "SUB_H done"
+        },
+        {
+          "text": "MAIN_H done"
+        }
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "agentTool": {
+              "properties": [
+                "description",
+                "prompt",
+                "subagent_type",
+                "model",
+                "effort",
+                "run_in_background",
+                "isolation"
+              ],
+              "model": {
+                "enum": [
+                  "sonnet",
+                  "opus",
+                  "haiku",
+                  "fable"
+                ],
+                "descriptionChars": 358
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "descriptionChars": 341
+              }
+            }
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "messages": [
+              [
+                "user",
+                [
+                  "text",
+                  "text"
+                ]
+              ],
+              [
+                "system",
+                [
+                  "text"
+                ]
+              ]
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_h_1",
+                "is_error": false,
+                "handBack": {
+                  "marker": "[Subagent hand-back]",
+                  "carriesChildText": true
+                }
+              }
+            ]
+          }
+        ],
+        "resolvedModel": [
+          "claude-opus-5-5"
+        ],
+        "stderrUtf8": ""
+      }
+    }
+  ]
+}

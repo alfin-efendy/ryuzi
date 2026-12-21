@@ -46,6 +46,17 @@ fn main() -> ExitCode {
         }
         invocation => invocation,
     };
+    // A background Session's own process is its shell, with its prompt and its job (ADR 0089).
+    // The job's variable is for this process only, not for the processes it starts.
+    let (invocation, hosted) = match invocation {
+        Ok(Invocation::Hosted { session_id, prompt }) => {
+            env::remove_var(adapters::output::daemon::JOB_VARIABLE);
+            let job = domain::background::short_id(&session_id).to_owned();
+            let shell = cli::background::shell(session_id);
+            (Ok(shell), Some(tui::Hosted { job, prompt }))
+        }
+        invocation => (invocation, None),
+    };
     // Both Clients must enter the worktree before opening the Workspace. A piped launch
     // without a print request cannot start the shell and must leave the repository alone.
     let worktree = match &invocation {
@@ -226,6 +237,7 @@ fn main() -> ExitCode {
                     prefill,
                     screen_reader: cli::screen_reader(&args),
                     agents,
+                    hosted,
                 };
                 tui::run(opening, launched)
             }
@@ -447,6 +459,12 @@ fn main() -> ExitCode {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
             (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
+            // own (ADR 0091).
+            (assembled.turns).start_agents_at_launch(
+                || Local::new(|name| env::var(name).ok(), true),
+                || debug::log(Level::Debug, "[engine] background sub-agent ended"),
+            );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.
             let mut assembled = Some(assembled);
@@ -642,7 +660,12 @@ fn main() -> ExitCode {
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
-        Ok(Invocation::Worker { session }) => cli::background::host(&session),
+        Ok(Invocation::Worker {
+            pipe,
+            columns,
+            rows,
+            session,
+        }) => cli::background::host(&pipe, columns, rows, &session),
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
             let config = profile::data_dir();
@@ -721,6 +744,7 @@ fn main() -> ExitCode {
             | Invocation::RemoteControl
             | Invocation::Environment { .. }
             | Invocation::RootPrompt(_)
+            | Invocation::Hosted { .. }
             | Invocation::Unsupported,
         ) => cli::unsupported(),
         Err(error) => {

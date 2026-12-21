@@ -786,6 +786,31 @@ impl Draft {
         self.cursor = at.min(self.text.len());
     }
 
+    /// The character index a click puts the cursor at on `row` of the rows the text wraps into
+    /// at `width` cells, at cell `column` of the row: before the grapheme whose cells hold the
+    /// column, or the row's end past its last. Only the end of a row a word wrap ended goes back
+    /// before its space; after a word broken at the edge it is the next row's start
+    /// (chunk-vd2jpngb.js `getTypingOffset`; fixtures/terminal/draft-clicks-120x40.json).
+    pub fn offset_at(&self, width: usize, row: usize, column: usize) -> usize {
+        let rows = self.rows(width);
+        let index = row.min(rows.len() - 1);
+        let Row { start, end } = rows[index];
+        let mut used = 0;
+        let mut at = start;
+        for (_, to, cells) in graphemes(&self.text, start, end) {
+            if used + cells > column {
+                break;
+            }
+            used += cells;
+            at = to;
+        }
+        let wrapped = rows.get(index + 1).is_some_and(|next| next.start == at);
+        match at.checked_sub(1).map(|before| self.text[before]) {
+            Some(before) if wrapped && before.is_whitespace() => self.left_of(at),
+            _ => at,
+        }
+    }
+
     /// The cells of the characters `start..end` among the rows the text wraps into at `width`
     /// cells, grapheme by grapheme, as their row, first column and cells: a line break takes one
     /// cell on an empty line and none after a nonempty one
@@ -1414,5 +1439,66 @@ mod tests {
             ends.push(draft.cursor);
         }
         assert_eq!(ends, [3, 9, 15, 22, 25]);
+    }
+
+    /// The places the clicks of fixtures/terminal/draft-clicks-120x40.json put the cursor at in
+    /// its drafts, wrapped at 116 cells, by their row and their cell column in the text (two
+    /// cells left of the screen's).
+    fn clicked(text: &str, clicks: &[(usize, usize)]) -> Vec<usize> {
+        let draft = typed(text);
+        clicks
+            .iter()
+            .map(|&(row, column)| draft.offset_at(116, row, column))
+            .collect()
+    }
+
+    const EXPLICIT: &str = "漢字テスト 👍 one\ntwo\nthree ✨";
+
+    /// draft-clicks single and explicit: a click goes before the character whose cells hold
+    /// it, either half of a wide character before that character.
+    #[test]
+    fn a_click_lands_before_the_character_under_it() {
+        assert_eq!(
+            clicked("alpha bravo charlie", &[(0, 8), (0, 12), (0, 3), (0, 17)]),
+            [8, 12, 3, 17]
+        );
+        assert_eq!(
+            clicked(EXPLICIT, &[(0, 4), (0, 7), (0, 12), (1, 0), (1, 1), (2, 7)]),
+            [2, 3, 6, 12, 13, 22]
+        );
+    }
+
+    /// draft-clicks wrapped, broken and explicit: past a row's text the cursor goes to the row's
+    /// end: before the space of a word wrap, at the next row's start after a word broken at the
+    /// edge, before an explicit line break.
+    #[test]
+    fn a_click_past_a_rows_text_lands_at_its_end() {
+        let wrapped: Vec<String> = (0..20).map(|i| format!("lima{i:02}")).collect();
+        assert_eq!(
+            clicked(
+                &wrapped.join(" "),
+                &[(0, 115), (0, 111), (0, 110), (1, 58), (1, 9)]
+            ),
+            [111, 111, 110, 139, 121]
+        );
+        assert_eq!(
+            clicked(
+                &"abcdefghij".repeat(13),
+                &[(0, 117), (0, 116), (0, 115), (1, 0), (1, 38)]
+            ),
+            [116, 116, 115, 116, 130]
+        );
+        assert_eq!(
+            clicked(EXPLICIT, &[(1, 28), (0, 38), (2, 48)]),
+            [15, 11, 23]
+        );
+        assert_eq!(clicked("one\n", &[(1, 5)]), [4]);
+    }
+
+    /// draft-clicks hidden: a hidden character takes no cell for a click, though the console
+    /// draws it as one.
+    #[test]
+    fn a_hidden_character_takes_no_cell_for_a_click() {
+        assert_eq!(clicked("abc\u{202e}def ghi", &[(0, 5), (0, 3)]), [6, 4]);
     }
 }
