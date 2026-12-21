@@ -580,10 +580,25 @@ fn masked(row: &str) -> String {
     }
     if let Some(at) = row.find("started ") {
         if let Some(end) = row[at..].find(" ago") {
-            row.replace_range(at + "started ".len()..at + end, "{age}");
+            let range = at + "started ".len()..at + end;
+            if row[range.clone()]
+                .strip_suffix(['s', 'm', 'h', 'd'])
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            {
+                row.replace_range(range, "{age}");
+            }
         }
     }
     row
+}
+
+#[test]
+fn list_agents_masks_only_valid_ages() {
+    assert_eq!(masked("started 12s ago"), "started {age} ago");
+    for invalid in ["", "soon", "s", "12", "12ms"] {
+        let row = format!("started {invalid} ago");
+        assert_eq!(masked(&row), row);
+    }
 }
 
 /// The `count` rows from the `nth` row (from 0) that reads `first` on the screen after `label`,
@@ -626,19 +641,58 @@ fn result_of(body: &Value, id: &str) -> Value {
         .unwrap_or_else(|| panic!("{id}"))
 }
 
+/// The command recording keeps all schema constraints. The earlier tool recording
+/// keeps the input members, types, required list and whether other members are allowed.
+/// Descriptions are Ryuzi's own (ADR 0079).
+fn check_messaging_schema(tool: &Value, fixture: &Json, earlier: &Json) {
+    let name = tool["name"].as_str().unwrap();
+    let recorded = |source: &Json| {
+        let schema = &source["expected"]["definitions"][name]["input_schema"];
+        serde_json::from_str::<Value>(&schema.to_text()).unwrap()
+    };
+    let mut schema = tool["input_schema"].clone();
+    let mut expected = recorded(fixture);
+    for (key, value) in [
+        ("description", &mut schema),
+        ("descriptionLength", &mut expected),
+    ] {
+        for field in value["properties"].as_object_mut().unwrap().values_mut() {
+            assert!(field.as_object_mut().unwrap().remove(key).is_some());
+        }
+    }
+    assert_eq!(schema, expected);
+    schema.as_object_mut().unwrap().remove("$schema");
+    for field in schema["properties"].as_object_mut().unwrap().values_mut() {
+        field
+            .as_object_mut()
+            .unwrap()
+            .retain(|key, _| key == "type");
+    }
+    assert_eq!(schema, recorded(earlier));
+}
+
+enum ListingCase {
+    Named,
+    NamesDisabled,
+    Unnamed,
+}
+
 /// fixtures/background/list-agents-command-120x40.json (names-1, and nonames-1 with
 /// RYUZI_DISABLE_SUBAGENT_NAMES set, ADR 0004): /list-agents names this Session and lists no
 /// agent, then the background sub-agent called with the name alpha as running and as
-/// completed. The Turns between follow list-agents-and-send-message-120x40.json (run 3):
+/// completed. The unnamed case uses the launch and agent ID form from
+/// list-agents-and-send-message-120x40.json (run 3). All three follow its Turns:
 /// ToolSearch for ListAgents and SendMessage, an empty ListAgents, the launch; after the end,
 /// ListAgents with the completed agent, then SendMessage to a missing name, to `*` and to an
 /// address with an at sign. The sub-agent's reply waits for a gate the test opens after the
 /// running listing, so the order is the recording's whatever the load. Ryuzi's prose (the
 /// caveat, the reminder, the listing's sentences, the guidance) is compared by the facts named
 /// beside each check (ADR 0025 as amended by ADR 0079).
-fn list_agents_and_sends(names: bool) {
+fn list_agents_and_sends(case: ListingCase) {
+    let disabled = matches!(case, ListingCase::NamesDisabled);
+    let unnamed = matches!(case, ListingCase::Unnamed);
     let fixture = common::fixture("background/list-agents-command-120x40.json");
-    let launch = &fixture["launches"][if names { 0 } else { 2 }];
+    let launch = &fixture["launches"][if disabled { 2 } else { 0 }];
     let step = |label: &str| {
         launch["steps"]
             .array()
@@ -650,7 +704,11 @@ fn list_agents_and_sends(names: bool) {
     let earlier = common::fixture("background/list-agents-and-send-message-120x40.json");
     let run3 = &earlier["launches"][2];
     let scripts = &launch["provider"]["scripts"];
-    let agent = &scripts[0]["toolUse"];
+    let agent = if unnamed {
+        &run3["provider"]["scripts"][2]["toolUse"]
+    } else {
+        &scripts[0]["toolUse"]
+    };
     let text_of = |id: &str| {
         (scripts.array().iter())
             .find(|script| script.get("id").is_some_and(|found| found.str() == id))
@@ -728,7 +786,7 @@ fn list_agents_and_sends(names: bool) {
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
-    if !names {
+    if disabled {
         env.push(("RYUZI_DISABLE_SUBAGENT_NAMES", "1".to_owned()));
     }
     // The tick the release step posts opens the sub-agent's gate.
@@ -782,8 +840,10 @@ fn list_agents_and_sends(names: bool) {
         );
     };
     listing("list-empty", 0, 6);
-    listing("list-running", 1, 21);
-    listing("list-completed", 2, 30);
+    if !unnamed {
+        listing("list-running", 1, 21);
+        listing("list-completed", 2, 30);
+    }
     // The sends' rows: no row for ToolSearch or ListAgents, a row under each of the first two
     // SendMessage calls (names-1 sends rows 28-30, nonames-1 rows 21-23), and the at sign's
     // (list-agents-and-send-message-120x40.json run 3 row 17).
@@ -836,16 +896,7 @@ fn list_agents_and_sends(names: bool) {
         .find(|tool| tool["name"] == "SendMessage")
         .unwrap();
     assert!(send.get("defer_loading").is_none());
-    let recorded_send = &earlier["expected"]["definitions"]["SendMessage"]["input_schema"];
-    let mut schema = send["input_schema"].clone();
-    schema.as_object_mut().unwrap().remove("$schema");
-    for field in schema["properties"].as_object_mut().unwrap().values_mut() {
-        field.as_object_mut().unwrap().remove("description");
-    }
-    assert_eq!(
-        schema,
-        serde_json::from_str::<Value>(&recorded_send.to_text()).unwrap()
-    );
+    check_messaging_schema(send, &fixture, &earlier);
     // Guidance facts (ADR 0079): how to find a recipient and when to wait for a reply.
     let guidance = send["description"].as_str().unwrap();
     assert!(guidance.contains("ListAgents") && guidance.contains("agent ID"));
@@ -856,14 +907,7 @@ fn list_agents_and_sends(names: bool) {
         .iter()
         .find(|tool| tool["name"] == "ListAgents")
         .unwrap();
-    let schema = &fixture["expected"]["definitions"]["ListAgents"]["input_schema"];
-    for name in ["channel", "q", "cursor"] {
-        let property = &listed["input_schema"]["properties"][name];
-        assert_eq!(property["type"], schema["properties"][name]["type"].str());
-        assert_eq!(property["maxLength"], 256);
-    }
-    assert!(listed["input_schema"].get("required").is_none());
-    assert_eq!(listed["input_schema"]["additionalProperties"], false);
+    check_messaging_schema(listed, &fixture, &earlier);
     assert!(listed.get("defer_loading").is_none());
     // The sub-agent is offered neither; SendMessage is announced to both as deferred.
     let sub_tools = tool_names(subs[0]);
@@ -934,9 +978,10 @@ fn list_agents_and_sends(names: bool) {
         .as_str()
         .unwrap()
         .to_owned();
+    let lists = &earlier["expected"]["listResults"];
     let (own, rest) = empty.split_once("\n\n").unwrap();
     assert!(
-        masked(own).starts_with("This session is ws-{suffix} [{short}]"),
+        masked(own).starts_with(lists[0]["content"]["textStart"].str()),
         "{own}"
     );
     assert!(rest.starts_with("No agent is reachable"), "{rest}");
@@ -956,17 +1001,23 @@ fn list_agents_and_sends(names: bool) {
         .unwrap()
         .split(|c: char| !c.is_ascii_alphanumeric())
         .next()
-        .unwrap()
-        .to_owned();
-    let digest = ring::digest::digest(&ring::digest::SHA256, format!("subagent:{id}").as_bytes());
-    let reference: String = digest.as_ref()[..3]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let end = launch["listResult"]["textEnd"]
-        .str()
-        .replace("{ref}", &reference)
-        .replace("{age}", "{x}");
+        .unwrap();
+    assert!(!id.is_empty());
+    let end = if unnamed {
+        lists[1]["content"]["textEnd"]
+            .str()
+            .replace("{agentId}", id)
+    } else {
+        let digest =
+            ring::digest::digest(&ring::digest::SHA256, format!("subagent:{id}").as_bytes());
+        let reference: String = digest.as_ref()[..3]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        launch["listResult"]["textEnd"]
+            .str()
+            .replace("{ref}", &reference)
+    };
     assert_eq!(
         masked(&format!("\n\n{}", full.split_once("\n\n").unwrap().1)),
         masked(&end)
@@ -993,10 +1044,14 @@ fn list_agents_and_sends(names: bool) {
     assert!(message.contains("ListAgents") && message.contains("everyone you can message"));
     // nonames-1 found alpha. Until tickets 56 and 57 provide delivery and resumption,
     // Ryuzi explains the refusal in its own words, with either setting.
-    let known = answer_of(&result_of(last, "toolu_sm4"));
-    assert_eq!(known["success"], false);
-    let message = known["message"].as_str().unwrap();
-    assert!(message.contains("alpha is a sub-agent") && message.contains("cannot deliver"));
+    let alpha = answer_of(&result_of(last, "toolu_sm4"));
+    assert_eq!(alpha["success"], false);
+    let message = alpha["message"].as_str().unwrap();
+    if unnamed {
+        assert!(message.starts_with("No agent named 'alpha' is reachable.\n"));
+    } else {
+        assert!(message.contains("alpha is a sub-agent") && message.contains("cannot deliver"));
+    }
     for (id, recorded) in [
         ("toolu_sm2", &launch["sendResults"][1]),
         ("toolu_sm3", &run3["toolResults"][2]),
@@ -1010,11 +1065,17 @@ fn list_agents_and_sends(names: bool) {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn list_agents_lists_the_session_and_its_sub_agent_and_sends_are_refused() {
-    list_agents_and_sends(true);
+    list_agents_and_sends(ListingCase::Named);
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn list_agents_is_the_same_with_sub_agent_names_switched_off() {
-    list_agents_and_sends(false);
+    list_agents_and_sends(ListingCase::NamesDisabled);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn list_agents_lists_an_unnamed_sub_agent_by_its_launch_id() {
+    list_agents_and_sends(ListingCase::Unnamed);
 }

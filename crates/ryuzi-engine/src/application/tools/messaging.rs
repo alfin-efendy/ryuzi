@@ -23,7 +23,7 @@ pub const LIST: ToolSpec = ToolSpec {
 };
 
 /// SendMessage, a deferred tool (list-agents-and-send-message-120x40.json,
-/// expected.definitions.SendMessage).
+/// expected.definitions.SendMessage, with the constraints in list-agents-command-120x40.json).
 pub const SEND: ToolSpec = ToolSpec {
     name: "SendMessage",
     description: "Sends a message to another agent. When you mean to tell, ask or answer \
@@ -32,7 +32,7 @@ pub const SEND: ToolSpec = ToolSpec {
                   a name ListAgents shows. Call ListAgents to see who you can message. Do not \
                   wait or poll for an answer: a reply, if one comes, arrives later as a message \
                   of its own.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, or a name as ListAgents shows it","type":"string"},"summary":{"description":"A short preview of the message, in a few words","type":"string"},"message":{"description":"What to send","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, or a name as ListAgents shows it","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"description":"What to send","default":"","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
 };
 
 /// Whether `name` is ListAgents or SendMessage.

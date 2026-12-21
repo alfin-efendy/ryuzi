@@ -1443,6 +1443,48 @@
           "additionalProperties": false
         },
         "descriptionLength": 1433
+      },
+      "SendMessage": {
+        "name": "SendMessage",
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^[^\\n\\r]*$"
+                },
+                {
+                  "pattern": "^[\\s\\S]{0,300}$"
+                }
+              ],
+              "descriptionLength": 155
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 200,
+              "descriptionLength": 167
+            },
+            "message": {
+              "default": "",
+              "type": "string",
+              "descriptionLength": 247
+            },
+            "notify_when_idle": {
+              "type": "boolean",
+              "descriptionLength": 289
+            }
+          },
+          "required": [
+            "to",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        "defer_loading": true,
+        "descriptionLength": 4761
       }
     },
     "requests": {
