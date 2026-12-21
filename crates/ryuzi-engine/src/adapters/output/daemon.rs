@@ -821,8 +821,11 @@ mod tests {
             ),
             ("procStart", Value::from(started + 1)),
             ("procStart", Value::from((started + 1).to_string())),
+            ("procStartFt", Value::from((started + 1).to_string())),
             ("pidDomain", Value::from("win32:another-host")),
             ("messagingSocketPath", Value::from("")),
+            // A live prefix before a NUL does not make the full name reachable.
+            ("messagingSocketPath", Value::from(format!("{inbox}\0extra"))),
             ("parkedJobId", Value::from("abcd1234")),
             ("spare", Value::from(true)),
         ] {

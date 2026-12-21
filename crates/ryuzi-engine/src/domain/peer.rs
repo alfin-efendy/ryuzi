@@ -49,6 +49,10 @@ fn separator(c: char) -> bool {
 /// `None` when `path` names no pipe of this machine: a remote pipe, extra segments, `.` or `..`,
 /// or a name ending in a dot or a space (chunk-sgwgm3b0.js `l2e`).
 pub fn pipe_name(path: &str) -> Option<String> {
+    // Windows would look up only the prefix before a NUL in a registration.
+    if path.contains('\0') {
+        return None;
+    }
     let mut chars = path.chars();
     let head: String = chars.by_ref().take(3).collect();
     let mut head_chars = head.chars();
