@@ -2368,16 +2368,31 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// `effects` (print mode): it sends on the Provider, account and Model that answer the Turn
     /// then, and its end arrives for the Session's Actions to take up between their own steps,
     /// while a Turn runs or while the client waits ([`Actions::notification`]).
-    pub fn start_agents_at_launch(&self, effects: impl Fn() -> E + Send + 'static, arrived: fn()) {
+    pub fn start_agents_at_launch(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        arrived: fn(),
+    ) {
         let Some(actions) = &self.actions else {
             return;
         };
         let mut actions = lock(actions);
+        let arrival = actions.arrival();
+        // A sub-agent's own background sub-agents start the same way, and the main
+        // conversation's Actions take each over (subagent-limits-print.json, nested-bg).
+        let nesting = launcher::Nesting {
+            effects: Arc::new(effects),
+            main: Some((arrival.clone(), arrived)),
+            keep: None,
+            ask: None,
+        };
         let starting = launcher::Starting {
             session: self.owner.session.clone(),
-            arrival: actions.arrival(),
+            arrival,
             arrived,
-            effects: Box::new(effects),
+            launching: None,
+            adopt: false,
+            nesting,
         };
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
@@ -2440,7 +2455,19 @@ impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;
-        launcher::shutdown(&self.owner.session);
+        let joined = launcher::shutdown(&self.owner.session);
+        // Print workers have now sent their last arrivals. Don't wait on a Turn that
+        // still owns Actions when its Client goes away.
+        if let Some(actions) = &self.actions {
+            if let Ok(mut actions) = actions.try_lock() {
+                actions.discard_agents();
+            }
+        }
+        if let Err(panic) = joined {
+            if !std::thread::panicking() {
+                std::panic::resume_unwind(panic);
+            }
+        }
     }
 }
 

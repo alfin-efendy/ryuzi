@@ -1,0 +1,253 @@
+{
+  "case": "nested-agents-held-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "59993123-ea9e-561d-9f6d-cb7a41f5a108",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-02 with the offline harness on the host (driver f12_02_nested_tty.py, case nested-held). Fresh home, profile, app data and temporary directory; the trusted workspace {ws} starts empty; user settings hold theme auto and disableAutoMode disable.",
+    "The script of fixtures/background/nested-agents-120x40.json (ag-nested), launched with --model claude-opus-5-5, with the inner sub-agent's reply (the fifth entry) held 4000 ms and an eighth entry that is not taken. Title requests get ok. The mock answers every streamed request for the target Model from one queue in arrival order.",
+    "Steps: start, type 'Run nested sub-agent.' and Enter, 2000 ms, snapshot 'launched'; wait up to 30 s for NEST_R7, 1500 ms, snapshot 'after-nest'; Ctrl+C twice."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "With the inner sub-agent's reply held 4 s, the outer sub-agent's Turn ends (NEST_R4, request 5) long before the inner one ends; the outer one waits for it all the same, and its next request (7, 4.3 s) carries the inner completion with the inner call's ID; its own completion in the main conversation (8) has no tool-use-id element. The main transcript shows only the outer call, its completion and the replies, as in nested-agents-120x40.json.",
+  "requests": [
+    {
+      "seq": 1,
+      "arrivalMs": 0,
+      "conversation": "title"
+    },
+    {
+      "seq": 2,
+      "arrivalMs": 1,
+      "conversation": "main",
+      "roles": [
+        "user",
+        "system"
+      ],
+      "toolCount": 15,
+      "answeredMs": 8,
+      "lastMessage": {
+        "role": "system",
+        "blocks": [
+          {
+            "type": "text",
+            "environment": {
+              "length": 10367
+            }
+          }
+        ]
+      },
+      "assistantTexts": []
+    },
+    {
+      "seq": 3,
+      "arrivalMs": 75,
+      "conversation": "main",
+      "roles": [
+        "user",
+        "system",
+        "assistant",
+        "user"
+      ],
+      "toolCount": 15,
+      "answeredMs": 80,
+      "lastMessage": {
+        "role": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_ag_nest_1",
+            "launch": "Async agent launched successfully."
+          }
+        ]
+      },
+      "assistantTexts": []
+    },
+    {
+      "seq": 4,
+      "arrivalMs": 117,
+      "conversation": "outer",
+      "roles": [
+        "user",
+        "system"
+      ],
+      "toolCount": 10,
+      "answeredMs": 120,
+      "lastMessage": {
+        "role": "system",
+        "blocks": [
+          {
+            "type": "text",
+            "deferredTools": {
+              "length": 7598
+            }
+          }
+        ]
+      },
+      "assistantTexts": []
+    },
+    {
+      "seq": 5,
+      "arrivalMs": 172,
+      "conversation": "outer",
+      "roles": [
+        "user",
+        "system",
+        "assistant",
+        "user",
+        "system"
+      ],
+      "toolCount": 10,
+      "answeredMs": 176,
+      "lastMessage": {
+        "role": "system",
+        "blocks": [
+          {
+            "type": "text",
+            "agentTypes": {
+              "length": 2709
+            }
+          }
+        ]
+      },
+      "assistantTexts": []
+    },
+    {
+      "seq": 6,
+      "arrivalMs": 242,
+      "conversation": "inner",
+      "roles": [
+        "user",
+        "system"
+      ],
+      "toolCount": 10,
+      "heldMs": 4000,
+      "answeredMs": 4246,
+      "lastMessage": {
+        "role": "system",
+        "blocks": [
+          {
+            "type": "text",
+            "deferredTools": {
+              "length": 7598
+            }
+          }
+        ]
+      },
+      "assistantTexts": []
+    },
+    {
+      "seq": 7,
+      "arrivalMs": 4307,
+      "conversation": "outer",
+      "roles": [
+        "user",
+        "system",
+        "assistant",
+        "user",
+        "system",
+        "assistant",
+        "user"
+      ],
+      "toolCount": 10,
+      "answeredMs": 4310,
+      "lastMessage": {
+        "role": "user",
+        "blocks": [
+          {
+            "type": "text",
+            "taskNotification": {
+              "toolUseId": "toolu_ag_nest_sub1",
+              "taskId": "{agentId}",
+              "status": "completed",
+              "summary": "Agent \"Inner agent\" finished",
+              "result": "NEST_R5",
+              "inSystemReminder": true,
+              "length": 1263
+            }
+          }
+        ]
+      },
+      "assistantTexts": [
+        "NEST_R4"
+      ]
+    },
+    {
+      "seq": 8,
+      "arrivalMs": 4368,
+      "conversation": "main",
+      "roles": [
+        "user",
+        "system",
+        "assistant",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "toolCount": 15,
+      "answeredMs": 4373,
+      "lastMessage": {
+        "role": "user",
+        "blocks": [
+          {
+            "type": "text",
+            "taskNotification": {
+              "toolUseId": null,
+              "taskId": "{agentId}",
+              "status": "completed",
+              "summary": "Agent \"Outer agent\" finished",
+              "result": "NEST_R6",
+              "inSystemReminder": true,
+              "length": 1217
+            }
+          }
+        ]
+      },
+      "assistantTexts": [
+        "NEST_LAUNCHED"
+      ]
+    }
+  ],
+  "rows": {
+    "launched": {
+      "6": "❯ Run nested sub-agent.",
+      "8": "● Agent(Outer agent)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● NEST_LAUNCHED",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ general-purpose (+1)  waiting on 1 subagent · Outer agent · since {clock}"
+    },
+    "after-nest": {
+      "6": "❯ Run nested sub-agent.",
+      "8": "● Agent(Outer agent)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● NEST_LAUNCHED",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Outer agent\" finished · 4s",
+      "17": "● NEST_R7",
+      "19": "✻ Cooked for 4s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+    }
+  },
+  "exitCode": 0,
+  "normalizations": [
+    "{run} is the run's folder. {clock} replaces a displayed time. Requests count from the mock's seq; arrivalMs and answeredMs are ms from the first request, heldMs the hold. conversation is main, outer or inner by the prompt of the request's first message, title for the helper Model's request.",
+    "rows hold the non-empty rows 4 to 29 and 36 to 39 of each snapshot with trailing spaces removed."
+  ],
+  "coverage": "One run. The order of the outer sub-agent's second request and the inner one's first (5 and 6) is the order they arrived in; both went out within 70 ms."
+}

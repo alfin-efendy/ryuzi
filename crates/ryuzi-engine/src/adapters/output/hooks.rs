@@ -526,6 +526,7 @@ fn post_input(
                 "interrupted":run.interrupted, "isImage":false,
                 "noOutputExpected":bash::no_output_expected(call.text("command").unwrap_or_default())
             }),
+            Completion::Background(started) => started.clone(),
             Completion::Text {
                 content,
                 start,
@@ -2401,6 +2402,7 @@ exit 2
             description: "Wait".into(),
             command: "x".repeat(1200),
             started: Instant::now(),
+            moved_at_timeout: None,
         };
         assert!(stop_run(&scratch, &settings, " First reply.\n", &[]).is_empty());
         assert!(stop_run(&scratch, &settings, " \n", &[shell]).is_empty());
