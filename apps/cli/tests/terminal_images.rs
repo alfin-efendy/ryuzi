@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, keys, quick, row, text, tree,
-    wait_for, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, keys, observe_text, quick, row, text,
+    tree, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
 
 /// The comparator's variable under Ryuzi's name (ADR 0004). Ryuzi reads no image variable: it
@@ -476,4 +476,93 @@ fn assert_empty_notice(clipboard: &str) {
     assert_eq!(plain(&row(capture.screen("gone"), 37)), "❯");
     assert_calls(&probe, &fixture["clipboard"]["empty"], "empty calls");
     assert_no_inline_images(&capture, "empty");
+}
+
+/// Replays one notice case of question-bindings-120x40.json: with the case's keybindings.json
+/// and nothing on the clipboard, each recorded key shows the notice naming the last binding of
+/// the paste that is left, with the recorded padding, or, bound to nothing, reads no clipboard
+/// and shows none; the draft stays empty.
+fn assert_profile_notice(name: &str) {
+    let fixture = common::fixture("terminal/question-bindings-120x40.json");
+    let case = &fixture["expected"]["notices"][name];
+    let probe = Probe::new();
+    if let Json::String(profile) = &case["profile"] {
+        fs::write(
+            probe.profile.join("keybindings.json"),
+            fixture["profiles"][profile.as_str()].to_text(),
+        )
+        .unwrap();
+    }
+    let mock = mock_replying(&probe, "unused");
+    let mut steps = vec![composer()];
+    for key in case["keys"].array() {
+        let label = key["label"].str();
+        let input = key["input"].strings();
+        let (last, first) = input.split_last().unwrap();
+        for (i, name) in first.iter().enumerate() {
+            steps.push(keys(&format!("{label}-{i}"), &[name.as_str()]));
+        }
+        match &key["notice"] {
+            Json::String(row) => {
+                let text = row.trim_start();
+                steps.push(quick(keys(&format!("{label}-key"), &[last.as_str()])));
+                steps.push(quick(wait_for(label, text)));
+                steps.push(wait_gone(&format!("{label}-gone"), text));
+            }
+            _ => {
+                steps.push(keys(&format!("{label}-key"), &[last.as_str()]));
+                steps.push(observe_text(label, "no image in clipboard", 1500));
+            }
+        }
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &mock, "empty".into(), None, &steps);
+    for key in case["keys"].array() {
+        let label = key["label"].str();
+        let screen = capture.screen(label);
+        match &key["notice"] {
+            Json::String(recorded) => assert_eq!(&row(screen, 35), recorded, "{name} {label}"),
+            _ => assert!(!capture.waited(label), "{name} {label}: a notice"),
+        }
+        assert_eq!(
+            plain(&row(screen, 37)),
+            key["composer"]["37"].str(),
+            "{name} {label}"
+        );
+    }
+    let calls = fs::read_to_string(calls_log(&probe)).unwrap_or_default();
+    assert_eq!(
+        calls.lines().count(),
+        case["clipboardReads"].array().len(),
+        "{name}: clipboard reads {calls}"
+    );
+}
+
+/// question-bindings-120x40.json, c-def and c-reb: the notice names Alt+V by default and the
+/// chord Ctrl+K Ctrl+E when the profile moves the paste there; Alt+V, unbound, does nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_notice_names_the_profiles_paste_key() {
+    assert_profile_notice("c-def");
+    assert_profile_notice("c-reb");
+}
+
+/// question-bindings-120x40.json, c-both, c-shadow and c-shadow2: with both keys bound the
+/// notice names the last, the chord; a later block that unbinds or rebinds the chord leaves
+/// Alt+V.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_notice_names_the_last_paste_key_left() {
+    assert_profile_notice("c-both");
+    assert_profile_notice("c-shadow");
+    assert_profile_notice("c-shadow2");
+}
+
+/// question-bindings-120x40.json, c-global and c-none: with every Chat binding of the paste
+/// unbound the notice names no key, and with no key bound to it there is no notice.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_notice_names_no_key_when_chat_has_none() {
+    assert_profile_notice("c-global");
+    assert_profile_notice("c-none");
 }

@@ -11,6 +11,8 @@
 
 #[path = "tool_loop/agent.rs"]
 mod agent;
+#[path = "tool_loop/agent_members.rs"]
+mod agent_members;
 #[path = "tool_loop/budget.rs"]
 mod budget;
 mod common;

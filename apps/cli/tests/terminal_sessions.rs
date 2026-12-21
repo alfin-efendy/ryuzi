@@ -17,8 +17,8 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
-    keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe,
-    Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
+    keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, wait_gone,
+    Capture, Probe, Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -4010,5 +4010,417 @@ fn permissions_panel_session_rule_delete() {
             "run {run}"
         );
         assert!(result.get("is_error").is_none(), "run {run}");
+    }
+}
+
+/// list-bindings-120x40.json: the recorded profiles and rows of the resume lists.
+fn list_bindings() -> Json {
+    common::fixture("terminal/list-bindings-120x40.json")
+}
+
+/// The saved Sessions of the recording's first launch, oldest first: the picker lists
+/// CHARLIE_PROMPT first.
+fn seed_three(probe: &Probe, ws: &Path, env: &[(&'static str, String)]) {
+    for prompt in ["ALPHA_PROMPT", "BRAVO_PROMPT", "CHARLIE_PROMPT"] {
+        probe.launch_with(&[], ws, SIZE, &prompt_steps(prompt, "Reply."), env);
+    }
+}
+
+/// Writes the recorded profile `name` as the profile's keybindings.json.
+fn write_bindings(probe: &Probe, name: &str) {
+    let text = list_bindings()["profiles"][name].to_text();
+    fs::write(probe.profile.join("keybindings.json"), text).unwrap();
+}
+
+/// The recorded rows of `step` of launch `launch` (from 1) of `case` that hold `words`, in order,
+/// following `sameAs`.
+fn recorded_rows(case: &str, launch: usize, step: &str, words: &str) -> Vec<String> {
+    let fx = list_bindings();
+    let launches: Vec<&Json> = fx["launches"]
+        .array()
+        .iter()
+        .filter(|l| l["case"].str() == case)
+        .collect();
+    let steps = launches[launch - 1]["steps"].array();
+    let mut at = steps.iter().position(|s| s["step"].str() == step).unwrap();
+    while let Some(Json::String(earlier)) = steps[at].get("sameAs") {
+        at = steps
+            .iter()
+            .position(|s| s["step"].str() == earlier)
+            .unwrap();
+    }
+    let Json::Object(rows) = &steps[at]["rows"] else {
+        panic!("rows of {step}")
+    };
+    let mut rows: Vec<(usize, String)> = rows
+        .iter()
+        .map(|(n, text)| (n.parse().unwrap(), text.str().to_owned()))
+        .collect();
+    rows.sort();
+    rows.into_iter()
+        .map(|(_, text)| text)
+        .filter(|text| text.contains(words))
+        .collect()
+}
+
+/// The rows of `screen` that hold `words`, top to bottom.
+fn rows_with(screen: &Json, words: &str) -> Vec<String> {
+    (0..SIZE.1)
+        .map(|n| row(screen, n))
+        .filter(|text| text.contains(words))
+        .collect()
+}
+
+/// The Session the picker's pointer is on.
+fn pointed(screen: &Json) -> String {
+    (0..SIZE.1)
+        .filter_map(|n| row(screen, n).strip_prefix("  ❯ ").map(str::to_owned))
+        .next()
+        .expect("a focused Session")
+}
+
+/// list-bindings-120x40.json, resume-select: the startup picker and /resume read the Select
+/// bindings: Down unbound does nothing, Ctrl+N (select:previous) on the first row opens the search
+/// and the search field's own Ctrl+N leaves it, Ctrl+P (select:next) moves down, Ctrl+K Ctrl+E
+/// resumes the focused Session, and the hint names the chord.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_lists_read_the_select_profile() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    seed_three(&probe, &ws, &env);
+    write_bindings(&probe, "select");
+    let mut steps = vec![
+        wait_for("list", "rename · Esc to close"),
+        keys("down", &["Down"]),
+        keys("ctrl-n", &["Ctrl+N"]),
+        wait_for("search", "Esc to go back"),
+        keys("search-ctrl-p", &["Ctrl+P"]),
+        keys("leave", &["Ctrl+N"]),
+        wait_for("left", "rename · Esc to close"),
+        keys("ctrl-p", &["Ctrl+P"]),
+        wait_for("next", "❯ BRAVO_PROMPT"),
+        keys("ctrl-n-2", &["Ctrl+N"]),
+        wait_for("previous", "❯ CHARLIE_PROMPT"),
+        keys("prefix", &["Ctrl+K"]),
+        keys("chord", &["Ctrl+E"]),
+        wait_gone("resumed", "Resume session"),
+        text("type", "/resume"),
+        keys("submit", &["Enter"]),
+        wait_for("picker", "rename · Esc to close"),
+        keys("picker-ctrl-p", &["Ctrl+P"]),
+        wait_for("picker-next", "❯ ALPHA_PROMPT"),
+        keys("picker-ctrl-n", &["Ctrl+N"]),
+        wait_for("picker-previous", "❯ BRAVO_PROMPT"),
+        keys("picker-esc", &["Esc"]),
+        wait_for("cancelled", "Resume cancelled"),
+        text("type-again", "/resume"),
+        keys("submit-again", &["Enter"]),
+        wait_for("picker-again", "rename · Esc to close"),
+        keys("again-ctrl-p", &["Ctrl+P"]),
+        wait_for("again-next", "❯ ALPHA_PROMPT"),
+        keys("again-prefix", &["Ctrl+K"]),
+        keys("again-chord", &["Ctrl+E"]),
+        wait_gone("switched", "Resume session"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    for label in ["list", "down", "left", "previous", "prefix"] {
+        assert_eq!(pointed(cap.screen(label)), "CHARLIE_PROMPT", "{label}");
+    }
+    assert_eq!(
+        rows_with(cap.screen("search-ctrl-p"), "Esc to go back"),
+        recorded_rows("resume-select", 2, "sp-02-ctrln", "Esc to go back")
+    );
+    let mut hint = recorded_rows("resume-select", 2, "sp-05-ctrln", "to resume");
+    hint.extend(recorded_rows(
+        "resume-select",
+        2,
+        "sp-05-ctrln",
+        "Esc to close",
+    ));
+    assert_eq!(
+        hint,
+        [
+            "  Space to preview · ctrl+k ctrl+e to resume · ctrl+a to show all projects · ctrl+b to only show current branch ·",
+            "  ctrl+r to rename · Esc to close",
+        ]
+    );
+    for label in ["list", "left", "picker", "picker-again"] {
+        let mut shown = rows_with(cap.screen(label), "to resume");
+        shown.extend(rows_with(cap.screen(label), "Esc to close"));
+        assert_eq!(shown, hint, "{label}");
+    }
+    let resumed = cap.screen("resumed")["rows"].strings().join("\n");
+    assert!(resumed.contains("CHARLIE_PROMPT") && !resumed.contains("BRAVO_PROMPT"));
+    let switched = cap.screen("switched")["rows"].strings().join("\n");
+    assert!(switched.contains("ALPHA_PROMPT") && !switched.contains("CHARLIE_PROMPT"));
+    assert_eq!(cap.exit_code(), 0);
+}
+
+/// list-bindings-120x40.json, resumekeys-default and resume-default: with the default profile
+/// the list moves with j, k, Home, End, Ctrl+N and Ctrl+P, which wrap past the last row; Up and
+/// Ctrl+P on the first row open the search.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_list_takes_every_default_select_key() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    seed_three(&probe, &ws, &env);
+    let mut steps = vec![wait_for("list", "rename · Esc to close")];
+    for (label, key, session) in [
+        ("j", "j", "BRAVO"),
+        ("k", "k", "CHARLIE"),
+        ("end", "End", "ALPHA"),
+        ("home", "Home", "CHARLIE"),
+        ("end-2", "End", "ALPHA"),
+        ("page-up", "PageUp", "CHARLIE"),
+        ("page-down", "PageDown", "ALPHA"),
+        ("j-wrap", "j", "CHARLIE"),
+        ("ctrl-n", "Ctrl+N", "BRAVO"),
+        ("ctrl-p", "Ctrl+P", "CHARLIE"),
+    ] {
+        steps.push(if key.len() == 1 {
+            text(&format!("send-{label}"), key)
+        } else {
+            keys(&format!("send-{label}"), &[key])
+        });
+        steps.push(wait_for(label, &format!("❯ {session}_PROMPT")));
+    }
+    steps.extend([
+        keys("ctrl-p-search", &["Ctrl+P"]),
+        wait_for("search", "Esc to go back"),
+        keys("back", &["Esc"]),
+        wait_for("list-again", "rename · Esc to close"),
+        keys("close", &["Esc"]),
+        wait_exit("exit"),
+    ]);
+    let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    assert_eq!(
+        rows_with(cap.screen("search"), "Esc to go back"),
+        recorded_rows("resumekeys-default", 2, "lk-09-up", "Esc to go back")
+    );
+    assert_eq!(cap.exit_code(), 1);
+}
+
+/// list-bindings-120x40.json, resume-confirm: rename takes confirm:no of Settings and the preview
+/// the Confirmation keys. With Esc unbound in both, Ctrl+E on Settings' confirm:no, Ctrl+U on
+/// Confirmation's and Ctrl+K Ctrl+E on confirm:yes: rename starts empty with the name as its
+/// placeholder, Esc does nothing, Ctrl+U deletes the typed text, Ctrl+E cancels; the preview's
+/// Esc and Ctrl+E do nothing, Ctrl+U goes back and the chord resumes. The saved name is the one
+/// typed (AS4).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_rename_and_preview_read_their_contexts() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    seed_three(&probe, &ws, &env);
+    write_bindings(&probe, "confirm");
+    let mut steps = vec![
+        wait_for("list", "rename · Esc to close"),
+        keys("ctrl-r", &["Ctrl+R"]),
+        wait_for("rename", "New session name"),
+        text("type", "_X"),
+        wait_for("typed", "> _X"),
+        keys("esc", &["Esc"]),
+        keys("ctrl-u", &["Ctrl+U"]),
+        wait_for("killed", "> CHARLIE_PROMPT"),
+        keys("ctrl-e", &["Ctrl+E"]),
+        wait_gone("cancelled", "New session name"),
+        keys("space", &["Space"]),
+        wait_for("preview", "to go back"),
+        keys("preview-esc", &["Esc"]),
+        keys("preview-ctrl-e", &["Ctrl+E"]),
+        keys("preview-ctrl-u", &["Ctrl+U"]),
+        wait_for("back", "rename · Esc to close"),
+        keys("ctrl-r-again", &["Ctrl+R"]),
+        wait_for("rename-again", "New session name"),
+        text("name", "RENAMED"),
+        keys("save", &["Enter"]),
+        wait_for("renamed", "❯ RENAMED"),
+        keys("space-again", &["Space"]),
+        wait_for("preview-again", "to go back"),
+        keys("prefix", &["Ctrl+K"]),
+        keys("chord", &["Ctrl+E"]),
+        wait_gone("resumed", "to go back"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    let field = recorded_rows("resume-confirm", 2, "sp-rename", "> ");
+    assert_eq!(field, ["  > CHARLIE_PROMPT"]);
+    let cancel = recorded_rows("resume-confirm", 2, "sp-rename", "Enter to save");
+    assert_eq!(cancel, ["  Enter to save · ctrl+e to cancel"]);
+    for label in ["rename", "killed", "rename-again"] {
+        assert_eq!(rows_with(cap.screen(label), "> "), field, "{label}");
+        assert_eq!(
+            rows_with(cap.screen(label), "Enter to save"),
+            cancel,
+            "{label}"
+        );
+    }
+    assert_eq!(rows_with(cap.screen("esc"), "> "), ["  > _X"]);
+    let back = recorded_rows("resume-confirm", 2, "sp-preview", "to go back");
+    assert_eq!(
+        back,
+        ["  ↑/↓ to scroll · Enter to resume · ctrl+u to go back"]
+    );
+    for label in ["preview", "preview-esc", "preview-ctrl-e", "preview-again"] {
+        assert_eq!(rows_with(cap.screen(label), "to go back"), back, "{label}");
+    }
+    assert_eq!(pointed(cap.screen("cancelled")), "CHARLIE_PROMPT");
+    let resumed = cap.screen("resumed")["rows"].strings().join("\n");
+    assert!(resumed.contains("CHARLIE_PROMPT"));
+    assert_eq!(cap.exit_code(), 0);
+    assert!(
+        journals_holding(&probe.profile, "RENAMED"),
+        "the typed name is saved"
+    );
+}
+
+/// In /resume an unbound Esc leaves a nonempty rename intact and briefly labels the rule.
+/// The empty field and the preview have no such hint (resume-confirm, launch 2).
+#[test]
+#[ignore = "pseudo-console lane"]
+fn slash_resume_rename_shows_the_clear_hint() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("BRAVO_PROMPT", "Reply."),
+        &env,
+    );
+    write_bindings(&probe, "confirm");
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("type", "/resume"),
+        keys("submit", &["Enter"]),
+        wait_for("list", "rename · Esc to close"),
+        keys("rename", &["Ctrl+R"]),
+        wait_for("field", "New session name"),
+        text("edit", "_X"),
+        wait_for("typed", "> _X"),
+        keys("esc", &["Esc"]),
+        wait_for("hint", "esc again to clear"),
+        wait_gone("expired", "esc again to clear"),
+        keys("kill", &["Ctrl+U"]),
+        wait_for("placeholder", "> BRAVO_PROMPT"),
+        keys("empty", &["Esc"]),
+        keys("cancel", &["Ctrl+E"]),
+        wait_gone("back", "New session name"),
+        keys("space", &["Space"]),
+        wait_for("preview", "ctrl+u to go back"),
+        keys("preview-esc", &["Esc"]),
+        keys("leave", &["Ctrl+U"]),
+        wait_for("returned", "rename · Esc to close"),
+        keys("close", &["Esc"]),
+        wait_for("closed", "Resume cancelled"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    let hint = recorded_rows("resume-confirm", 2, "key-rc-rn-01-escape", "esc again");
+    assert_eq!(hint, [row(cap.screen("hint"), 31)]);
+    for label in ["hint", "expired"] {
+        assert_eq!(row(cap.screen(label), 37), "  > _X");
+    }
+    assert_eq!(row(cap.screen("empty"), 37), "  > BRAVO_PROMPT");
+    for label in ["empty", "preview-esc"] {
+        assert!(rows_with(cap.screen(label), "esc again to clear").is_empty());
+    }
+    assert_eq!(cap.exit_code(), 0);
+}
+
+/// Whether a Session journal under `dir` holds `text`.
+fn journals_holding(dir: &Path, text: &str) -> bool {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                journals_holding(&path, text)
+            } else {
+                path.extension().is_some_and(|e| e == "jsonl")
+                    && fs::read_to_string(&path).is_ok_and(|body| body.contains(text))
+            }
+        })
+}
+
+/// list-bindings-120x40.json, resume-interrupt: Global app:interrupt on Ctrl+Q arms and confirms
+/// the pickers' exit as Ctrl+C does: a pair exits the startup picker with status 1, a second press
+/// after the 800 ms window arms again, and a pair closes /resume with "Resume cancelled".
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_q_interrupts_the_resume_pickers() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    seed_three(&probe, &ws, &env);
+    write_bindings(&probe, "interrupt");
+    let armed = recorded_rows("resume-interrupt", 2, "ctrlq-pair-1", "again to exit");
+    assert_eq!(armed, ["  Press Ctrl-C again to exit"]);
+
+    for key in ["Ctrl+Q", "Ctrl+C"] {
+        let steps = [
+            wait_for("list", "rename · Esc to close"),
+            keys("first", &[key]),
+            wait_for("armed", "again to exit"),
+            keys("second", &[key]),
+            wait_exit("exit"),
+        ];
+        let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+        assert_eq!(rows_with(cap.screen("armed"), "again to exit"), armed);
+        assert_eq!(cap.exit_code(), 1);
+    }
+
+    // The recording's second press came 1.3 s after the first.
+    let steps = [
+        wait_for("list", "rename · Esc to close"),
+        keys("first", &["Ctrl+Q"]),
+        wait_gone("expired", "again to exit"),
+        sleep("gap", 500),
+        keys("second", &["Ctrl+Q"]),
+        wait_for("rearmed", "again to exit"),
+        keys("esc", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    assert_eq!(rows_with(cap.screen("rearmed"), "again to exit"), armed);
+    assert_eq!(cap.exit_code(), 1);
+
+    for key in ["Ctrl+Q", "Ctrl+C"] {
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("type", "/resume"),
+            keys("submit", &["Enter"]),
+            wait_for("picker", "rename · Esc to close"),
+            keys("first", &[key]),
+            wait_for("armed", "again to close"),
+            keys("second", &[key]),
+            wait_for("cancelled", "Resume cancelled"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+        assert_eq!(
+            rows_with(cap.screen("armed"), "again to close"),
+            ["  Press Ctrl-C again to close"]
+        );
+        assert_eq!(cap.exit_code(), 0);
     }
 }

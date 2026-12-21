@@ -5,7 +5,8 @@
 //! whether an Action may run, of the context a request carries and the instruction files' text,
 //! of a file change's line diff, of checking structured output against its JSON Schema, of
 //! reading a Session back from its journal, of what a shell command did to a Git repository, and
-//! of the terminal the shell runs in and what `/terminal-setup` does there.
+//! of the terminal the shell runs in and what `/terminal-setup` does there, and of naming a
+//! Session's git worktree.
 
 pub mod action;
 pub mod agent;
@@ -30,3 +31,4 @@ pub mod terminal;
 pub mod turn;
 pub mod vcs;
 pub mod workspace;
+pub mod worktree;

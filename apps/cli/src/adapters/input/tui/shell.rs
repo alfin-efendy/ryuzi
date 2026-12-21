@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::question::Route;
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -337,6 +338,10 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
+        // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
+        // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
+        let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
         let mut input = match self.bind(input, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
@@ -483,6 +488,8 @@ impl Shell<'_> {
             Input::Key(Key::CtrlG) if self.conversation.on_other() => {
                 return vec![Effect::EditDraft]
             }
+            // It leaves the mode or ends a waiting visual command; only NORMAL's Esc stops it.
+            Input::Key(Key::Esc) if vim_escape && !self.conversation.modal() => {}
             Input::Key(key)
                 if self.conversation.key(
                     key,
@@ -760,6 +767,18 @@ impl Shell<'_> {
         {
             focused.push(Context::Scroll);
         }
+        // The /powerup list is a Select in a dialog, a lesson the dialog alone (powerup.rs).
+        if let Some(contexts) = self
+            .conversation
+            .powerup_contexts()
+            .filter(|_| self.export.is_none())
+        {
+            for context in contexts {
+                if !focused.contains(context) {
+                    focused.push(*context);
+                }
+            }
+        }
         focused
     }
 
@@ -790,7 +809,8 @@ impl Shell<'_> {
             key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
         let focused = self.focused_contexts();
-        if !focused.contains(&Context::Chat) {
+        // The /powerup panel's chords are its own (list-bindings-120x40.json, select:accept).
+        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() {
             self.composer.cancel_chord();
         }
         // Ctrl+C copies a selection and clears it, and arms no exit
@@ -800,25 +820,39 @@ impl Shell<'_> {
             self.interrupt_selection(now);
             return Err(Vec::new());
         }
-        // The question dialog's Other input takes the image paste key and, with images, the
-        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
-        // reads only an image there: without one it does nothing.
-        if let Some(action) = self.conversation.question_action(decoded) {
-            match action {
-                "chat:imagePaste" => {
+        // The question dialog reads its keys through the bindings profile: the Select keys of
+        // its options and, in the Other input, the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
+        // question-bindings-120x40.json). The paste reads only an image there: without one it
+        // does nothing.
+        let table = self.composer.key_table();
+        if let Some(route) = self.conversation.question_action(table, key, read) {
+            match route {
+                Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
+                Route::Paste => {
                     if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
                         let number = self.composer.next_paste();
                         let image = clipboard::image(&bytes);
                         self.conversation.paste_question_image(number, image);
                     }
                 }
-                action => self.conversation.question_attachments(action),
+                Route::Attachments(action) => self.conversation.question_attachments(action),
+                Route::Spent => {}
             }
             return Err(Vec::new());
         }
         // The dialog is read first: the resolved binding borrows the composer's table.
         let dialog = self.dismissal();
-        let resolved = self.composer.bind(&focused, decoded, read);
+        // The /powerup panel reads the bindings profile and passes over the actions it does
+        // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
+        let resolved = match self.conversation.powerup() {
+            Some(panel) if self.export.is_none() => {
+                panel.bind(self.composer.list_table());
+                self.composer
+                    .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
+            }
+            _ => self.composer.bind(&focused, decoded, read),
+        };
         if self.selection.shown()
             && !selection::kept_by(decoded)
             && !matches!(
@@ -903,6 +937,12 @@ impl Shell<'_> {
         read: Instant,
         now: Instant,
     ) -> Ran {
+        if self
+            .conversation
+            .powerup_action(action, &mut self.transcript)
+        {
+            return Ran::Done;
+        }
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -1235,7 +1275,12 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
-                Effect::Powerup => self.conversation.show_powerup(),
+                Effect::Powerup => {
+                    self.conversation.show_powerup();
+                    if let Some(panel) = self.conversation.powerup() {
+                        panel.bind(self.composer.list_table());
+                    }
+                }
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1293,6 +1338,12 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
+        // The picker reads the profile's bindings as the composer does, on a copy of its own.
+        let mut keybindings = self
+            .composer
+            .keybindings
+            .as_ref()
+            .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
             self.boot,
@@ -1301,6 +1352,7 @@ impl Shell<'_> {
                 .as_ref()
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
+            keybindings.as_mut(),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1726,7 +1778,11 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
-        if self.conversation.modal() || running != self.conversation.turn_running() {
+        // The /powerup panel waits for its own chords (list-bindings-120x40.json).
+        let panel_chord = self.conversation.powerup_open();
+        if (self.conversation.modal() && !panel_chord)
+            || running != self.conversation.turn_running()
+        {
             self.composer.cancel_chord();
         }
         took
@@ -1969,7 +2025,12 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
-        if self.conversation.modal() || console.take_resize() {
+        self.conversation.question_bindings(&mut self.composer);
+        if self.conversation.modal() {
+            if !self.conversation.powerup_open() {
+                self.composer.cancel_chord();
+            }
+        } else if console.take_resize() {
             self.composer.cancel_chord();
         }
         if self.export.is_none()
@@ -2047,6 +2108,7 @@ impl Shell<'_> {
                     && !self.composer.list_open()
                     && !self.composer.shortcuts
                     && self.export.is_none()
+                    && !self.composer.vim_editing()
                     && input == Input::Key(Key::Esc);
                 let dispatch = |shell: &mut Self| {
                     if escape_for_turn && !shell.conversation.turn_running() {
@@ -2778,10 +2840,13 @@ impl Shell<'_> {
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
     /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
-    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json), and where Vim takes
+    /// Esc (fixtures/terminal/vim-turn-keys-120x40.json).
     fn interrupt_hint(&self) -> Option<&'static str> {
-        (self.conversation.busy() && self.composer.draft().is_empty())
-            .then_some("  esc to interrupt")
+        (self.conversation.busy()
+            && self.composer.draft().is_empty()
+            && !self.composer.vim_editing())
+        .then_some("  esc to interrupt")
     }
 
     /// The mode label stays with a draft (fixtures/authorization/turn-keys-120x40.json,
@@ -2791,20 +2856,25 @@ impl Shell<'_> {
     /// terminal/classic-stream-and-esc-120x40.json).
     /// With Vim on, the indicator of every mode but NORMAL comes first
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
-    /// not recorded.
+    /// not recorded. Where Vim takes Esc, the row leaves out `esc to interrupt`
+    /// (fixtures/terminal/vim-turn-keys-120x40.json, chunk-7efwbsvy.js `escapeStopsTurn`).
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let indicator = self
             .composer
             .vim_indicator()
             .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
-        let busy = (switching || self.conversation.busy()) && empty;
+        let taken = self.composer.vim_editing();
+        let busy = (switching || self.conversation.busy()) && empty && !taken;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
                 let mut footer = self.conversation.shell_footer(empty, width);
                 if self.status_line.is_some() {
                     footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
+                if taken {
+                    footer = footer.replacen(" · esc to interrupt", "", 1);
                 }
                 return Some(composer::indicated(&footer, indicator));
             }
@@ -3003,6 +3073,13 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), wrap::cells(&before)),
+                    question: self.conversation.reader_question(),
+                    group: self.conversation.reader_group(
+                        Instant::now(),
+                        width,
+                        self.transcript.last(),
+                    ),
+                    ran: self.conversation.reader_ran(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

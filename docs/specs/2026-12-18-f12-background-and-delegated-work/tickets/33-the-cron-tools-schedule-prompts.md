@@ -7,7 +7,7 @@ blocked_by: []
 covers: [R73]
 areas: [scheduling-cron]
 size: M
-risk: low
+risk: high
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -29,7 +29,7 @@ The open work of R73. Spec: f12-background-and-delegated-work R73.
 
 Consumes (exists at this ticket's base):
 - The deferred-tool path: the announcement of deferred tools in the environment text, and ToolSearch loading them (existing, ADR 0058).
-- The Turn that a notification starts after the launching Turn (existing, ADR 0072), which is the way a prompt reaches the Model without a user typing it.
+- The Turn that a notification starts after the launching Turn (existing, background notification Turns), which is the way a prompt reaches the Model without a user typing it.
 Produces (exact, because 34 and 35 build on it):
 - `CronCreate`: a deferred tool that takes the strings `cron` and `prompt` and the booleans `recurring` and `durable`.
 - `CronDelete` and `CronList`: deferred tools; `CronDelete` takes the string `id`, and `CronList` takes no member.
@@ -37,21 +37,27 @@ Produces (exact, because 34 and 35 build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a print request, then the environment text announces `CronCreate`, `CronDelete` and `CronList` once, in the deferred-tool list's alphabetical place (before `Monitor`). Given `ToolSearch` with `select:CronCreate,CronDelete,CronList`, then the three definitions are loaded: `CronCreate` with `cron` and `prompt` (strings, required) and `recurring` and `durable` (booleans, optional), `CronDelete` with `id` (string, required), and `CronList` with no member. Verify: an AS3 test with the mock Provider. The announcement is compared with `tests/fixtures/context/tool-search-select-print.json`, restricted to the tools Ryuzi offers. The definitions' member names and types are compared with a new recording of the reference under `tests/fixtures/background/`. Their descriptions are Ryuzi's own wording (ADR 0025, ADR 0079) and are not compared word for word.
-- [ ] AC2 Given `ToolSearch` with the query `cron`, then the hits are `CronDelete`, `CronList` and `CronCreate`, in this order, and `+cron create` hits the three tools, as `tests/fixtures/context/tool-search-queries-print.json` records. Verify: the unit test `tool_search_queries` in `crates/ryuzi-engine/src/application/tools/tool_search.rs`, run on Ryuzi's real tool entries instead of its test data.
-- [ ] AC3 Given a CronCreate call with a valid `cron`, a `prompt` and `recurring` true, then the call is neither asked about nor denied in print mode, and its result is: the sentence `Scheduled recurring job <id> (<schedule in words>).`, then the recorded note on whether the job is session-only or durable, then `Auto-expires after <N> days. Use CronDelete to cancel sooner.` Verify: an AS3 test against a new recording of the reference under `tests/fixtures/background/`. `<id>`, `<schedule in words>` and `<N>` are the recording's normalized values. The result is a short functional text and is compared word for word, with ADR 0003's identity substitution.
-- [ ] AC4 Given a CronCreate call with `recurring` false, then the result is `Scheduled one-shot task <id> (<schedule in words>).`, the recorded note, and `It will fire once then auto-delete.` The same recording records the result when `recurring` is left out, and Ryuzi gives that result. Verify: an AS3 test against the same recording as AC3.
+- [ ] AC1 Given a print request, then the environment text announces `CronCreate`, `CronDelete` and `CronList` once, in the deferred-tool list's alphabetical place (before `Monitor`). Given `ToolSearch` with `select:CronCreate,CronDelete,CronList`, then the three definitions are loaded: `CronCreate` with `cron` and `prompt` (strings, required) and `recurring` and `durable` (booleans, optional), `CronDelete` with `id` (string, required), and `CronList` with no member. Verify: an AS3 test with the mock Provider. The announcement is compared with `tests/fixtures/context/tool-search-select-print.json`, restricted to the tools Ryuzi offers. The definitions' member names and types are compared with `cron-print.json` and `tool-search-queries-print.json` cases[1].observed.definitions. Their descriptions are Ryuzi's own wording (ADR 0025, ADR 0079) and are not compared word for word.
+- [ ] AC2 Given `ToolSearch` with the query `cron`, then the hits are `CronDelete`, `CronList` and `CronCreate`, in this order, and `+cron create` hits the three tools, as `tests/fixtures/context/tool-search-queries-print.json` cases[6] and [1] record. Verify: the unit test `tool_search_queries` in `crates/ryuzi-engine/src/application/tools/tool_search.rs`, run on Ryuzi's real tool entries instead of its test data.
+- [ ] AC3 Record recurring creation and the omitted recurring flag. Match permission handling, job id and human schedule. Compare the scope, expiry and cancellation instructions by fact. Verify: AS3 against `cron-print.json`. Use the recurring and durable defaults in `chunk-rz4hgjf2.js` call.
+- [ ] AC4 Record a one-shot creation with recurring false. Match the id and schedule and check the guidance explains single execution and automatic removal. Verify: AS3 against the AC3 recording.
 - [ ] AC5 Given two jobs and then none, when CronList is called, then its result lists each job with the members the recording shows (at least its id, its schedule and its prompt), and gives the recorded text for an empty list. Verify: an AS3 test against the same recording as AC3.
-- [ ] AC6 Given a job, when CronDelete is called with its `id`, then the result is the recorded success text and CronList no longer shows the job. Given an `id` that names no job, then the result is the recorded error text. Verify: an AS3 test against the same recording as AC3.
-- [ ] AC7 Given a CronCreate call whose `cron` has not 5 fields, then it is refused with `Invalid cron expression '<cron>'. Expected 5 fields: M H DoM Mon DoW.` Given 50 jobs, when a 51st is created, then it is refused with `Too many scheduled jobs (max 50). Cancel one first.` Given a 5-field `cron` that matches no calendar date in the next year, then it is refused with the recorded text. Verify: an AS3 test against the same recording as AC3. The first two texts are the reference's own (`chunk-rz4hgjf2.js`); the third is the recording's.
+- [ ] AC6 Delete an unknown id and compare its error. Delete a real job by id and confirm it disappears from CronList. Verify: AS3 against AC3 for the unknown id. The harness cannot feed a random job id back to the Model. Use the returned id in the Ryuzi test against `chunk-5pzn55q5.js` call and mapToolResultToToolResultBlockParam. Mark successful deletion read from source and not measured.
+- [ ] AC7 Reject an invalid field count, a date with no match in the next year and a 51st job. Compare each functional error exactly. Verify: AS3 against cron-print.json and `chunk-rz4hgjf2.js` Omo and F=50. Check locally that deleting one frees a slot.
 - [ ] AC8 Given a CronCreate call with `durable` true, then the job is also written to `.ryuzi/scheduled_tasks.json` in the Workspace, with the members the recording shows for the reference's `.claude/scheduled_tasks.json` (ADR 0005), and the result's note says so. Given `durable` left out, then no file is written. Verify: an AS3 test with a temporary Workspace that reads the file back, against the same recording as AC3.
 - [ ] AC9 Given `RYUZI_DISABLE_CRON` set to a true value, then the environment text does not announce the three tools and ToolSearch does not find them. Verify: an AS3 test against the same recording as AC3, which sets the reference's `CLAUDE_CODE_DISABLE_CRON` (ADR 0004: Ryuzi reads only the `RYUZI_` name, and a recording sets the reference's name).
 - [ ] AC10 Given a one-shot job whose `cron` names the next minute and an idle shell, when that minute comes, then the job's `prompt` appears as a user Turn, the Model's reply follows, and CronList no longer shows the job. Verify: an AS2 test on conhost (ADR 0001) against a new recording of the reference under `tests/fixtures/background/`. The test compares the screen after the fire minute, not the second at which the job fires.
-- [ ] AC11 The ledger row of R73 names its new proof and carries the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC11 Name 33 on R73. Retain gaps for any missing F08 ToolSearch or F05 Turn handling and unavailable cases. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 
-The family spec's Testing decisions: an AS3 test with the mock Provider for AC1 to AC9 (requests, tool results and stream records), and an AS2 test on conhost for AC10 (the screen). Prose sent to the Provider follows ADR 0025 and ADR 0079: tool names, input members and types, and short functional result texts match the recording word for word, and a tool description is not compared.
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Record AC1 and AC3–9 in cron-print.json. Include the invalid date, duplicate prompt and 51st creation, raising the Turn limit for that case. Record AC10 separately in cron-fire-120x40.json. Choose the target minute at preparation with startup margin. Set case timeout to 600 seconds and the step wait past the target boundary. Repeat with a recurring job through two matches and compare its continued listing.
+
+The family spec's Testing decisions: an AS3 test with the mock Provider for AC1 to AC9 (requests, tool results and stream records), and an AS2 test on conhost for AC10 (the screen). Prose sent to the Provider follows ADR 0025 and ADR 0079: tool names, input members and types, and short functional result texts match the recording word for word. Compare descriptions by scheduling, persistence, list and cancellation facts.
 
 ## Edge cases to pin
 

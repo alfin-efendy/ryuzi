@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/78
 type: story
 title: "Give Vim first use of Esc and distinguish Ctrl+Y from a put"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R50, R41]
 areas: [composer/vim-turn-keys]
