@@ -3040,7 +3040,13 @@ mod tests {
         let announced = actions.judged().announcement().unwrap();
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
-            ["EnterWorktree", "ExitWorktree", "Monitor", "TaskStop", "WebFetch"]
+            [
+                "EnterWorktree",
+                "ExitWorktree",
+                "Monitor",
+                "TaskStop",
+                "WebFetch"
+            ]
         );
         assert!(actions
             .offered()

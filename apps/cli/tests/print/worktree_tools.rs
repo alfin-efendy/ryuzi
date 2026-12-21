@@ -398,13 +398,12 @@ fn compare_text(name: &str, recorded: &str, got: &str) {
     for fact in facts(core) {
         assert!(rest.contains(fact), "{name}: {fact:?} missing in {got:?}");
     }
-    for end in ["</tool_use_error>"] {
-        assert_eq!(
-            got.ends_with(end),
-            recorded.ends_with(end),
-            "{name}: {got:?}"
-        );
-    }
+    let end = "</tool_use_error>";
+    assert_eq!(
+        got.ends_with(end),
+        recorded.ends_with(end),
+        "{name}: {got:?}"
+    );
 }
 
 /// The text of a tool_result block's content.

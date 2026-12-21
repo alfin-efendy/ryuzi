@@ -506,7 +506,11 @@ mod tests {
                     .into()
             ))
         );
-        for wrong in [json!({"name": 5}), json!({"path": null}), json!({"other": "x"})] {
+        for wrong in [
+            json!({"name": 5}),
+            json!({"path": null}),
+            json!({"other": "x"}),
+        ] {
             assert_eq!(enter_input(&input(wrong)), Err(None));
         }
     }
