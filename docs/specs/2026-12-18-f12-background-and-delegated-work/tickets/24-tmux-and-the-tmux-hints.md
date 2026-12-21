@@ -31,7 +31,7 @@ Consumes (exists at this ticket's base):
 - The code, tests and fixtures that the ledger rows of R53, R57 name (existing).
 - The root help row of `--tmux` (existing).
 - `ledger rows R39, R40 of the family are delivered` (from 16)
-- `ledger rows R56, R59 of the family are delivered` (from 22)
+- `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 Produces (exact, because later tickets and the ledger build on it):
 - `ledger rows R53, R57 of the family are delivered`
 
