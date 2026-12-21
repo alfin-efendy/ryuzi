@@ -1940,9 +1940,6 @@ impl Shell<'_> {
             self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
-        if !console.queued() {
-            self.expanded.batch = None;
-        }
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
             self.tick(now);
@@ -2102,6 +2099,11 @@ impl Shell<'_> {
         .into_iter()
         .flatten()
         .min();
+        // A batch of mouse reports ends with its read, also when the read's last inputs were
+        // dropped or taken before they reached the console's handler.
+        if !console.queued() {
+            self.expanded.batch = None;
+        }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
         // A lone ESC can still cancel the summary, even if a wake or an
@@ -3022,15 +3024,29 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
+                let rendering = Instant::now();
+                let mut rows = view::classic_frame(width, height, &frame);
                 // Between calls the last group can still grow. Keep it in the redrawable
                 // frame until the next call incorporates it or the group ends, otherwise
-                // classic prints the same read twice (grouped-bash, c4-active-2).
-                let pending = self.transcript.last().filter(|entry| {
-                    matches!(entry, Entry::Group(_))
-                        && !frame.detailed
-                        && self.conversation.turn_running()
-                        && !self.conversation.folding()
-                });
+                // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
+                // scrolled off the screen cannot be redrawn: a group that does not fit above
+                // the frame is printed, and once printed it stays above the frame.
+                let pending = self
+                    .transcript
+                    .last()
+                    .filter(|entry| {
+                        matches!(entry, Entry::Group(_))
+                            && !frame.detailed
+                            && self.conversation.turn_running()
+                            && !self.conversation.folding()
+                            && (switching || drawing.printed < self.transcript.len())
+                    })
+                    .map(|entry| {
+                        let mut group = entry.transcript_rows(width, frame.verbose, true);
+                        group.push(String::new());
+                        group
+                    })
+                    .filter(|group| group.len() + rows.len() < height);
                 let entry_count = self.drawn_entries() - usize::from(pending.is_some());
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
@@ -3063,11 +3079,7 @@ impl Shell<'_> {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
                     printed.clear();
                 }
-                let rendering = Instant::now();
-                let mut rows = view::classic_frame(width, height, &frame);
-                if let Some(entry) = pending {
-                    let mut group = entry.transcript_rows(width, frame.verbose, true);
-                    group.push(String::new());
+                if let Some(group) = pending {
                     rows.splice(..0, group);
                 }
                 self.conversation.footer.link_inline(&mut rows);

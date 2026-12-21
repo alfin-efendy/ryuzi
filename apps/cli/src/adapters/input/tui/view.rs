@@ -2226,7 +2226,13 @@ impl Frame<'_> {
             return None;
         }
         let room = self.room(width, height)?.1;
-        let (above, prompts, ends, roles, _) = self.above(width);
+        let Above {
+            rows: above,
+            prompts,
+            entry_ends: ends,
+            roles,
+            ..
+        } = self.above(width);
         let bottom = above.len().saturating_sub(room);
         let skipped = self.scroll_start(bottom);
         // The first row may be clipped or covered by the pinned prompt.

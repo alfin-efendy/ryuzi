@@ -14837,3 +14837,57 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
     assert!(!fixed.iter().any(|row| row == read), "{fixed:?}");
     assert_eq!(frame[0], read);
 }
+
+/// Not recorded: classic cannot redraw rows that scrolled off the screen, so a group that does
+/// not fit above the frame is printed between calls, as before the group was kept in the frame,
+/// and stays printed once the screen grows. With verbose on, a group's rows hold each call's
+/// whole result.
+#[test]
+fn classic_prints_a_group_too_tall_for_the_screen_once() {
+    use crate::adapters::output::settings::transcript::ViewMode;
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::ToolStart("Bash".into())], None);
+    shell.composer.classic = true;
+    shell.conversation.preferences.mode = ViewMode::Verbose;
+    shell.enter("Step four.");
+    let numbers: Vec<String> = (1..=60).map(|n| n.to_string()).collect();
+    shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        kind: grouped::Kind::Command,
+        path: None,
+        failed: false,
+        detail: Some(("● Bash(seq 1 60)".into(), numbers)),
+    }]));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.group(Instant::now(), 80).is_some());
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut fixed = Vec::new();
+    let mut draw = |shell: &mut Shell, size: (usize, usize)| {
+        let mut frame = Vec::new();
+        shell
+            .draw_with(
+                &mut drawing,
+                || Ok(size),
+                |_, printed, rows| {
+                    fixed.extend_from_slice(printed);
+                    frame.extend_from_slice(rows);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        frame
+    };
+    let short = draw(&mut shell, (80, 24));
+    let tall = draw(&mut shell, (80, 200));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    draw(&mut shell, (80, 200));
+    assert!(short.len() < 24, "{short:?}");
+    assert!(!tall.iter().any(|row| row == "     60"), "{tall:?}");
+    let last = fixed.iter().filter(|row| *row == "     60").count();
+    assert_eq!(last, 1, "{fixed:?}");
+}
