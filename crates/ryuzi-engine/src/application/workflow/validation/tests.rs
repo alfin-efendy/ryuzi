@@ -1138,7 +1138,7 @@ impl Soup {
 #[test]
 fn generated_token_soup_ends_with_a_value_or_a_refusal() {
     within(|| {
-        let mut soup = Soup(0x5eed_f124_1);
+        let mut soup = Soup(0x5eed_f124);
         for _ in 0..3000 {
             let text = soup.text();
             read_and_scan(&text);
