@@ -66,6 +66,13 @@ pub(super) fn offset() -> Duration {
     OFFSET.get()
 }
 
+impl QuickJs {
+    /// Simulate work inside a host callback on the current run's thread.
+    pub(crate) fn advance(by: Duration) {
+        OFFSET.set(offset() + by);
+    }
+}
+
 pub(super) fn on_wait() {
     if let Some((delay, give)) = DELAYED.with_borrow_mut(VecDeque::pop_front) {
         OFFSET.set(offset() + delay);

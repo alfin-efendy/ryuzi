@@ -14,13 +14,15 @@
 //! callbacks once the runner returned. The agents the application started are its own to end.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use super::{Answer, Bound, Host, HostFunction, Outcome, Refusal, Returns, Runner, Script, Stop};
+use super::{
+    Answer, Bound, Host, HostFunction, Outcome, Refusal, Returns, Runner, Script, Slot, Stop,
+};
 
 /// The script that builds the globals.
 const PRELUDE: &str = include_str!("globals.js");
@@ -28,17 +30,26 @@ const PRELUDE: &str = include_str!("globals.js");
 /// The prefix of the private host functions the prelude takes.
 const PRIVATE: &str = "__ryuzi$";
 
+/// The reference's limit on a list crossing the workflow boundary (chunk-w22kd6jb.js Qg).
+const ITEMS: u64 = 4096;
+
+/// No more answers can be outstanding than the per-run agent call cap (chunk-8srvyna2.js
+/// `$oa`). The launcher separately counts all accepted calls, even ones already answered.
+const PENDING_AGENTS: usize = 1000;
+
 /// What the globals of a run ask of the application. The Workflow tool answers them; a run's
 /// calls come from the thread the run is on, a child workflow's from the thread of its own run.
+/// As for every host call (ADR 0088), return promptly. Hand off work that may wait and give
+/// the answer later. The application owns cancellation of that work.
 pub trait Callbacks: Send + Sync {
     /// `agent(prompt, opts)`: answer with the agent's text, its structured result or `null`; an
     /// error rejects the script's promise.
     fn agent(&self, call: AgentCall, answer: Answer);
 
     /// `workflow(nameOrRef)`: the child workflow's name and the body after its `meta` statement,
-    /// or why there is none, which rejects the script's promise. It is called on the thread the
-    /// child will run on, and must return on its own: a run that ends waits for it.
-    fn child(&self, reference: &Reference) -> Result<ChildScript, String>;
+    /// or why there is none, which rejects the script's promise. The child starts only once
+    /// the resolver answers and the parent supplies the arguments.
+    fn child(&self, reference: &Reference, answer: Resolution);
 
     /// What the run reports as it goes.
     fn progress(&self, event: Progress);
@@ -74,6 +85,29 @@ pub struct ChildScript {
     pub name: String,
     /// The script after its `meta` statement.
     pub body: String,
+}
+
+/// A one-shot answer to a child lookup. The body stays on the host. Only its key goes back
+/// to the prelude, so the parent can copy the arguments after the lookup (As in the reference).
+pub struct Resolution {
+    scripts: Weak<Mutex<HashMap<u64, ChildScript>>>,
+    answer: Answer,
+}
+
+impl Resolution {
+    pub fn complete(self, result: Result<ChildScript, String>) {
+        let Some(scripts) = self.scripts.upgrade() else {
+            return;
+        };
+        match result {
+            Ok(script) => {
+                let id = self.answer.id;
+                lock(&scripts).insert(id, script);
+                self.answer.value(Some(json!(id)));
+            }
+            Err(message) => self.answer.error(message),
+        }
+    }
 }
 
 /// What a run reports as it goes.
@@ -136,6 +170,18 @@ struct Due {
     next: u64,
     /// A thread waits for the earliest timer.
     waiting: bool,
+    #[cfg(test)]
+    now: Option<Instant>,
+}
+
+impl Due {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.now {
+            return now;
+        }
+        Instant::now()
+    }
 }
 
 impl Queue {
@@ -147,7 +193,7 @@ impl Queue {
     fn wait(&self) {
         let mut due = self.due();
         while let Some(&(at, id)) = due.timers.keys().next() {
-            let now = Instant::now();
+            let now = due.now();
             if at <= now {
                 let answer = due.timers.remove(&(at, id));
                 drop(due);
@@ -169,11 +215,11 @@ impl Queue {
 
 impl Clock for Wall {
     fn after(&self, delay: Duration, answer: Answer) -> Timer {
+        let mut due = self.0.due();
         // A time past what the system counts never comes: the answer is dropped.
-        let Some(at) = Instant::now().checked_add(delay) else {
+        let Some(at) = due.now().checked_add(delay) else {
             return Box::new(());
         };
-        let mut due = self.0.due();
         let key = (at, due.next);
         due.next += 1;
         due.timers.insert(key, answer);
@@ -214,6 +260,8 @@ pub struct Globals {
     child: Option<Child>,
     /// The script's timers that wait, by the script's id.
     timers: HashMap<u64, Timer>,
+    /// A resolved child awaiting the parent's copy of its arguments, by lookup call number.
+    scripts: Arc<Mutex<HashMap<u64, ChildScript>>>,
     /// The runs of `workflow()` calls: a stop and the thread each runs on.
     children: Vec<(Stop, JoinHandle<()>)>,
 }
@@ -228,6 +276,8 @@ struct Shared {
     phase: Mutex<Option<String>>,
     /// How many child workflows of each name started.
     started: Mutex<HashMap<String, usize>>,
+    /// Weak handles count only pending answers, without keeping a completed call alive.
+    agents: Mutex<Vec<Weak<Mutex<Slot>>>>,
 }
 
 /// A child workflow's run: its name, and its label once it started.
@@ -252,6 +302,7 @@ impl Globals {
             total,
             phase: Mutex::new(None),
             started: Mutex::new(HashMap::new()),
+            agents: Mutex::default(),
         };
         Globals::of(Arc::new(shared), None)
     }
@@ -261,6 +312,7 @@ impl Globals {
             shared,
             child,
             timers: HashMap::new(),
+            scripts: Arc::default(),
             children: Vec::new(),
         }
     }
@@ -283,10 +335,25 @@ impl Globals {
                 name: child.name.clone(),
             });
         }
-        json!({ "total": self.shared.total })
+        json!({ "total": self.shared.total, "items": ITEMS })
     }
 
     fn agent(&self, prompt: Value, options: Value, answer: Answer) {
+        if let Err(message) = check_lists("agent", &options) {
+            return answer.error(message);
+        }
+        {
+            let mut agents = lock(&self.shared.agents);
+            if agents.len() == PENDING_AGENTS {
+                agents.retain(|slot| slot.strong_count() > 0);
+                if agents.len() == PENDING_AGENTS {
+                    return answer.error(format!(
+                        "agent() already has {PENDING_AGENTS} pending calls"
+                    ));
+                }
+            }
+            agents.push(Arc::downgrade(&answer.slot));
+        }
         let mut options = Some(options).filter(|options| !options.is_null());
         if let Some(child) = &self.child {
             // A child's agents run in its phase, whatever their options say (`Oi`).
@@ -337,22 +404,44 @@ impl Globals {
     }
 
     fn timer(&mut self, id: Value, delay: Value, answer: Answer) {
-        let millis = delay.as_f64().unwrap_or_default().max(0.0);
+        let (Some(id), Some(millis)) = (id.as_u64(), delay.as_f64()) else {
+            return answer.error("setTimeout() needs a timer number and a delay");
+        };
+        // The range of sAs in chunk-w22kd6jb.js. Zero and fractional delays are valid.
+        let millis = if millis < 0.0 {
+            1.0
+        } else {
+            millis.min(i32::MAX as f64)
+        };
         let delay = Duration::from_nanos((millis * 1e6).round() as u64);
         let timer = self.shared.clock.after(delay, answer);
-        if let Some(id) = id.as_u64() {
-            self.timers.insert(id, timer);
-        }
+        self.timers.insert(id, timer);
+    }
+
+    fn resolve(&self, reference: Value, answer: Answer) {
+        let reference = match (reference.get("name"), reference.get("scriptPath")) {
+            (Some(Value::String(name)), None) => Reference::Name(name.clone()),
+            (None, Some(Value::String(path))) => Reference::ScriptPath(path.clone()),
+            _ => return answer.error(format!("not a workflow reference: {reference}")),
+        };
+        self.shared.callbacks.child(
+            &reference,
+            Resolution {
+                scripts: Arc::downgrade(&self.scripts),
+                answer,
+            },
+        );
     }
 
     /// `workflow(nameOrRef, args)`: the child runs on a thread of its own, which answers.
-    fn workflow(&mut self, reference: Value, carried: Value, answer: Answer) {
-        let reference = match (reference.get("name"), reference.get("scriptPath")) {
-            (Some(Value::String(name)), _) => Reference::Name(name.clone()),
-            (_, Some(Value::String(path))) => Reference::ScriptPath(path.clone()),
-            _ => return answer.error(format!("not a workflow reference: {reference}")),
+    fn workflow(&mut self, id: Value, mut carried: Value, answer: Answer) {
+        let Some(script) = id.as_u64().and_then(|id| lock(&self.scripts).remove(&id)) else {
+            return answer.error("workflow() needs a resolved child");
         };
-        let args = carried.get("args").cloned();
+        if let Err(message) = check_lists("workflow", &carried) {
+            return answer.error(message);
+        }
+        let args = carried.get_mut("args").map(Value::take);
         self.children.retain(|(_, run)| !run.is_finished());
         let stop = Stop::default();
         let shared = self.shared.clone();
@@ -363,7 +452,7 @@ impl Globals {
                 .name("workflow child".into())
                 .spawn(move || {
                     if let Ok(answer) = take.recv() {
-                        run_child(&shared, &reference, args, answer, &stop);
+                        run_child(&shared, script, args, answer, &stop);
                     }
                 })
         };
@@ -381,15 +470,19 @@ impl Host for Globals {
     fn functions(&self) -> Vec<HostFunction> {
         let mut functions = vec![
             ("start", Returns::Value),
+            ("turn", Returns::Deferred),
+            ("count", Returns::Value),
             ("agent", Returns::Promise),
             ("log", Returns::Value),
             ("phase", Returns::Value),
             ("failed", Returns::Value),
             ("spent", Returns::Value),
-            ("timer", Returns::Promise),
+            ("timer", Returns::Deferred),
             ("release", Returns::Value),
         ];
         if self.child.is_none() {
+            functions.push(("resolve", Returns::Deferred));
+            functions.push(("discard", Returns::Value));
             functions.push(("workflow", Returns::Promise));
         }
         functions
@@ -406,7 +499,33 @@ impl Host for Globals {
         let mut next = || arguments.next().unwrap_or(Value::Null);
         match name.strip_prefix(PRIVATE).unwrap_or(name) {
             "start" => answer.value(Some(self.start())),
+            "turn" => answer.value(None),
+            "count" => {
+                let helper = next();
+                let length = next();
+                match (helper.as_str(), length.as_u64()) {
+                    (Some(name @ ("parallel" | "pipeline" | "agent" | "workflow")), Some(n))
+                        if n > ITEMS =>
+                    {
+                        answer.error(too_many(name, n));
+                    }
+                    (Some("parallel" | "pipeline" | "agent" | "workflow"), Some(_)) => {
+                        answer.value(Some(length))
+                    }
+                    _ => answer.error("a workflow helper needs a list with a valid length"),
+                }
+            }
             "agent" => self.agent(next(), next(), answer),
+            "resolve" | "workflow" if self.child.is_some() => {
+                answer.error("workflow() can nest only one level")
+            }
+            "resolve" => self.resolve(next(), answer),
+            "discard" => {
+                if let Some(id) = next().as_u64() {
+                    lock(&self.scripts).remove(&id);
+                }
+                answer.value(None);
+            }
             "workflow" => self.workflow(next(), next(), answer),
             "timer" => self.timer(next(), next(), answer),
             "spent" => answer.value(Some(json!(self.shared.callbacks.spent()))),
@@ -441,23 +560,18 @@ impl Drop for Globals {
     }
 }
 
-/// Resolves and runs a child workflow, then answers the `workflow()` call with what it
+/// Runs a resolved child workflow, then answers the `workflow()` call with what it
 /// returned or threw. A stopped child answers nothing and reports nothing: its parent ended.
 fn run_child(
     shared: &Arc<Shared>,
-    reference: &Reference,
+    script: ChildScript,
     args: Option<Value>,
     answer: Answer,
     stop: &Stop,
 ) {
-    let found = shared.callbacks.child(reference);
     if stop.is_stopped() {
         return;
     }
-    let script = match found {
-        Ok(script) => script,
-        Err(message) => return answer.error(message),
-    };
     let label = Arc::new(Mutex::new(None));
     let child = Child {
         name: script.name.clone(),
@@ -535,6 +649,20 @@ fn thrown(error: String, is_error: bool) -> (String, String) {
         }
     } else {
         ("Error".to_owned(), error)
+    }
+}
+
+fn too_many(name: &str, length: u64) -> String {
+    format!("{name}() takes at most {ITEMS} items in a list, and this list has {length}.")
+}
+
+/// Options and child arguments can contain lists inside other lists and objects.
+fn check_lists(name: &str, value: &Value) -> Result<(), String> {
+    match value {
+        Value::Array(list) if list.len() as u64 > ITEMS => Err(too_many(name, list.len() as u64)),
+        Value::Array(list) => list.iter().try_for_each(|item| check_lists(name, item)),
+        Value::Object(map) => map.values().try_for_each(|item| check_lists(name, item)),
+        _ => Ok(()),
     }
 }
 

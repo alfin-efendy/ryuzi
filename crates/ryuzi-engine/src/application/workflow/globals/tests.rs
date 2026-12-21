@@ -11,21 +11,17 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Progress, Reference, Timer, Wall,
+    AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Progress, Reference, Resolution,
+    Timer, Wall,
 };
 use crate::adapters::output::workflow::QuickJs;
 use crate::application::workflow::{
-    Answer, Bound, Bounds, Call, Outcome, Runner, Script, Stop, BOUNDS,
+    Answer, Bound, Bounds, Call, Host, Outcome, Runner, Script, Settlement, Stop, BOUNDS,
 };
 
 const TEST: Bounds = Bounds {
     memory: 32 << 20,
     ..BOUNDS
-};
-
-const SHORT: Bounds = Bounds {
-    stretch: Duration::from_secs(1),
-    ..TEST
 };
 
 /// A bound for a test that never gets what it waits for, not a measure of anything.
@@ -68,8 +64,10 @@ struct Recorder {
     /// Every agent without a reply is answered with its prompt.
     echo: bool,
     children: Mutex<HashMap<Reference, Result<ChildScript, String>>>,
+    held_lookup: Mutex<Option<mpsc::Sender<Resolution>>>,
     spent: AtomicU64,
     spent_reads: AtomicUsize,
+    time_per_read: Duration,
     stop: Mutex<Option<(Trigger, Stop)>>,
 }
 
@@ -246,14 +244,20 @@ impl Callbacks for Recorder {
         }
     }
 
-    fn child(&self, reference: &Reference) -> Result<ChildScript, String> {
+    fn child(&self, reference: &Reference, answer: Resolution) {
         self.see(Seen::Child(reference.clone()));
-        self.children
+        if let Some(hold) = self.held_lookup.lock().unwrap().take() {
+            hold.send(answer).unwrap();
+            return;
+        }
+        let result = self
+            .children
             .lock()
             .unwrap()
             .get(reference)
             .cloned()
-            .unwrap_or_else(|| Err(format!("no workflow {reference:?}")))
+            .unwrap_or_else(|| Err(format!("no workflow {reference:?}")));
+        answer.complete(result);
     }
 
     fn progress(&self, event: Progress) {
@@ -261,6 +265,7 @@ impl Callbacks for Recorder {
     }
 
     fn spent(&self) -> u64 {
+        QuickJs::advance(self.time_per_read);
         self.spent_reads.fetch_add(1, Ordering::SeqCst);
         self.stop_if(None);
         self.spent.load(Ordering::SeqCst)
@@ -599,6 +604,109 @@ fn a_child_gets_a_private_copy_of_its_arguments_and_none_without_them() {
 }
 
 #[test]
+fn parent_and_child_share_the_bound_on_pending_agent_answers() {
+    let recorder = Recorder::new().child(named("hold"), "hold", "return await agent('child');");
+    let mut run = Run::start(
+        &recorder,
+        "workflow('hold');
+         await agent('ready');
+         for (let n = 0; n < 999; n++) agent('pending ' + n);
+         agent('over').catch(error => log(error.message));
+         return 'done';",
+    );
+    recorder.until_running(&["child"]);
+    recorder.answer("ready").value(None);
+    assert_eq!(run.returned(), json!("done"));
+    assert_eq!(recorder.running().len(), 1000);
+    // Compare the refusal by the function and the limit it names.
+    assert!(recorder
+        .logs()
+        .iter()
+        .any(|message| { message.contains("agent()") && message.contains("1000") }));
+}
+
+#[test]
+fn a_stopped_parent_drops_a_pending_lookup_and_ignores_its_late_reply() {
+    let recorder = Recorder::new();
+    let (hold, lookup) = mpsc::channel();
+    *recorder.held_lookup.lock().unwrap() = Some(hold);
+    let mut run = Run::start(
+        &recorder,
+        "setTimeout(() => log('timer'), 1); return await workflow('lookup');",
+    );
+    let reply = lookup.recv_timeout(WATCHDOG).unwrap();
+    run.stop.stop();
+    assert_eq!(run.outcome(), Outcome::Stopped);
+    assert_eq!(run.clock.pending(), 0);
+    reply.complete(Ok(ChildScript {
+        name: "lookup".into(),
+        body: "log('late');".into(),
+    }));
+    assert_eq!(recorder.seen(), [Seen::Child(named("lookup"))]);
+}
+
+#[test]
+fn a_child_uses_the_arguments_current_when_a_held_lookup_answers() {
+    let recorder = Recorder::new();
+    let (hold, lookup) = mpsc::channel();
+    *recorder.held_lookup.lock().unwrap() = Some(hold);
+    let mut run = Run::start(
+        &recorder,
+        "const data = { value: 1 };
+         const result = workflow('copy', data);
+         data.value = await agent('edit');
+         log('edited');
+         return await result;",
+    );
+    let reply = lookup.recv_timeout(WATCHDOG).unwrap();
+    recorder.answer("edit").value(Some(json!(7)));
+    recorder.until_logged("edited");
+    reply.complete(Ok(ChildScript {
+        name: "copy".into(),
+        body: "return args.value;".into(),
+    }));
+    assert_eq!(run.returned(), json!(7));
+}
+
+#[test]
+fn a_child_copies_arguments_after_the_name_resolves() {
+    let recorder = Recorder::new().child(named("copy"), "copy", "return args;");
+    let value = returned(
+        &recorder,
+        "const data = { value: 1 };
+         const result = workflow('copy', data);
+         data.value = 2;
+         await Promise.resolve();
+         data.value = 3;
+         return await result;",
+    );
+    assert_eq!(value, json!({"value": 3}));
+}
+
+#[test]
+fn child_references_and_options_take_enumerable_data_once() {
+    let recorder = Recorder::echoing().child(
+        Reference::ScriptPath("input.js".into()),
+        "copy",
+        "return args;",
+    );
+    let result = returned(
+        &recorder,
+        "let reads = 0;
+         const ref = { get scriptPath() { reads++; return 'input.js'; } };
+         const data = { label: 'saved', toJSON() { return 'converted'; } };
+         await agent('task', data);
+         const child = await workflow(ref, data);
+         return [reads, child];",
+    );
+    assert_eq!(result, json!([1, {"label": "saved"}]));
+    assert_eq!(
+        recorder.agents(),
+        [call("task", Some(json!({"label": "saved"})), None)]
+    );
+}
+
+#[test]
 fn a_child_reports_under_its_label_and_its_agents_run_in_its_phase() {
     let recorder = Recorder::new()
         .reply("child agent", Ok(json!("from the child")))
@@ -699,6 +807,42 @@ fn a_failing_child_rejects_the_call_with_its_error() {
 }
 
 #[test]
+fn a_child_bound_rejects_its_call_and_releases_its_timer() {
+    for (cause, fact) in [
+        ("budget.spent();", "time"),
+        ("new ArrayBuffer(40 * 1024 * 1024);", "memory"),
+    ] {
+        let recorder = Arc::new(Recorder {
+            time_per_read: TEST.stretch,
+            ..Recorder::default()
+        })
+        .child(
+            named("limited"),
+            "limited",
+            &format!("setTimeout(() => log('late'), 10); {cause} log('after');"),
+        );
+        let mut run = Run::start(
+            &recorder,
+            "try { await workflow('limited'); } catch (error) { return error.message; }",
+        );
+        let value = run.returned();
+        // The error identifies the child and which bound ended it.
+        let message = value.as_str().unwrap();
+        assert!(
+            message.contains("limited") && message.contains(fact),
+            "{message}"
+        );
+        assert!(matches!(
+            recorder.seen().last(),
+            Some(Seen::Progress(Progress::ChildFailed { error, .. })) if error.contains(message)
+        ));
+        assert_eq!(run.clock.asked(), [ms(10)]);
+        assert_eq!(run.clock.pending(), 0);
+        assert!(recorder.logs().is_empty());
+    }
+}
+
+#[test]
 fn a_resolver_refusal_rejects_the_call_and_starts_nothing() {
     let recorder = Recorder::new();
     recorder.children.lock().unwrap().insert(
@@ -773,6 +917,38 @@ fn a_child_cannot_start_a_workflow_of_its_own() {
 }
 
 // AC2: parallel() and pipeline().
+
+#[test]
+fn each_helper_starts_a_new_stretch_after_the_caller_yields() {
+    let recorder = Arc::new(Recorder {
+        time_per_read: Duration::from_secs(18),
+        ..Recorder::default()
+    });
+    let value = returned(
+        &recorder,
+        "budget.spent();
+         await parallel([() => budget.spent()]);
+         return await pipeline([1], () => budget.spent());",
+    );
+    assert_eq!(value, json!([0]));
+    assert_eq!(recorder.spent_reads.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn helpers_wait_for_the_next_turn_before_reading_their_inputs() {
+    let recorder = Recorder::new();
+    let value = returned(
+        &recorder,
+        "const jobs = [() => 1], items = [1];
+         const first = parallel(jobs);
+         const second = pipeline(items, n => n * 2);
+         await Promise.resolve();
+         jobs.push(() => 2);
+         items.push(2);
+         return [await first, await second];",
+    );
+    assert_eq!(value, json!([[1, 2], [2, 4]]));
+}
 
 #[test]
 fn parallel_starts_every_slot_together_and_keeps_their_order() {
@@ -985,6 +1161,28 @@ fn length_refusal(result: &Value, helper: &str, length: &str) -> bool {
 }
 
 #[test]
+fn the_host_validates_helper_counts_for_both_helpers() {
+    let mut globals = Globals::new(
+        Recorder::new(),
+        Arc::new(QuickJs::new(TEST)),
+        Arc::new(Manual::default()),
+        None,
+    );
+    for helper in ["parallel", "pipeline"] {
+        for length in [4097, 4096] {
+            let (call, answer) = Call::new(0);
+            globals.call("__ryuzi$count", vec![json!(helper), json!(length)], answer);
+            let reply = call.returned(None);
+            if length == 4096 {
+                assert_eq!(reply, Some(Settlement::Value(Some(json!(4096)))));
+            } else {
+                assert!(matches!(reply, Some(Settlement::Error(_))), "{reply:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn each_helper_takes_at_most_4096_items() {
     let recorder = Recorder::new();
     let value = returned(
@@ -1089,6 +1287,29 @@ fn console_methods_write_their_values_as_one_line() {
 }
 
 #[test]
+fn console_copies_enumerable_data_once_before_formatting() {
+    let recorder = Recorder::new();
+    let reads = returned(
+        &recorder,
+        "let reads = 0;
+         const sample = { get number() { return ++reads; } };
+         console.log(sample, { nested: { value: 4, toJSON() { return 'other'; } } });
+         console.log({ value: new Number(3), text: new String('x') });
+         console.log({ keep: 1, get missing() { throw new Error('unavailable'); } });
+         return reads;",
+    );
+    assert_eq!(reads, json!(1));
+    assert_eq!(
+        recorder.logs(),
+        [
+            r#"{"number":1} {"nested":{"value":4}}"#,
+            r#"{"value":{},"text":{"0":"x"}}"#,
+            r#"{"keep":1}"#,
+        ]
+    );
+}
+
+#[test]
 fn a_timer_calls_back_once_the_clock_reaches_it() {
     let recorder = Recorder::new();
     let mut run = Run::start(
@@ -1141,6 +1362,53 @@ fn clear_timeout_cancels_a_timer_and_releases_it() {
 }
 
 #[test]
+fn the_host_rejects_oversized_argument_lists_before_dispatch() {
+    let recorder = Recorder::echoing().child(named("copy"), "copy", "return args.length;");
+    let results = attempts(
+        &recorder,
+        "{
+          valid: () => workflow('copy', Array(4096).fill(0)),
+          child: () => workflow('copy', { values: Array(4097).fill(0) }),
+          agent: () => agent('opts', { values: Array(4097).fill(0) }),
+        }",
+    );
+    assert_eq!(results["valid"], json!(["ran", 4096]));
+    for (key, name) in [("child", "workflow()"), ("agent", "agent()")] {
+        assert!(length_refusal(&results[key], name, "4097"), "{results:?}");
+    }
+    assert!(recorder.agents().is_empty());
+}
+
+#[test]
+fn the_clock_only_receives_valid_host_requests_with_bounded_delays() {
+    let clock = Manual::default();
+    let mut globals = Globals::new(
+        Recorder::new(),
+        Arc::new(QuickJs::new(TEST)),
+        Arc::new(clock.clone()),
+        None,
+    );
+    let timer = globals
+        .functions()
+        .into_iter()
+        .find(|function| function.name.ends_with("$timer"))
+        .unwrap();
+    let mut request = |id, delay| {
+        let (call, answer) = Call::new(1);
+        globals.call(&timer.name, vec![id, delay], answer);
+        call.returned(None)
+    };
+    assert!(request(json!(1), json!(2147483648_u64)).is_none());
+    assert!(request(json!(2), json!(-10)).is_none());
+    assert_eq!(clock.asked(), [ms(2147483647), ms(1)]);
+    assert!(matches!(
+        request(Value::Null, json!(0)),
+        Some(Settlement::Error(_))
+    ));
+    assert_eq!(clock.pending(), 2);
+}
+
+#[test]
 fn timer_delays_are_read_as_the_reference_reads_them() {
     let recorder = Recorder::new();
     let mut run = Run::start(
@@ -1175,7 +1443,7 @@ fn a_callback_that_throws_or_is_no_function_does_not_end_the_run() {
     let mut run = Run::start(
         &recorder,
         "setTimeout(() => { throw new Error('ignored'); }, 5);
-         setTimeout('not a function', 5);
+         setTimeout(\"log('evaluated')\", 5);
          const waited = new Promise((resolve) => setTimeout(resolve, 10));
          log('set');
          await waited;
@@ -1184,6 +1452,7 @@ fn a_callback_that_throws_or_is_no_function_does_not_end_the_run() {
     recorder.until_logged("set");
     run.clock.advance(ms(10));
     assert_eq!(run.returned(), json!("still running"));
+    assert_eq!(recorder.logs(), ["set"]);
 }
 
 #[test]
@@ -1208,10 +1477,14 @@ fn the_wall_clock_answers_in_order_and_never_answers_a_released_timer() {
         answer
     };
     let wall = Wall::default();
+    let start = Instant::now();
+    wall.0.due().now = Some(start);
     let released = wall.after(ms(5), answer(1));
     let _last = wall.after(ms(40), answer(2));
     let _first = wall.after(ms(20), answer(3));
     drop(released);
+    wall.0.due().now = Some(start + ms(40));
+    wall.0.woken.notify_one();
     let order: Vec<_> = (0..2)
         .map(|_| answers.recv_timeout(WATCHDOG).unwrap().0)
         .collect();
@@ -1347,6 +1620,35 @@ const WAITING: &str =
     "setTimeout(() => log('child timer'), 10); await agent('in the child'); log('child resumed'); return 1;";
 
 #[test]
+fn ending_a_parent_stops_both_active_children_and_releases_their_timers() {
+    let recorder = Recorder::new()
+        .child(
+            named("one"),
+            "one",
+            "setTimeout(() => log('one'), 1); await agent('one');",
+        )
+        .child(
+            named("two"),
+            "two",
+            "setTimeout(() => log('two'), 1); await agent('two');",
+        );
+    let mut run = Run::start(
+        &recorder,
+        "return await Promise.all([workflow('one'), workflow('two')]);",
+    );
+    recorder.until_running(&["one", "two"]);
+    assert_eq!(run.clock.pending(), 2);
+    run.stop.stop();
+    assert_eq!(run.outcome(), Outcome::Stopped);
+    assert_eq!(run.clock.pending(), 0);
+    let events = recorder.seen();
+    recorder.answer("one").value(None);
+    recorder.answer("two").value(None);
+    run.clock.advance(ms(1));
+    assert_eq!(events, recorder.seen());
+}
+
+#[test]
 fn a_stop_ends_a_running_child_and_releases_its_timers() {
     let recorder = Recorder::new().child(named("waiting"), "waiting", WAITING);
     let mut run = Run::start(
@@ -1371,16 +1673,21 @@ fn a_stop_ends_a_running_child_and_releases_its_timers() {
 
 #[test]
 fn a_run_out_of_time_ends_its_child_and_releases_every_timer() {
-    let recorder = Recorder::new().child(named("waiting"), "waiting", WAITING);
+    let recorder = Arc::new(Recorder {
+        time_per_read: TEST.stretch,
+        ..Recorder::default()
+    })
+    .child(named("waiting"), "waiting", WAITING);
     let mut run = Run::launch(
         &recorder,
         "setTimeout(() => log('parent timer'), 10);
          workflow('waiting');
          parallel([() => agent('slot')]);
          await agent('ready');
+         budget.spent();
          while (true) {}",
         None,
-        SHORT,
+        TEST,
         Stop::default(),
     );
     recorder.until_running(&["in the child", "slot"]);
@@ -1392,4 +1699,33 @@ fn a_run_out_of_time_ends_its_child_and_releases_every_timer() {
     recorder.answer("slot").error("late failure");
     run.clock.advance(ms(10));
     assert_eq!(recorder.seen(), seen);
+}
+
+#[test]
+fn a_memory_end_stops_the_child_and_releases_every_timer() {
+    let recorder = Recorder::new().child(named("waiting"), "waiting", WAITING);
+    let mut run = Run::start(
+        &recorder,
+        "setTimeout(() => log('parent timer'), 10);
+         workflow('waiting');
+         pipeline([1], () => agent('slot'));
+         await agent('ready');
+         try { new ArrayBuffer(40 * 1024 * 1024); }
+         catch {
+           log('late'); phase('late'); console.warn('late'); budget.spent();
+           setTimeout(() => {}, 20); agent('late'); workflow('late');
+         }",
+    );
+    recorder.until_running(&["in the child", "slot"]);
+    assert_eq!(run.clock.pending(), 2);
+    let seen = recorder.seen();
+    recorder.answer("ready").value(None);
+    assert_eq!(run.outcome(), Outcome::Exhausted(Bound::Memory));
+    assert_eq!(run.clock.pending(), 0);
+    recorder.answer("in the child").value(None);
+    recorder.answer("slot").error("late failure");
+    run.clock.advance(ms(30));
+    assert_eq!(recorder.seen(), seen);
+    assert_eq!(recorder.spent_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(run.clock.asked(), [ms(10), ms(10)]);
 }

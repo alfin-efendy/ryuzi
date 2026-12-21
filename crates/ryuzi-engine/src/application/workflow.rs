@@ -69,6 +69,8 @@ pub enum Returns {
     /// A promise that settles with the host's answer, given during the call or later: it is
     /// fulfilled with the value, or rejected with an `Error` of the message.
     Promise,
+    /// Like `Promise`, but even an immediate answer starts a new stretch after queued jobs.
+    Deferred,
 }
 
 /// The host side of a run: the functions it offers and what each call does. A runner calls it on

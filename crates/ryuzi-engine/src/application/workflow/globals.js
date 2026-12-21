@@ -11,23 +11,24 @@
   const toText = String;
   const { isArray } = Array;
   const { stringify } = JSON;
-  const { assign, create, defineProperty, freeze, keys } = Object;
-  const { isSafeInteger } = Number;
+  const { assign, create, defineProperty, freeze, keys, setPrototypeOf } = Object;
+  const Seen = WeakMap;
+  const get = Function.prototype.call.bind(Seen.prototype.get);
+  const put = Function.prototype.call.bind(Seen.prototype.set);
   const { max, min } = Math;
 
-  // The most items a helper takes, and a list the log writes out (chunk-w22kd6jb.js `Qg`).
-  const ITEMS = 4096;
   // The longest delay of a timer; a longer one is cut to it (chunk-w22kd6jb.js `sAs`).
   const LONGEST = 2147483647;
 
   const host = create(null);
   for (const name of [
-    'start', 'agent', 'workflow', 'log', 'phase', 'failed', 'spent', 'timer', 'release',
+    'start', 'turn', 'count', 'agent', 'resolve', 'workflow', 'discard',
+    'log', 'phase', 'failed', 'spent', 'timer', 'release',
   ]) {
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
   }
-  const { total } = host.start();
+  const { total, items: ITEMS } = host.start();
 
   // A value as log(), phase() and agent() take it (chunk-t2cfn2f4.js `I8t`).
   const text = (value) =>
@@ -47,14 +48,8 @@
 
   // A copy of the list a helper was given (chunk-t2cfn2f4.js `gFi`).
   const listed = (list, helper) => {
-    const length = list.length;
-    if (typeof length !== 'number' || !isSafeInteger(length)) {
-      throw new Failure(`${helper} could not read how long its list is.`);
-    }
-    if (length > ITEMS) {
-      throw new Failure(`${helper} takes at most ${ITEMS} items, and this list has ${length}.`);
-    }
-    const copy = [];
+    const length = host.count(helper, list.length);
+    const copy = setPrototypeOf([], null);
     for (let index = 0; index < length; index++) {
       try {
         copy[index] = list[index];
@@ -68,17 +63,17 @@
   // Starts every slot at once and waits until all of them settled (Promise.allSettled), then
   // gives their values in order. A slot that failed holds null and is reported.
   const together = async (helper, count, slot) => {
-    const runs = [];
+    const runs = create(null);
     for (let index = 0; index < count; index++) {
       runs[index] = (async () => {
         try {
-          return { done: true, value: await slot(index) };
+          return { __proto__: null, done: true, value: await slot(index) };
         } catch (error) {
-          return { done: false, error };
+          return { __proto__: null, done: false, error };
         }
       })();
     }
-    const ends = [];
+    const ends = create(null);
     for (let index = 0; index < count; index++) {
       ends[index] = await runs[index];
     }
@@ -96,16 +91,16 @@
   };
 
   globalThis.agent = async function agent(prompt, opts) {
-    return host.agent(text(prompt), opts);
+    return host.agent(text(prompt), plainly(opts, new Seen(), 'agent'));
   };
 
   globalThis.parallel = async function parallel(thunks) {
     // As in the reference, the caller goes on before the first slot starts.
-    await undefined;
+    await host.turn();
     if (!isArray(thunks)) {
       throw new WrongType('parallel() takes an array of functions.');
     }
-    const thunked = listed(thunks, 'parallel()');
+    const thunked = listed(thunks, 'parallel');
     if (thunked.length === 0) {
       return [];
     }
@@ -123,12 +118,12 @@
   };
 
   globalThis.pipeline = async function pipeline(items, ...stages) {
-    await undefined;
+    await host.turn();
     if (!isArray(items)) {
       throw new WrongType('pipeline() takes an array of items as its first argument.');
     }
-    const itemized = listed(items, 'pipeline()');
-    const staged = listed(stages, 'pipeline()');
+    const itemized = listed(items, 'pipeline');
+    const staged = listed(stages, 'pipeline');
     if (itemized.length === 0) {
       return [];
     }
@@ -165,18 +160,27 @@
       : async function workflow(nameOrRef, args) {
           let reference;
           if (typeof nameOrRef === 'string') {
-            reference = { name: nameOrRef };
-          } else if (
-            nameOrRef !== null &&
-            typeof nameOrRef === 'object' &&
-            'scriptPath' in nameOrRef &&
-            typeof nameOrRef.scriptPath === 'string'
-          ) {
-            reference = { scriptPath: nameOrRef.scriptPath };
+            reference = { __proto__: null, name: nameOrRef };
           } else {
-            throw new WrongType('workflow() takes the name of a workflow or { scriptPath }.');
+            const path = plainly(nameOrRef, new Seen(), 'workflow')?.scriptPath;
+            if (typeof path !== 'string') {
+              throw new WrongType('workflow() takes the name of a workflow or { scriptPath }.');
+            }
+            reference = { __proto__: null, scriptPath: path };
           }
-          const end = await host.workflow(reference, args === undefined ? {} : { args });
+          const id = await host.resolve(reference);
+          let pending;
+          try {
+            pending = host.workflow(id, {
+              __proto__: null,
+              args: plainly(args, new Seen(), 'workflow'),
+            });
+          } catch (error) {
+            // A JSON conversion error before dispatch leaves the lookup unclaimed.
+            host.discard(id);
+            throw error;
+          }
+          const end = await pending;
           if (end.threw !== undefined) {
             const error = new Failure(end.threw.message);
             if (end.threw.name !== error.name) {
@@ -199,28 +203,37 @@
     host.phase(text(title));
   };
 
-  // The log's copy of a value (chunk-t2cfn2f4.js `_Fi`): its own enumerable data, without a
-  // toJSON of its own, and no list longer than ITEMS.
+  // Copy the enumerable data before formatting it (chunk-t2cfn2f4.js `_Fi`). A stringify
+  // replacer would run after toJSON and read each property a second time.
   const tooLong = create(null);
-  function plainly(key, value) {
-    const original = this[key];
-    if (original !== null && typeof original === 'object') {
-      if (isArray(original)) {
-        if (original.length > ITEMS) {
-          throw tooLong;
-        }
-      } else if (typeof original.toJSON === 'function') {
-        const copy = {};
-        const names = keys(original);
-        for (let index = 0; index < names.length; index++) {
-          if (names[index] !== '__proto__') {
-            copy[names[index]] = original[names[index]];
-          }
-        }
-        return copy;
-      }
+  function plainly(value, seen, caller) {
+    if (typeof value === 'function') return undefined;
+    if (value === null || typeof value !== 'object') return value;
+    const found = get(seen, value);
+    if (found !== undefined) return found;
+    const list = isArray(value);
+    const copy = list ? setPrototypeOf([], null) : create(null);
+    put(seen, value, copy);
+    const names = list ? undefined : keys(value);
+    const length = list ? value.length : names.length;
+    if (list && length > ITEMS) {
+      if (caller) host.count(caller, length);
+      throw tooLong;
     }
-    return value;
+    for (let index = 0; index < length; index++) {
+      const key = list ? index : names[index];
+      if (key === '__proto__') continue;
+      let item;
+      try {
+        item = value[key];
+      } catch (error) {
+        if (caller) throw error;
+        if (list) copy[index] = undefined;
+        continue;
+      }
+      copy[key] = plainly(item, seen, caller);
+    }
+    return copy;
   }
 
   // A value as a console method writes it (chunk-dy1shxyf.js `Qr`).
@@ -237,7 +250,7 @@
     }
     let json;
     try {
-      json = stringify(value, plainly);
+      json = stringify(plainly(value, new Seen()));
     } catch (error) {
       return error === tooLong
         ? `[${typeof value}: a list of more than ${ITEMS} items is not written]`

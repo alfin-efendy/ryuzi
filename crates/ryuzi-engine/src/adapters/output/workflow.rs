@@ -426,12 +426,18 @@ impl<'a, 'js> Run<'a, 'js> {
                         Err(Exception::from_message(ctx.clone(), &message)?.throw())
                     }
                 },
-                Returns::Promise => {
+                Returns::Promise | Returns::Deferred => {
                     let (promise, resolve, reject) = ctx.promise()?;
                     match call.returned(Some(&later)) {
-                        Some(settlement) => settle(&ctx, &resolve, &reject, settlement)?,
-                        None => {
+                        Some(settlement) if returns == Returns::Promise => {
+                            settle(&ctx, &resolve, &reject, settlement)?;
+                        }
+                        answer => {
                             calls.borrow_mut().waiting.insert(id, (resolve, reject));
+                            if let Some(settlement) = answer {
+                                // The run owns the receiver until it finishes driving this body.
+                                let _ = later.send((id, settlement));
+                            }
                         }
                     }
                     Ok(promise.into_value())
