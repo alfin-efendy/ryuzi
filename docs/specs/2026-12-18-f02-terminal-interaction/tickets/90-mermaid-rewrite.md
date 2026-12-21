@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/90
 type: task
 title: "Prepare Mermaid drawings for the reply renderer"
-status: ready-for-agent
+status: done
 blocked_by: [89]
 covers: [R82, R83, R86]
 areas: [screen/mermaid-rewrite]

@@ -2632,11 +2632,19 @@ const MERMAID_FOLLOW_UP: (&str, &str) = ("Show follow-up.", "After follow-up");
 /// [`MERMAID_FOLLOW_UP`], makes the request that carries the last case's reply. Returns the
 /// capture, the bodies of the main requests and the composer row before the first prompt.
 fn mermaid_launch(launch: &str, cases: &[&str]) -> (Capture, Vec<Json>, String) {
-    let (renderer, size) = mermaid_mode(launch);
     let replays: Vec<MermaidReplay> = cases
         .iter()
         .map(|case| mermaid_replay(launch, case))
         .collect();
+    mermaid_launch_replies(launch, cases, &replays)
+}
+
+fn mermaid_launch_replies(
+    launch: &str,
+    cases: &[&str],
+    replays: &[MermaidReplay],
+) -> (Capture, Vec<Json>, String) {
+    let (renderer, size) = mermaid_mode(launch);
     let probe = Probe::new();
     let ws = workspace(&probe);
     probe.write_settings(match renderer {
@@ -2671,7 +2679,7 @@ fn mermaid_launch(launch: &str, cases: &[&str]) -> (Capture, Vec<Json>, String) 
     steps.push(wait_for("ready", &format!("{PRODUCT} v{VERSION}")));
     let prompts = cases
         .iter()
-        .zip(&replays)
+        .zip(replays)
         .map(|(case, replay)| (*case, replay.prompt.as_str()))
         .chain([("follow-up", MERMAID_FOLLOW_UP.0)]);
     for (case, prompt) in prompts {
@@ -2747,6 +2755,29 @@ fn mermaid_spaces_keep_their_recorded_styles() {
     let ordinary = mermaid_replay("seed-classic-80", "ordinary");
     assert!(!mermaid_cell_matches(&ordinary, 0, 1, "fg=#ffffff,dim"));
     assert!(!mermaid_cell_matches(&ordinary, 2, 7, "fg=12,bg=2"));
+}
+
+/// A controlled input to Markdown, to check the space after the bullet on conhost. The mock
+/// Provider supplies the first fence already drawn. This does not exercise flowchart layout.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_mixed_at_the_markdown_boundary_80() {
+    let launch = "more-full-80";
+    let mut mixed = mermaid_replay(launch, "mixed");
+    mixed.reply = mixed.reply.replace(
+        "```mermaid\ngraph LR\nA --> B\n```",
+        "```mermaid · flowchart\n┌───┐   ┌───┐\n│ A ├──▶│ B │\n└───┘   └───┘\n```",
+    );
+    let (capture, requests, composer) =
+        mermaid_launch_replies(launch, &["mixed"], std::slice::from_ref(&mixed));
+    assert_mermaid_reply(&capture, launch, "mixed", &composer);
+    assert_eq!(requests.len(), 2);
+    let previous = requests[1]["messages"]
+        .array()
+        .iter()
+        .find(|message| message["role"].str() == "assistant")
+        .unwrap();
+    assert_eq!(message_text(previous), mixed.reply);
 }
 
 /// The snapshot of `case` in Ryuzi's `capture` against the recorded launch `launch`: the reply's
@@ -2939,9 +2970,11 @@ fn mermaid_reader_keeps_source_80() {
 }
 
 /// Ticket 89, AC1 (R82, D28): the `stock` control, a fresh profile in fullscreen at 120x40,
-/// shows the drawable `flow` fence as source through the ordinary reply renderer. Ryuzi draws no
-/// Mermaid yet; once drawing lands (ticket 90) this stays the source baseline at the ordinary
-/// Markdown boundary.
+/// shows the drawable `flow` fence as source through the ordinary reply renderer. Since ticket 90
+/// a reply passes the Mermaid rewrite, whose flowchart still declines, so the screen shows the
+/// source. Once ticket 93 draws `flow`, this screen shows the drawing (`seed-full-120`), and the
+/// source baseline stays at the ordinary Markdown boundary:
+/// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_stock_control_shows_source() {
