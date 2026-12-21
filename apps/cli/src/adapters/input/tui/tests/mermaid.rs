@@ -209,6 +209,7 @@ fn assert_fullscreen(launch: &str, case: &str, plain: bool) {
         .rposition(|row| row == recorded.rows.last().unwrap())
         .unwrap_or_else(|| panic!("{launch} {case}: {screen:#?}"));
     let first = last + 1 - recorded.rows.len();
+    let mut kept_grey = Vec::new();
     for (offset, (row, cells)) in recorded.rows.iter().zip(&recorded.cells).enumerate() {
         let y = u16::try_from(first + offset).unwrap();
         assert_eq!(
@@ -230,10 +231,15 @@ fn assert_fullscreen(launch: &str, case: &str, plain: bool) {
                 // frame (R4); the frame leaves them default.
                 assert_eq!(buf[(x, y)].symbol(), " ");
                 assert_eq!(actual, "");
+                kept_grey.push(x);
             } else {
                 assert_eq!(actual, *cell, "{launch} {case} row {offset} column {x}");
             }
         }
+    }
+    if (launch, case) == ("seed-full-120", "fit") {
+        let expected: Vec<u16> = [84, 90, 92].into_iter().chain(94..120).collect();
+        assert_eq!(kept_grey, expected, "the 29 blank cells of fit row 4");
     }
 }
 
@@ -279,10 +285,11 @@ fn assert_classic(launch: &str, case: &str) {
         for (x, actual) in cells.into_iter().enumerate() {
             let expected = recorded.cells[y][x].as_str();
             // The printer resets after the bullet. Conhost retains a foreground here (R4).
-            if (y, x, expected, actual) == (0, 1, "fg=#d77757", "") && text.starts_with("● ") {
-                continue;
+            if (y, x, expected) == (0, 1, "fg=#d77757") && text.starts_with("● ") {
+                assert_eq!(actual, "", "{launch} {case} space after the bullet");
+            } else {
+                assert_eq!(actual, expected, "{launch} {case} row {y} column {x}");
             }
-            assert_eq!(actual, expected, "{launch} {case} row {y} column {x}");
         }
     }
 }
@@ -352,7 +359,7 @@ fn the_classic_renderer_prints_the_recorded_list_pair_and_mixed() {
 }
 
 /// AC1 of ticket 93: Ryuzi's own flowchart, with no drawing supplied, draws `flow`, `list` and
-/// `fit` (`seed-*`) and `twice`, `edge` and `over` (`more-*`) as recorded, in both renderers at
+/// `fit` (`seed-*`) and `twice`, `edge`, `over` and `mixed` (`more-*`) as recorded, in both renderers at
 /// both sizes: the `list` drawing from column 2, the label of 80 Zs at 120 only, `edge` at
 /// exactly the columns less two and `over`, one cell wider, as source.
 #[test]
@@ -362,7 +369,7 @@ fn the_flowchart_draws_the_recorded_simple_paths() {
             assert_fullscreen(&format!("seed-full-{columns}"), case, false);
             assert_classic(&format!("seed-classic-{columns}"), case);
         }
-        for case in ["twice", "edge", "over"] {
+        for case in ["twice", "edge", "over", "mixed"] {
             assert_fullscreen(&format!("more-full-{columns}"), case, false);
             assert_classic(&format!("more-classic-{columns}"), case);
         }

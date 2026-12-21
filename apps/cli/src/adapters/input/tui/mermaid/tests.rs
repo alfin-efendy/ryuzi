@@ -1,6 +1,6 @@
 //! The scan, the rewrite, its limits and what is kept (research/mermaid-fences.md, section 3).
-//! The kinds decline until tickets 91 and 93 draw them, so most cases draw with a controlled
-//! drawing: the box of one node the reference draws for `graph LR` `A` (fixture `flow`).
+//! Most cases supply the box of one node the reference draws for `graph LR` `A`.
+//! The flowchart boundary cases use the real drawing.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -265,6 +265,48 @@ fn only_body_lines_that_start_with_the_exact_indent_lose_it() {
 /// A `graph LR` `A` fence whose body is `units` units long, padded with spaces after `A`.
 fn padded(units: usize) -> String {
     format!("```mermaid\ngraph LR\nA{}\n```", " ".repeat(units - 10))
+}
+
+#[test]
+fn a_flowchart_keeps_its_whole_fence_when_it_cannot_draw() {
+    let fence = |body: &str| format!("Before\n```mermaid\n{body}\n```\nAfter");
+    let path = fence("graph LR\nA --> B");
+    assert!(rewrite(&path, 15, &diagram).contains("│ A ├──▶│ B │"));
+    assert_eq!(rewrite(&path, 14, &diagram), path);
+    for body in [
+        "",
+        "graph",
+        "graph LR\nA --> B\nstyle A fill:red",
+        "graph LR\nidentifier1234567[x]",
+    ] {
+        let source = fence(body);
+        assert_eq!(rewrite(&source, 80, &diagram), source);
+    }
+    // The label and both borders count toward height. The fence and kind label do not.
+    let tall = |lines| fence(&format!("graph\nA[{}]", vec!["a"; lines].join("<br>")));
+    assert_eq!(rewrite(&tall(298), 80, &diagram).lines().count(), 304);
+    let over = tall(299);
+    assert_eq!(rewrite(&over, 80, &diagram), over);
+    let at_limit = format!("{}\n{FENCE}", "p".repeat(59_955));
+    let reply = rewrite(&at_limit, 80, &diagram);
+    assert!(reply.ends_with(DRAWN));
+    assert_eq!(units(&reply), 60_000);
+    let over = format!("p{at_limit}");
+    assert_eq!(rewrite(&over, 80, &diagram), over);
+}
+
+#[test]
+fn flowchart_statements_and_bracket_depth_share_the_body_limit() {
+    // Section 3 gives neither a statement count nor a bracket depth cap of its own.
+    let repeated = format!("graph LR;{}A", "A;".repeat(9_995));
+    let nested = format!("graph LR;A[x{};{}]", "(".repeat(9_993), ")".repeat(9_993));
+    for body in [repeated, nested] {
+        assert_eq!(units(&body), 20_000);
+        assert!(render(&body, 20_000, &diagram).is_some());
+        assert!(render(&format!("{body} "), 20_000, &diagram).is_none());
+        let over = format!("```mermaid\n{body} \n```");
+        assert_eq!(rewrite(&over, 20_002, &diagram), over);
+    }
 }
 
 #[test]

@@ -2791,6 +2791,7 @@ fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &
         case,
         &mermaid_replay(launch, case),
         composer,
+        mermaid_cell_matches,
     );
 }
 
@@ -2801,6 +2802,7 @@ fn assert_mermaid_replay(
     case: &str,
     replay: &MermaidReplay,
     composer: &str,
+    matches: fn(&MermaidReplay, usize, usize, &str) -> bool,
 ) {
     let screen = capture.screen(case);
     let shown = || screen["rows"].strings().join("\n");
@@ -2834,7 +2836,7 @@ fn assert_mermaid_replay(
             shown()
         );
         for (column, (drawn, wanted)) in every_cell(screen, index).iter().zip(cells).enumerate() {
-            if !mermaid_cell_matches(replay, offset, column, drawn) {
+            if !matches(replay, offset, column, drawn) {
                 differences.push(format!(
                     "{context} column {column}: recorded {wanted:?}, drawn {drawn:?}"
                 ));
@@ -2992,51 +2994,37 @@ fn mermaid_reader_keeps_source_80() {
 
 /// The simple paths ticket 93 draws, each with the recorded launch it is compared against:
 /// `flow`, `list` and `fit` of the seeded matrix, `twice`, `edge` and `over` of the `more` set.
-/// The order matters on conhost at 80x24 in fullscreen: blank cells in column 1 can keep the white
-/// of an earlier reply's bullet, or the header's colour, that Ryuzi's frame never rewrites (R4).
-/// After `edge` the rows of `twice` land where no such colour was left; first, fourth or last
-/// they did not: one blank cell orange, or one or two white.
 fn mermaid_path_cases(renderer: &str, columns: usize) -> [(String, &'static str); 6] {
     let seeded = format!("seed-{renderer}-{columns}");
     let more = format!("more-{renderer}-{columns}");
     [
-        (more.clone(), "edge"),
-        (more.clone(), "twice"),
-        (more, "over"),
         (seeded.clone(), "flow"),
         (seeded.clone(), "list"),
         (seeded, "fit"),
+        (more.clone(), "twice"),
+        (more.clone(), "edge"),
+        (more, "over"),
     ]
 }
 
-/// The blank cells of `seed-full-120` `fit` that the reference left grey (`fg=#999999`) from an
-/// earlier frame: row 4 (the row of the labels), the spaces at columns 84, 90 and 92 and the row's
-/// end from 94. Ryuzi writes every cell whose style changes, so it draws them default; no other
-/// recording of this fence at 120 columns in fullscreen exists. Ticket 93 reports the difference
-/// (R86) and pins it here: the recorded cells are exactly these, and the replay expects them
-/// default.
-fn mermaid_fit_without_kept_grey(mut replay: MermaidReplay) -> MermaidReplay {
-    let kept: Vec<usize> = (0..replay.columns)
-        .filter(|&column| replay.cells[4][column] == "fg=#999999")
-        .collect();
-    let expected: Vec<usize> = [84, 90, 92].into_iter().chain(94..120).collect();
-    assert_eq!(kept, expected, "seed-full-120 fit: the grey cells");
-    for &column in &kept {
-        assert_eq!(
-            replay.rows[4].chars().nth(column).unwrap_or(' '),
-            ' ',
-            "seed-full-120 fit: a grey cell holds text"
-        );
-        replay.cells[4][column] = String::new();
-    }
-    replay
+/// As in R4, conhost can leave a foreground from a preceding frame on a blank cell.
+/// The frame and classic printer tests check every attribute there, including foreground.
+/// Each character in these recorded paths occupies one cell.
+fn mermaid_path_cell_matches(
+    replay: &MermaidReplay,
+    row: usize,
+    column: usize,
+    drawn: &str,
+) -> bool {
+    let blank = matches!(replay.rows[row].chars().nth(column), None | Some(' '));
+    compared(drawn, blank) == compared(&replay.cells[row][column], blank)
 }
 
 /// Ticket 93, AC1 (R84, R83, R86, D28): Ryuzi's own flowchart draws the simple paths of `renderer`
 /// at `columns` as the reference drew them with its switch on, in one launch: `flow` and the
 /// one-node and right-to-left fences of `twice` as boxes and arrows, `list` from column 2 under
 /// its item, the label of 80 Zs of `fit` at 120 only, `edge` at exactly the columns less two and
-/// `over`, one cell wider, as source; every cell with its style, the composer unchanged, and each
+/// `over`, one cell wider, as source; visible styles, the composer unchanged, and each
 /// next request carrying the original reply. A fresh profile of the reference (`default-*`,
 /// `stock`) shows these fences as source; Ryuzi draws them in every Session (D28), and that source
 /// baseline stays at the ordinary Markdown boundary:
@@ -3045,19 +3033,20 @@ fn mermaid_paths_arm(renderer: &str, columns: usize) {
     let cases = mermaid_path_cases(renderer, columns);
     let replays: Vec<MermaidReplay> = cases
         .iter()
-        .map(|(launch, case)| {
-            let replay = mermaid_replay(launch, case);
-            match (launch.as_str(), *case) {
-                ("seed-full-120", "fit") => mermaid_fit_without_kept_grey(replay),
-                _ => replay,
-            }
-        })
+        .map(|(launch, case)| mermaid_replay(launch, case))
         .collect();
     let names = cases.each_ref().map(|(_, case)| *case);
     let launch = &cases[0].0;
     let (capture, requests, composer) = mermaid_launch_replies(launch, &names, &replays);
     for ((launch, case), replay) in cases.iter().zip(&replays) {
-        assert_mermaid_replay(&capture, launch, case, replay, &composer);
+        assert_mermaid_replay(
+            &capture,
+            launch,
+            case,
+            replay,
+            &composer,
+            mermaid_path_cell_matches,
+        );
     }
     assert_replies_carried(&requests, launch, &replays);
 }
@@ -3072,6 +3061,19 @@ fn mermaid_paths_fullscreen_120() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_paths_fullscreen_80() {
     mermaid_paths_arm("full", 80);
+}
+
+#[test]
+fn mermaid_paths_compare_visible_styles_on_conhost() {
+    let twice = mermaid_replay("more-full-80", "twice");
+    assert!(mermaid_path_cell_matches(&twice, 3, 1, "fg=#ffffff"));
+    assert!(!mermaid_path_cell_matches(&twice, 3, 1, "fg=#ffffff,bg=2"));
+    assert!(!mermaid_path_cell_matches(&twice, 3, 1, "inverse"));
+    let fit = mermaid_replay("seed-full-120", "fit");
+    assert!(mermaid_path_cell_matches(&fit, 4, 84, ""));
+    assert!(mermaid_path_cell_matches(&fit, 4, 119, ""));
+    assert!(!mermaid_path_cell_matches(&fit, 4, 83, "fg=#999999"));
+    assert!(!mermaid_path_cell_matches(&fit, 2, 2, ""));
 }
 
 #[test]
