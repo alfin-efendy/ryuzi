@@ -2282,3 +2282,51 @@ fn picker_split_paste_cannot_answer() {
         );
     }
 }
+
+/// fixtures/terminal/result-clicks-120x40.json, seq and mixed: the mouse reports of one read
+/// are placed on the screen drawn before it. When the console drops the read's last inputs,
+/// the next read's click is placed on the screen drawn after the first click.
+#[test]
+fn a_click_batch_ends_with_its_read_when_its_last_input_is_dropped() {
+    use crate::adapters::input::tui::{grouped, view::Entry};
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    let numbers: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+    shell.transcript = vec![
+        Entry::Submitted {
+            line: "Read sample.txt.".into(),
+            result: Vec::new(),
+        },
+        Entry::Group(vec![grouped::Folded {
+            kind: grouped::Kind::Command,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(seq 1 12)".into(), numbers)),
+        }]),
+        Entry::reply("TS-ONE-DONE".into()),
+    ];
+    // One-based, as on the wire.
+    let row = 1 + shell
+        .screen()
+        .iter()
+        .position(|row| row == "  Ran 1 shell command")
+        .unwrap();
+    let mut console = console();
+    let mut screen = drawing(40);
+    // One read: a click on 'Ran', which opens the group, and a press the console drops.
+    deliver(
+        &console,
+        &format!("\x1b[<0;5;{row}M\x1b[<0;5;{row}m\x1b[<0;5;{row}M"),
+    );
+    step(&mut shell, &mut console, &mut screen);
+    step(&mut shell, &mut console, &mut screen);
+    assert_eq!(shell.screen()[row], "  ⎿ \u{a0}1");
+    console.cutoff(|| Ok(0)).unwrap();
+    assert!(!console.queued());
+    // The next read clicks the '2' of the opened rows, which closes the group.
+    let two = row + 2;
+    deliver(&console, &format!("\x1b[<0;6;{two}M\x1b[<0;6;{two}m"));
+    step(&mut shell, &mut console, &mut screen);
+    step(&mut shell, &mut console, &mut screen);
+    assert!(shell.expanded.deadline().is_some());
+}

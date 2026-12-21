@@ -6,28 +6,40 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The members of the figure table that differ between a Unicode terminal and any other.
+/// The members of the figure table that differ between a Unicode terminal and any other. Those the
+/// screen does not draw are kept for the tests that compare the whole table with its recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// The whole table of the reference; the screen draws some of its members.
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Glyphs {
     pub checkbox_off: &'static str,
     pub checkbox_on: &'static str,
     pub circle: &'static str,
+    #[cfg(test)]
     pub circle_double: &'static str,
+    #[cfg(test)]
     pub circle_filled: &'static str,
+    #[cfg(test)]
     pub cross: &'static str,
+    #[cfg(test)]
     pub info: &'static str,
+    #[cfg(test)]
     pub lozenge: &'static str,
     pub pointer: &'static str,
+    #[cfg(test)]
     pub radio_off: &'static str,
+    #[cfg(test)]
     pub radio_on: &'static str,
+    #[cfg(test)]
     pub square_small: &'static str,
+    #[cfg(test)]
     pub square_small_filled: &'static str,
+    #[cfg(test)]
     pub star: &'static str,
     pub tick: &'static str,
+    #[cfg(test)]
     pub triangle_left: &'static str,
+    #[cfg(test)]
     pub triangle_right: &'static str,
+    #[cfg(test)]
     pub warning: &'static str,
 }
 
@@ -36,20 +48,33 @@ pub const UNICODE: Glyphs = Glyphs {
     checkbox_off: "☐",
     checkbox_on: "☒",
     circle: "◯",
+    #[cfg(test)]
     circle_double: "◎",
+    #[cfg(test)]
     circle_filled: "◉",
+    #[cfg(test)]
     cross: "✘",
+    #[cfg(test)]
     info: "ℹ",
+    #[cfg(test)]
     lozenge: "◆",
     pointer: "❯",
+    #[cfg(test)]
     radio_off: "◯",
+    #[cfg(test)]
     radio_on: "◉",
+    #[cfg(test)]
     square_small: "◻",
+    #[cfg(test)]
     square_small_filled: "◼",
+    #[cfg(test)]
     star: "★",
     tick: "✔",
+    #[cfg(test)]
     triangle_left: "◀",
+    #[cfg(test)]
     triangle_right: "▶",
+    #[cfg(test)]
     warning: "⚠",
 };
 
@@ -58,20 +83,33 @@ pub const FALLBACK: Glyphs = Glyphs {
     checkbox_off: "[ ]",
     checkbox_on: "[×]",
     circle: "( )",
+    #[cfg(test)]
     circle_double: "( )",
+    #[cfg(test)]
     circle_filled: "(*)",
+    #[cfg(test)]
     cross: "×",
+    #[cfg(test)]
     info: "i",
+    #[cfg(test)]
     lozenge: "♦",
     pointer: ">",
+    #[cfg(test)]
     radio_off: "( )",
+    #[cfg(test)]
     radio_on: "(*)",
+    #[cfg(test)]
     square_small: "□",
+    #[cfg(test)]
     square_small_filled: "■",
+    #[cfg(test)]
     star: "✶",
     tick: "√",
+    #[cfg(test)]
     triangle_left: "◄",
+    #[cfg(test)]
     triangle_right: "►",
+    #[cfg(test)]
     warning: "‼",
 };
 

@@ -1,0 +1,280 @@
+{
+  "case": "subagent-history-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-04 with the offline harness on the host (driver f12_04_history.py, cases tty-h0 and tty-unset). Fresh home, profile, app data and temporary directory per run; the trusted workspace {ws} is the working directory; onboarding done. User settings {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "The steps of subagent-navigation-120x40.json's ag-down: the prompt 'Run the sub-agent.' makes the main conversation call Agent (general-purpose, Say SUB_DOWN, run_in_background true), the main conversation answers DOWN_LAUNCHED, the sub-agent's reply SUB_DOWN done is held 25 s. Down, Down and Enter open the sub-agent's view.",
+    "Launch 1 sets CLAUDE_CODE_SUBAGENT_HISTORY=0 (Ryuzi: RYUZI_SUBAGENT_HISTORY, ADR 0004); launch 2 is the same launch without it, as a control taken the same day."
+  ],
+  "summary": "With CLAUDE_CODE_SUBAGENT_HISTORY=0 the sub-agent's view has no row '› From main': the sub-agent's prompt '❯ Say SUB_DOWN.' takes row 6 and its answer row 8. Without the variable row 6 is '› From main', the prompt row 7 and the answer row 9. Everything else of the view is the same: the border with the description, the composer 'Message @general-purpose…', the footer list.",
+  "normalizations": [
+    "Rows count from 0; only rows 1-3, 6-9 and 33-39 are kept, blank rows left out. The spinner rows (30 and 31) are left out: their verb, timer and tip vary per run.",
+    "In row 39 the gap before the timer is {pad} and the seconds {secs}."
+  ],
+  "coverage": "One run per launch. Not covered: a sub-agent started by another sub-agent ('From another agent'), other values of the variable than 0, and the variable in print mode, where it has no screen (subagent-model-print.json, p-h0 and p-unset: the sub-agent's request is the same).",
+  "launches": [
+    {
+      "n": 1,
+      "label": "tty-h0",
+      "env": {
+        "CLAUDE_CODE_SUBAGENT_HISTORY": "0"
+      },
+      "args": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "steps": [
+        {
+          "label": "launched",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-down",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "❯ ● main",
+            "39": "  ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-down-2",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-enter",
+          "outcome": {
+            "settledBy": "max"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Say SUB_DOWN.",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "sub-done",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Say SUB_DOWN.",
+            "8": "● SUB_DOWN done",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_DOWN{pad}{secs} · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "key-esc",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Say SUB_DOWN.",
+            "8": "● SUB_DOWN done",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Say SUB_DOWN{pad}{secs} · ↑ 17 tokens"
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "tty-unset",
+      "env": {},
+      "args": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "steps": [
+        {
+          "label": "launched",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-down",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "❯ ● main",
+            "39": "  ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-down-2",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_DOWN)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "after-enter",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_DOWN.",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_DOWN{pad}{secs}"
+          }
+        },
+        {
+          "label": "sub-done",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_DOWN.",
+            "9": "● SUB_DOWN done",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_DOWN{pad}{secs} · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "key-esc",
+          "outcome": {
+            "settledBy": "quiet"
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_DOWN.",
+            "9": "● SUB_DOWN done",
+            "33": "───────────────────────────────────────────────────────────────────────────────────────────────────────── Say SUB_DOWN ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Say SUB_DOWN{pad}{secs} · ↑ 17 tokens"
+          }
+        }
+      ]
+    }
+  ]
+}

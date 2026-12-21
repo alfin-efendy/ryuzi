@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
-approved_digest: "sha256:a338826905a456a8762857a395535a62233785380dd8b76b1a684234262870dd"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fourth ticket pass after the final review, tickets 78 to 85, decision D48 on the ledger's ticket cell, 2026-12-21)"
+approved_digest: "sha256:d10f7964139273ecdc3f915df87ae31022d0b9617a4b8c0fd729a55e23a5eeda"
 language: id
 published: []
 tickets: ""
@@ -190,7 +190,9 @@ Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
   - for `partial`: the proofs of what exists, then `gap: <what is missing>`;
   - for `measured`: the fixture or the evidence id that records the reference's behaviour, then `gap: <what Ryuzi lacks>`;
   - for `unmeasured`: `gap: <what is missing>`.
-- The ticket cell holds `—` for `delivered`. For `partial`, `measured` and `unmeasured` it holds an open work ticket of the family's ticket set that covers the row, as `<spec_id>/<NN>`.
+- Write a ticket as `<spec_id>/<NN>`. For `delivered`, the ticket cell holds `—` if the family delivered the requirement before its ticket set began. Otherwise it holds the ticket that delivered it.
+- For `partial`, `measured` and `unmeasured`, the cell holds the open work ticket that covers the gap when there is one. Otherwise it holds the ticket that last changed the row, and the gap names what it waits for.
+- A ledger may include sections below the table for evidence cited in a row's gap.
 
 ### The surface list
 
@@ -709,6 +711,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D45 | A subcommand's option is written `<subcommand path> <flag>` (for example `mcp serve --debug`), and a root option keeps the bare flag, so that a subcommand's option never collides with a root option of the same flag in another family's surface list | path and flag; the bare flag for every option | path and flag | agent's call |
 | D46 | An item that the reference registers but disables (such as `/version`, with `isEnabled:()=>!1`) is `not-copied: not applicable` under D23, because no user or script can reach it | not-copied under D23; `in` | not-copied under D23 | agent's call |
 | D47 | A searched name that is no product item is listed once, with its reason, in the root table `research/not-product-items.md`; a root option goes to the family of its effect even where a family ruling gave it to F01 (the final review of the docs-restructure-parity-audit plan) | one root table; a row in each family; left out | one root table | agent's call |
+| D48 | The ticket cell records delivery or points to the work on the gap, as the ledger format specifies. A gap may cite evidence in sections below the table. | Follow the family ledgers or require a dash for every delivery and move the evidence elsewhere | follow the family ledgers | the orchestrator's ruling under the owner's delegation, 2026-12-21 |
 
 ## Left to the builder
 

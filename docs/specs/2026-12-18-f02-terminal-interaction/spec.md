@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
-approved_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: the mermaid ADR renumbered 0089 to 0090 because main took 0089; no other content changed)"
+approved_digest: "sha256:b16af3a1b22920b11c7db9809a5ef75eb91797e9d1ae210c31938e531397c030"
 language: id
 published: []
 tickets: ""
@@ -119,6 +119,13 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R77** | The row above the composer (row 35 at 120x40) shows effort and key notices for their recorded lifetimes and restores the effort indicator when a key notice ends. | chunk-7efwbsvy.js: "/effort"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
 | **R78** | On Enter the composer cleans invisible characters from the prompt and pasted text, preserving the script exceptions. It reports removals and holds the cleaned draft for review when required. An empty result sends nothing. | chunk-7efwbsvy.js: "prompt-invisible-removed", chunk-19h2agpx.js: "function DFn", chunk-sgwgm3b0.js: "Removed 1 invisible character" | in |
 | **R79** | The grouped tool row classifies Bash commands by what they do. A command that only reads or searches contributes to the read or search count. | chunk-apeq4vjx.js: "isSearchOrReadCommand(e)", chunk-d6s07s7y.js: "shell command" | in |
+| **R80** | In fullscreen a click opens an expandable tool result or grouped row in place and another closes it. | chunk-95501bc6.js: "function Xx" (click); chunk-95501bc6.js: "onItemClick:xw,isItemClickable:Cs,isItemExpanded:ki" (sE). Nothing recorded yet. | in |
+| **R81** | In fullscreen a click in the draft moves the cursor to the corresponding position in the text. | chunk-7efwbsvy.js: "onClick:O1" (ZRt); chunk-7efwbsvy.js: "aXe.getTypingOffset" (Jk). Nothing recorded yet. | in |
+| **R82** | Outside screen-reader mode, the terminal draws supported Mermaid fences in replies in fullscreen and classic, while screen-reader mode keeps the original source and the next Turn sends the original reply to the Provider in all modes. | chunk-916hpqcv.js: "renderMermaid:()=>xe,withDiagrams:()=>Fe" (Ke, ae, Vm in chunk-74vjqhew.js); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1, 2 and 7 | in; Deviates: ADR 0090 |
+| **R83** | An unsupported, malformed, unfinished or over-limit Mermaid fence stays in the ordinary reply renderer with the surrounding paragraphs and other fences in order. | chunk-916hpqcv.js: "var Xe=20000,je=300" (Ke, Fe, xe, Ue, qe); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 3 | in |
+| **R84** | A supported flowchart shows its labelled boxes, edge styles, arrows, return paths and subgraph summaries in the recorded order and spacing. | chunk-916hpqcv.js: "function Ft" (Ie, Re, O, _e); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 4 | in |
+| **R85** | A supported sequence diagram shows its participants, lifelines, messages, notes, numbering and frame rules in the recorded order and spacing. | chunk-916hpqcv.js: "function He" (Ge, Bt, Dt, Ct, Te); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 5 | in |
+| **R86** | The terminal fits each drawing to the conversation columns less the reply margin and fence indent, shows its dim kind label and keeps source when the drawing does not fit. | chunk-916hpqcv.js: "Xt=2,qe=60000" (Ke, Fe, xe, _e, He, Pt in chunk-8ztk2q1k.js and mr in chunk-jqy333nh.js); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 3–5 | in |
 
 Acceptance examples:
 
@@ -228,6 +235,8 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D24 | R34 keeps the recorded absence of graphics in the composer and transcript. F10 owns the plugin component’s `Image` element and its protocol switch under product-parity R6. Omit the progress mascot under ADR 0003. | give graphics to the plugin feature or implement them for pasted images | plugin feature only | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D25 | R43 keeps chips in the main draft. Focus Attachments in the select option’s text input on the R65 screen. | a composer row or option-local selection | option-local selection | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 | D26 | F02 owns the grouped summary (R79) beside the individual tool rows (R15). F08 retains Bash execution and permissions. | classify for display or change tool execution | classify for display | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D27 | Plan drawing Mermaid code fences (R82) at the owner's request of 2026-12-21 although the reference source defaults `tengu_mermaid_mod` to off. The spike determines how far the feature goes. | investigate the conditional switch or treat the feature as unreachable under product-parity/D46 | plan the drawing and establish its reach in the spike | the orchestrator's ruling under the owner's delegation, 2026-12-21 |
+| D28 | Following the owner's request in D27, draw supported Mermaid fences in replies wherever `seed-*` draws them in fullscreen and classic. Keep source in screen-reader mode and whenever the enabled reference does, including unsupported, malformed, unfinished or over-limit fences and drawings that do not fit. For a drawable fence a new Ryuzi Session shows a diagram where the reference's fresh profile (`default-*`) shows source. Retain both recordings and test against `seed-*` and both reader arms. A script reached the drawing, so product-parity/D23 and product-parity/D46 do not apply. Ryuzi has no remote switches and the reference offers no local Mermaid control. Add no command, setting, variable or remote switch. [ADR 0090](../../adr/0090-draw-mermaid-code-fences-as-the-reference-does-with-its-switch-on.md) records the difference. | follow the enabled behaviour, offer a local opt-in off by default or never draw | follow the enabled behaviour ([Mermaid fences](research/mermaid-fences.md), section 7) | the orchestrator's ruling under the owner's delegation, 2026-12-21 |
 
 ## Left to the builder
 

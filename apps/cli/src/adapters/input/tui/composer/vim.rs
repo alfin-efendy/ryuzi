@@ -286,7 +286,8 @@ impl Vim {
             }
             // Ctrl+C and Ctrl+D keep their draft and exit keys.
             Key::CtrlC | Key::CtrlD => return false,
-            // A Ctrl or Meta key leaves a visual mode.
+            // A Ctrl or Meta key leaves a visual mode; Ctrl+Y puts nothing there
+            // (fixtures/terminal/vim-turn-keys-120x40.json, yiw-visual and yiw-vline).
             Key::CtrlA
             | Key::CtrlB
             | Key::CtrlE
@@ -297,6 +298,7 @@ impl Vim {
             | Key::CtrlT
             | Key::CtrlU
             | Key::CtrlN
+            | Key::CtrlY
             | Key::CtrlHome
             | Key::CtrlEnd
             | Key::Meta(_)
@@ -628,6 +630,13 @@ impl Composer {
         self.vim_mode().filter(|mode| *mode != Mode::Normal.name())
     }
 
+    /// Whether Vim takes Esc before a running Turn: in every mode but NORMAL (chunk-7efwbsvy.js
+    /// `isVimEditing`, which `NCe` counts in `isEscapeTaken`).
+    pub fn vim_editing(&self) -> bool {
+        self.vim_mode()
+            .is_some_and(|mode| mode != Mode::Normal.name())
+    }
+
     /// The draft's characters a visual mode selects, drawn in inverse video in place of the
     /// cursor's cell.
     pub fn vim_selection(&self) -> Option<(usize, usize)> {
@@ -820,6 +829,8 @@ mod tests {
             "Delete" => Key::Delete,
             "Backspace" => Key::Backspace,
             "Space" => Key::Char(' '),
+            "Ctrl+W" => Key::CtrlW,
+            "Ctrl+Y" => Key::CtrlY,
             other if other.chars().count() == 1 => Key::Char(other.chars().next().unwrap()),
             other => panic!("unexpected key {other}"),
         }
@@ -2071,5 +2082,42 @@ x
             press(&mut composer, key, now);
         }
         assert_eq!(composer.draft().text(), "Q\nQ\nab");
+    }
+
+    // The idle cases of vim-turn-keys-120x40.json: Ctrl+W kills `gamma`, `yiw` yanks `words` or
+    // `yy` the line, then one key in a mode, then Esc, `$p`, `a`, Ctrl+Y and Esc.
+    fn replay_turn_keys(name: &str) {
+        let fixture = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/vim-turn-keys-120x40.json"
+        ))
+        .unwrap();
+        replay_case(&fixture, name);
+    }
+
+    /// Ctrl+Y in INSERT and NORMAL puts the kill buffer, not the register (chunk-vd2jpngb.js
+    /// `Dr` and `Wr`); `p` and `P` put the register (chunk-d3cxpte3.js `Ee`).
+    #[test]
+    fn ctrl_y_puts_the_kill_buffer_and_p_the_register_as_recorded() {
+        for name in [
+            "yiw-insert",
+            "yiw-normal",
+            "yiw-put",
+            "yiw-put-before",
+            "yy-insert",
+            "yy-normal",
+            "yy-put",
+            "yy-put-before",
+        ] {
+            replay_turn_keys(name);
+        }
+    }
+
+    /// Ctrl+Y in VISUAL and VISUAL LINE returns to NORMAL, the cursor and both buffers kept
+    /// (chunk-d3cxpte3.js `an`, its Ctrl branch).
+    #[test]
+    fn ctrl_y_leaves_a_visual_mode_without_a_put_as_recorded() {
+        for name in ["yiw-visual", "yiw-vline", "yy-visual", "yy-vline"] {
+            replay_turn_keys(name);
+        }
     }
 }
