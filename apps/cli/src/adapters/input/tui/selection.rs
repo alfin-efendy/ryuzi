@@ -16,7 +16,7 @@ use super::wrap;
 
 /// Two presses within this time and one cell of each other are one more click
 /// (chunk-jejvrp4j.js `GJt` and `ys`).
-const MULTI_CLICK: Duration = Duration::from_millis(500);
+pub(super) const MULTI_CLICK: Duration = Duration::from_millis(500);
 /// The cells at the start of an entry's row that are never selected.
 const GUTTER: usize = 2;
 /// The indent of a call's result rows, whose cells are never selected.
@@ -137,6 +137,24 @@ impl Selection {
                 self.focus = Some(Cell {
                     row: cell.row,
                     column: width.saturating_sub(1),
+                });
+            }
+        }
+    }
+
+    /// A double press past the last character of a painted result selects the
+    /// remaining spaces (result-hover-120x40.json, multi).
+    pub(super) fn select_padding(&mut self, cell: Cell, text: &str) {
+        if self.clicks == 2 && self.anchor.is_none() {
+            let start = wrap::cells(text.trim_end_matches(' '));
+            if cell.column >= start {
+                self.anchor = Some(Cell {
+                    column: start,
+                    ..cell
+                });
+                self.focus = Some(Cell {
+                    column: self.screen.0.saturating_sub(1),
+                    ..cell
                 });
             }
         }

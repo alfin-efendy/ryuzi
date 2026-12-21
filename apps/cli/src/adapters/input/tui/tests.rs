@@ -75,9 +75,11 @@ mod mermaid;
 mod model_picker;
 mod panel;
 mod permission_recordings;
+mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reply_links;
 mod session_recordings;
 mod session_setup;
 mod shell_hooks;
@@ -496,6 +498,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         spelling: super::spelling::Spelling::new(&Default::default()),
         registration: None,
         selection: Default::default(),
+        links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
     }
@@ -14917,6 +14920,7 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
         frame.transcript_view(WIDTH, HEIGHT).unwrap()
     };
+    let rows = &rows.rows;
     assert_eq!(skipped + shown, rows.len());
     let group = rows
         .iter()

@@ -3,7 +3,9 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -17,6 +19,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::result_clicks::{blank, Hover, Target};
 use super::selection::{self, Cell};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
@@ -781,6 +784,8 @@ pub enum Entry {
     FileChange {
         rows: Vec<String>,
         path: String,
+        /// All numbered lines when a new file's preview was cut short.
+        written: Option<Vec<String>>,
         added: usize,
         removed: usize,
     },
@@ -1223,6 +1228,8 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
 }
 
 thread_local! {
+    #[cfg(test)]
+    pub(super) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     // Keep only Edit results visible in the last frame drawn by this shell.
@@ -1298,12 +1305,19 @@ pub(super) fn classic_reply_rows(
             let diagram_label = matches!(text, std::borrow::Cow::Owned(_))
                 && runs
                     .iter()
-                    .any(|&(_, _, mark)| mark == markdown::Mark::Language)
+                    .any(|(_, _, mark)| *mark == markdown::Mark::Language)
                 && matches!(
                     row.strip_prefix("● ").unwrap_or(&row).trim(),
                     "mermaid" | "mermaid · flowchart" | "mermaid · sequence diagram"
                 );
-            theme::paint(&mut buf, area, &[role], &[runs], colours, None);
+            theme::paint(
+                &mut buf,
+                area,
+                &[role],
+                std::slice::from_ref(&runs),
+                colours,
+                None,
+            );
             // In classic, only the first Mermaid label dims its spaces (pair and twice).
             // Count the earlier label even when its fence stays source.
             if diagram_label {
@@ -1316,24 +1330,25 @@ pub(super) fn classic_reply_rows(
                 }
                 seen_diagram = true;
             }
-            styled_row(&row, &buf)
+            styled_row(&row, &buf, 0, 0, &runs)
         })
         .collect()
 }
 
-/// `text`, the first row of `buf`, with each grapheme in the style of its first cell there, a
+/// `text`, starting at `column` on row `y` of `buf`, with each grapheme in the style of its first cell there, a
 /// change of style written as a reset and the new style's SGR, and a reset at the end.
-fn styled_row(text: &str, buf: &Buffer) -> String {
+fn styled_row(text: &str, buf: &Buffer, y: u16, column: usize, runs: &[Marked]) -> String {
     let mut out = String::new();
     let mut current = Style::default();
-    let mut used = 0;
+    let mut used = column;
+    let mut end = None;
     for grapheme in text.graphemes(true) {
         let shown = |colour: Color| (colour != Color::Reset).then_some(colour);
         let style = u16::try_from(used)
             .ok()
             .filter(|&x| x < buf.area.width)
             .map_or(Style::default(), |x| {
-                let cell = &buf[(x, 0)];
+                let cell = &buf[(x, y)];
                 Style {
                     fg: shown(cell.fg),
                     bg: shown(cell.bg),
@@ -1346,8 +1361,18 @@ fn styled_row(text: &str, buf: &Buffer) -> String {
             out.push_str(&full_sgr(style));
             current = style;
         }
+        if let Some((_, to, markdown::Mark::Link(url))) =
+            runs.iter().find(|(from, _, _)| *from == used)
+        {
+            out.push_str(&format!("\x1b]8;;{url}\x1b\\"));
+            end = Some(*to);
+        }
         out.push_str(grapheme);
         used += wrap::cells(grapheme);
+        if end == Some(used) {
+            out.push_str("\x1b]8;;\x1b\\");
+            end = None;
+        }
     }
     if current != Style::default() {
         out.push_str("\x1b[0m");
@@ -1471,6 +1496,8 @@ pub struct Frame<'a> {
     /// The transcript entries a click opened ([`super::result_clicks`]): drawn as the detailed
     /// transcript draws them, with a blank row under them.
     pub(super) opened: Vec<usize>,
+    pub(super) hover: Hover,
+    pub(super) layout: Option<&'a LayoutCache>,
 }
 
 /// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
@@ -1511,7 +1538,9 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let (mut roles, mut marks) = self.draw(area, buf);
+        let above = self.above(usize::from(area.width));
+        let mut roles = self.draw(area, buf, &above);
+        let mut marks = std::borrow::Cow::Borrowed(above.marks.as_slice());
         self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
         theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
     }
@@ -1520,7 +1549,12 @@ impl Widget for &Frame<'_> {
 impl Frame<'_> {
     /// Compare whole Edit results, even when the first line is above the screen. Reuse the
     /// marks while the result, theme, highlighting setting and available width stay the same.
-    fn mark_edits(&self, width: usize, roles: &mut [Role], marks: &mut Vec<Vec<Marked>>) {
+    fn mark_edits(
+        &self,
+        width: usize,
+        roles: &mut [Role],
+        marks: &mut std::borrow::Cow<'_, [Vec<Marked>]>,
+    ) {
         EDITS.with_borrow_mut(|cache| {
             let mut used = 0;
             let mut last = None;
@@ -1561,7 +1595,7 @@ impl Frame<'_> {
                 let runs = &cache[used - 1].marks[offset];
                 if !runs.is_empty() {
                     *role = Role::Edit(marks.len());
-                    marks.push(runs.clone());
+                    marks.to_mut().push(runs.clone());
                 }
             }
             cache.truncate(used);
@@ -1570,7 +1604,7 @@ impl Frame<'_> {
 
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
-    fn draw(&self, area: Rect, buf: &mut Buffer) -> (Vec<Role>, Vec<Vec<Marked>>) {
+    fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
         let width = usize::from(area.width);
         let mut roles = vec![Role::Plain; usize::from(area.height)];
         let mut put = |row: usize, text: &str, role: Role| {
@@ -1586,8 +1620,8 @@ impl Frame<'_> {
             prompts,
             entry_ends,
             roles: above_roles,
-            marks,
-        } = self.above(width);
+            ..
+        } = layout;
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -1636,7 +1670,7 @@ impl Frame<'_> {
             }
             // A selection stays drawn on the transcript rows a dialog leaves above it
             // (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
-            self.draw_selection(area, buf, &above, skipped, top);
+            self.draw_selection(area, buf, above, skipped, top);
             if self.panel.is_some() {
                 for &(row, from, to, style) in &self.panel_styles {
                     let Some(y) = (top + row).checked_sub(hidden) else {
@@ -1676,7 +1710,7 @@ impl Frame<'_> {
                     }
                 }
             }
-            return (roles, marks);
+            return roles;
         }
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
@@ -1687,7 +1721,7 @@ impl Frame<'_> {
             for (row, text) in above.iter().enumerate() {
                 put(row, text, above_roles[row]);
             }
-            return (roles, marks);
+            return roles;
         };
         for (index, text) in rows[skipped_rows..skipped_rows + shown].iter().enumerate() {
             put(top + index, text, Role::Plain);
@@ -1724,7 +1758,17 @@ impl Frame<'_> {
         // As above a panel, a lone last row of a clipped entry stays blank.
         let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
         for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
-            put(row, text, above_roles[skipped + row]);
+            let role = match above_roles[skipped + row] {
+                Role::Group(i) if self.hover.target == Some(Target::Result(i)) => {
+                    Role::HoveredGroup
+                }
+                Role::Group(i) if self.hover.left == Some(i) => Role::LeftGroup,
+                Role::Write(i) if self.hover.target == Some(Target::Result(i)) => {
+                    Role::HoveredWrite
+                }
+                role => role,
+            };
+            put(row, text, role);
         }
         let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
         let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
@@ -1743,35 +1787,18 @@ impl Frame<'_> {
                     above_roles[prompt],
                 );
             }
-            // The hint clears one cell on each side of it.
-            // Each run of replies below the held view is one new message (chunk-95501bc6.js
-            // `pP`): another entry between two replies starts a new run.
-            let new = self.anchor.map_or(0, |anchor| {
-                let mut after_reply = false;
-                let mut runs = 0;
-                for entry in self.transcript.iter().skip(anchor.entries) {
-                    let reply = matches!(entry, Entry::Reply { .. });
-                    runs += usize::from(reply && !after_reply);
-                    after_reply = reply;
-                }
-                runs
-            });
-            let hint = match new {
-                0 => SCROLLED.to_owned(),
-                1 => "1 new message (ctrl+End) ↓".to_owned(),
-                n => format!("{n} new messages (ctrl+End) ↓"),
-            };
-            // Both labels start at column 47 at 120 columns, even though the
-            // new-message label has one fewer cell.
-            let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
             // A selection hides the hint (chunk-95501bc6.js `Ig`;
             // fixtures/terminal/mouse-selection-120x40.json, vars-none).
-            if self.selection.is_none() {
+            if let Some((column, hint)) = self.jump_pill(width) {
                 put(
                     last,
-                    &overlay(under, column, &format!(" {hint} "), width),
-                    Role::Plain,
+                    &overlay(under, column, &hint, width),
+                    Role::Jump(
+                        column,
+                        column + wrap::cells(&hint),
+                        self.hover.target == Some(Target::Jump),
+                    ),
                 );
             }
         }
@@ -1808,7 +1835,7 @@ impl Frame<'_> {
                 area.width,
             );
         }
-        self.draw_selection(area, buf, &above, skipped, end);
+        self.draw_selection(area, buf, above, skipped, end);
         let drawn_rows = skipped_rows..skipped_rows + shown;
         for &(row, column, count, style) in &self.draft.misspelled {
             if !drawn_rows.contains(&row) {
@@ -1838,7 +1865,7 @@ impl Frame<'_> {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
                 }
             }
-            return (roles, marks);
+            return roles;
         }
         if let Some(cells) = &self.draft.selection {
             let shown_rows = skipped_rows..skipped_rows + shown;
@@ -1853,7 +1880,7 @@ impl Frame<'_> {
                     }
                 }
             }
-            return (roles, marks);
+            return roles;
         }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
@@ -1862,7 +1889,7 @@ impl Frame<'_> {
                 cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
             }
         }
-        (roles, marks)
+        roles
     }
 }
 
@@ -1895,8 +1922,9 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 }
 
 /// The rows above the composer, with what [`Frame::above`] knows of each.
-struct Above {
-    rows: Vec<String>,
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Above {
+    pub(super) rows: Vec<String>,
     /// The rows of submitted lines.
     prompts: Vec<usize>,
     /// Each transcript entry's exclusive end.
@@ -1907,16 +1935,93 @@ struct Above {
     marks: Vec<Vec<Marked>>,
 }
 
+/// The last fullscreen layout. Scroll, selection and hover only change which cells of it
+/// are visible or highlighted. Streaming can replace an entry without changing the count.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct LayoutCache(RefCell<Option<CachedLayout>>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct CachedLayout {
+    entries: Vec<Entry>,
+    inputs: LayoutInputs,
+    above: Rc<Above>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct LayoutInputs {
+    width: usize,
+    prose: Option<usize>,
+    reveal: bool,
+    workspace: String,
+    model: Option<String>,
+    message: Option<&'static str>,
+    info: Option<String>,
+    startup: Option<String>,
+    announcement: Option<String>,
+    hidden_notice: Option<String>,
+    detailed: bool,
+    focus: bool,
+    verbose: bool,
+    plain_code: bool,
+    colours: Colours,
+    opened: Vec<usize>,
+    group: Option<Vec<String>>,
+    panel: bool,
+    ruler: bool,
+    spinner: bool,
+    tip: bool,
+}
+
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
-    fn above(&self, width: usize) -> Above {
-        self.above_with(width, hidden::shown())
+    fn above(&self, width: usize) -> Rc<Above> {
+        let reveal = hidden::shown();
+        let Some(cache) = self.layout else {
+            return Rc::new(self.above_with(width, reveal));
+        };
+        let inputs = LayoutInputs {
+            width,
+            prose: MAX_PROSE_WIDTH.get(),
+            reveal,
+            workspace: self.workspace.into(),
+            model: self.model.clone(),
+            message: self.message,
+            info: self.info.clone(),
+            startup: self.startup.clone(),
+            announcement: self.announcement.clone(),
+            hidden_notice: self.hidden_notice.clone(),
+            detailed: self.detailed,
+            focus: self.focus,
+            verbose: self.verbose,
+            plain_code: self.plain_code,
+            colours: self.colours,
+            opened: self.opened.clone(),
+            group: self.group.clone(),
+            panel: self.panel.is_some(),
+            ruler: self.scroll_test == Some(true),
+            spinner: self.spinner.is_some(),
+            tip: self.tip.is_some(),
+        };
+        if let Some(last) = cache.0.borrow().as_ref() {
+            if last.inputs == inputs && last.entries == self.transcript {
+                return Rc::clone(&last.above);
+            }
+        }
+        let above = Rc::new(self.above_with(width, reveal));
+        cache.0.replace(Some(CachedLayout {
+            entries: self.transcript.to_vec(),
+            inputs,
+            above: Rc::clone(&above),
+        }));
+        above
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
     fn above_with(&self, width: usize, reveal: bool) -> Above {
+        #[cfg(test)]
+        LAYOUTS.set(LAYOUTS.get() + 1);
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1944,13 +2049,24 @@ impl Frame<'_> {
         while let Some((index, entry)) = entries.next() {
             let rendered;
             let entry = match entry {
-                Entry::FileChange { rows, path, .. } if self.detailed => {
+                Entry::FileChange {
+                    rows,
+                    path,
+                    written,
+                    ..
+                } if self.detailed || self.opened_by_click(index) => {
                     let mut rows = rows.clone();
                     if let Some((verb, _)) = rows[0].split_once('(') {
                         rows[0] = format!("{verb}({path})");
                     }
                     if let Some((prefix, _)) = rows[1].split_once(" to ") {
                         rows[1] = format!("{prefix} to {path}");
+                    }
+                    if self.opened_by_click(index) {
+                        if let Some(lines) = written {
+                            rows.truncate(2);
+                            rows.extend_from_slice(lines);
+                        }
                     }
                     rendered = Entry::SuccessfulCall(rows);
                     &rendered
@@ -2085,6 +2201,16 @@ impl Frame<'_> {
                             *roles.last_mut().unwrap() = Role::Opened(index);
                         }
                         roles.resize(above.len() + rows.len(), Role::Opened(index));
+                    } else if matches!(
+                        entry,
+                        Entry::FileChange {
+                            written: Some(_),
+                            ..
+                        }
+                    ) && !self.focus
+                    {
+                        roles.push(Role::SuccessfulCall);
+                        roles.resize(above.len() + rows.len(), Role::Write(index));
                     } else if matches!(entry, Entry::Group(_)) && !self.detailed && !self.verbose {
                         roles.resize(above.len() + rows.len(), Role::Group(index));
                     } else {
@@ -2230,13 +2356,13 @@ impl Frame<'_> {
         &self,
         width: usize,
         height: usize,
-    ) -> Option<(Vec<String>, usize, usize)> {
+    ) -> Option<(Rc<Above>, usize, usize)> {
         // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
         // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
         if let Some(panel) = &self.panel {
             let room = height.saturating_sub(fitted(panel.clone(), height).0.len());
-            let above = self.above(width).rows;
-            let skipped = above.len().saturating_sub(room);
+            let above = self.above(width);
+            let skipped = above.rows.len().saturating_sub(room);
             return Some((above, skipped, room));
         }
         let room = if self.detailed {
@@ -2244,8 +2370,8 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let above = self.above(width).rows;
-        let skipped = self.scroll_start(above.len().saturating_sub(room));
+        let above = self.above(width);
+        let skipped = self.scroll_start(above.rows.len().saturating_sub(room));
         Some((above, skipped, room))
     }
 
@@ -2267,41 +2393,168 @@ impl Frame<'_> {
         Some((skipped + local, column.checked_sub(2)?))
     }
 
+    /// Ratatui's diff has no hyperlink attribute. Repaint just the linked cells,
+    /// preserving selection styles and skipping text covered by a prompt or menu.
+    pub(super) fn reply_links(&self, buf: &Buffer) -> String {
+        let width = usize::from(buf.area.width);
+        let mut out = String::new();
+        let Some((above, skip, room)) = self.transcript_view(width, usize::from(buf.area.height))
+        else {
+            return out;
+        };
+        for (y, runs) in above.marks.iter().skip(skip).take(room).enumerate() {
+            for run @ (from, to, mark) in runs {
+                if !matches!(mark, markdown::Mark::Link(_)) || *to > width {
+                    continue;
+                }
+                let row = &above.rows[skip + y];
+                let mut x = 0;
+                let mut label = String::new();
+                for g in row.graphemes(true) {
+                    if x >= *to {
+                        break;
+                    }
+                    if x >= *from {
+                        if buf[(x as u16, y as u16)].symbol() != g {
+                            label.clear();
+                            break;
+                        }
+                        label.push_str(g);
+                    }
+                    x += wrap::cells(g);
+                }
+                if !label.is_empty() && !label.contains(char::is_control) && x == *to {
+                    out.push_str(&format!("\x1b[{};{}H", y + 1, from + 1));
+                    out.push_str(&styled_row(
+                        &label,
+                        buf,
+                        y as u16,
+                        *from,
+                        std::slice::from_ref(run),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
     /// its entries collapsed.
     fn opened_by_click(&self, index: usize) -> bool {
         !self.detailed && !self.verbose && self.opened.contains(&index)
     }
 
-    /// The grouped entry whose rows hold `row` of the transcript's rows ([`Frame::above`]) on a
-    /// screen `width` columns wide, by its index: what a click there opens or closes. The
-    /// detailed transcript and a panel have none (fixtures/terminal/result-clicks-120x40.json,
-    /// ctrlo detail-click).
-    pub(super) fn entry_at(&self, width: usize, height: usize, row: usize) -> Option<usize> {
-        if self.detailed || self.panel.is_some() {
+    fn jump_pill(&self, width: usize) -> Option<(usize, String)> {
+        if self.selection.is_some() {
             return None;
         }
-        let room = self.room(width, height)?.1;
-        let Above {
-            rows: above,
-            prompts,
-            entry_ends: ends,
-            roles,
-            ..
-        } = self.above(width);
-        let bottom = above.len().saturating_sub(room);
-        let skipped = self.scroll_start(bottom);
-        // The first row may be clipped or covered by the pinned prompt.
+        // The hint clears one cell on each side of it.
+        // Each run of replies below the held view is one new message (chunk-95501bc6.js
+        // `pP`): another entry between two replies starts a new run.
+        let new = self.anchor.map_or(0, |anchor| {
+            let mut after_reply = false;
+            let mut runs = 0;
+            for entry in self.transcript.iter().skip(anchor.entries) {
+                let reply = matches!(entry, Entry::Reply { .. });
+                runs += usize::from(reply && !after_reply);
+                after_reply = reply;
+            }
+            runs
+        });
+        let hint = match new {
+            0 => SCROLLED.to_owned(),
+            1 => "1 new message (ctrl+End) ↓".to_owned(),
+            n => format!("{n} new messages (ctrl+End) ↓"),
+        };
+        // Both labels start at column 47 at 120 columns, even though the
+        // new-message label has one fewer cell.
+        let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
+        Some((column, format!(" {hint} ")))
+    }
+
+    pub(super) fn reply_link(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<String> {
+        if !mouse.ctrl_or_alt || mouse.action != super::keys::MouseAction::Release {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        let above = &view.0;
+        if jump || !matches!(above.roles.get(row)?, Role::Reply(_) | Role::Prose(_)) {
+            return None;
+        }
+        super::reply_links::at(&above.rows[row], &above.marks[row], mouse.column)
+    }
+
+    /// A release and a motion hit the same visible cells. The painted background
+    /// of an opened box fills its otherwise blank cells (chunk-jejvrp4j.js, Do and br).
+    pub(super) fn target(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<Target> {
+        if self.detailed {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        if jump {
+            return Some(Target::Jump);
+        }
+        let above = &view.0;
+        let role = *above.roles.get(row)?;
+        let index = match role {
+            Role::Group(i) | Role::Opened(i) | Role::Write(i) => i,
+            _ => return None,
+        };
+        let painted = matches!(role, Role::Opened(_)) && self.colours.panel_palette().is_some();
+        (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
+    }
+
+    fn pointer_row(
+        &self,
+        (above, skipped, room): &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<(usize, bool)> {
+        if self.panel.is_some() || mouse.column >= width {
+            return None;
+        }
+        let (skipped, room) = (*skipped, *room);
+        let end = if let Some(menu) = &self.menu {
+            let (top, _) = self.room(width, height)?;
+            room.min(top.saturating_sub(menu.fullscreen(width).len() + 2))
+        } else {
+            room
+        };
+        if mouse.row >= end {
+            return None;
+        }
+        let bottom = above.rows.len().saturating_sub(room);
+        let row = skipped + mouse.row;
+        if self.detailed {
+            return Some((row, false));
+        }
+        if skipped < bottom && mouse.row + 1 == end {
+            if let Some((start, hint)) = self.jump_pill(width) {
+                if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
+                    return Some((row, true));
+                }
+            }
+        }
         if row == skipped
-            && ((skipped > 0 && ends.contains(&(skipped + 1)))
-                || (skipped < bottom && prompts.iter().any(|&prompt| prompt <= skipped)))
+            && ((skipped > 0 && above.entry_ends.contains(&(skipped + 1)))
+                || (skipped < bottom && above.prompts.iter().any(|&prompt| prompt <= skipped)))
         {
             return None;
         }
-        match roles.get(row)? {
-            Role::Group(index) | Role::Opened(index) => Some(*index),
-            _ => None,
-        }
+        Some((row, false))
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
@@ -2309,8 +2562,8 @@ impl Frame<'_> {
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         if let (Some(panel), Some(_)) = (&self.panel, self.scroll_test) {
             let room = height.saturating_sub(panel.len());
-            let above = self.above(width).rows;
-            return Some((room, above.len().saturating_sub(room)));
+            let above = self.above(width);
+            return Some((room, above.rows.len().saturating_sub(room)));
         }
         if let Some(panel) = &self.panel {
             return (panel.len() > height).then(|| (height, panel.len() - height));
@@ -2320,8 +2573,8 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let above = self.above(width).rows;
-        Some((room, above.len().saturating_sub(room)))
+        let above = self.above(width);
+        Some((room, above.rows.len().saturating_sub(room)))
     }
 }
 
@@ -3151,6 +3404,7 @@ pub(super) mod tests {
                 format!("      1 +{new}"),
             ],
             path: format!("D:\\ws\\{path}"),
+            written: None,
             added: 1,
             removed: 1,
         };

@@ -521,8 +521,18 @@ impl Running {
                         if let Some(path) = call.tool_path.take().filter(|_| !failed) {
                             // A new file counts its final empty line in the focus summary.
                             let trailing = change.before.is_none() && change.after.ends_with(b"\n");
+                            let written = (change.before.is_none()
+                                && change.cell.is_none()
+                                && usage.added - added > permission_rows::WRITTEN_LINES)
+                                .then(|| {
+                                    content_rows(
+                                        &String::from_utf8_lossy(&change.after),
+                                        DIFF_INDENT,
+                                    )
+                                });
                             transcript.push(Entry::FileChange {
                                 rows,
+                                written,
                                 path,
                                 added: usage.added - added + usize::from(trailing),
                                 removed: usage.removed - removed,

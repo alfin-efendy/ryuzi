@@ -189,16 +189,18 @@ impl Key {
     }
 }
 
-/// A report of the left mouse button (SGR 1006) at a zero-based screen cell.
+/// A pointer report (SGR 1006) at a zero-based screen cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mouse {
     pub action: MouseAction,
+    pub ctrl_or_alt: bool,
     pub row: usize,
     pub column: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseAction {
+    Move,
     Press,
     /// A motion with the button held.
     Drag,
@@ -597,10 +599,11 @@ fn csi(text: &str) -> Parsed {
             (fields.next(), fields.next(), fields.next(), fields.next())
         {
             // The left button's press, its motions while held and its release select text
-            // (fixtures/terminal/mouse-selection-120x40.json); the modifier bits are not read.
+            // (fixtures/terminal/mouse-selection-120x40.json); Ctrl or Alt on release follows a link.
             let cell = |action| {
                 let mouse = Mouse {
                     action,
+                    ctrl_or_alt: button & 24 != 0,
                     row: row.saturating_sub(1) as usize,
                     column: column.saturating_sub(1) as usize,
                 };
@@ -610,6 +613,7 @@ fn csi(text: &str) -> Parsed {
                 ('M', 64) => (Name::WheelUp, Key::WheelUp),
                 ('M', 65) => (Name::WheelDown, Key::WheelDown),
                 ('M', 0) => return cell(MouseAction::Press),
+                ('M', 35) => return cell(MouseAction::Move),
                 ('M', 32) => return cell(MouseAction::Drag),
                 ('m', 0) => return cell(MouseAction::Release),
                 _ => return ignored(length),
@@ -1181,20 +1185,22 @@ mod tests {
         for (text, expected) in sequences {
             assert_eq!(keys(text), [Input::Key(expected)], "{text:?}");
         }
-        // A motion with no button held and the other buttons are not read; the left button's
+        // The other buttons are not read. Motion without a button and the left button's
         // press, motions and release are, at zero-based cells
         // (fixtures/terminal/mouse-selection-120x40.json).
-        assert!(keys("\x1b[I\x1b[O\x1b[<35;10;5M\x1b[<2;2;3M\x1b[<1;2;3m").is_empty());
+        assert!(keys("\x1b[I\x1b[O\x1b[<2;2;3M\x1b[<1;2;3m").is_empty());
         let mouse = |action, row, column| {
             Input::Key(Key::Mouse(Mouse {
                 action,
+                ctrl_or_alt: false,
                 row,
                 column,
             }))
         };
         assert_eq!(
-            keys("\x1b[<0;9;9M\x1b[<32;21;9M\x1b[<0;21;9m"),
+            keys("\x1b[<35;10;5M\x1b[<0;9;9M\x1b[<32;21;9M\x1b[<0;21;9m"),
             [
+                mouse(MouseAction::Move, 4, 9),
                 mouse(MouseAction::Press, 8, 8),
                 mouse(MouseAction::Drag, 8, 20),
                 mouse(MouseAction::Release, 8, 20),
