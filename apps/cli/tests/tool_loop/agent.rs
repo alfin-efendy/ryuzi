@@ -81,28 +81,31 @@ fn offer() {
     let schema = &first["input_schema"];
     assert_eq!(schema["type"], "object");
     let properties = schema["properties"].as_object().unwrap();
-    assert_eq!(
-        properties.keys().map(String::as_str).collect::<Vec<_>>(),
-        [
-            "description",
-            "prompt",
-            "subagent_type",
-            "run_in_background"
-        ]
-    );
     let expected = &fixture("offer")["expected"];
+    let recorded = &expected["toolDefinitions"]["Agent"]["input_schema"];
+    let recorded_properties = recorded["properties"].as_object().unwrap();
+    assert_eq!(
+        properties.keys().collect::<Vec<_>>(),
+        recorded_properties.keys().collect::<Vec<_>>()
+    );
+    // Types and enums as recorded; the descriptions are Ryuzi's own (ADR 0025, ADR 0079).
     for (key, field) in properties {
-        assert_eq!(
-            field["type"],
-            expected["toolDefinitions"]["Agent"]["input_schema"]["properties"][key]["type"]
-        );
-        assert!(field["description"].is_string());
+        let mut shape = field.clone();
+        assert!(shape
+            .as_object_mut()
+            .unwrap()
+            .remove("description")
+            .is_some_and(|d| d.is_string()));
+        let mut recorded = recorded_properties[key].clone();
+        recorded.as_object_mut().unwrap().remove("descriptionChars");
+        assert_eq!(shape, recorded, "{key}");
     }
     assert_eq!(
         properties["run_in_background"]["description"],
         "false: the call waits for the sub-agent, and its result holds the answer. true or left \
          out: the call returns at once, and a notification brings the answer later"
     );
+    assert_eq!(schema["required"], recorded["required"]);
     assert_eq!(schema["required"], json!(["description", "prompt"]));
     assert_eq!(schema["additionalProperties"], false);
     check_output(&run, &expected["stdoutJson"]);
