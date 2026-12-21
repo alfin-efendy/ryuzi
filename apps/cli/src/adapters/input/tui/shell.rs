@@ -337,6 +337,10 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
+        // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
+        // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
+        let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
         let mut input = match self.bind(input, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
@@ -483,6 +487,8 @@ impl Shell<'_> {
             Input::Key(Key::CtrlG) if self.conversation.on_other() => {
                 return vec![Effect::EditDraft]
             }
+            // It leaves the mode or ends a waiting visual command; only NORMAL's Esc stops it.
+            Input::Key(Key::Esc) if vim_escape && !self.conversation.modal() => {}
             Input::Key(key)
                 if self.conversation.key(
                     key,
@@ -2047,6 +2053,7 @@ impl Shell<'_> {
                     && !self.composer.list_open()
                     && !self.composer.shortcuts
                     && self.export.is_none()
+                    && !self.composer.vim_editing()
                     && input == Input::Key(Key::Esc);
                 let dispatch = |shell: &mut Self| {
                     if escape_for_turn && !shell.conversation.turn_running() {
@@ -2778,10 +2785,13 @@ impl Shell<'_> {
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
     /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
-    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json), and where Vim takes
+    /// Esc (fixtures/terminal/vim-turn-keys-120x40.json).
     fn interrupt_hint(&self) -> Option<&'static str> {
-        (self.conversation.busy() && self.composer.draft().is_empty())
-            .then_some("  esc to interrupt")
+        (self.conversation.busy()
+            && self.composer.draft().is_empty()
+            && !self.composer.vim_editing())
+        .then_some("  esc to interrupt")
     }
 
     /// The mode label stays with a draft (fixtures/authorization/turn-keys-120x40.json,
@@ -2791,20 +2801,25 @@ impl Shell<'_> {
     /// terminal/classic-stream-and-esc-120x40.json).
     /// With Vim on, the indicator of every mode but NORMAL comes first
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
-    /// not recorded.
+    /// not recorded. Where Vim takes Esc, the row leaves out `esc to interrupt`
+    /// (fixtures/terminal/vim-turn-keys-120x40.json, chunk-7efwbsvy.js `escapeStopsTurn`).
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let indicator = self
             .composer
             .vim_indicator()
             .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
-        let busy = (switching || self.conversation.busy()) && empty;
+        let taken = self.composer.vim_editing();
+        let busy = (switching || self.conversation.busy()) && empty && !taken;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
                 let mut footer = self.conversation.shell_footer(empty, width);
                 if self.status_line.is_some() {
                     footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
+                if taken {
+                    footer = footer.replacen(" · esc to interrupt", "", 1);
                 }
                 return Some(composer::indicated(&footer, indicator));
             }
