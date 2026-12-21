@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/41
 type: task
 title: "Read workflow metadata without running the script"
-status: ready-for-agent
+status: done
 blocked_by: [30]
 covers: [R66]
 areas: [workflow-validation]

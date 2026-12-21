@@ -607,7 +607,8 @@ impl Running {
             _ => {}
         }
         match report {
-            Report::Ran { .. } => {
+            // The shell offers no worktree tool yet; a worktree call would show as any other.
+            Report::Ran { .. } | Report::Worktree { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
             }

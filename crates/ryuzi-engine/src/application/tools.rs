@@ -55,6 +55,7 @@ mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod worktree;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -126,6 +127,11 @@ pub struct Actions<E: Effects> {
     /// The ends taken up outside the interactive shell that [`Actions::ended_now`] has not given
     /// yet, wherever they were taken up, in the order they ended.
     untold: Vec<Notification>,
+    /// The worktree EnterWorktree put the Session in, until ExitWorktree takes it out.
+    worktree: Option<crate::domain::worktree::Session>,
+    /// The environment update the last worktree call's move of the working directory asks the
+    /// next request to carry ([`Actions::take_moved`]).
+    moved: Option<String>,
 }
 
 /// Whether the tool `name` runs a command in the shell, and is offered only where one is.
@@ -140,6 +146,7 @@ fn deferred(name: &str) -> bool {
         || name == monitor::SPEC.name
         || name == plan::SPEC.name
         || name == plan::ENTER.name
+        || worktree::is_tool(name)
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -1177,7 +1184,11 @@ mod tests {
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        assert!(actions.offered().contains(&agent::SPEC));
+        // The shell has no fork type, so its Agent tool is the description without it.
+        assert!(actions
+            .offered()
+            .iter()
+            .any(|tool| tool.name == agent::SPEC.name && !tool.description.contains("fork")));
         let write = call(
             "w",
             "Write",
@@ -2671,6 +2682,8 @@ mod tests {
                 [
                     "Bash",
                     "Edit",
+                    "EnterWorktree",
+                    "ExitWorktree",
                     "Glob",
                     "Grep",
                     "Monitor",
@@ -3031,7 +3044,13 @@ mod tests {
         let announced = actions.judged().announcement().unwrap();
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
-            ["Monitor", "TaskStop", "WebFetch"]
+            [
+                "EnterWorktree",
+                "ExitWorktree",
+                "Monitor",
+                "TaskStop",
+                "WebFetch"
+            ]
         );
         assert!(actions
             .offered()
@@ -3071,6 +3090,8 @@ mod tests {
         add(&actions, Kind::Deny, "WebFetch");
         add(&actions, Kind::Deny, "TaskStop");
         add(&actions, Kind::Deny, "Monitor");
+        add(&actions, Kind::Deny, "EnterWorktree");
+        add(&actions, Kind::Deny, "ExitWorktree");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
