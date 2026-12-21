@@ -173,6 +173,45 @@ impl Conversation {
         matches!(self.panel, Some(Panel::Powerup(_)))
     }
 
+    /// The contexts the open /powerup panel reads its keys from.
+    pub fn powerup_contexts(&self) -> Option<&'static [super::super::keybindings::Context]> {
+        match &self.panel {
+            Some(Panel::Powerup(panel)) => Some(panel.contexts()),
+            _ => None,
+        }
+    }
+
+    /// The open /powerup panel.
+    pub fn powerup(&mut self) -> Option<&mut super::super::powerup::Panel> {
+        match &mut self.panel {
+            Some(Panel::Powerup(panel)) => Some(panel),
+            _ => None,
+        }
+    }
+
+    /// Runs `action`, bound to a key, in the open /powerup panel when the panel runs it: closing
+    /// the list leaves the notice its Esc leaves. False when no panel runs it.
+    pub fn powerup_action(&mut self, action: &str, transcript: &mut Vec<Entry>) -> bool {
+        let Some(Panel::Powerup(panel)) = &mut self.panel else {
+            return false;
+        };
+        if !panel.handles(action) {
+            return false;
+        }
+        match panel.act(action) {
+            Ok(false) => (),
+            result => {
+                self.panel = None;
+                let message = match result {
+                    Ok(_) => "Power-ups closed".into(),
+                    Err(error) => error.to_string(),
+                };
+                self.context_notice("/powerup".into(), message, transcript);
+            }
+        }
+        true
+    }
+
     pub fn show_powerup(&mut self) {
         let mut models = Vec::new();
         if let Some(active) = self.chat.active() {

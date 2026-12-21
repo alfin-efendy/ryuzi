@@ -146,3 +146,93 @@ fn powerup_banner_is_a_hidden_notice_until_ctrl_o() {
     shell.key(Key::CtrlO);
     assert_eq!(shell.screen(), screen);
 }
+
+/// The profile of list-bindings-120x40.json named `name`, as the shell reads it.
+fn bound_shell<'a>(boot: &'a mut Boot, name: &str) -> (Shell<'a>, Scratch) {
+    let fx: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/list-bindings-120x40.json"
+    ))
+    .unwrap();
+    let dir = Scratch::new(&format!("powerup-bindings-{name}"));
+    let path = dir.0.join("keybindings.json");
+    std::fs::write(&path, fx["profiles"][name].to_string()).unwrap();
+    let (conversation, _) = talk(chat(&[]));
+    let mut shell = shell(boot, conversation);
+    shell.composer.keybindings = Some(keybindings::file::Profile::open(path));
+    (shell, dir)
+}
+
+/// The panel's row that holds `words`.
+fn panel_row(shell: &Shell, words: &str) -> String {
+    let rows = shell.conversation.panel(WIDTH).unwrap();
+    rows.into_iter().find(|row| row.contains(words)).unwrap()
+}
+
+/// list-bindings-120x40.json, offer-select and powerup: the select profile's keys move, a chord
+/// views and the hint names them; the unbound Down does nothing.
+#[test]
+fn powerup_list_reads_the_select_profile() {
+    let mut boot = Boot::default();
+    let (mut shell, _dir) = bound_shell(&mut boot, "select");
+    shell.enter("/powerup");
+    assert_eq!(
+        panel_row(&shell, "to navigate"),
+        "  ctrl+n/p to navigate · ctrl+k ctrl+e to view · Esc to close"
+    );
+    shell.key(Key::Down);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    shell.key(Key::CtrlP);
+    assert!(panel_row(&shell, "❯").contains("Steer"));
+    shell.key(Key::CtrlN);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    // The last key at the three-second deadline no longer completes select:accept.
+    let start = Instant::now();
+    let press = |shell: &mut Shell, key, ms| {
+        shell.input(
+            Input::Key(key),
+            start + Duration::from_millis(ms),
+            WIDTH,
+            HEIGHT,
+        )
+    };
+    press(&mut shell, Key::CtrlK, 0);
+    press(&mut shell, Key::CtrlE, 3000);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    press(&mut shell, Key::CtrlK, 3001);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    // The shell polls between the chord's keys: the open panel keeps it waiting.
+    shell.tick(start + Duration::from_millis(6000));
+    press(&mut shell, Key::CtrlE, 6000);
+    assert_eq!(
+        panel_row(&shell, "to go back"),
+        "  Enter to mark done · Esc to go back"
+    );
+    press(&mut shell, Key::Esc, 6001);
+    press(&mut shell, Key::Esc, 6002);
+    assert!(shell.conversation.panel(WIDTH).is_none());
+}
+
+/// list-bindings-120x40.json, powerup-confirm: Esc is the dialog's confirm:no, unbound here; Ctrl+U
+/// closes and goes back, and a chord marks a lesson done.
+#[test]
+fn powerup_list_reads_the_confirmation_profile() {
+    let mut boot = Boot::default();
+    let (mut shell, _dir) = bound_shell(&mut boot, "confirm");
+    shell.enter("/powerup");
+    assert_eq!(
+        panel_row(&shell, "to navigate"),
+        "  ↑/↓ to navigate · Enter to view · ctrl+u to close"
+    );
+    shell.key(Key::Esc);
+    shell.key(Key::CtrlE);
+    shell.key(Key::Enter);
+    assert_eq!(
+        panel_row(&shell, "to go back"),
+        "  ctrl+k ctrl+e to mark done · ctrl+u to go back"
+    );
+    shell.key(Key::Esc);
+    shell.key(Key::CtrlU);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    shell.key(Key::CtrlU);
+    assert!(shell.conversation.panel(WIDTH).is_none());
+}

@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::question::Route;
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -766,6 +767,18 @@ impl Shell<'_> {
         {
             focused.push(Context::Scroll);
         }
+        // The /powerup list is a Select in a dialog, a lesson the dialog alone (powerup.rs).
+        if let Some(contexts) = self
+            .conversation
+            .powerup_contexts()
+            .filter(|_| self.export.is_none())
+        {
+            for context in contexts {
+                if !focused.contains(context) {
+                    focused.push(*context);
+                }
+            }
+        }
         focused
     }
 
@@ -796,7 +809,8 @@ impl Shell<'_> {
             key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
         let focused = self.focused_contexts();
-        if !focused.contains(&Context::Chat) {
+        // The /powerup panel's chords are its own (list-bindings-120x40.json, select:accept).
+        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() {
             self.composer.cancel_chord();
         }
         // Ctrl+C copies a selection and clears it, and arms no exit
@@ -806,25 +820,39 @@ impl Shell<'_> {
             self.interrupt_selection(now);
             return Err(Vec::new());
         }
-        // The question dialog's Other input takes the image paste key and, with images, the
-        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
-        // reads only an image there: without one it does nothing.
-        if let Some(action) = self.conversation.question_action(decoded) {
-            match action {
-                "chat:imagePaste" => {
+        // The question dialog reads its keys through the bindings profile: the Select keys of
+        // its options and, in the Other input, the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
+        // question-bindings-120x40.json). The paste reads only an image there: without one it
+        // does nothing.
+        let table = self.composer.key_table();
+        if let Some(route) = self.conversation.question_action(table, key, read) {
+            match route {
+                Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
+                Route::Paste => {
                     if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
                         let number = self.composer.next_paste();
                         let image = clipboard::image(&bytes);
                         self.conversation.paste_question_image(number, image);
                     }
                 }
-                action => self.conversation.question_attachments(action),
+                Route::Attachments(action) => self.conversation.question_attachments(action),
+                Route::Spent => {}
             }
             return Err(Vec::new());
         }
         // The dialog is read first: the resolved binding borrows the composer's table.
         let dialog = self.dismissal();
-        let resolved = self.composer.bind(&focused, decoded, read);
+        // The /powerup panel reads the bindings profile and passes over the actions it does
+        // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
+        let resolved = match self.conversation.powerup() {
+            Some(panel) if self.export.is_none() => {
+                panel.bind(self.composer.list_table());
+                self.composer
+                    .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
+            }
+            _ => self.composer.bind(&focused, decoded, read),
+        };
         if self.selection.shown()
             && !selection::kept_by(decoded)
             && !matches!(
@@ -909,6 +937,12 @@ impl Shell<'_> {
         read: Instant,
         now: Instant,
     ) -> Ran {
+        if self
+            .conversation
+            .powerup_action(action, &mut self.transcript)
+        {
+            return Ran::Done;
+        }
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -1241,7 +1275,12 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
-                Effect::Powerup => self.conversation.show_powerup(),
+                Effect::Powerup => {
+                    self.conversation.show_powerup();
+                    if let Some(panel) = self.conversation.powerup() {
+                        panel.bind(self.composer.list_table());
+                    }
+                }
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1299,6 +1338,12 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
+        // The picker reads the profile's bindings as the composer does, on a copy of its own.
+        let mut keybindings = self
+            .composer
+            .keybindings
+            .as_ref()
+            .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
             self.boot,
@@ -1307,6 +1352,7 @@ impl Shell<'_> {
                 .as_ref()
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
+            keybindings.as_mut(),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1732,7 +1778,11 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
-        if self.conversation.modal() || running != self.conversation.turn_running() {
+        // The /powerup panel waits for its own chords (list-bindings-120x40.json).
+        let panel_chord = self.conversation.powerup_open();
+        if (self.conversation.modal() && !panel_chord)
+            || running != self.conversation.turn_running()
+        {
             self.composer.cancel_chord();
         }
         took
@@ -1975,7 +2025,12 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
-        if self.conversation.modal() || console.take_resize() {
+        self.conversation.question_bindings(&mut self.composer);
+        if self.conversation.modal() {
+            if !self.conversation.powerup_open() {
+                self.composer.cancel_chord();
+            }
+        } else if console.take_resize() {
             self.composer.cancel_chord();
         }
         if self.export.is_none()
@@ -2952,7 +3007,15 @@ impl Shell<'_> {
                         .iter()
                         .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                         .flat_map(|entry| {
-                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            let mut rows = match entry {
+                                Entry::Reply { text, .. } => view::classic_reply_rows(
+                                    text,
+                                    width,
+                                    frame.colours,
+                                    frame.plain_code,
+                                ),
+                                _ => entry.transcript_rows(width, frame.verbose, true),
+                            };
                             rows.push(String::new());
                             rows
                         }),
@@ -3010,6 +3073,13 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), wrap::cells(&before)),
+                    question: self.conversation.reader_question(),
+                    group: self.conversation.reader_group(
+                        Instant::now(),
+                        width,
+                        self.transcript.last(),
+                    ),
+                    ran: self.conversation.reader_ran(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

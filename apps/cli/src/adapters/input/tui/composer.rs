@@ -24,11 +24,12 @@ mod vim;
 use std::time::{Duration, Instant};
 
 pub(super) use editor_helpers::{command_name, editor_command, editor_name, normalize_paste};
+pub(super) use types::ESC_WINDOW;
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
-    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, NO_IMAGE_NOTICE,
+    PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 
@@ -62,7 +63,6 @@ pub struct Composer {
     /// The chord waiting for its next key.
     chords: Chords,
     pub(super) keybindings: Option<keybindings::file::Profile>,
-    pub(super) bindings: Option<Vec<keybindings::Binding>>,
     /// The notice a key posted, such as a chord's timeout, and when it ends.
     key_notice: Option<(Instant, String)>,
     /// When the stop chord last asked for its second press.
@@ -188,6 +188,42 @@ mod tests {
 
     fn press(composer: &mut Composer, key: Key, at: Instant) -> Vec<Effect> {
         composer.handle(Input::Key(key), at, WIDTH, ROWS)
+    }
+
+    #[test]
+    fn word_keys_follow_the_draft_in_insert_and_normal_mode() {
+        use super::super::keys::Parser;
+
+        let mut composer = fresh();
+        composer.set_vim(&Default::default());
+        let now = Instant::now();
+        typed(&mut composer, "alpha beta gamma delta", now);
+        for mode in ["INSERT", "NORMAL"] {
+            for (sequence, offset) in [
+                ("\x1b[1;5D", 17),
+                ("\x1b[1;3D", 11),
+                ("\x1b[1;5C", 16),
+                ("\x1b[1;3C", 22),
+            ] {
+                let [Input::Key(key)] = Parser::default().push(sequence)[..] else {
+                    panic!("{sequence:?}");
+                };
+                press(&mut composer, key.unbound(), now);
+                assert_eq!(composer.vim_mode(), Some(mode));
+                assert_eq!(composer.draft.cursor(), offset);
+            }
+            press(&mut composer, Key::Esc, now);
+        }
+        // As with other Ctrl keys, the first press in VISUAL returns to NORMAL.
+        press(&mut composer, Key::Char('v'), now);
+        assert_eq!(composer.vim_mode(), Some("VISUAL"));
+        let at = composer.draft.cursor();
+        let [Input::Key(key)] = Parser::default().push("\x1b[1;5D")[..] else {
+            panic!("missing Ctrl+Left");
+        };
+        press(&mut composer, key.unbound(), now);
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
+        assert_eq!(composer.draft.cursor(), at);
     }
 
     fn typed(composer: &mut Composer, text: &str, at: Instant) {

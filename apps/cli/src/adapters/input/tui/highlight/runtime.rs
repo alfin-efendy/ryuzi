@@ -168,9 +168,13 @@ pub(crate) enum Bound {
     Memory,
 }
 
+#[cfg(test)]
 thread_local! {
     // Each shell draws on its own thread; its engine starts on the first call made there.
     static SHELL: RefCell<Tokenizer> = RefCell::new(Tokenizer::new(BOUNDS, grammars::script));
+}
+
+thread_local! {
     // Keep compiled modes separate from the upstream span checks.
     static BOUNDED: RefCell<Tokenizer> = RefCell::new(Tokenizer {
         reference: true,
@@ -198,6 +202,7 @@ pub(super) fn line_cost(text: &str, canonical: &str, registrations: &[&str]) -> 
 
 /// Highlights `text` with the grammar `canonical`, after loading each grammar of
 /// `registrations` the shell's engine has not loaded yet, in their order.
+#[cfg(test)]
 pub(crate) fn tokenize(text: &str, canonical: &str, registrations: &[&str]) -> Tokens {
     SHELL.with_borrow_mut(|tokenizer| tokenizer.tokenize(text, canonical, registrations))
 }
@@ -391,6 +396,7 @@ impl Tokenizer {
         }
     }
 
+    #[cfg(test)]
     fn tokenize(&mut self, text: &str, canonical: &str, registrations: &[&str]) -> Tokens {
         self.measured(text, canonical, registrations).tokens
     }

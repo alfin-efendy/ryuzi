@@ -445,11 +445,8 @@ impl Draft {
     /// trailing separators (chunk-vd2jpngb.js backwardKillWord and wordsOf).
     pub fn delete_word_before(&mut self) -> Killed {
         let end = self.cursor;
-        let start = self.placeholder_ending_at(end).unwrap_or_else(|| {
-            let before: String = self.text[..end].iter().collect();
-            before[..previous_word_start(&before)].chars().count()
-        });
-        self.kill(start, end)
+        self.word_left();
+        self.kill(self.cursor, end)
     }
 
     /// Ctrl+K: deletes the line break under the cursor, or else to the end of the cursor's row
@@ -614,12 +611,12 @@ impl Draft {
 
     /// To the start of the word before the cursor.
     pub fn word_left(&mut self) {
-        while self.cursor > 0 && self.text[self.cursor - 1].is_whitespace() {
-            self.cursor -= 1;
-        }
-        while self.cursor > 0 && !self.text[self.cursor - 1].is_whitespace() {
-            self.cursor -= 1;
-        }
+        let before: String = self.text[..self.cursor].iter().collect();
+        let start = before[..previous_word_start(&before)].chars().count();
+        // Word moves snap to the outside of a placeholder (chunk-vd2jpngb.js).
+        self.cursor = self
+            .placeholder_containing(start)
+            .map_or(start, |(from, _)| from);
     }
 
     /// To the end of the first word that ends after the cursor, or to the end of the draft. A
@@ -628,7 +625,8 @@ impl Draft {
     /// fixtures/terminal/composer-keys-queued-classic-120x40.json keysEdit).
     pub fn word_right(&mut self) {
         let after: String = self.text[self.cursor..].iter().collect();
-        self.cursor += after[..next_word_end(&after)].chars().count();
+        let end = self.cursor + after[..next_word_end(&after)].chars().count();
+        self.cursor = self.placeholder_around(end).unwrap_or(end);
     }
 
     /// To the row above at the same cell column, or that row's end when it is shorter. Returns
@@ -830,7 +828,7 @@ pub(super) fn previous_word_start(text: &str) -> usize {
 }
 
 /// Byte offset of the end of the first word in `text`, or its length when it holds none.
-fn next_word_end(text: &str) -> usize {
+pub(super) fn next_word_end(text: &str) -> usize {
     let mut in_word = false;
     for (start, cluster) in text.grapheme_indices(true) {
         let word = cluster.chars().any(char::is_alphanumeric);
@@ -1310,6 +1308,32 @@ mod tests {
         draft.up(116);
         // Column 3 falls inside '字'; the cursor stays before it.
         assert_eq!(draft.position(&draft.rows(116)), (0, 2));
+    }
+
+    #[test]
+    fn word_keys_cross_a_paste_placeholder_in_one_move() {
+        let mut draft = typed("alpha ");
+        draft.insert_paste(1, 4, "one\ntwo\nthree\nfour\nfive".into());
+        draft.insert(" beta");
+        draft.word_left();
+        assert_eq!(draft.cursor(), 32);
+        draft.word_left();
+        assert_eq!(draft.cursor(), 6);
+        draft.word_right();
+        assert_eq!(draft.cursor(), 31);
+        draft.word_right();
+        assert_eq!(draft.cursor(), 36);
+    }
+
+    #[test]
+    fn word_keys_stop_at_punctuation_in_both_directions() {
+        let mut draft = typed("alpha beta,gamma_delta");
+        draft.word_left();
+        assert_eq!(draft.cursor(), 17);
+        draft.word_left();
+        assert_eq!(draft.cursor(), 11);
+        draft.word_right();
+        assert_eq!(draft.cursor(), 16);
     }
 
     #[test]

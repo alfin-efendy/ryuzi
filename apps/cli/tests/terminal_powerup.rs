@@ -593,3 +593,261 @@ fn powerup_practice_and_restart() {
     );
     probe.assert_no_provider_request();
 }
+
+/// list-bindings-120x40.json: the recorded profiles, steps and rows.
+fn bindings() -> Json {
+    common::fixture("terminal/list-bindings-120x40.json")
+}
+
+/// Writes the recorded profile `name` as the profile's keybindings.json.
+fn write_profile(probe: &Probe, name: &str) {
+    let text = bindings()["profiles"][name].to_text();
+    std::fs::write(probe.profile.join("keybindings.json"), text).unwrap();
+}
+
+/// The recorded rows of `step` in the first launch of `case`, following `sameAs`, with Ryuzi's
+/// identity.
+fn bound_rows(case: &str, step: &str) -> Vec<(usize, String)> {
+    let fx = bindings();
+    let launch = fx["launches"]
+        .array()
+        .iter()
+        .find(|l| l["case"].str() == case)
+        .unwrap();
+    let steps = launch["steps"].array();
+    let mut at = steps.iter().position(|s| s["step"].str() == step).unwrap();
+    while let Some(Json::String(earlier)) = steps[at].get("sameAs") {
+        at = steps
+            .iter()
+            .position(|s| s["step"].str() == earlier)
+            .unwrap();
+    }
+    let Json::Object(rows) = &steps[at]["rows"] else {
+        panic!("rows of {step}")
+    };
+    rows.iter()
+        .map(|(n, text)| (n.parse().unwrap(), list_row(text.str())))
+        .collect()
+}
+
+/// The recorded row of `step` that holds `words`.
+fn bound_row(case: &str, step: &str, words: &str) -> String {
+    bound_rows(case, step)
+        .into_iter()
+        .find(|(_, text)| text.contains(words))
+        .unwrap_or_else(|| panic!("{case} {step}: no row with {words:?}"))
+        .1
+}
+
+/// The row of `screen` that holds `words`.
+fn shown_row(screen: &Json, words: &str) -> String {
+    (0..40)
+        .map(|n| row(screen, n))
+        .find(|text| text.contains(words))
+        .unwrap_or_else(|| panic!("no row with {words:?}"))
+}
+
+/// The focused choice or lesson of `screen`: the text after the pointer.
+fn focused(screen: &Json) -> String {
+    (0..40)
+        .filter_map(|n| {
+            row(screen, n)
+                .split_once("❯ ")
+                .map(|(_, rest)| rest.to_owned())
+        })
+        .find(|rest| rest.starts_with(['◯', '✔', '1', '2']))
+        .expect("a focused row")
+}
+
+/// list-bindings-120x40.json, offer-select: with Select Down unbound, Ctrl+N bound to
+/// select:previous, Ctrl+P to select:next and Ctrl+K Ctrl+E to select:accept, the offer, its
+/// tour and /powerup move, accept and name their keys by the profile; Esc leaves a lesson and
+/// closes the list.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn offer_tour_and_powerup_read_the_select_profile() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    write_profile(&probe, "select");
+    let mut steps = onboard();
+    steps.extend([
+        wait_for("offer", "Learn the moves"),
+        keys("down", &["Down"]),
+        keys("ctrl-n", &["Ctrl+N"]),
+        wait_for("previous", "❯ 2. Skip"),
+        keys("ctrl-p", &["Ctrl+P"]),
+        wait_for("next", "❯ 1. Take"),
+        keys("prefix", &["Ctrl+K"]),
+        keys("chord", &["Ctrl+E"]),
+        wait_for("tour", "to view"),
+        keys("tour-down", &["Down"]),
+        keys("tour-ctrl-p", &["Ctrl+P"]),
+        wait_for("tour-next", "❯ ◯ Steer"),
+        keys("tour-ctrl-n", &["Ctrl+N"]),
+        wait_for("tour-previous", "❯ ◯ Talk"),
+        keys("tour-ctrl-p-2", &["Ctrl+P"]),
+        wait_for("tour-next-2", "❯ ◯ Steer"),
+        keys("tour-prefix", &["Ctrl+K"]),
+        keys("tour-chord", &["Ctrl+E"]),
+        wait_for("lesson", "to go back"),
+        keys("lesson-esc", &["Esc"]),
+        wait_for("back", "to view"),
+        keys("list-esc", &["Esc"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("type", "/powerup"),
+        keys("submit", &["Enter"]),
+        wait_for("powerup", "to view"),
+        keys("pu-down", &["Down"]),
+        keys("pu-ctrl-p", &["Ctrl+P"]),
+        wait_for("pu-next", "❯ ◯ Steer"),
+        keys("pu-prefix", &["Ctrl+K"]),
+        keys("pu-chord", &["Ctrl+E"]),
+        wait_for("pu-lesson", "to go back"),
+        keys("pu-lesson-esc", &["Esc"]),
+        wait_for("pu-back", "to view"),
+    ]);
+    close(&mut steps);
+    let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_eq!(focused(cap.screen("down")), "1. Take the tour");
+    assert_eq!(focused(cap.screen("previous")), "2. Skip for now");
+    assert_eq!(focused(cap.screen("next")), "1. Take the tour");
+    // The chord's first key waits and changes nothing.
+    assert_eq!(focused(cap.screen("prefix")), "1. Take the tour");
+    let hint = bound_row("offer-select", "offer-chord-ctrle", "to navigate");
+    assert_eq!(
+        hint,
+        "  ctrl+n/p to navigate · ctrl+k ctrl+e to view · Esc to close"
+    );
+    for label in ["tour", "back", "powerup", "pu-back"] {
+        assert_eq!(shown_row(cap.screen(label), "to navigate"), hint, "{label}");
+    }
+    for label in ["tour", "tour-down", "tour-previous"] {
+        assert!(focused(cap.screen(label)).starts_with("◯ Talk"), "{label}");
+    }
+    assert!(focused(cap.screen("pu-down")).starts_with("◯ Talk"));
+    for label in ["lesson", "pu-lesson"] {
+        let title = (0..40).any(|n| row(cap.screen(label), n) == "  Steer with modes");
+        assert!(title, "{label}");
+        assert_eq!(
+            shown_row(cap.screen(label), "to go back"),
+            bound_row("offer-select", "tour-chord-ctrle", "to go back")
+        );
+    }
+    assert!(focused(cap.screen("back")).starts_with("◯ Steer"));
+    assert_eq!(cap.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+/// list-bindings-120x40.json, offeresc-select: Esc still skips the offer with the select profile.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn offer_esc_skips_with_the_select_profile() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    write_profile(&probe, "select");
+    let mut steps = onboard();
+    steps.extend([
+        wait_for("offer", "Learn the moves"),
+        keys("esc", &["Esc"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = launch(&probe, &ws, Some("step"), &steps);
+    assert_eq!(cap.screen("composer")["buffer"].str(), "alternate");
+    assert_eq!(cap.exit_code(), 0);
+}
+
+/// list-bindings-120x40.json, pukeys-default and offer-default: with the default profile the
+/// list also moves with j, k, Home, End, Ctrl+N and Ctrl+P; PageUp and PageDown keep the focus on
+/// the visible rows and Up on the first wraps to the last.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn powerup_list_takes_every_default_select_key() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = open();
+    for (label, key, lesson) in [
+        ("j", "j", "Steer"),
+        ("k", "k", "Talk"),
+        ("end", "End", "Dial"),
+        ("home", "Home", "Talk"),
+        ("ctrl-n", "Ctrl+N", "Steer"),
+        ("ctrl-p", "Ctrl+P", "Talk"),
+    ] {
+        steps.push(if key.len() == 1 {
+            text(&format!("send-{label}"), key)
+        } else {
+            keys(&format!("send-{label}"), &[key])
+        });
+        steps.push(wait_for(label, &format!("❯ ◯ {lesson}")));
+    }
+    steps.extend([
+        keys("page-down", &["PageDown"]),
+        keys("page-up", &["PageUp"]),
+        keys("send-up", &["Up"]),
+        wait_for("up", "❯ ◯ Dial"),
+    ]);
+    close(&mut steps);
+    let cap = probe.launch(&ws, (120, 40), &steps);
+    for label in ["page-down", "page-up"] {
+        assert!(focused(cap.screen(label)).starts_with("◯ Talk"), "{label}");
+    }
+    assert_eq!(
+        shown_row(cap.screen("up"), "to navigate"),
+        bound_row("pukeys-default", "pu-07-up", "to navigate")
+    );
+    probe.assert_no_provider_request();
+}
+
+/// list-bindings-120x40.json, powerup-confirm: the list's Esc is the dialog's confirm:no, so with
+/// Confirmation Esc unbound, Ctrl+U on confirm:no and Ctrl+K Ctrl+E on confirm:yes, Esc does
+/// nothing, Ctrl+U closes the list and leaves a lesson, the chord marks a lesson done, and the
+/// hints name those keys. The Settings Ctrl+E does nothing here.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn powerup_list_and_lesson_read_the_confirmation_profile() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    write_profile(&probe, "confirm");
+    let mut steps = open();
+    steps.extend([
+        keys("esc", &["Esc"]),
+        keys("ctrl-e", &["Ctrl+E"]),
+        keys("view", &["Enter"]),
+        wait_for("lesson", "to go back"),
+        keys("lesson-esc", &["Esc"]),
+        keys("lesson-ctrl-e", &["Ctrl+E"]),
+        keys("lesson-ctrl-u", &["Ctrl+U"]),
+        wait_for("back", "to view"),
+        keys("view-again", &["Enter"]),
+        wait_for("lesson-again", "to go back"),
+        keys("prefix", &["Ctrl+K"]),
+        keys("chord", &["Ctrl+E"]),
+        wait_for("done", "❯ ✔ Talk"),
+        keys("close", &["Ctrl+U"]),
+        wait_for("closed", "Power-ups closed"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch(&ws, (120, 40), &steps);
+    let hint = bound_row("powerup-confirm", "powerup", "to navigate");
+    assert_eq!(hint, "  ↑/↓ to navigate · Enter to view · ctrl+u to close");
+    for label in ["powerup", "esc", "ctrl-e", "back", "done"] {
+        assert_eq!(shown_row(cap.screen(label), "to navigate"), hint, "{label}");
+    }
+    let back = bound_row("powerup-confirm", "pu2-view", "to go back");
+    assert_eq!(back, "  ctrl+k ctrl+e to mark done · ctrl+u to go back");
+    for label in ["lesson", "lesson-esc", "lesson-ctrl-e", "prefix"] {
+        assert_eq!(shown_row(cap.screen(label), "to go back"), back, "{label}");
+    }
+    assert_eq!(row(cap.screen("done"), 25), "  1/9 done");
+    assert_eq!(
+        probe.global_state()["powerupsUnlocked"].strings(),
+        ["at-mentions"]
+    );
+    assert_eq!(cap.exit_code(), 0);
+    probe.assert_no_provider_request();
+}

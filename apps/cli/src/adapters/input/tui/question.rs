@@ -2,8 +2,8 @@
 use super::composer::{editor_name, normalize_paste};
 use super::conversation::web_permission_text;
 use super::glyphs::glyphs;
-use super::keybindings::{self, Context};
-use super::keys::{Decoded, Key};
+use super::keybindings::{self, Binding, Chords, Context, Resolved};
+use super::keys::{Key, Name};
 use super::markdown;
 use super::view::Entry;
 use super::wrap;
@@ -14,6 +14,7 @@ use crate::application::tools::{
 use crate::domain::action::Image;
 use std::cell::Cell;
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 #[derive(Clone, Default)]
 struct State {
@@ -44,11 +45,86 @@ struct State {
     first_paste: Option<usize>,
 }
 
-/// What the image row ends with while an image is selected, as the Attachments hints draw it
-/// (chunk-mj5w9p1s.js `svt`; fixtures/terminal/question-attachments-120x40.json): next and prev
-/// only for two images or more, with no separator between them.
-const BROWSE_HINT: &str = "→ to next← to prev · ";
-const REMOVE_HINT: &str = "Delete to remove · Esc to cancel";
+/// The actions of the option list's Select keys (chunk-mj5w9p1s.js `bt`) that Ryuzi's list has;
+/// the Other input has only `select:cancel`. The page keys keep their own routes.
+const SELECT: [&str; 6] = [
+    "select:next",
+    "select:previous",
+    "select:first",
+    "select:last",
+    "select:accept",
+    "select:cancel",
+];
+/// The Attachments actions while an image is selected (chunk-mj5w9p1s.js `svt`).
+const ATTACHMENTS: [&str; 4] = [
+    "attachments:next",
+    "attachments:previous",
+    "attachments:remove",
+    "attachments:exit",
+];
+
+/// The route of an action a handler of the dialog takes.
+fn route(action: &str, focus: &mut usize, count: usize) -> Route {
+    match action {
+        "select:next" => Route::Key(Key::Down),
+        "select:previous" => Route::Key(Key::Up),
+        // The list ends at Other. 'Chat about this' is outside it (chunk-7efwbsvy.js Hde).
+        "select:first" | "select:last" => {
+            *focus = if action == "select:first" { 0 } else { count };
+            Route::Spent
+        }
+        "select:accept" => Route::Key(Key::Enter),
+        "select:cancel" => Route::Key(Key::Esc),
+        "chat:imagePaste" => Route::Paste,
+        action => ATTACHMENTS
+            .into_iter()
+            .find(|name| *name == action)
+            .map_or(Route::Spent, Route::Attachments),
+    }
+}
+
+/// The names the dialog's hints give its keys, as the bindings profile binds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Names {
+    accept: String,
+    previous: String,
+    next: String,
+    cancel: String,
+    /// next, previous, remove and exit of the Attachments context.
+    attachments: [String; 4],
+}
+
+impl Names {
+    fn of(table: &[Binding]) -> Names {
+        // chunk-mebsga3e.js `Qq`: the default's name while one of the action's keys has it, else
+        // the last key's, else none.
+        let select = |action: &str, default: &str| {
+            let mut names = keybindings::names(table, action, Context::Select);
+            match names.iter().any(|name| name == default) {
+                true => default.to_owned(),
+                false => names.pop().unwrap_or_default(),
+            }
+        };
+        // chunk-4xa5jtnk.js `il`, with the fallbacks `svt` gives.
+        let attachments =
+            [("→", 0), ("←", 1), ("backspace", 2), ("esc", 3)].map(|(fallback, at)| {
+                keybindings::named(table, ATTACHMENTS[at], Context::Attachments)
+                    .unwrap_or_else(|| fallback.to_owned())
+            });
+        Names {
+            accept: select("select:accept", "Enter"),
+            previous: select("select:previous", "↑"),
+            next: select("select:next", "↓"),
+            cancel: select("select:cancel", "Esc"),
+            attachments,
+        }
+    }
+}
+
+/// `name to what`, or nothing for a key with no name (chunk-nxhd1es2.js `tt`).
+fn hint(name: &str, what: &str) -> Option<String> {
+    (!name.is_empty()).then(|| format!("{name} to {what}"))
+}
 /// The chip of image `number`, as the draft shows it.
 fn chip(number: usize) -> String {
     format!("[Image #{number}]")
@@ -89,6 +165,19 @@ impl<'a> Preview<'a> {
     }
 }
 
+/// What a key does in the dialog once the bindings profile has read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The key acts in the dialog as this key.
+    Key(Key),
+    /// The key is spent.
+    Spent,
+    /// The Other input's image paste.
+    Paste,
+    /// An Attachments action on the Other input's images.
+    Attachments(&'static str),
+}
+
 pub(super) struct Dialog {
     items: Vec<Item>,
     states: Vec<State>,
@@ -107,7 +196,25 @@ pub(super) struct Dialog {
     /// The last paste number the dialog gave an image or a transcript chip; the composer's next
     /// paste comes after it (question-attachments-120x40.json, after-composer and after-dialog).
     numbered: usize,
+    /// The chord the Other input's or the options' keys wait on (chunk-b91r404j.js).
+    chords: Chords,
+    /// The names the hints give the keys, as the bindings profile binds them.
+    names: Names,
     reply: Sender<Answer>,
+    /// The screen-reader mode draws the dialog, which then reads its pages as flat lines.
+    pub reader: Cell<bool>,
+    reading: Reading,
+}
+
+/// What the screen-reader mode keeps for the open page: the typed answer, whether Other's input
+/// is open, and the message above the answer line (chunk-yvcsrpsf.js, `L$e` for the choices and
+/// `U4i` for the review; fixtures/terminal/screen-reader-questions-and-groups-120x40.json).
+#[derive(Default)]
+struct Reading {
+    text: String,
+    /// While Other is open, the numbers restored by Escape (empty for single choice).
+    other: Option<String>,
+    message: Option<String>,
 }
 
 fn shown(text: &str) -> std::borrow::Cow<'_, str> {
@@ -134,7 +241,11 @@ impl Dialog {
             page_changed: false,
             selected_image: None,
             numbered: 0,
+            chords: Chords::default(),
+            names: Names::of(keybindings::table()),
             reply,
+            reader: Cell::new(false),
+            reading: Reading::default(),
         }
     }
 
@@ -149,31 +260,120 @@ impl Dialog {
             && self.states[self.page].focus == self.items[self.page].options.len()
     }
 
-    /// The action the key table gives `key` in the Other input that takes images
-    /// (chunk-mj5w9p1s.js `svt`; chunk-z0vtgbmd.js, the Attachments and Chat bindings): the image
-    /// paste key of the Chat context; while an image is selected the Attachments context's keys
-    /// but Esc, which the Select context's `select:cancel` takes first on an input option; and,
-    /// with empty text and an image outside the selection, `attachments:remove`.
-    pub fn input_action(&self, key: Decoded) -> Option<&'static str> {
-        if !self.on_image_input() {
-            return None;
+    /// What the bindings `table` make of `key`, read at `at`, on a single-choice page whose
+    /// options or Other input have the focus (chunk-mj5w9p1s.js `bt` and `svt`;
+    /// chunk-b91r404j.js; fixtures/terminal/question-bindings-120x40.json). The options move,
+    /// choose and cancel only by the Select context's keys. The Other input reads its arrows,
+    /// Ctrl+N and Ctrl+P itself and takes Select's cancel key, Chat's image paste key and, with
+    /// images, the Attachments keys, each handler reading the key in its own context, Select's
+    /// first. 'Chat about this' reads Ctrl+P as Up. A key of a chord is spent, and Esc that ends a
+    /// chord also cancels when it is Select's cancel key. `None`: the key goes on as it is.
+    pub fn input_action(&mut self, table: &[Binding], key: Key, at: Instant) -> Option<Route> {
+        let page = self
+            .items
+            .get(self.page)
+            .filter(|item| self.drawn && !item.multi_select && !self.previewed(self.page));
+        let count = page.map_or(0, |item| item.options.len());
+        let focus = self
+            .states
+            .get(self.page)
+            .map_or(usize::MAX, |state| state.focus);
+        if page.is_none() || focus > count {
+            self.chords.cancel();
+            let chat = page.is_some() && focus == count + 1;
+            return (chat && key == Key::CtrlP).then_some(Route::Key(Key::Up));
         }
-        let table = keybindings::table();
-        if keybindings::lookup(table, &[Context::Select], key) == Some("select:cancel") {
-            return None;
+        let decoded = key.decoded()?;
+        let on_input = focus == count;
+        let selected = self.selected_image.is_some();
+        let state = &mut self.states[self.page];
+        let (empty, images) = (state.other.is_empty(), !state.images.is_empty());
+        let attachments: &[&str] = match (selected, on_input && empty && images) {
+            (true, _) => &ATTACHMENTS,
+            (false, true) => &["attachments:remove"],
+            (false, false) => &[],
+        };
+        let select: &[&str] = if on_input {
+            &["select:cancel"]
+        } else {
+            &SELECT
+        };
+        let chat: &[&str] = if on_input { &["chat:imagePaste"] } else { &[] };
+        let handlers = [
+            (Context::Select, select),
+            (Context::Attachments, attachments),
+            (Context::Chat, chat),
+        ];
+        let focused: Vec<Context> = (handlers.iter())
+            .filter(|(_, actions)| !actions.is_empty())
+            .map(|(context, _)| *context)
+            .collect();
+        let waiting = self.chords.waiting_at(at);
+        match self.chords.press(table, &focused, decoded, at) {
+            Resolved::Started => return Some(Route::Spent),
+            // Esc ends the chord, and runs the dialog's cancel when that is Esc's binding
+            // (chunk-b91r404j.js, the preemptive Escape handlers; both-chord3, reb-chord).
+            Resolved::Cancelled if waiting => {
+                let cancel = keybindings::lookup(table, &[Context::Select], decoded)
+                    == Some("select:cancel");
+                return Some(match key == Key::Esc && cancel {
+                    true => Route::Key(Key::Esc),
+                    false => Route::Spent,
+                });
+            }
+            Resolved::Action {
+                action,
+                chord: true,
+            } => {
+                let taken = handlers
+                    .iter()
+                    .any(|(_, actions)| actions.contains(&action));
+                return Some(match taken {
+                    true => route(action, &mut state.focus, count),
+                    false => Route::Spent,
+                });
+            }
+            _ => {}
         }
-        let state = &self.states[self.page];
-        let action = keybindings::lookup(table, &[Context::Attachments], key);
-        if self.selected_image.is_some() && action.is_some() {
-            return action;
+        // The question's option list enables printable bindings (chunk-7efwbsvy.js Hde,
+        // chunk-mj5w9p1s.js Mi). In Other, j and k stay letters.
+        let printable = matches!(decoded.name, Name::Char(_) | Name::Space)
+            && !decoded.ctrl
+            && !decoded.meta
+            && !decoded.super_key;
+        for (context, actions) in handlers {
+            if on_input && printable && context == Context::Select {
+                continue;
+            }
+            let action = keybindings::lookup(table, &[context], decoded);
+            if let Some(action) = action.filter(|action| actions.contains(action)) {
+                return Some(route(action, &mut state.focus, count));
+            }
         }
-        if action == Some("attachments:remove")
-            && state.other.is_empty()
-            && !state.images.is_empty()
-        {
-            return action;
+        match key {
+            // A key the profile took from the options does nothing there; Esc, unless it is
+            // Select's cancel key, does nothing anywhere here.
+            Key::Up | Key::Down | Key::Enter | Key::CtrlN | Key::CtrlP if !on_input => {
+                Some(Route::Spent)
+            }
+            Key::Esc => Some(Route::Spent),
+            // The Other input reads Ctrl+N and Ctrl+P as its arrows, but not while an image is
+            // selected, and Ctrl+N passes its images by (def3, ctrln-input; reb-ctrlu2).
+            Key::CtrlN | Key::CtrlP if selected => Some(Route::Spent),
+            Key::CtrlN if images => {
+                state.other_cursor = state.other.len();
+                state.focus += 1;
+                Some(Route::Spent)
+            }
+            Key::CtrlN => Some(Route::Key(Key::Down)),
+            Key::CtrlP => Some(Route::Key(Key::Up)),
+            _ => None,
         }
-        keybindings::lookup(table, &[Context::Chat], key).filter(|a| *a == "chat:imagePaste")
+    }
+
+    /// Gives the dialog's hints the keys `table` binds.
+    pub fn set_bindings(&mut self, table: &[Binding]) {
+        self.names = Names::of(table);
     }
 
     /// Adds a pasted image, numbered `number`, to the focused Other input; a selection stays as
@@ -254,12 +454,23 @@ impl Dialog {
             .collect();
         let mut row = format!("{}{}", " ".repeat(IMAGE_ROW_INDENT), chips.join(" "));
         match self.selected_image {
+            // The Attachments hints (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json,
+            // question-bindings-120x40.json): next and prev only for two images or more, with no
+            // separator between them.
             Some(_) => {
+                let [next, previous, remove, exit] = &self.names.attachments;
+                let browse: String = [hint(next, "next"), hint(previous, "prev")]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                let hints: Vec<String> = (state.images.len() > 1 && !browse.is_empty())
+                    .then_some(browse)
+                    .into_iter()
+                    .chain(hint(remove, "remove"))
+                    .chain(hint(exit, "cancel"))
+                    .collect();
                 row.push(' ');
-                if state.images.len() > 1 {
-                    row.push_str(BROWSE_HINT);
-                }
-                row.push_str(REMOVE_HINT);
+                row.push_str(&hints.join(" · "));
             }
             None if state.focus == self.items[self.page].options.len() => {
                 row.push_str(" (↓ to select)");
@@ -267,6 +478,46 @@ impl Dialog {
             None => {}
         }
         Some(row)
+    }
+
+    /// The keys row under a page of options (chunk-7efwbsvy.js; question-bindings-120x40.json):
+    /// on a single choice's options the Select keys are named as the profile binds them; the
+    /// Other input and 'Chat about this' read their own arrows and Enter, and 'Chat about this'
+    /// its own Esc, so those keep the defaults' names, as a multi-select page does.
+    fn footer(&self, count: usize) -> String {
+        let multi = self.items[self.page].multi_select;
+        let focus = self.states[self.page].focus;
+        let names = &self.names;
+        let listed = !multi && focus < count;
+        let pick = |name: &str, default: &'static str| match listed {
+            true => name.to_owned(),
+            false => default.to_owned(),
+        };
+        let navigate = match self.items.len() {
+            1 => {
+                let keys: Vec<String> = [pick(&names.previous, "↑"), pick(&names.next, "↓")]
+                    .into_iter()
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                hint(&keys.join("/"), "navigate")
+            }
+            _ => Some("Tab/Arrow keys to navigate".into()),
+        };
+        let cancel = match multi || focus > count {
+            true => "Esc",
+            false => names.cancel.as_str(),
+        };
+        let edit = (focus >= count).then(|| format!("ctrl+g to edit in {}", editor_name()));
+        [
+            hint(&pick(&names.accept, "Enter"), "select"),
+            navigate,
+            edit,
+            hint(cancel, "cancel"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
     }
 
     /// The images the answer sends: each question's in the order pasted, the questions in the
@@ -294,14 +545,16 @@ impl Dialog {
     /// Whether question `index` takes the preview layout: a single choice with an option
     /// preview (chunk-7efwbsvy.js, `Hde`).
     fn previewed(&self, index: usize) -> bool {
-        self.items.get(index).is_some_and(|item| {
-            !item.multi_select
-                && item
-                    .previews
-                    .iter()
-                    .flatten()
-                    .any(|text| !matches!(Preview::of(text), Preview::Missing))
-        })
+        // Hde skips the preview layout and _F omits its annotations in screen-reader mode.
+        !self.reader.get()
+            && self.items.get(index).is_some_and(|item| {
+                !item.multi_select
+                    && item
+                        .previews
+                        .iter()
+                        .flatten()
+                        .any(|text| !matches!(Preview::of(text), Preview::Missing))
+            })
     }
 
     /// What the dialog adds to the answers of the questions in the preview layout: the chosen
@@ -383,6 +636,7 @@ impl Dialog {
         self.drawn = false;
         self.page_changed = true;
         self.selected_image = None;
+        self.reading = Reading::default();
         if let Some(state) = self.states.get_mut(page) {
             state.noting = false;
             state.moved = false;
@@ -409,6 +663,12 @@ impl Dialog {
         }
         let pasted = normalize_paste(text, false);
         if pasted.is_empty() {
+            return;
+        }
+        if self.reader.get() {
+            if self.reading.other.is_some() {
+                self.reading.text.push_str(&pasted);
+            }
             return;
         }
         // A page in the preview layout has no Other row: only its open notes field takes text.
@@ -481,6 +741,9 @@ impl Dialog {
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
+        if self.reader.get() && self.drawn {
+            return self.reader_key(key, transcript);
+        }
         // chunk-7efwbsvy.js, `Pde`: Esc in the notes field closes it.
         if key == Key::Esc && self.drawn && self.on_other() && self.previewed(self.page) {
             self.states[self.page].noting = false;
@@ -577,6 +840,16 @@ impl Dialog {
                 if !in_other && self.has_submit_tab() && self.page < self.items.len() =>
             {
                 self.move_to(self.page + 1);
+            }
+            Key::Meta('b') if in_other => {
+                let state = &mut self.states[self.page];
+                state.other_cursor =
+                    super::draft::previous_word_start(&state.other[..state.other_cursor]);
+            }
+            Key::Meta('f') if in_other => {
+                let state = &mut self.states[self.page];
+                state.other_cursor +=
+                    super::draft::next_word_end(&state.other[state.other_cursor..]);
             }
             Key::Char(c) if in_other => {
                 let state = &mut self.states[self.page];
@@ -703,6 +976,219 @@ impl Dialog {
             _ => {}
         }
         false
+    }
+
+    /// The flat lines of the open page in the screen-reader mode, and the caret's column on the
+    /// last of them: the questions' headers
+    /// with the answered ones marked, the question quoted, each choice with its number and
+    /// description, Other and "Chat about this", any message, then the answer line with what was
+    /// typed; the review reads each answer and asks y or n (chunk-7efwbsvy.js, `Hde`'s heading;
+    /// chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
+    pub fn reader_lines(&self) -> (Vec<String>, usize) {
+        let headers: Vec<String> = (self.items.iter().enumerate())
+            .map(|(index, item)| {
+                let header = match item.header.is_empty() {
+                    true => format!("Q{}", index + 1),
+                    false
+                        if item.header.contains(',')
+                            || item.header.to_ascii_lowercase().contains("answered") =>
+                    {
+                        serde_json::to_string(&shown(&item.header)).unwrap()
+                    }
+                    false => shown(&item.header).into_owned(),
+                };
+                match self.answered(index) {
+                    true => format!("{header} (answered)"),
+                    false => header,
+                }
+            })
+            .collect();
+        let heading = match self.items.len() {
+            1 => "Question",
+            _ => "Questions",
+        };
+        let mut lines = vec![format!("{heading}: {}", headers.join(", "))];
+        let quoted = |text: &str| -> Vec<String> {
+            shown(text)
+                .lines()
+                .map(|line| format!("> {line}"))
+                .collect()
+        };
+        let answer = if self.on_review() {
+            lines.push("Review your answers".into());
+            for (index, item) in self.items.iter().enumerate() {
+                let values = self.answer_values(index);
+                if !values.is_empty() {
+                    lines.extend(quoted(&item.question));
+                    let value = question::format_answer(item, &values);
+                    lines.push(format!("→ {}", shown(&value)));
+                }
+            }
+            lines.push("y. Submit answers".into());
+            lines.push("n. Cancel".into());
+            "Enter y/n: ".to_owned()
+        } else {
+            let item = &self.items[self.page];
+            lines.extend(quoted(&item.question));
+            for (index, (label, description)) in item.options.iter().enumerate() {
+                lines.push(match description.trim().is_empty() {
+                    true => format!("{}. {}", index + 1, shown(label)),
+                    false => format!("{}. {} — {}", index + 1, shown(label), shown(description)),
+                });
+            }
+            let count = item.options.len();
+            lines.push(format!("{}. Other", count + 1));
+            if !item.multi_select {
+                lines.push(format!("{}. Chat about this", count + 2));
+            }
+            match self.reading.other {
+                Some(_) => format!(
+                    "Enter text for option {} (Other), or Escape for the list: ",
+                    count + 1
+                ),
+                None if item.multi_select => {
+                    let action = if self.page + 1 == self.items.len() {
+                        "Submit"
+                    } else {
+                        "Next"
+                    };
+                    format!(
+                        "Select with numbers [1-{}] (comma- or space-separated for several). Then Enter to {action} or Escape to cancel: ",
+                        count + 1
+                    )
+                }
+                None => format!(
+                    "Select with numbers [1-{}]. Then Enter to submit or Escape to cancel: ",
+                    count + 2
+                ),
+            }
+        };
+        lines.extend(self.reading.message.clone());
+        let caret = wrap::cells(&answer) + wrap::cells(&self.reading.text);
+        lines.push(
+            format!("{answer}{}", self.reading.text)
+                .trim_end()
+                .to_owned(),
+        );
+        (lines, caret)
+    }
+
+    /// A key on a page read as flat lines. On the choices digits gather on the answer line until
+    /// Enter, which chooses that number or names it as no option; other characters and an empty
+    /// Enter do nothing, and a digit takes the message away. Other's number opens its input,
+    /// which takes any character, asks for text on an empty Enter and returns to the list on
+    /// Escape; Escape on the list declines. The review takes any characters and answers y or n
+    /// (chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
+    fn reader_key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+        let reading = &mut self.reading;
+        if self.page == self.items.len() {
+            match key {
+                Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
+                Key::Enter => {
+                    let text = std::mem::take(&mut reading.text);
+                    match text.trim().to_lowercase().as_str() {
+                        "y" | "yes" => return self.finish(self.selection(), transcript),
+                        "n" | "no" => return self.finish(Answer::No, transcript),
+                        _ => reading.message = Some("Answer y or n.".into()),
+                    }
+                }
+                Key::Backspace | Key::Delete => {
+                    reading.text.pop();
+                }
+                Key::Char(c) => {
+                    reading.message = None;
+                    reading.text.push(c);
+                }
+                _ => {}
+            }
+            return false;
+        }
+        let count = self.items[self.page].options.len();
+        let multi = self.items[self.page].multi_select;
+        let total = count + 2;
+        match key {
+            Key::Esc | Key::CtrlC if reading.other.is_some() => {
+                reading.text = reading.other.take().unwrap();
+            }
+            Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
+            Key::Backspace | Key::Delete => {
+                reading.text.pop();
+            }
+            Key::Char(c) if reading.other.is_some() => reading.text.push(c),
+            Key::Char(c) if c.is_ascii_digit() || multi && matches!(c, ',' | ' ') => {
+                reading.message = None;
+                reading.text.push(c);
+            }
+            Key::Enter if reading.other.is_some() && reading.text.is_empty() => {
+                reading.message = Some("Enter some text, or Escape for the list.".into());
+            }
+            Key::Enter if multi => return self.reader_multi(count, transcript),
+            Key::Enter if reading.other.is_some() => {
+                self.states[self.page].other = std::mem::take(&mut reading.text);
+                return self.choose(count, transcript);
+            }
+            Key::Enter if reading.text.is_empty() => {}
+            Key::Enter => {
+                let text = std::mem::take(&mut reading.text);
+                match text.parse::<usize>() {
+                    Ok(number) if (1..=count).contains(&number) => {
+                        return self.choose(number - 1, transcript);
+                    }
+                    Ok(number) if number == count + 1 => {
+                        reading.other = Some(String::new());
+                        self.states[self.page].other.clear();
+                    }
+                    Ok(number) if number == total => {
+                        return self.finish(Answer::Chat(self.all_answers()), transcript);
+                    }
+                    _ => {
+                        reading.message = Some(format!(
+                            "\"{text}\" isn't an option. Enter a number between 1 and {total}."
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// YHs (chunk-yvcsrpsf.js) keeps the first occurrence of each number, then
+    /// appends Other's text. Escape in Other restores the uncommitted list.
+    fn reader_multi(&mut self, count: usize, transcript: &mut Vec<Entry>) -> bool {
+        let reading = &mut self.reading;
+        let text = std::mem::take(&mut reading.text);
+        let numbers = reading.other.as_deref().unwrap_or(&text).trim();
+        let mut selected = Vec::new();
+        let mut other = false;
+        for token in numbers.split([',', ' ']).filter(|s| !s.is_empty()) {
+            match token.parse::<usize>() {
+                Ok(n) if n == count + 1 => other = true,
+                Ok(n) if (1..=count).contains(&n) => {
+                    if !selected.contains(&(n - 1)) {
+                        selected.push(n - 1);
+                    }
+                }
+                _ => {
+                    reading.message = Some(format!(
+                        "\"{token}\" isn't an option. Enter numbers between 1 and {}, comma- or space-separated.",
+                        count + 1
+                    ));
+                    return false;
+                }
+            }
+        }
+        if other && reading.other.is_none() {
+            reading.other = Some(numbers.to_owned());
+            return false;
+        }
+        let state = &mut self.states[self.page];
+        state.selected = selected;
+        state.other_selected = other;
+        if other {
+            state.other = text;
+        }
+        self.advance(transcript)
     }
 
     fn choose(&mut self, option: usize, transcript: &mut Vec<Entry>) -> bool {
@@ -1059,16 +1545,7 @@ impl Dialog {
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
             }
             rows.push(String::new());
-            let nav = if self.items.len() == 1 {
-                "↑/↓ to navigate"
-            } else {
-                "Tab/Arrow keys to navigate"
-            };
-            let mut hint = format!("Enter to select · {nav}");
-            if state.focus >= count {
-                hint.push_str(&format!(" · ctrl+g to edit in {}", editor_name()));
-            }
-            rows.push(format!("{hint} · Esc to cancel"));
+            rows.push(self.footer(count));
         }
         let (last_width, prev) = self.min_height.get();
         let min_height = if last_width == width {
@@ -1155,6 +1632,316 @@ mod tests {
                 multi_select: false,
             },
         ]
+    }
+
+    /// A dialog the screen-reader mode drew, with `items`.
+    fn read_dialog(items: Vec<Item>) -> (Dialog, mpsc::Receiver<Answer>) {
+        let (tx, rx) = mpsc::channel();
+        let dialog = Dialog::new(&items, tx);
+        dialog.reader.set(true);
+        (dialog, rx)
+    }
+
+    /// The flat lines' last line, the answer line, and the caret's column on it.
+    fn answer_line(dialog: &Dialog) -> (String, usize) {
+        let (lines, caret) = dialog.reader_lines();
+        (lines.last().unwrap().clone(), caret)
+    }
+
+    const SELECT: &str = "Select with numbers [1-4]. Then Enter to submit or Escape to cancel:";
+
+    /// fixtures/terminal/screen-reader-questions-and-groups-120x40.json, question and refusals:
+    /// the flat question takes digits on its answer line until Enter, answers nothing on the
+    /// first digit, names a refused number until the next digit, and ignores a stray letter and
+    /// an empty Enter.
+    #[test]
+    fn the_screen_reader_mode_gathers_digits_until_enter() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        let mut transcript = Vec::new();
+        // Keys before the first frame take no answer.
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
+        dialog.drawn = true;
+        assert_eq!(
+            dialog.reader_lines().0,
+            [
+                "Question: Color",
+                "> Which color?",
+                "1. Red — Red option",
+                "2. Blue — Blue option",
+                "3. Other",
+                "4. Chat about this",
+                SELECT,
+            ]
+        );
+        let mut key = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        assert!(!key(&mut dialog, Key::Char('1')));
+        assert!(rx.try_recv().is_err(), "the first digit answers nothing");
+        assert_eq!(answer_line(&dialog), (format!("{SELECT} 1"), 70));
+        assert!(!key(&mut dialog, Key::Backspace));
+        assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
+        for stray in [Key::Enter, Key::Char('a'), Key::Enter, Key::Down] {
+            assert!(!key(&mut dialog, stray));
+        }
+        assert_eq!(dialog.reader_lines().0.len(), 7);
+        for refused in ["9", "0", "12"] {
+            for digit in refused.chars() {
+                assert!(!key(&mut dialog, Key::Char(digit)));
+            }
+            assert_eq!(
+                dialog.reader_lines().0.len(),
+                7,
+                "a digit takes the message away"
+            );
+            assert!(!key(&mut dialog, Key::Enter));
+            let (lines, caret) = dialog.reader_lines();
+            assert_eq!(
+                lines[6..],
+                [
+                    format!("\"{refused}\" isn't an option. Enter a number between 1 and 4."),
+                    SELECT.to_owned()
+                ]
+            );
+            assert_eq!(caret, 69);
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(!key(&mut dialog, Key::Char('2')));
+        assert!(key(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Blue".into()])])
+        );
+    }
+
+    /// Other's number opens its input, which takes digits as text, asks for text on an empty
+    /// Enter and returns to the list on Escape; Escape on the list declines (other, other-esc
+    /// and escape).
+    #[test]
+    fn the_screen_reader_mode_reads_other_as_free_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let mut key = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        let input = "Enter text for option 3 (Other), or Escape for the list:";
+        key(&mut dialog, Key::Char('3'));
+        key(&mut dialog, Key::Enter);
+        assert_eq!(answer_line(&dialog), (input.to_owned(), 57));
+        key(&mut dialog, Key::Enter);
+        let lines = dialog.reader_lines().0;
+        assert_eq!(lines[6], "Enter some text, or Escape for the list.");
+        for c in "ab".chars() {
+            key(&mut dialog, Key::Char(c));
+        }
+        key(&mut dialog, Key::Backspace);
+        assert_eq!(answer_line(&dialog), (format!("{input} a"), 58));
+        assert!(!key(&mut dialog, Key::Esc), "Escape returns to the list");
+        let (lines, caret) = dialog.reader_lines();
+        assert_eq!(
+            lines[6..],
+            ["Enter some text, or Escape for the list.", SELECT]
+        );
+        assert_eq!(caret, 69);
+        key(&mut dialog, Key::Char('3'));
+        key(&mut dialog, Key::Enter);
+        key(&mut dialog, Key::Char('5'));
+        key(&mut dialog, Key::Char('x'));
+        assert!(key(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["5x".into()])])
+        );
+
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        assert!(dialog.key(Key::Esc, (120, 40), &mut transcript));
+        assert_eq!(rx.recv().unwrap(), Answer::No);
+    }
+
+    /// Each page starts with an empty answer line and the heading marks the answered questions;
+    /// the review reads the answers and takes y or n (review and review-y).
+    #[test]
+    fn the_screen_reader_mode_reviews_with_y_or_n() {
+        let items = vec![sample_items().remove(0), sample_items().remove(2)];
+        let (mut dialog, rx) = read_dialog(items.clone());
+        let mut transcript = Vec::new();
+        dialog.drawn = true;
+        dialog.key(Key::Char('2'), (120, 40), &mut transcript);
+        assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+        // The next page takes keys once it is drawn.
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        dialog.drawn = true;
+        let (lines, caret) = dialog.reader_lines();
+        assert_eq!(
+            lines[..2],
+            ["Questions: Color (answered), Size", "> Which size?"]
+        );
+        assert_eq!((lines.last().unwrap().as_str(), caret), (SELECT, 69));
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        dialog.key(Key::Enter, (120, 40), &mut transcript);
+        dialog.drawn = true;
+        assert_eq!(
+            dialog.reader_lines(),
+            (
+                [
+                    "Questions: Color (answered), Size (answered)",
+                    "Review your answers",
+                    "> Which color?",
+                    "→ Blue",
+                    "> Which size?",
+                    "→ Small",
+                    "y. Submit answers",
+                    "n. Cancel",
+                    "Enter y/n:",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                11
+            )
+        );
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+        let lines = dialog.reader_lines().0;
+        assert_eq!(lines[8..], ["Answer y or n.", "Enter y/n:"]);
+        dialog.key(Key::Char('y'), (120, 40), &mut transcript);
+        assert_eq!(dialog.reader_lines().0[8..], ["Enter y/n: y"]);
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Blue".into()]),
+                ("Which size?".into(), vec!["Small".into()]),
+            ])
+        );
+
+        let (mut dialog, rx) = read_dialog(items);
+        for _ in 0..2 {
+            dialog.drawn = true;
+            dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+            dialog.key(Key::Enter, (120, 40), &mut transcript);
+        }
+        dialog.drawn = true;
+        dialog.key(Key::Char('n'), (120, 40), &mut transcript);
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(rx.recv().unwrap(), Answer::No);
+    }
+
+    #[test]
+    fn reader_quotes_headers_that_could_be_mistaken_for_status_or_another_page() {
+        let mut items = sample_items();
+        items[0].header = "A, B".into();
+        items[1].header = "Answered?".into();
+        let (dialog, _) = read_dialog(items);
+        assert_eq!(
+            dialog.reader_lines().0[0],
+            r#"Questions: "A, B", "Answered?", Size"#
+        );
+    }
+
+    #[test]
+    fn reader_delete_erases_a_digit_and_other_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        for key in [Key::Char('1'), Key::Delete] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert_eq!(answer_line(&dialog).0, SELECT);
+        for key in [
+            Key::Char('3'),
+            Key::Enter,
+            Key::Char('x'),
+            Key::Char('1'),
+            Key::Delete,
+        ] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["x".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_other_accepts_pasted_digits_as_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        dialog.key(Key::Char('3'), (120, 40), &mut transcript);
+        dialog.key(Key::Enter, (120, 40), &mut transcript);
+        dialog.paste("21");
+        assert!(answer_line(&dialog).0.ends_with(": 21"));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["21".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_buffers_choices_with_previews_and_sends_no_hidden_annotation() {
+        let (mut dialog, rx) = preview_dialog("## Red".into());
+        dialog.reader.set(true);
+        let mut transcript = Vec::new();
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        assert_eq!(dialog.reader_lines().0.pop(), Some(format!("{SELECT} 1")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_multi_select_buffers_numbers_and_restores_them_on_escape_from_other() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(1)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let mut press = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        for c in "2,1 2,4".chars() {
+            assert!(!press(&mut dialog, Key::Char(c)));
+        }
+        let prompt = "Select with numbers [1-4] (comma- or space-separated for several). Then Enter to Submit or Escape to cancel:";
+        assert_eq!(
+            dialog.reader_lines().0.pop(),
+            Some(format!("{prompt} 2,1 2,4"))
+        );
+        assert!(!press(&mut dialog, Key::Enter));
+        assert!(answer_line(&dialog)
+            .0
+            .starts_with("Enter text for option 4 (Other)"));
+        assert!(!press(&mut dialog, Key::Esc));
+        assert_eq!(answer_line(&dialog).0, format!("{prompt} 2,1 2,4"));
+        for key in [Key::Enter, Key::Char('9'), Key::Enter] {
+            assert!(!press(&mut dialog, key));
+        }
+        dialog.drawn = true;
+        assert_eq!(answer_line(&dialog).0, "Enter y/n:");
+        for key in [Key::Char('n'), Key::Delete, Key::Char('y')] {
+            press(&mut dialog, key);
+        }
+        assert!(press(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![(
+                "Which parts?".into(),
+                vec!["B".into(), "A".into(), "9".into()]
+            )])
+        );
+    }
+
+    /// Without the screen-reader mode a digit still chooses at once.
+    #[test]
+    fn the_decorated_dialog_still_answers_on_a_digit() {
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(0)], tx);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Char('1'), (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
     }
 
     #[test]
@@ -1790,6 +2577,70 @@ mod tests {
             "../../../../../../tests/fixtures/terminal/question-attachments-120x40.json"
         ))
         .unwrap();
+        for name in [
+            "none", "one", "two", "revisit", "revisit2", "keep2", "esc", "tab",
+        ] {
+            replay_recorded(&fixture, name, keybindings::table(), false);
+        }
+    }
+
+    /// Replays question-bindings-120x40.json with each case's keybindings.json read as the shell
+    /// reads it: the Select keys of the options, the Other input's own keys, the paste key and
+    /// its chord, the Attachments keys and the hints all follow the profile, from the first frame.
+    #[test]
+    fn the_dialog_reads_its_keys_and_hints_through_the_profile_as_recorded() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-bindings-120x40.json"
+        ))
+        .unwrap();
+        let dir = Scratch::new("question-bindings");
+        let path = dir.0.join("keybindings.json");
+        for name in [
+            "reb",
+            "reb-esc",
+            "reb-chord",
+            "reb-ctrlu",
+            "reb-ctrlu2",
+            "def3",
+            "both-chord3",
+        ] {
+            let case = &fixture["expected"]["cases"][name];
+            let _ = std::fs::remove_file(&path);
+            if let Some(profile) = case["profile"].as_str() {
+                std::fs::write(&path, fixture["profiles"][profile].to_string()).unwrap();
+            }
+            let file = keybindings::file::Profile::open(path.clone());
+            replay_recorded(&fixture, name, file.bindings(), true);
+        }
+    }
+
+    /// The key a fixture names, as the console reads it.
+    fn recorded_key(name: &str) -> Key {
+        match name {
+            "Down" => Key::Down,
+            "Up" => Key::Up,
+            "Left" => Key::Left,
+            "Right" => Key::Right,
+            "Enter" => Key::Enter,
+            "Escape" => Key::Esc,
+            "Tab" => Key::Tab,
+            "Backspace" => Key::Backspace,
+            "Delete" => Key::Delete,
+            "Alt+v" => Key::Meta('v'),
+            "Ctrl+E" => Key::CtrlE,
+            "Ctrl+K" => Key::CtrlK,
+            "Ctrl+N" => Key::CtrlN,
+            "Ctrl+P" => Key::CtrlP,
+            "Ctrl+U" => Key::CtrlU,
+            "Ctrl+W" => Key::CtrlW,
+            other => panic!("{other}"),
+        }
+    }
+
+    /// Replays case `name` of a recording on a dialog whose keys `table` binds, routed as the
+    /// shell routes them; `first` also compares the dialog's first frame.
+    fn replay_recorded(fixture: &serde_json::Value, name: &str, table: &[Binding], first: bool) {
         let png = |name: &str| Image {
             media_type: "image/png".into(),
             data: fixture["images"][name]["pngBase64"]
@@ -1797,111 +2648,134 @@ mod tests {
                 .unwrap()
                 .into(),
         };
-        for name in [
-            "none", "one", "two", "revisit", "revisit2", "keep2", "esc", "tab",
-        ] {
-            let case = &fixture["expected"]["cases"][name];
-            let questions = &fixture["questions"][case["questions"].as_str().unwrap()];
-            let (tx, rx) = mpsc::channel();
-            let mut dialog = Dialog::new(&attachment_items(questions), tx);
-            dialog.drawn = true;
-            let mut transcript = Vec::new();
-            let (mut reads, mut pastes, mut finished) = (0, 0, false);
-            for step in case["steps"].as_array().unwrap() {
-                let label = step["label"].as_str().unwrap();
-                if label == "q-dialog" || finished {
-                    continue;
-                }
-                for input in step["input"].as_array().unwrap() {
-                    let keys: Vec<Key> = match input["text"].as_str() {
-                        Some(words) => words.chars().map(Key::Char).collect(),
-                        None => vec![match input["keys"][0].as_str().unwrap() {
-                            "Down" => Key::Down,
-                            "Up" => Key::Up,
-                            "Left" => Key::Left,
-                            "Right" => Key::Right,
-                            "Enter" => Key::Enter,
-                            "Escape" => Key::Esc,
-                            "Tab" => Key::Tab,
-                            "Backspace" => Key::Backspace,
-                            "Delete" => Key::Delete,
-                            "Alt+v" => Key::Meta('v'),
-                            other => panic!("{other}"),
-                        }],
-                    };
-                    for key in keys {
-                        match dialog.input_action(key.decoded().unwrap()) {
-                            Some("chat:imagePaste") => {
-                                let image = png(if reads == 0 { "first" } else { "second" });
-                                reads += 1;
-                                pastes += 1;
-                                dialog.paste_image(pastes, image);
-                            }
-                            Some(action) => dialog.attachments(action),
-                            None => finished |= dialog.key(key, (120, 40), &mut transcript),
-                        }
-                        dialog.drawn = true;
-                    }
-                }
-                if finished {
-                    let want: Vec<String> = (step["transcript"].as_array().unwrap().iter())
-                        .map(|row| row.as_str().unwrap().replace("Claude's", "Ryuzi's"))
-                        .map(|row| row.replace('\u{a0}', " "))
-                        .take_while(|row| !row.is_empty())
-                        .collect();
-                    let drawn: Vec<String> = (transcript.last().unwrap().rows(120).iter())
-                        .map(|row| row.replace('\u{a0}', " "))
-                        .collect();
-                    assert_eq!(drawn, want, "{name} {label} transcript");
-                    continue;
-                }
-                let recorded = step["dialog"].as_object().unwrap();
-                let top: usize = recorded.keys().map(|k| k.parse().unwrap()).min().unwrap();
-                let mut want: Vec<String> = (top..top + recorded.len())
-                    .map(|row| recorded[&row.to_string()].as_str().unwrap())
-                    .map(|row| row.replace("Notepad", &editor_name()))
-                    .collect();
-                let mut drawn = dialog.rows(120, None);
-                let lead = drawn.iter().take_while(|row| row.is_empty()).count();
-                drawn.drain(..lead);
-                for rows in [&mut want, &mut drawn] {
-                    while rows.last().is_some_and(String::is_empty) {
-                        rows.pop();
-                    }
-                }
-                assert_eq!(drawn, want, "{name} {label}");
-                let mut cells: Vec<[usize; 3]> = (step["inverse"].as_array().unwrap().iter())
-                    .map(|span| serde_json::from_value(span.clone()).unwrap())
-                    .collect();
-                cells.sort();
-                let mut seen: Vec<[usize; 3]> = Vec::new();
-                if let Some((row, col)) = dialog.cursor(120, false) {
-                    seen.push([top + row - lead, col, col + 1]);
-                }
-                if let Some((row, col, len)) = dialog.chip_inverse(false) {
-                    seen.push([top + row - lead, col, col + len]);
-                }
-                seen.sort();
-                assert_eq!(seen, cells, "{name} {label} inverse");
-            }
-            let sent = &case["request"]["afterDialog"];
-            if sent.is_null() {
-                if finished {
-                    assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
-                }
+        let case = &fixture["expected"]["cases"][name];
+        let questions = &fixture["questions"][case["questions"].as_str().unwrap()];
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&attachment_items(questions), tx);
+        dialog.set_bindings(table);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let (mut reads, mut pastes, mut finished, mut declined) = (0, 0, false, false);
+        // The recording's keys came 600 ms or more apart; a pause is its own.
+        let mut at = Instant::now();
+        for step in case["steps"].as_array().unwrap() {
+            let label = step["label"].as_str().unwrap();
+            if (label == "q-dialog" && !first) || finished {
                 continue;
             }
-            let blocks = sent["blocks"].as_array().unwrap();
-            let answers = answered_pairs(blocks[0]["content"].as_str().unwrap());
-            let images: Vec<Image> = (blocks[1..].iter())
-                .map(|block| block["source"]["data"].as_str().unwrap())
-                .map(|data| png(data.trim_matches(['{', '}'])))
+            for input in step["input"].as_array().unwrap() {
+                if label == "q-dialog" {
+                    break;
+                }
+                if let Some(pause) = input["sleepMs"].as_u64() {
+                    at += std::time::Duration::from_millis(pause);
+                    continue;
+                }
+                let keys: Vec<Key> = match input["text"].as_str() {
+                    Some(words) => words.chars().map(Key::Char).collect(),
+                    None => vec![recorded_key(input["keys"][0].as_str().unwrap())],
+                };
+                for key in keys {
+                    at += std::time::Duration::from_millis(600);
+                    let route = dialog.input_action(table, key, at);
+                    let mut press = |key| dialog.key(key, (120, 40), &mut transcript);
+                    match route {
+                        None => finished |= press(key),
+                        Some(Route::Key(key)) => finished |= press(key),
+                        Some(Route::Spent) => {}
+                        Some(Route::Paste) => {
+                            let image = png(if reads == 0 { "first" } else { "second" });
+                            reads += 1;
+                            pastes += 1;
+                            dialog.paste_image(pastes, image);
+                        }
+                        Some(Route::Attachments(action)) => dialog.attachments(action),
+                    }
+                    dialog.drawn = true;
+                }
+            }
+            if finished {
+                let want: Vec<String> = (step["transcript"].as_array().unwrap().iter())
+                    .map(|row| row.as_str().unwrap().replace("Claude's", "Ryuzi's"))
+                    .map(|row| row.replace('\u{a0}', " "))
+                    .take_while(|row| !row.is_empty())
+                    .collect();
+                declined = want[0].starts_with("● Declined");
+                let drawn: Vec<String> = (transcript.last().unwrap().rows(120).iter())
+                    .map(|row| row.replace('\u{a0}', " "))
+                    .collect();
+                assert_eq!(drawn, want, "{name} {label} transcript");
+                continue;
+            }
+            let recorded = step["dialog"].as_object().unwrap();
+            let top: usize = recorded.keys().map(|k| k.parse().unwrap()).min().unwrap();
+            let mut want: Vec<String> = (top..top + recorded.len())
+                .map(|row| recorded[&row.to_string()].as_str().unwrap())
+                .map(|row| row.replace("Notepad", &editor_name()))
                 .collect();
-            let answer = match images.is_empty() {
-                true => Answer::Selected(answers),
-                false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
+            let mut drawn = dialog.rows(120, None);
+            let lead = drawn.iter().take_while(|row| row.is_empty()).count();
+            drawn.drain(..lead);
+            for rows in [&mut want, &mut drawn] {
+                while rows.last().is_some_and(String::is_empty) {
+                    rows.pop();
+                }
+            }
+            assert_eq!(drawn, want, "{name} {label}");
+            let mut cells: Vec<[usize; 3]> = (step["inverse"].as_array().unwrap().iter())
+                .map(|span| serde_json::from_value(span.clone()).unwrap())
+                .collect();
+            cells.sort();
+            let mut seen: Vec<[usize; 3]> = Vec::new();
+            if let Some((row, col)) = dialog.cursor(120, false) {
+                seen.push([top + row - lead, col, col + 1]);
+            }
+            if let Some((row, col, len)) = dialog.chip_inverse(false) {
+                seen.push([top + row - lead, col, col + len]);
+            }
+            seen.sort();
+            assert_eq!(seen, cells, "{name} {label} inverse");
+        }
+        let sent = &case["request"]["afterDialog"];
+        if sent.is_null() || declined {
+            if finished {
+                assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
+            }
+            return;
+        }
+        let blocks = sent["blocks"].as_array().unwrap();
+        let answers = answered_pairs(blocks[0]["content"].as_str().unwrap());
+        let images: Vec<Image> = (blocks[1..].iter())
+            .map(|block| block["source"]["data"].as_str().unwrap())
+            .map(|data| png(data.trim_matches(['{', '}'])))
+            .collect();
+        let answer = match images.is_empty() {
+            true => Answer::Selected(answers),
+            false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
+        };
+        assert_eq!(rx.recv().unwrap(), answer, "{name}");
+    }
+
+    #[test]
+    fn word_keys_move_within_the_other_answer() {
+        use super::super::keys::{Input, Parser};
+
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items(), tx);
+        dialog.drawn = true;
+        dialog.paste("alpha beta gamma delta");
+        let mut transcript = Vec::new();
+        for (sequence, column) in [
+            ("\x1b[1;5D", 22),
+            ("\x1b[1;3D", 16),
+            ("\x1b[1;5C", 21),
+            ("\x1b[1;3C", 27),
+        ] {
+            let [Input::Key(key)] = Parser::default().push(sequence)[..] else {
+                panic!("{sequence:?}");
             };
-            assert_eq!(rx.recv().unwrap(), answer, "{name}");
+            assert!(!dialog.key(key.unbound(), (120, 40), &mut transcript));
+            assert_eq!(dialog.cursor(120, false), Some((9, column)));
         }
     }
 
@@ -1924,6 +2798,157 @@ mod tests {
             .iter()
             .any(|r| r.ends_with("Dark Green")));
         assert_eq!(dialog.cursor(120, false), Some((9, 10)));
+    }
+
+    /// Presses `key` on `dialog` as the shell routes it through `table`.
+    fn press_routed(dialog: &mut Dialog, table: &[Binding], key: Key, at: Instant) -> bool {
+        let mut transcript = Vec::new();
+        let done = match dialog.input_action(table, key, at) {
+            None => dialog.key(key, (120, 40), &mut transcript),
+            Some(Route::Key(key)) => dialog.key(key, (120, 40), &mut transcript),
+            Some(Route::Attachments(action)) => {
+                dialog.attachments(action);
+                false
+            }
+            Some(Route::Paste | Route::Spent) => false,
+        };
+        dialog.drawn = true;
+        done
+    }
+
+    fn profile_dialog(keys: &str) -> (Dialog, keybindings::file::Profile) {
+        use crate::adapters::output::profile::tests::Scratch;
+        let dir = Scratch::new("question-select");
+        let path = dir.0.join("keybindings.json");
+        std::fs::write(&path, keys).unwrap();
+        let profile = keybindings::file::Profile::open(path);
+        let mut dialog = Dialog::new(&sample_items()[..1], mpsc::channel().0);
+        dialog.set_bindings(profile.bindings());
+        dialog.drawn = true;
+        (dialog, profile)
+    }
+
+    #[test]
+    fn select_profile_letters_move_on_options_and_type_in_other() {
+        let (mut dialog, profile) = profile_dialog(
+            r#"{"bindings":[{"context":"Select","bindings":{"down":null,"x":"select:next"}}]}"#,
+        );
+        let at = Instant::now();
+        let table = profile.bindings();
+        assert!(dialog.footer(2).contains("↑/x to navigate"));
+        for (letter, focus) in [('x', 1), ('k', 0), ('j', 1), ('x', 2), ('k', 2)] {
+            assert!(!press_routed(&mut dialog, table, Key::Char(letter), at));
+            assert_eq!(dialog.states[0].focus, focus, "{letter}");
+        }
+        assert_eq!(dialog.states[0].other, "k");
+    }
+
+    #[test]
+    fn select_profile_first_and_last_reach_the_ends_of_the_list() {
+        let (mut dialog, profile) = profile_dialog(
+            r#"{"bindings":[{"context":"Select","bindings":{
+                "home":null,"end":null,"ctrl+p":"select:first","ctrl+k ctrl+e":"select:last"
+            }}]}"#,
+        );
+        let table = profile.bindings();
+        let at = Instant::now();
+        for (key, focus) in [
+            (Key::Down, 1),
+            (Key::Home, 1),
+            (Key::CtrlP, 0),
+            (Key::End, 0),
+            (Key::CtrlK, 0),
+            (Key::CtrlE, 2),
+        ] {
+            assert!(!press_routed(&mut dialog, table, key, at));
+            assert_eq!(dialog.states[0].focus, focus, "{key:?}");
+        }
+        assert!(dialog.on_other());
+    }
+
+    /// A hint whose action has no key left is left out with its separator, and a pair of keys
+    /// keeps the one that is left (chunk-nxhd1es2.js `tt` draws nothing for an empty name;
+    /// chunk-mebsga3e.js `Qq`; chunk-4xa5jtnk.js `il`). No recording shows it.
+    #[test]
+    fn a_hint_without_a_key_is_left_out() {
+        let mut table = keybindings::table().to_vec();
+        for binding in table.iter_mut().filter(|binding| {
+            matches!(
+                binding.action.as_deref(),
+                Some(
+                    "select:cancel" | "select:previous" | "attachments:next" | "attachments:remove"
+                )
+            )
+        }) {
+            binding.action = None;
+        }
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items()[..1], tx);
+        dialog.set_bindings(&table);
+        dialog.drawn = true;
+        let at = Instant::now();
+        let footer = |dialog: &Dialog| dialog.rows(120, None).last().cloned().unwrap();
+        assert_eq!(footer(&dialog), "Enter to select · ↓ to navigate");
+        for _ in 0..2 {
+            press_routed(&mut dialog, &table, Key::Down, at);
+        }
+        assert_eq!(
+            footer(&dialog),
+            format!(
+                "Enter to select · ↑/↓ to navigate · ctrl+g to edit in {}",
+                editor_name()
+            )
+        );
+        let image = Image {
+            media_type: "image/png".into(),
+            data: "AA==".into(),
+        };
+        dialog.paste_image(1, image.clone());
+        dialog.paste_image(2, image);
+        press_routed(&mut dialog, &table, Key::Down, at);
+        let rows = dialog.rows(120, None);
+        assert!(
+            rows.contains(&"     [Image #1] [Image #2] ← to prev · Esc to cancel".to_owned()),
+            "{rows:#?}"
+        );
+        // Esc, bound to nothing in Select, is attachments:exit here.
+        assert!(!press_routed(&mut dialog, &table, Key::Esc, at));
+        assert!(dialog
+            .rows(120, None)
+            .contains(&"     [Image #1] [Image #2] (↓ to select)".to_owned()));
+    }
+
+    /// A completed chord of a context the focused row has no use for is spent: it neither acts
+    /// nor reaches the row (chunk-b91r404j.js, a completed chord with no handler is consumed).
+    #[test]
+    fn a_chord_the_row_has_no_use_for_is_spent() {
+        let mut table = keybindings::table().to_vec();
+        table.push(Binding {
+            context: Context::Chat,
+            keys: "ctrl+k ctrl+e".into(),
+            action: Some("chat:stash".into()),
+        });
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items()[..1], tx);
+        dialog.set_bindings(&table);
+        dialog.drawn = true;
+        let at = Instant::now();
+        for _ in 0..2 {
+            press_routed(&mut dialog, &table, Key::Down, at);
+        }
+        let before = dialog.rows(120, None);
+        assert_eq!(
+            dialog.input_action(&table, Key::CtrlK, at),
+            Some(Route::Spent)
+        );
+        assert_eq!(
+            dialog.input_action(&table, Key::CtrlE, at),
+            Some(Route::Spent)
+        );
+        assert_eq!(dialog.rows(120, None), before);
+        // On an option the Chat context has no handler, so Ctrl+K starts no chord.
+        press_routed(&mut dialog, &table, Key::Up, at);
+        assert_eq!(dialog.input_action(&table, Key::CtrlK, at), None);
     }
 
     /// A dialog that cannot take an answer yet refuses a removal: the image and the selection
