@@ -48,7 +48,7 @@ Record the print cases above separately. Inspect the actual structured tool name
 ## Scope
 
 Owns: workflow-schema.
-Touches shared: workflow result handling and child tool judgement.
+Touches shared: workflow result handling and child tool judgement. 47 to 51 change 44’s `agent()` host callback. Land one change at a time and rebase after each landing.
 Out of scope: changing the main print schema policy.
 
 ## Open questions

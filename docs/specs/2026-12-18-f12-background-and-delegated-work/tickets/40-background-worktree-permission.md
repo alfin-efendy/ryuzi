@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/40
 type: story
 title: "A background worktree waits for an attached Client"
 status: ready-for-agent
-blocked_by: [16, 17, 18, 22]
+blocked_by: [18, 22]
 covers: [R56]
 areas: [background-worktree-permission]
 size: S
@@ -28,9 +28,9 @@ Only the attached Client can answer the permission prompt. Spec: f12-background-
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- `ledger rows R39, R40 of the family are delivered` (from 16)
-- `ledger rows R41, R43, R45 of the family are delivered` (from 17)
-- `ledger rows R44, R47 of the family are delivered` (from 18)
+- `a live background Session with a worker id, terminal output, input, resize and shutdown` (from 63)
+- `a Client can list the service’s Sessions and stop one by short id` (from 17)
+- `A client can ask the service to attach it to a Session, to resize the Session's pseudo terminal, and to wake a stopped Session from its journal` (from 18)
 - `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 Produces (exact, because later tickets and the ledger build on it):
 - `background Sessions pass -w through to Session startup and wait for attached approval`

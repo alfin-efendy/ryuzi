@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/52
 type: story
 title: "Hold same-prefix workflow agents for the first reply"
 status: ready-for-agent
-blocked_by: [48, 49, 50, 51]
+blocked_by: [44]
 covers: [R66]
 areas: [workflow-stagger]
 size: S
@@ -28,17 +28,14 @@ Waiting for cache warmth and waiting for a free worker are separate conditions. 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- `workflow Model and effort selection with forced overrides` (from 48)
-- `workflow agent type selection and tool restrictions` (from 49)
-- `workflow agent worktree isolation` (from 50)
-- `workflow schema calls return validated objects or null` (from 51)
+- `workflow agent calls share a run limit and return their results to the script` (from 44)
 Produces (exact, because later tickets and the ledger build on it):
 - `same-prefix agents share the first-response wait`
 
 ## Acceptance criteria
 
 - [ ] AC1 Build the prefix key from Model, effort, agent type, tool names, schema hash, working directory and shared head when present. Validate `sharedHeadLength` as a nonnegative safe integer. Verify: vary one component at a time in unit tests and record identical and distinct prefix cases (`chunk-dy1shxyf.js`, `mi` and sharedHeadLength).
-- [ ] AC2 Wait for the first sibling response or the configured cap. Use `RYUZI_WORKFLOW_PREFIX_STAGGER_MS` with default 5000 ms, minimum zero and no hold under `DISABLE_PROMPT_CACHING`. A response warms the key for 270000 ms. Verify: AS3 record default, zero, invalid, shorter cap and disabled caching with two allowed slots. Compare arrival and first-response intervals. Use a controlled clock to test expiry, cancellation and failure (`chunk-dy1shxyf.js`, `Ds`, `Ns`, `qi`, `Xi` and `chunk-gw03y702.js` `HO`).
+- [ ] AC2 Wait for the first sibling response or the configured cap. Use `RYUZI_WORKFLOW_PREFIX_STAGGER_MS` as an integer of at least zero, default 5000 ms. The reference’s `DISABLE_PROMPT_CACHING` sets the hold to zero. Consume f07/19’s switch if available. Otherwise name f07/R29 in R66’s gap. The Ryuzi switch has no agreed name. A response warms the key for 270000 ms. Verify: AS3 record default, zero, invalid, shorter cap and disabled caching with two allowed slots. Compare arrival and first-response intervals. Use a controlled clock to test expiry, cancellation and failure (`chunk-dy1shxyf.js`, `Ds`, `Ns`, `qi`, `Xi` and `chunk-gw03y702.js` `HO`).
 - [ ] AC3 Add the tests and fixture members to R66 with ticket 52. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
 
 ## Test seam
@@ -49,7 +46,7 @@ Record the print cases above separately. Set `CLAUDE_CODE_WORKFLOW_PREFIX_STAGGE
 
 ## Scope
 
-Owns: workflow-stagger.
+Owns: workflow-stagger. Read each key component as resolved at spawn, using defaults before 48 to 51 land. Those tickets change the inputs.
 Touches shared: workflow worker start and first response events.
 Out of scope: Provider cache implementation.
 

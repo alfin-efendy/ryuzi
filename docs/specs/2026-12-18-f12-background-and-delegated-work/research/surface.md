@@ -56,7 +56,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/stop` | slash-command | chunk-t1ea5qt1.js: "type:"local-jsx",name:"stop",description:"Stop this background session; transcript and worktree are kept"" | R50 |
 | `/subtask` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"subtask",description:"Send a subagent off with your full context" | R25 |
 | `/tasks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"tasks",aliases:["bashes"],description:"View and manage this session's background work"" | R32 |
-| `/workflow-launch-exec` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | R72 |
+| `/workflow-launch-exec` | slash-command | chunk-apeq4vjx.js: "name:"workflow-launch-exec"" and chunk-6nwfvavx.js: "withholdScriptFromSdkEvents:u" | R72 |
 | `/workflows` | slash-command | chunk-z1v0c16v.js: "type:"local-jsx",name:"workflows",aliases:[],description:"Browse running and completed workflows"" | R71 |
 | `agent` | setting-key | chunk-w5hzhzjk.js: "agent:()=>n().optional().describe("Name of an agent (built-in or custom) to use for t" | R15 |
 | `crossSessionInbound` | setting-key | chunk-w5hzhzjk.js: "crossSessionInbound:()=>B(aYn).optional().catch(void 0" | R20 |
@@ -218,10 +218,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `McpTaskResumePolling` | tool | chunk-4e1etxq9.js: "name:pro,searchHint:"resume tracking of a stopped background MCP task"" | R36 |
 | `McpTaskShowQuestion` | tool | chunk-aq3250h6.js: "name:Ptn,searchHint:"show the user a background MCP task's question"" | R36 |
 | `Monitor` | tool | chunk-pttehbb1.js: "searchHint:"watch, monitor, or keep an eye on a process/log/command" | R30 |
+| `ObserverReport` | tool | chunk-1rt1r4f8.js: "ObserverReport" | R64 |
 | `Poll` | tool | chunk-1bpw7cs3.js: "name:vr,searchHint:"wait for and receive queued harness events"" | R35 |
 | `ScheduleWakeup` | tool | chunk-706v46py.js: "name:Na,searchHint:" | R74 |
 | `SendFile` | tool | chunk-n5aqb1g2.js: "searchHint:"send files to another Claude Code session"" | R77 |
-| `SendMessage` | tool | chunk-nkgzbsyw.js: "name:kn,searchHint:"send messages to agent teammates"" | R19 |
+| `SendMessage` | tool | chunk-nkgzbsyw.js: "case"agent-live"", "case"agent-stopped"" | R19 |
 | `SubagentHandback` | tool | chunk-dy1shxyf.js: "name:Qc,searchHint:"deliver your final report to the agent that spawned you"" | R17 |
 | `TaskCreate` | tool | chunk-706v46py.js: "searchHint:"create a task in the task list"" | R37 |
 | `TaskGet` | tool | chunk-706v46py.js: "searchHint:"retrieve a task by ID"" | R37 |
@@ -314,6 +315,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `cli-bg-dispatch` | other | chunk-06334fgv.js: "C=_No("cli-bg-dispatch")" | R55 |
 | `daemon.lock` | other | chunk-12bxz8as.js: "var D="daemon.lock"" | R40 |
 | `deep-research` | other | chunk-5zsab5k8.js: "e="deep-research"" | R79 |
+| `[dynamic workflow]` | other | chunk-g2z69syr.js: "kind:"workflow"" and tests/fixtures/discovery/slash-menu-120x40.json, `menu.entries` | R80 |
 | `Explore` | other | chunk-apeq4vjx.js: "agentType:"Explore"" | R10 |
 | `general-purpose` | other | chunk-apeq4vjx.js: "agentType:"general-purpose"" | R10 |
 | `is already running in the background, so this started a copy` | other | chunk-06334fgv.js: "is already running in the background, so this started a copy" | R47 |
@@ -338,13 +340,13 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F12 takes 15 root options of `chunk-ht86dyvc.js` (sub-agents, teammates, background Sessions, worktrees, tmux, proactivity), the 19 options of `agents` and `respawn --all`. The options of `rm` are written in its usage line, not registered, and are listed as `other` items. `--forward-subagent-text` stays F01's, `--task-budget` F05's, the `--append-subagent-system-prompt` options F07's, and `--plan-mode-required`, a teammate option whose effect is plan mode, F08's (f08/R28).
 - `subcommand`: 77 `.command(` lines and the `new ekt(` lines of `chunk-sk23fbq3.js`. F12 takes `agents`, `attach`, `logs`, `stop` (alias `kill`), `respawn` and `rm`.
-- `slash-command`: 101 names. The 2026-12-21 review also traced the generated command `/deep-research` through `getWorkflowCommands` and the bundled name through `initBundledWorkflows` (R79). F12 takes `/agents`, `/background`, `/daemon`, `/list-agents`, `/stop`, `/subtask`, `/tasks`, `/workflows` and `/workflow-launch-exec`. `/__remote-workflow` is F14's (run notes, 2026-12-18 02:50), `/fork` is F06's (spec D12), `/focus` F02's, and `/passes` and `/team-onboarding` F14's; the aliases `/bg`, `/bashes` and `/peers` are F03's `other` items.
+- `slash-command`: 101 names. The 2026-12-21 review also traced the generated command `/deep-research` through `getWorkflowCommands` and the bundled name through `initBundledWorkflows` (R79). The menu tag shared by commands from `getWorkflowCommands` is an `other` item (R80). F12 takes `/agents`, `/background`, `/daemon`, `/list-agents`, `/stop`, `/subtask`, `/tasks`, `/workflows` and `/workflow-launch-exec`. `/__remote-workflow` is F14's (run notes, 2026-12-18 02:50), `/fork` is F06's (spec D12), `/focus` F02's, and `/passes` and `/team-onboarding` F14's; the aliases `/bg`, `/bashes` and `/peers` are F03's `other` items.
 - `keybinding-action`: 178 strings. None is F12's: `task:background`, `chat:killAgents` and the `agents:*` actions are F02's.
 - `setting-key`: 237 members. F12 takes 14 top-level keys and the 5 nested keys of `worktree`. The plugin manifest members `agents`, `workflows` and `monitors` are F10's, and `remoteMessageReceipts` is F14's.
 - `env-var`: 1427 registry names and 390 `process.env` names, 1547 distinct. F12 takes the 99 names of spec D11; 40 of them are the internal handoff names of R76. `AI_AGENT` (F08), `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH` (F10), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` (F01), `CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT` (F14) and `CLAUDE_SSH_DAEMON_CHILD` (F13) matched the filter and belong to other families, as do the names of cloud, bridge, host, gateway and self-hosted runners (`CCR_*`, `CLAUDE_BRIDGE*`, `CLAUDE_CODE_HOST_*`, `SELF_HOSTED_*`, `CLAUDE_REMOTE_WORKFLOW*` and the others). Ticket 41 of f02-terminal-interaction (2026-12-20) moved `TERMUX_VERSION` and `PREFIX` from the root exclusion table here, under R40: with both set (Termux), the background service's `cc-daemon-<uid>` folder (`chunk-he6aan4z.js`) and the Session sockets' `cc-socks-<uid>` folder (`chunk-nve6b5rm.js`) are made under `$PREFIX/tmp` in place of `/tmp`. The other read of `TERMUX_VERSION`, a list of names in `chunk-ernp9c8m.js` beside `TMPDIR` and `XDG_RUNTIME_DIR`, is the same variable and has no row of its own.
 - `hook-event`: 35 names. None is F12's: `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `WorktreeCreate` and `WorktreeRemove` are F10's.
-- `tool`: 52 files and 93 definitions. F12 takes 24 tools. The `searchHint:"` search misses EnterWorktree (a getter) and ScheduleWakeup (a template literal), which were read in `chunk-706v46py.js`; SubagentHandback has a second definition in `chunk-r8434nwf.js`. GetTask is registered disabled (R38). ReadNotifications, RemoteTrigger and the cloud tools are F14's, and TodoWrite is F08's.
-- `tool-input-key`: read from each F12 tool's input schema in its chunk; 73 keys, nested keys dotted. Yield and Poll have empty input schemas.
+- `tool`: 52 files and 93 definitions. F12 takes 25 tools including ObserverReport, identified in the observer instructions in `chunk-1rt1r4f8.js`. The `searchHint:"` search misses EnterWorktree (a getter) and ScheduleWakeup (a template literal), which were read in `chunk-706v46py.js`; SubagentHandback has a second definition in `chunk-r8434nwf.js`. GetTask is registered disabled (R38). ReadNotifications, RemoteTrigger and the cloud tools are F14's, and TodoWrite is F08's.
+- `tool-input-key`: read from each F12 tool's input schema in its chunk; 73 keys, nested keys dotted. Ticket 28 checks the observer-only offer for ObserverReport input keys. Yield and Poll have empty input schemas.
 - `message-subtype`: 87 items. None is F12's: the task records are F01's (f01/R32).
 - `control-subtype`: 111 and 177. None is F12's; they belong to F11.
 - `other`: the launch, service and command strings of background Sessions, the built-in agent type names, the background agent rows and the output file's end line, read in the chunks named in their rows.

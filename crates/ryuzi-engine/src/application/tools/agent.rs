@@ -32,7 +32,7 @@ pub(super) const SHELL: ToolSpec = ToolSpec {
 pub(super) const SPEC: ToolSpec = ToolSpec {
     name: "Agent",
     description: r#"Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look. The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose. With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."#,
-    schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"run_in_background":{"type":"boolean","description":"false: the call waits for the sub-agent, and its result holds the answer. true or left out: the call returns at once, and a notification brings the answer later"}},"required":["description","prompt"],"additionalProperties":false}"#,
+    schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"],"description":"How much the sub-agent reasons before it answers. Leave it out for the effort its agent type names or, without one, this conversation's effort"},"run_in_background":{"type":"boolean","description":"false: the call waits for the sub-agent, and its result holds the answer. true or left out: the call returns at once, and a notification brings the answer later"},"isolation":{"type":"string","enum":["worktree","remote"],"description":"This build cannot create a worktree. In a git repository both worktree and remote are refused. Outside a repository remote runs locally and worktree is refused."}},"required":["description","prompt"],"additionalProperties":false}"#,
 };
 
 const HEADING: &str = "Agent types the Agent tool can start:";
@@ -496,11 +496,21 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
     Ok(())
 }
 
+/// Whether the Agent `call`'s input fits the schema: the offered members, and `name`,
+/// `team_name`, `mode` and `cwd`, which the offer does not list but a call may carry
+/// (fixtures/background/subagent-members-print.json: each runs as the call without it).
 pub(super) fn valid(call: &ToolUse) -> bool {
+    let one_of =
+        |value: &Value, values: &[&str]| value.as_str().is_some_and(|v| values.contains(&v));
     call.text("description").is_some()
         && call.text("prompt").is_some()
         && call.input.iter().all(|(key, value)| match key.as_str() {
-            "description" | "prompt" | "subagent_type" => value.is_string(),
+            "description" | "prompt" | "subagent_type" | "name" | "team_name" | "mode" | "cwd" => {
+                value.is_string()
+            }
+            "model" => one_of(value, &["sonnet", "opus", "haiku", "fable"]),
+            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max"]),
+            "isolation" => one_of(value, &["worktree", "remote"]),
             "run_in_background" => value.is_boolean(),
             _ => false,
         })
@@ -615,6 +625,18 @@ impl Runner {
 fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child, String> {
     let given = call.text("subagent_type").unwrap_or(GENERAL);
     let file = find(&actions.agents.file_agents, given)?.cloned();
+    if let Some(isolation) = call.text("isolation") {
+        // Remote falls back to a worktree in a repository. Never silently use the main workspace.
+        if in_repository(actions) {
+            return Err(
+                "This build cannot create a worktree yet. Call Agent again without isolation."
+                    .to_owned(),
+            );
+        }
+        if isolation == "worktree" {
+            return Err(NO_REPOSITORY.to_owned());
+        }
+    }
     let stats = &mut actions.agents.stats;
     match call.input.get("run_in_background") {
         Some(value) if value == true => stats.background += 1,
@@ -669,6 +691,16 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
         shell,
         limit: actions.agents.max_turns,
     })
+}
+
+/// Why an Agent call with isolation "worktree" outside a git repository was refused.
+const NO_REPOSITORY: &str = "The sub-agent was not started: isolation \"worktree\" needs a git worktree, and the working directory is not in a git repository. Call Agent again without isolation.";
+
+/// Whether the working directory is in a git repository: it or a folder above it holds `.git`.
+fn in_repository<E: Effects>(actions: &Actions<E>) -> bool {
+    let cwd = actions.cwd();
+    let mut folders = cwd.ancestors();
+    folders.any(|folder| actions.effects.exists(&folder.join(".git")))
 }
 
 /// Keep the live shell policy, mode and places under the same lock the UI edits.
@@ -1118,6 +1150,27 @@ pub(super) fn run_launched<E: Effects>(
 mod tests {
     use super::*;
     use crate::domain::agent::{agent, merged};
+
+    #[test]
+    fn agent_validation_accepts_the_offered_enums() {
+        let mut call = ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(r#"{"description":"Check","prompt":"Check it"}"#).unwrap(),
+        };
+        let schema: Value = serde_json::from_str(SPEC.schema).unwrap();
+        for key in ["model", "effort", "isolation"] {
+            for value in schema["properties"][key]["enum"].as_array().unwrap() {
+                call.input.insert(key.into(), value.clone());
+                assert!(valid(&call), "{key} = {value}");
+            }
+            for invalid in [Value::from("unknown"), Value::Bool(true)] {
+                call.input.insert(key.into(), invalid);
+                assert!(!valid(&call), "{key}");
+            }
+            call.input.remove(key);
+        }
+    }
 
     fn declaring(name: &str, tools: &[&str]) -> Agent {
         let mut agent = agent(name, "Described");

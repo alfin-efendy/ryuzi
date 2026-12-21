@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/23
 type: story
 title: "rm removes a background Session and bgIsolation chooses its folder"
 status: ready-for-agent
-blocked_by: [16, 17, 22, 25, 40]
+blocked_by: [25, 40, 65]
 covers: [R46, R54]
 areas: [background-rm]
 size: M
@@ -28,26 +28,33 @@ The open work of R46, R54. Spec: f12-background-and-delegated-work R46, R54. The
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R46, R54 name (existing).
-- `ledger rows R39, R40 of the family are delivered` (from 16)
-- `ledger rows R41, R43, R45 of the family are delivered` (from 17)
+- The recorded removal cases (existing).
+- `a live background Session with a worker id, terminal output, input, resize and shutdown` (from 63)
+- `a Client can list the service’s Sessions and stop one by short id` (from 17)
+- `logs replays the current worker screen or reports why it cannot` (from 65)
 - `background Sessions pass -w through to Session startup and wait for attached approval` (from 40)
 - `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 - `an accepted ADR in docs/adr/ that records the folder where Ryuzi creates a worktree, the rule that names its branch and the reason text of its git lock` (from 22)
 - `EnterWorktree and ExitWorktree change and restore the working directory` (from 25)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R46, R54 of the family are delivered`
+- Proof for R46, R54 and logs after removal
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a running, a stopped and a crashed background Session, when `rm <id>` runs on a pipe, then stdout is `removed <short>` and exit status 0 for each, the Session leaves `agents --json --all` and `logs`, a running Session's processes end, and its transcript is kept. Given a Session that has a worktree, then stdout also holds the line `  worktree: “<path>”`, and the worktree folder and its branch are deleted. Given an unknown or removed id, then stderr holds `No session matching '<id>'` and the exit status is 1. Verify: an AS4 test (public Session operations in a temporary workspace and profile, then effects and process cleanup) against `tests/fixtures/background/rm-piped.json` and the `rmRunning` and `rmClean` entries of `tests/fixtures/background/bg-worktree-permission.json`.
-- [ ] AC2 Given a stopped Session whose worktree holds an uncommitted file, when `rm <id>` runs, then the exit status is 1, stdout begins `kept <short> — its worktree is still at “<path>”` and carries the recorded lines that say why and how to go on, with `claude` replaced by Ryuzi's command name (ADR 0003), and nothing is deleted: the job stays `stopped`, and the worktree, its file and its branch stay. Verify: an AS4 test against the `rmDirty` entry of `tests/fixtures/background/bg-worktree-permission.json`.
-- [ ] AC3 Given a stopped Session whose worktree holds a commit that no remote holds, then `rm <id>` refuses, and `rm <id> --discard-unpushed <commit>@<worktree-id>` and `rm <id> --force-remove-worktree <worktree-id>` each remove the Session, its worktree and its branch, as the recording shows. Verify: an AS4 test against a new recording of the reference that this ticket adds under `tests/fixtures/background/`. The recording is taken through the harness, in a repository the driver made, with a commit made in the stopped Session's worktree. The usage line of the reference's `rm` is `Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>]` (chunk-06334fgv.js), and the recording shows the full line.
-- [ ] AC4 Given a repository and a Session started with `--bg` and no `-w`, when `worktree.bgIsolation` is unset or `worktree`, then an Edit or Write call of the Session on a file in the main checkout is refused until EnterWorktree has been called, and after it the file is written inside the new worktree. Given `worktree.bgIsolation` set to `none` in `.ryuzi/settings.json`, then the same call writes the file in the main checkout. The two settings values are the comparator's (chunk-w5hzhzjk.js: `bgIsolation` is `worktree` or `none`, and `worktree` blocks Edit and Write in the main checkout until EnterWorktree is called). The refusal's short text, the tool results and the Session's state are those of a new recording of the reference. Verify: an AS4 test in a temporary profile and repository against a new recording of the reference that this ticket adds under `tests/fixtures/background/`.
+- [ ] AC1 Remove running, stopped and crashed jobs. End live processes, keep the conversation and drop the entry from --all and logs. Remove a clean owned worktree and branch. Check missing and already removed ids. Verify: AS4 compare streams, status and files with `rm-piped.json` expected.running, stopped, crashed, afterRemoval and negativePaths and `bg-worktree-permission.json` expected.rmRunning and expected.rmClean.
+- [ ] AC2 Refuse a dirty stopped job, leaving the job, files and branch intact. Compare the explanation and recovery steps. Verify: AS4 against `bg-worktree-permission.json` expected.rmDirty and the sibling checks below.
+- [ ] AC3 Refuse unpushed work. Distinguish --discard-unpushed bound to the reported HEAD and worktree from --force-remove-worktree after a failed removal. Force requires the matching worktree, checks tracked changes including submodules and keeps the branch. Never treat it as permission to discard arbitrary changes. Verify: local AS4 in disposable repositories with matching and stale identifiers against `chunk-06334fgv.js` (qn and cRc). Exercise changed HEAD, changed worktree and failed removal. No harness step can add a commit between launches. Mark both switches read from source and not measured.
+- [ ] AC4 Run --bg without -w with worktree.bgIsolation unset, worktree and none. For the first two cases block Edit and Write in the main checkout until EnterWorktree. Check the new worktree receives the edit. With none edit the main checkout directly. Verify: AS4 against bg-isolation-piped.json and `chunk-w5hzhzjk.js` bgIsolation. Compare results, state, refusal grounds and files.
 - [ ] AC5 Given a Session started in the main checkout under `worktree.bgIsolation` `none`, when `rm <id>` runs, then no folder and no branch of the repository is deleted: `git worktree list` and `git branch --list` are the same before and after. Given a worktree or a branch that the Session did not create, then `rm` leaves it as it is. Verify: an AS4 test compares the repository's worktree list, branch list and files before and after, with the same new recording as AC4.
-- [ ] AC6 The ledger rows of R46 and R54 in `ledger.md` read `delivered` with the tests of AC1 to AC5 as their proof and `—` as their ticket, or `partial` with a `gap:` that names what no recording shows (root spec, ledger states and D37). `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC6 Keep R46 partial with both unmeasured switches and missing F10 WorktreeRemove or F02 actions. Name 23 for delivered R54 or keep any F10 worktree gap. Add `logs-piped.json` expected.afterRm proof to R43. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
+
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Use a temporary profile and Workspace at AS4 or AS5. Check one writer per Session, no effects outside owned paths and no surviving workers. End each Session the test started. Stop only owned processes whose ids the test recorded. The detached service can outlive a launch job. For AC2 also compare `remove-dirty-sibling-120x40.json` expected.rmRefused, afterRemove, resumeDrop and resumeKeep. Exercise confirmed removal via the underlying operation in Ryuzi. Check the sibling files, branch, lock and process are unchanged. For AC4–5 prepare a disposable repository before launch, add Git’s cmd directory to PATH via case env and allow only the needed local tools. Seed a completed print conversation with -p --session-id <known UUID>. Use --bg --resume with that full id, then stop by its first eight characters (bg-resume.json expected.idle). Never use --bg --session-id to choose a short id (bg-launch-piped.json negativePaths[3]). Finish each case with stop for each surviving Session and check service exit. Never interpolate a random short id or mix terminal and print launches. Resume with a prompt and compare each setting separately. Use rm for the deletion case and stop any survivor. If launching a shell fails, follow TASK-HEADER.md and mark that case for the authorized outside-sandbox recording.
 
 The family spec's Testing decisions: an AS4 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change.
 
@@ -59,7 +66,7 @@ The family spec's Testing decisions: an AS4 test in a temporary profile and repo
 
 Owns: background-rm, and the state and proof of the ledger rows of R46, R54.
 Touches shared: the settings reader (the `worktree.bgIsolation` key acted on), the tool gate that refuses Edit and Write in the main checkout of a background Session.
-Out of scope: `stop` and the conversation (17), the agent view's key that the `rmDirty` text names (19), and `--resume` listing a removed Session's conversation (not recorded).
+Out of scope: `stop` and the conversation (17), the agent view’s removal keys (F02).
 
 ## Hints (may be stale)
 
