@@ -59,7 +59,7 @@ Guard, true before this ticket: an unknown `subagent_type` is refused and the re
 ## Scope
 
 Owns: agent-types, and the state and proof of the ledger rows of R10 and R11.
-Touches shared: the Agent tool's code in the engine, after 01.
+Touches shared: the Agent tool's code in the engine, after 01. 02, 03, 05 and 26 change Agent launch preparation in `application/tools/agent.rs`. Land one change at a time and rebase after each landing.
 Out of scope: `workflow-subagent` (44), reading agent files (F10), the type named `claude` and the type `claude-code-guide`. The recorded print environment lists `claude`, no spec row owns it, and the recorded shell environment adds `claude-code-guide`, whose instructions are about the reference's own product, documentation and hosted services. Both wait until the family spec says what Ryuzi offers under those names. `/fork` is F06's.
 
 ## Hints (may be stale)

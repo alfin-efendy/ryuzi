@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/01
 type: story
 title: "A sub-agent call carries the full recorded Agent schema"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R1]
 areas: [agent-tool-schema]
