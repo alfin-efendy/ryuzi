@@ -14794,3 +14794,45 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
     );
     assert_eq!(shell.screen(), pinned);
 }
+
+/// grouped-bash-120x40.json, classic c4-active-2: the read before printf appears once, even
+/// when classic draws a frame while the next Bash call is still streaming.
+#[test]
+fn classic_keeps_a_group_in_the_frame_between_calls() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::ToolStart("Bash".into())], None);
+    shell.composer.classic = true;
+    shell.enter("Step four.");
+    shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        kind: grouped::Kind::Read,
+        path: None,
+        failed: false,
+        detail: Some(("● Bash(cat sample.txt)".into(), vec!["alpha".into()])),
+    }]));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.group(Instant::now(), WIDTH).is_some());
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut fixed = Vec::new();
+    let mut frame = Vec::new();
+    shell
+        .draw_with(
+            &mut drawing,
+            || Ok((WIDTH, HEIGHT)),
+            |_, printed, rows| {
+                fixed.extend_from_slice(printed);
+                frame.extend_from_slice(rows);
+                Ok(())
+            },
+        )
+        .unwrap();
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let read = "  Read 1 file (ctrl+o to expand)";
+    assert!(!fixed.iter().any(|row| row == read), "{fixed:?}");
+    assert_eq!(frame[0], read);
+}

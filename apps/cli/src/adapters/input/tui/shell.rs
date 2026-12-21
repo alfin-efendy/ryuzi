@@ -2952,7 +2952,16 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
-                let entry_count = self.drawn_entries();
+                // Between calls the last group can still grow. Keep it in the redrawable
+                // frame until the next call incorporates it or the group ends, otherwise
+                // classic prints the same read twice (grouped-bash, c4-active-2).
+                let pending = self.transcript.last().filter(|entry| {
+                    matches!(entry, Entry::Group(_))
+                        && !frame.detailed
+                        && self.conversation.turn_running()
+                        && !self.conversation.folding()
+                });
+                let entry_count = self.drawn_entries() - usize::from(pending.is_some());
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
@@ -2978,6 +2987,11 @@ impl Shell<'_> {
                 }
                 let rendering = Instant::now();
                 let mut rows = view::classic_frame(width, height, &frame);
+                if let Some(entry) = pending {
+                    let mut group = entry.transcript_rows(width, frame.verbose, true);
+                    group.push(String::new());
+                    rows.splice(..0, group);
+                }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 let mut layout = None;
