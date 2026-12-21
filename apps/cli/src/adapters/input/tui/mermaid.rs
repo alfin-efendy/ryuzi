@@ -1,5 +1,5 @@
 //! Mermaid fences in a reply, drawn in their place as box-drawing text, as the reference draws
-//! them with its switch on (R82, R83 and R86; ADR 0089, D28; research/mermaid-fences.md,
+//! them with its switch on (R82, R83 and R86; ADR 0090, D28; research/mermaid-fences.md,
 //! sections 2 and 3). The fullscreen frame and the classic renderer show a reply's text through
 //! [`shown`] once they know the conversation's columns and before its Markdown is drawn; the
 //! screen-reader mode reads the original text, and the Session keeps it for the next request.
@@ -7,10 +7,6 @@
 //! A fence whose drawing declines stays as it was, for the ordinary renderer: an unknown kind, a
 //! statement it cannot read, a drawing too wide or too tall and every limit below.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn on by the kinds of tickets 91 and 93")
-)]
 mod canvas;
 mod flow;
 mod sequence;

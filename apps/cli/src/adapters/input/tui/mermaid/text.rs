@@ -19,9 +19,9 @@ pub(super) fn units(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-/// What JavaScript's `trim` removes: its white space and line ends, U+FEFF among them, and not
-/// U+0085.
-fn space(c: char) -> bool {
+/// What JavaScript's `trim` removes and its `\s` matches: its white space and line ends, U+FEFF
+/// among them, and not U+0085.
+pub(super) fn space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 

@@ -15,16 +15,23 @@ impl Composer {
         }
     }
 
-    /// The keys an open list takes: Up and Down move its selection and wrap, Tab completes, Enter
-    /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
-    /// from the draft; `None` when the list does not take the key. The no-match row takes no key:
-    /// Esc there arms and clears as with the list closed, and the row stays.
+    /// The keys an open list takes: Up and Down, and Ctrl+P and Ctrl+N as they do, move its
+    /// selection and wrap, Tab completes, Enter chooses and Esc closes it. Returns the effects,
+    /// and whether the list is to be made again from the draft; `None` when the list does not
+    /// take the key. The no-match row takes no key: Esc there arms and clears as with the list
+    /// closed, and the row stays; Ctrl+P there recalls the history as Up does (chunk-7efwbsvy.js
+    /// `Ni`, `Wi`; fixtures/terminal/suggestion-queue-keys-120x40.json, lists).
     pub(super) fn list_key(
         &mut self,
         key: Key,
         read: Instant,
         now: Instant,
     ) -> Option<(Vec<Effect>, bool)> {
+        let key = match key {
+            Key::CtrlP => Key::Up,
+            Key::CtrlN => Key::Down,
+            key => key,
+        };
         let narrowed = matches!(
             self.list.as_ref(),
             Some(List::Choices { narrowed: true, .. })

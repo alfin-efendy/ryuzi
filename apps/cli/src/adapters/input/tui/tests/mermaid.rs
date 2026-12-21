@@ -1,9 +1,10 @@
 //! Mermaid fences on the reply paths (R82, R83 and R86; ticket 90): the fullscreen frame, the
 //! classic renderer and a reply's rows show what [`mermaid::shown`] makes of a reply at the
-//! screen's columns, the screen-reader mode reads the original and the Session keeps it. The
-//! flowchart declines until ticket 93 draws it, so most drawings here are the ones the reference
-//! drew (fixtures/terminal/mermaid-fences-120x40.json, `seed-*` and `more-*`), supplied through
-//! [`mermaid::controlled`]; ticket 91's tests draw the sequence diagram itself.
+//! screen's columns, the screen-reader mode reads the original and the Session keeps it. Most
+//! drawings here are the ones the reference drew (fixtures/terminal/mermaid-fences-120x40.json,
+//! `seed-*` and `more-*`), supplied through [`mermaid::controlled`]; since ticket 93 Ryuzi's own
+//! flowchart draws the simple ones too (`the_flowchart_draws_the_recorded_simple_paths`), and
+//! ticket 91's tests draw the sequence diagram itself.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -225,6 +226,7 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
         .rposition(|row| row == recorded.rows.last().unwrap())
         .unwrap_or_else(|| panic!("{launch} {case}: {screen:#?}"));
     let first = last + 1 - recorded.rows.len();
+    let mut kept_grey = Vec::new();
     for (offset, (row, cells)) in recorded.rows.iter().zip(&recorded.cells).enumerate() {
         let y = u16::try_from(first + offset).unwrap();
         assert_eq!(
@@ -246,10 +248,21 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
                 // screen keeps it default (ledger R83).
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
+            } else if (launch, case, offset) == ("seed-full-120", "fit", 4) && cell == "fg=#999999"
+            {
+                // Blank cells of the recorded row where conhost kept the grey of an earlier
+                // frame (R4); the frame leaves them default.
+                assert_eq!(buf[(x, y)].symbol(), " ");
+                assert_eq!(actual, "");
+                kept_grey.push(x);
             } else {
                 assert_eq!(actual, *cell, "{launch} {case} row {offset} column {x}");
             }
         }
+    }
+    if (launch, case) == ("seed-full-120", "fit") {
+        let expected: Vec<u16> = [84, 90, 92].into_iter().chain(94..120).collect();
+        assert_eq!(kept_grey, expected, "the 29 blank cells of fit row 4");
     }
 }
 
@@ -298,10 +311,11 @@ fn assert_classic_rows(launch: &str, case: &str, recorded: Recorded) {
         for (x, actual) in cells.into_iter().enumerate() {
             let expected = recorded.cells[y][x].as_str();
             // The printer resets after the bullet. Conhost retains a foreground here (R4).
-            if (y, x, expected, actual) == (0, 1, "fg=#d77757", "") && text.starts_with("● ") {
-                continue;
+            if (y, x, expected) == (0, 1, "fg=#d77757") && text.starts_with("● ") {
+                assert_eq!(actual, "", "{launch} {case} space after the bullet");
+            } else {
+                assert_eq!(actual, expected, "{launch} {case} row {y} column {x}");
             }
-            assert_eq!(actual, expected, "{launch} {case} row {y} column {x}");
         }
     }
 }
@@ -368,6 +382,24 @@ fn the_classic_renderer_prints_the_recorded_list_pair_and_mixed() {
             assert_classic(launch, "mixed");
         }
     });
+}
+
+/// AC1 of ticket 93: Ryuzi's own flowchart, with no drawing supplied, draws `flow`, `list` and
+/// `fit` (`seed-*`) and `twice`, `edge`, `over` and `mixed` (`more-*`) as recorded, in both renderers at
+/// both sizes: the `list` drawing from column 2, the label of 80 Zs at 120 only, `edge` at
+/// exactly the columns less two and `over`, one cell wider, as source.
+#[test]
+fn the_flowchart_draws_the_recorded_simple_paths() {
+    for columns in [120, 80] {
+        for case in ["flow", "list", "fit"] {
+            assert_fullscreen(&format!("seed-full-{columns}"), case, false);
+            assert_classic(&format!("seed-classic-{columns}"), case);
+        }
+        for case in ["twice", "edge", "over", "mixed"] {
+            assert_fullscreen(&format!("more-full-{columns}"), case, false);
+            assert_classic(&format!("more-classic-{columns}"), case);
+        }
+    }
 }
 
 /// AC1 of ticket 90 and 89's source cases, with the kinds as they are: the unsupported, malformed
