@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use super::bash::{utf16_len, utf16_prefix, utf16_suffix};
+use crate::domain::session::Entrypoint;
 
 /// Monitor, which starts a command in the background and tells the Model what it prints: the
 /// comparator's name and input schema (fixtures/context/bg-select-print.json,
@@ -29,14 +30,25 @@ pub const SPEC: super::ToolSpec = super::ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"description":{"description":"A short description of what is watched. Notifications show it.","type":"string"},"timeout_ms":{"description":"Milliseconds after which the monitor is stopped. Default 300000, at least 1000. In print mode a value above 600000 counts as 600000. One notice is sent at expiry.","type":"number","default":300000,"minimum":1000,"maximum":3600000},"command":{"description":"The shell command to run. Each line it writes to standard output is an event; the watch ends when it exits.","type":"string"},"ws":{"description":"A WebSocket source. This build does not support it: give command instead.","type":"object","properties":{"url":{"type":"string"},"protocols":{"type":"array","items":{"type":"string","pattern":"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"}}},"required":["url"],"additionalProperties":false}},"required":["description","timeout_ms"],"additionalProperties":false}"#,
 };
 
+/// Monitor as the interactive shell offers it: [`SPEC`] with the shell's cap in the timeout's
+/// description, and no `persistent` member (fixtures/background/bg-monitor-tty-120x40.json and
+/// bg-monitor-persistent-120x40.json, expected.definitions.Monitor).
+pub const SHELL: super::ToolSpec = super::ToolSpec {
+    name: SPEC.name,
+    description: SPEC.description,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"description":{"description":"A short description of what is watched. Notifications show it.","type":"string"},"timeout_ms":{"description":"Milliseconds after which the monitor is stopped. Default 300000, at least 1000. A value above 1800000 counts as 1800000. One notice is sent at expiry.","type":"number","default":300000,"minimum":1000,"maximum":3600000},"command":{"description":"The shell command to run. Each line it writes to standard output is an event; the watch ends when it exits.","type":"string"},"ws":{"description":"A WebSocket source. This build does not support it: give command instead.","type":"object","properties":{"url":{"type":"string"},"protocols":{"type":"array","items":{"type":"string","pattern":"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"}}},"required":["url"],"additionalProperties":false}},"required":["description","timeout_ms"],"additionalProperties":false}"#,
+};
+
 /// The timeout of a call that names none, in milliseconds.
 const DEFAULT_MS: f64 = 300_000.0;
 /// The least and the most the schema takes.
 const LEAST_MS: f64 = 1_000.0;
 const MOST_MS: f64 = 3_600_000.0;
-/// The most a monitor runs in print mode: a longer timeout counts as this one, silently
-/// (chunk-d822kf2c.js, `Smt`).
+/// The most a monitor runs in print mode and in the interactive shell: a longer timeout counts as
+/// this one, silently (chunk-d822kf2c.js, `Smt`; the shell's in
+/// fixtures/background/bg-monitor-persistent-120x40.json, the timeout's description).
 const PRINT_CAP_MS: f64 = 600_000.0;
+const SHELL_CAP_MS: f64 = 1_800_000.0;
 /// How long the first waiting line holds an event open for the lines that follow it
 /// (chunk-cdwfhehg.js, `_e=200`).
 const WINDOW: Duration = Duration::from_millis(200);
@@ -103,14 +115,18 @@ pub struct Input<'a> {
     pub timeout_ms: f64,
 }
 
-/// The Monitor call `input` asks for, or the error it gets before any permission decision, none
-/// for an input the schema refuses in a way no measurement words: the description is required;
-/// the timeout, a number or a string that holds one, lies between 1000 and 3600000 and counts as
-/// at most 600000; exactly one of a command and a WebSocket source is given, an empty command
-/// being none; the command holds no control character but tab and line feed, as Bash's; and the
-/// WebSocket source is refused in Ryuzi's own words. A member the schema does not name is left
-/// alone.
-pub fn input(input: &Map<String, Value>) -> Result<Input<'_>, Option<String>> {
+/// The Monitor call `input` asks for under `entrypoint`, or the error it gets before any
+/// permission decision, none for an input the schema refuses in a way no measurement words: the
+/// description is required; the timeout, a number or a string that holds one, lies between 1000
+/// and 3600000 and counts as at most 600000 in print mode and 1800000 in the interactive shell;
+/// exactly one of a command and a WebSocket source is given, an empty command being none; the
+/// command holds no control character but tab and line feed, as Bash's; and the WebSocket source
+/// is refused in Ryuzi's own words. A member the schema does not name, `persistent` among them,
+/// is left alone.
+pub fn input(
+    input: &Map<String, Value>,
+    entrypoint: Entrypoint,
+) -> Result<Input<'_>, Option<String>> {
     let issue = |text: &str| Err(Some(text.to_owned()));
     let description = match input.get("description") {
         None => return issue(NO_DESCRIPTION),
@@ -150,7 +166,10 @@ pub fn input(input: &Map<String, Value>) -> Result<Input<'_>, Option<String>> {
             Ok(Input {
                 description,
                 command,
-                timeout_ms: requested.min(PRINT_CAP_MS),
+                timeout_ms: requested.min(match entrypoint {
+                    Entrypoint::Print => PRINT_CAP_MS,
+                    Entrypoint::Shell => SHELL_CAP_MS,
+                }),
             })
         }
         (None, true) => issue(NO_WEBSOCKET),
@@ -686,7 +705,7 @@ mod tests {
     fn a_timeout_defaults_to_five_minutes_and_counts_as_ten_at_most() {
         let timeout = |text: &str| {
             let given = parsed(text);
-            let timeout = input(&given).unwrap().timeout_ms;
+            let timeout = input(&given, Entrypoint::Print).unwrap().timeout_ms;
             (timeout, shown(timeout))
         };
         assert_eq!(
@@ -712,13 +731,13 @@ mod tests {
             assert_eq!(shown(given), text);
         }
         let given = parsed(r#"{"command":"echo X","description":"m","extra":1}"#);
-        let extra = input(&given).unwrap();
+        let extra = input(&given, Entrypoint::Print).unwrap();
         assert_eq!((extra.command, extra.description), ("echo X", "m"));
     }
 
     #[test]
     fn an_input_the_schema_refuses_gets_the_comparators_text() {
-        let refused = |text: &str| input(&parsed(text)).unwrap_err();
+        let refused = |text: &str| input(&parsed(text), Entrypoint::Print).unwrap_err();
         assert_eq!(
             refused(r#"{"command":"echo X"}"#).unwrap(),
             "InputValidationError: Monitor failed due to the following issue:\nThe required \
@@ -765,6 +784,82 @@ mod tests {
             r#"{"description":"m","command":["echo X"]}"#,
         ] {
             assert_eq!(refused(text), None, "{text}");
+        }
+    }
+
+    /// The shell's schema has the members of print mode's, in the recorded order, and no
+    /// `persistent` (fixtures/background/bg-monitor-persistent-120x40.json,
+    /// expected.definitions.Monitor). Only the timeout's description differs: compared by its
+    /// facts, the default, the least, the shell's cap and the one notice at expiry (ADR 0025).
+    #[test]
+    fn the_shells_schema_is_the_recorded_one_with_the_shells_cap() {
+        let recorded: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/bg-monitor-persistent-120x40.json"
+        ))
+        .unwrap();
+        let recorded = &recorded["expected"]["definitions"]["Monitor"];
+        let schema: Value = serde_json::from_str(SHELL.schema).unwrap();
+        let names: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        let recorded_names: Vec<&str> = (recorded["properties"].as_array().unwrap().iter())
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        assert_eq!(names, recorded_names);
+        assert!(schema["properties"].get("persistent").is_none());
+        assert_eq!(schema["required"], recorded["required"]);
+        let mut print: Value = serde_json::from_str(SPEC.schema).unwrap();
+        let mut shell = schema.clone();
+        for schema in [&mut print, &mut shell] {
+            let timeout = &mut schema["properties"]["timeout_ms"];
+            timeout.as_object_mut().unwrap().shift_remove("description");
+        }
+        assert_eq!(shell, print, "only the timeout's description differs");
+        let timeout = schema["properties"]["timeout_ms"]["description"]
+            .as_str()
+            .unwrap();
+        for fact in ["300000", "1000", "1800000", "notice"] {
+            assert!(timeout.contains(fact), "{fact} in {timeout}");
+        }
+        assert!(!timeout.contains("600000"), "{timeout}");
+        assert_eq!(
+            (SHELL.name, SHELL.description),
+            (SPEC.name, SPEC.description)
+        );
+    }
+
+    /// The shell counts a timeout as 30 minutes at most where print mode counts it as 10
+    /// (chunk-d822kf2c.js, `Smt`), and a `persistent` member, which neither schema has, is left
+    /// alone: the timeout given stays in force (bg-monitor-persistent-120x40.json,
+    /// expected.journal.toolUseResults[1]).
+    #[test]
+    fn the_shell_counts_a_timeout_as_thirty_minutes_at_most_and_drops_persistent() {
+        let timeout = |text: &str, entrypoint| input(&parsed(text), entrypoint).unwrap().timeout_ms;
+        let given =
+            |ms: u64| format!(r#"{{"command":"echo X","description":"m","timeout_ms":{ms}}}"#);
+        assert_eq!(timeout(&given(900_000), Entrypoint::Shell), 900_000.0);
+        assert_eq!(timeout(&given(1_800_000), Entrypoint::Shell), 1_800_000.0);
+        assert_eq!(timeout(&given(3_600_000), Entrypoint::Shell), 1_800_000.0);
+        assert_eq!(timeout(&given(900_000), Entrypoint::Print), 600_000.0);
+        let persistent =
+            r#"{"command":"echo X","description":"p","timeout_ms":1000,"persistent":true}"#;
+        for entrypoint in [Entrypoint::Shell, Entrypoint::Print] {
+            assert_eq!(timeout(persistent, entrypoint), 1_000.0);
+        }
+        assert_eq!(
+            record("bxc9o8i16", timeout(persistent, Entrypoint::Shell)).to_string(),
+            r#"{"taskId":"bxc9o8i16","timeoutMs":1000,"persistent":false}"#
+        );
+    }
+
+    /// The WebSocket source is refused in Ryuzi's own words in the shell as in print mode,
+    /// before any connection is tried.
+    #[test]
+    fn the_shell_refuses_a_websocket_source_as_print_mode_does() {
+        let socket = r#"{"description":"m","ws":{"url":"ws://127.0.0.1:1"}}"#;
+        for entrypoint in [Entrypoint::Shell, Entrypoint::Print] {
+            assert_eq!(
+                input(&parsed(socket), entrypoint).unwrap_err().as_deref(),
+                Some(NO_WEBSOCKET)
+            );
         }
     }
 

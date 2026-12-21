@@ -503,6 +503,23 @@ impl Running {
             self.call = None;
             return;
         }
+        // A monitor that started shows its call and its task with the timeout in force at once
+        // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
+        // started · task {taskId} · timeout 10s').
+        if let (Some(timeout), Report::Ran { .. }, false) = (&call.timeout, report, failed) {
+            let task = content
+                .split_once("task ")
+                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_alphanumeric()).next());
+            if let Some(task) = task.filter(|task| !task.is_empty()) {
+                let description = call.description.as_deref().unwrap_or_default();
+                transcript.push(Entry::SuccessfulCall(vec![
+                    format!("● Monitor({})", web_permission_text(description, false)),
+                    format!("  ⎿ \u{a0}Monitor started · task {task} · timeout {timeout}"),
+                ]));
+                self.call = None;
+                return;
+            }
+        }
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, grant, .. }, Some(header)) => {
@@ -763,6 +780,8 @@ pub(super) struct Call {
     tool_path: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
+    /// A Monitor call's timeout in force in the shell, as its start row shows it.
+    timeout: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -878,6 +897,7 @@ impl Call {
             tool_path: None,
             cell_id: None,
             web_target: None,
+            timeout: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -919,6 +939,10 @@ impl Call {
         }
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
+        self.timeout = (call.name == tools::monitor::SPEC.name)
+            .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
+            .flatten()
+            .map(|input| tools::monitor::shown(input.timeout_ms));
         self.pattern = match (mode, call.name.as_str()) {
             (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
                 .text("pattern")

@@ -771,6 +771,9 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
+    /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
+    /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
+    Cut(String),
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -924,6 +927,7 @@ impl Entry {
                 rows
             }
             Entry::Row(row) => vec![row.clone()],
+            Entry::Cut(row) => vec![cut(row, width)],
             Entry::Wrapped(row) => {
                 let mut rows = wrap::words(row, width);
                 if rows.len() > 1 {
@@ -1074,6 +1078,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Group(_)
         | Entry::Row(_)
         | Entry::Wrapped(_)
+        | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
         _ => {}
@@ -1103,6 +1108,7 @@ pub fn export(
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
+            Entry::Cut(row) => Entry::Cut(redact(row)),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }

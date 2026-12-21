@@ -69,7 +69,8 @@ pub fn agent_type_line(name: &str) -> &'static str {
 
 /// Deferred paragraph in fixtures/context/tool-search-120x40.json, restricted to Ryuzi.
 /// EnterPlanMode and ExitPlanMode are deferred even in fixtures/authorization/plan-mode-120x40.json.
-pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+/// Monitor is the shell's too (fixtures/background/bg-monitor-tty-120x40.json, ADR 0090).
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
 /// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.

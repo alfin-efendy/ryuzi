@@ -253,12 +253,12 @@ impl Judgement {
                 && !self.capabilities.plan_approval)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
-            // Monitor is print mode's main conversation's alone, and a deny rule for the whole
-            // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
-            // does: it is deferred, so that the search for deferred tools must not find it.
+            // Monitor is the main conversation's alone, in print mode and in the shell (ADR
+            // 0090), and a deny rule for the whole Bash tool takes it away too
+            // (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell does: it is deferred, so that
+            // the search for deferred tools must not find it.
             || (name == monitor::SPEC.name
-                && (self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))
+                && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
             // EnterWorktree and ExitWorktree move print mode's main conversation alone: the
@@ -369,6 +369,12 @@ impl Judgement {
             .find(|tool| tool.name == question::SPEC.name)
         {
             *question = self.question_format.spec();
+        }
+        // The shell's Monitor states the shell's cap (ADR 0090).
+        if let Some(watch) = (tools.iter_mut())
+            .find(|tool| tool.name == monitor::SPEC.name && self.entrypoint == Entrypoint::Shell)
+        {
+            *watch = monitor::SHELL;
         }
         tools.sort_by_key(|tool| tool.name);
         if searching {
