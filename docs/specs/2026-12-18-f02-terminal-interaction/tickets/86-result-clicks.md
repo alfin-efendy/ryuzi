@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/86
 type: story
 title: "Open and close a result in the transcript with a click"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R80]
 areas: [screen/result-clicks]

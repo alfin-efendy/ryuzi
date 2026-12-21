@@ -1468,6 +1468,9 @@ pub struct Frame<'a> {
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
+    /// The transcript entries a click opened ([`super::result_clicks`]): drawn as the detailed
+    /// transcript draws them, with a blank row under them.
+    pub(super) opened: Vec<usize>,
 }
 
 /// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
@@ -2066,14 +2069,27 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
+                    let opened = self.opened_by_click(index);
                     let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let rows =
-                            entry.transcript_rows(width, self.detailed || self.verbose, false);
+                        let verbose = self.detailed || self.verbose || opened;
+                        let mut rows = entry.transcript_rows(width, verbose, false);
+                        // fixtures/terminal/result-clicks-120x40.json, seq open.
+                        rows.extend(opened.then(String::new));
                         let entry_roles = entry_roles(entry, rows.len(), width);
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
-                    roles.extend(entry_roles);
+                    if opened {
+                        // Include the blank rows immediately above and below the calls.
+                        if above.last().is_some_and(String::is_empty) {
+                            *roles.last_mut().unwrap() = Role::Opened(index);
+                        }
+                        roles.resize(above.len() + rows.len(), Role::Opened(index));
+                    } else if matches!(entry, Entry::Group(_)) && !self.detailed && !self.verbose {
+                        roles.resize(above.len() + rows.len(), Role::Group(index));
+                    } else {
+                        roles.extend(entry_roles);
+                    }
                     if matches!(
                         entry,
                         Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
@@ -2223,6 +2239,43 @@ impl Frame<'_> {
         let above = self.above(width).rows;
         let skipped = self.scroll_start(above.len().saturating_sub(room));
         Some((above, skipped, room))
+    }
+
+    /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
+    /// its entries collapsed.
+    fn opened_by_click(&self, index: usize) -> bool {
+        !self.detailed && !self.verbose && self.opened.contains(&index)
+    }
+
+    /// The grouped entry whose rows hold `row` of the transcript's rows ([`Frame::above`]) on a
+    /// screen `width` columns wide, by its index: what a click there opens or closes. The
+    /// detailed transcript and a panel have none (fixtures/terminal/result-clicks-120x40.json,
+    /// ctrlo detail-click).
+    pub(super) fn entry_at(&self, width: usize, height: usize, row: usize) -> Option<usize> {
+        if self.detailed || self.panel.is_some() {
+            return None;
+        }
+        let room = self.room(width, height)?.1;
+        let Above {
+            rows: above,
+            prompts,
+            entry_ends: ends,
+            roles,
+            ..
+        } = self.above(width);
+        let bottom = above.len().saturating_sub(room);
+        let skipped = self.scroll_start(bottom);
+        // The first row may be clipped or covered by the pinned prompt.
+        if row == skipped
+            && ((skipped > 0 && ends.contains(&(skipped + 1)))
+                || (skipped < bottom && prompts.iter().any(|&prompt| prompt <= skipped)))
+        {
+            return None;
+        }
+        match roles.get(row)? {
+            Role::Group(index) | Role::Opened(index) => Some(*index),
+            _ => None,
+        }
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
