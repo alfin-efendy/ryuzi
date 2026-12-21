@@ -6,8 +6,9 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, post, quick, raw, row, sleep, text,
-    wait_for, wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step, PRODUCT, VERSION,
+    assert_shell_modes, exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, post, quick, raw,
+    row, sleep, text, wait_for, wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step,
+    PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -1127,7 +1128,7 @@ fn is_page_key(input: &Json) -> bool {
 }
 
 /// One launch of a recorded case: each snapshot's inputs are sent again, and a fullscreen
-/// snapshot is taken once its first reply row is drawn. Each snapshot compares the draft; a
+/// snapshot is taken once its last reply row is drawn. Each snapshot compares the draft; a
 /// fullscreen one also the reply rows at both ends, row 0, the scroll hint and the selection; a
 /// classic one the reply rows at both ends after the reply and after the switch into classic,
 /// and after a page key the reply rows as they were. The user settings after the exit
@@ -1195,9 +1196,14 @@ fn scroll_bindings(name: &str) {
             });
             draft = typed.to_owned();
         }
-        steps.push(match (step["buffer"].str(), recorded_row(&step["first"])) {
-            ("alternate", Some(first)) => wait_for_rows(label, &[first], 40),
-            _ => sleep(label, 300),
+        steps.push(match label {
+            "same-cl" => wait_for(label, "Already using the classic renderer."),
+            _ if step["buffer"].str() == "main" => {
+                wait_for(label, &recorded_row(&step["last"]).unwrap().1)
+            }
+            // The first row can already appear halfway down the previous page. The last
+            // row includes the hint while scrolled and reaches Line120 at the bottom.
+            _ => wait_for_rows(label, &[recorded_row(&step["last"]).unwrap()], 40),
         });
     }
     steps.extend(exit_by_ctrl_c_twice());
@@ -1221,8 +1227,16 @@ fn scroll_bindings(name: &str) {
         let screen = capture.screen(label);
         let context = format!("{name} {label}");
         assert_eq!(screen["buffer"].str(), step["buffer"].str(), "{context}");
-        let draft = composer_row(screen).map(|(_, draft)| draft);
-        assert_eq!(draft.as_deref(), Some(step["draft"].str()), "{context}");
+        assert_shell_modes(screen, step["buffer"].str() == "alternate", &context);
+        assert_eq!(screen["modes"]["mouse"], step["mouse"], "{context}");
+        let (at, draft) = composer_row(screen).unwrap_or_else(|| panic!("{context}: no composer"));
+        assert_eq!(draft, step["draft"].str(), "{context}");
+        let cursor = &step["cursor"];
+        let column = cursor[1].integer() as usize;
+        let (cursor_cells, selection): (Vec<_>, Vec<_>) = inverse_runs(screen)
+            .into_iter()
+            .partition(|run| run.0 == at);
+        assert_eq!(cursor_cells, [(at, column, column + 1)], "{context}");
         let numbered = numbered_rows(screen);
         let recorded: Vec<_> = [&step["first"], &step["last"]]
             .into_iter()
@@ -1234,6 +1248,7 @@ fn scroll_bindings(name: &str) {
         buffer = step["buffer"].str();
         if buffer == "alternate" || switched || label == "baseline" {
             assert_eq!(numbered, recorded, "{context}");
+            assert_eq!(at, cursor[0].integer() as usize, "{context}");
         }
         if step["buffer"].str() == "alternate" {
             assert_eq!(row(screen, 0), step["row0"].str(), "{context}");
@@ -1242,11 +1257,6 @@ fn scroll_bindings(name: &str) {
                     .map(|at| text[at..].to_owned())
             });
             assert_eq!(hint.unwrap_or_default(), step["hint"].str(), "{context}");
-            let at = composer_row(screen).map(|(at, _)| at);
-            let selection: Vec<_> = inverse_runs(screen)
-                .into_iter()
-                .filter(|run| Some(run.0) != at)
-                .collect();
             let recorded: Vec<_> = step["selection"]
                 .array()
                 .iter()

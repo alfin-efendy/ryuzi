@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{from_value, Value};
 
-// The question dialog hides both the selection and its copy notice from conhost.
+// The selection stays visible above the question dialog, which hides the copy notice.
 #[test]
 fn ctrl_c_clears_the_selection_behind_a_question() {
     use selection::Cell;

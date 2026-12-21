@@ -347,7 +347,7 @@ const BINDINGS: &str = "terminal/scroll-bindings-120x40.json";
 /// AskUserQuestion: its first reply is released at once and the question once the selection has
 /// been made while the Turn runs, through the mock's manual ticks. The decline ends the Turn
 /// without another request, as in the recording.
-fn asked(name: &str) -> (Capture, Vec<String>, Json) {
+fn asked(name: &str, presses: usize) -> (Capture, Vec<String>, Json) {
     let fixture = common::fixture(BINDINGS);
     let case = fixture["cases"][name].clone();
     let reply = &fixture["reply"];
@@ -403,14 +403,19 @@ fn asked(name: &str) -> (Capture, Vec<String>, Json) {
         wait_for("running", "esc to interrupt"),
     ];
     steps.extend(drag);
+    steps.push(post("ask", &tick));
+    steps.push(wait_for("dialog", "Which colour fits?"));
+    for label in ["copy", "again"].into_iter().take(presses) {
+        steps.push(keys(label, &["Ctrl+C"]));
+    }
     steps.extend([
-        post("ask", &tick),
-        wait_for("dialog", "Which colour fits?"),
-        keys("copy", &["Ctrl+C"]),
-        keys("again", &["Ctrl+C"]),
         keys("esc", &["Esc"]),
         wait_for("declined", "Declined to answer"),
     ]);
+    if presses == 0 {
+        // Clear the selection so that the exit keys cannot copy it.
+        steps.push(raw("clear", "\x1b[<0;35;13M\x1b[<0;35;13m"));
+    }
     steps.extend(exit_by_ctrl_c_twice());
     let copy = case["copyOnSelect"].bool();
     let case_json = Json::parse(&format!(r#"{{"copyOnSelect":{copy},"env":null}}"#));
@@ -437,7 +442,18 @@ fn recorded_step<'a>(case: &'a Json, label: &str) -> &'a Json {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn ctrl_c_copies_a_selection_kept_under_the_question_dialog() {
     for name in ["ask-false", "ask-true"] {
-        let (capture, writes, case) = asked(name);
+        // The stand-in reports a launch's total. Stop at each earlier checkpoint too so
+        // that an early or late copy cannot satisfy the comparison after two presses.
+        for (presses, label) in [(0, "dialog"), (1, "copy")] {
+            let (capture, writes, case) = asked(name, presses);
+            let recorded = recorded_step(&case, label);
+            assert_eq!(
+                selection(capture.screen(label)),
+                fixture_selection(recorded)
+            );
+            assert_eq!(writes, recorded["writes"].strings(), "{name} {label}");
+        }
+        let (capture, writes, case) = asked(name, 2);
         for label in ["sel-release", "dialog", "copy", "again"] {
             let recorded = recorded_step(&case, label);
             let screen = capture.screen(label);
@@ -466,6 +482,7 @@ fn ctrl_c_copies_a_selection_kept_under_the_question_dialog() {
             "{name}"
         );
         assert!(!shows(capture.screen("declined"), ARMED_EXIT), "{name}");
+        assert_eq!(writes, recorded_step(&case, "again")["writes"].strings());
         assert_eq!(writes, case["clipboard"].strings(), "{name}");
     }
 }

@@ -19,7 +19,9 @@
   "keybindings.json in the profile holds one Scroll block: 'bound' binds ctrl+u to selection:clear, ctrl+p to scroll:pageUp and ctrl+n to scroll:pageDown; 'unbound' adds pageup and pagedown bound to null. copyOnSelect is false in .claude.json except in the ask-true and under-true cases (true).",
   "The tall reply is Line001..Line120 joined by LF to the prompt 'Number the lines.'; the switch case later sends 'More lines.' with Line121..Line130. Commands are typed, 0.8 s later Enter, and snapped 2 s after Enter (same renderer) or 5 s after it (a relaunch). Keys are snapped 0.7 s after the press, mouse reports 0.6 s after each report.",
   "The ask cases reply 'Say the words.' with three paragraphs (row 8 'Alpha bravo charlie ...'), then hold the reply to 'Ask me.' (an AskUserQuestion call) 30 s (ask-*) or 9 s (under-*), and answer the decline with text. In ask-* the drag is made while the Turn runs; in under-* each step's 4 s quiet bound under the spinner let the dialog open before the drag.",
-  "Per snapshot: 'input' lists the keys, text, SGR mouse reports (0-based cells) and waits sent since the previous snapshot; 'first' and 'last' are the first and last screen rows holding a LineNNN number, with the row's text (the hint drawn over it included); 'row0' is screen row 0; 'hint' the scroll hint text; 'draft' the composer row after the prompt glyph and its space (null when no composer row is drawn); 'selection' the inverse runs [row, from, to) off the composer row; 'mouse' the mouse modes set; 'unchanged' whether every row but the composer row equals the previous snapshot's. Rows are zero based with trailing spaces removed."
+  "Per snapshot: 'input' lists the keys, text, SGR mouse reports (0-based cells) and waits sent since the previous snapshot; 'first' and 'last' are the first and last screen rows holding a LineNNN number, with the row's text (the hint drawn over it included); 'row0' is screen row 0; 'hint' the scroll hint text; 'draft' the composer row after the prompt glyph and its space (null when no composer row is drawn); 'selection' the inverse runs [row, from, to) off the composer row; 'mouse' the mouse modes set; 'unchanged' whether every row but the composer row equals the previous snapshot's. Rows are zero based with trailing spaces removed.",
+  "The terminal cursor is hidden throughout. 'cursor' records the drawn composer cursor [row, column] from its inverse cell, or null when absent. A declined answer repeats the question text after Esc, with the composer back and the dialog gone.",
+  "For the question cases, 'writes' gives the cumulative stand-in writes at release, dialog and each Ctrl+C, from the clipboard log times relative to the capture steps. Both runs agree."
  ],
  "keybindings": {
   "bound": {
@@ -105,6 +107,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -135,6 +138,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -165,6 +169,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -195,6 +200,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -225,6 +231,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -255,6 +262,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -283,6 +291,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "/tui fullscreen",
+     "cursor": [37, 17],
      "selection": [],
      "mouse": [
       1000,
@@ -313,6 +322,7 @@
      "row0": "  Line091",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -343,6 +353,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -371,6 +382,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "/tui classic",
+     "cursor": [37, 14],
      "selection": [],
      "mouse": [
       1000,
@@ -401,6 +413,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -426,6 +439,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -451,6 +465,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -476,6 +491,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -501,6 +517,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -526,6 +543,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -549,6 +567,7 @@
      "row0": "  Line092",
      "hint": "",
      "draft": "/tui classic",
+     "cursor": [36, 14],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -574,6 +593,7 @@
      "row0": "  Line096",
      "hint": "",
      "draft": "",
+     "cursor": [35, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -599,6 +619,7 @@
      "row0": "  Line096",
      "hint": "",
      "draft": "",
+     "cursor": [35, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -630,6 +651,7 @@
      "row0": "  Line110",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -655,6 +677,7 @@
      "row0": "  Line110",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -678,6 +701,7 @@
      "row0": "  Line110",
      "hint": "",
      "draft": "/tui fullscreen",
+     "cursor": [36, 17],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -703,6 +727,7 @@
      "row0": "  Line109",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -733,6 +758,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -763,6 +789,7 @@
      "row0": "  Line109",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -813,6 +840,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -843,6 +871,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -873,6 +902,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -901,6 +931,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "/tui classic",
+     "cursor": [37, 14],
      "selection": [],
      "mouse": [
       1000,
@@ -931,6 +962,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -954,6 +986,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "/tui fullscreen",
+     "cursor": [36, 17],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -979,6 +1012,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1009,6 +1043,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1039,6 +1074,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1089,6 +1125,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1119,6 +1156,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1149,6 +1187,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1179,6 +1218,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1209,6 +1249,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1239,6 +1280,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1269,6 +1311,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1299,6 +1342,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1329,6 +1373,7 @@
      "row0": "",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1359,6 +1404,7 @@
      "row0": "",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1389,6 +1435,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1419,6 +1466,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1447,6 +1495,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "alpha words",
+     "cursor": [37, 13],
      "selection": [],
      "mouse": [
       1000,
@@ -1477,6 +1526,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1505,6 +1555,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [],
      "mouse": [
       1000,
@@ -1538,6 +1589,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [],
      "mouse": [
       1000,
@@ -1571,6 +1623,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [
       [
        10,
@@ -1620,6 +1673,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [
       [
        10,
@@ -1666,6 +1720,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1696,6 +1751,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [],
      "mouse": [
       1000,
@@ -1726,6 +1782,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1756,6 +1813,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "beta",
+     "cursor": [37, 6],
      "selection": [],
      "mouse": [
       1000,
@@ -1786,6 +1844,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1816,6 +1875,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -1865,6 +1925,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -1890,6 +1951,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "Number the lines.",
+     "cursor": [36, 19],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -1915,6 +1977,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -1940,6 +2003,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -1965,6 +2029,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -1990,6 +2055,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -2015,6 +2081,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -2038,6 +2105,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "alpha words",
+     "cursor": [36, 13],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2063,6 +2131,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2086,6 +2155,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "beta",
+     "cursor": [36, 6],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2111,6 +2181,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2136,6 +2207,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "beta",
+     "cursor": [36, 6],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2161,6 +2233,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2206,6 +2279,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2236,6 +2310,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2266,6 +2341,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2296,6 +2372,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2326,6 +2403,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2356,6 +2434,7 @@
      "row0": "❯ Number the lines.",
      "hint": "Jump to bottom (ctrl+End) ↓",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2386,6 +2465,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2416,6 +2496,7 @@
      "row0": "  Line088",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2465,6 +2546,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2490,6 +2572,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -2515,6 +2598,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -2540,6 +2624,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "Number the lines.",
+     "cursor": [36, 19],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2565,6 +2650,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": false
@@ -2590,6 +2676,7 @@
      "row0": "  Line089",
      "hint": "",
      "draft": "",
+     "cursor": [36, 2],
      "selection": [],
      "mouse": [],
      "unchanged": true
@@ -2629,6 +2716,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2659,6 +2747,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2686,6 +2775,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2713,6 +2803,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [
       [
        8,
@@ -2746,6 +2837,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [
       [
        8,
@@ -2759,7 +2851,8 @@
       1003,
       1006
      ],
-     "unchanged": false
+     "unchanged": false,
+     "writes": []
     },
     {
      "label": "dialog",
@@ -2774,6 +2867,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -2789,7 +2883,8 @@
      ],
      "unchanged": false,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": []
     },
     {
      "label": "copy",
@@ -2806,6 +2901,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -2815,7 +2911,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy-2s",
@@ -2826,6 +2925,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -2852,6 +2952,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -2861,7 +2962,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "again-2s",
@@ -2872,6 +2976,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -2898,6 +3003,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2906,8 +3012,8 @@
       1006
      ],
      "unchanged": false,
-     "dialog": true,
-     "footer": "  ⏸ manual mode on · ? for shortcuts"
+     "footer": "  ⏸ manual mode on · ? for shortcuts",
+     "declined": true
     }
    ],
    "settingsAfterExit": {
@@ -2947,6 +3053,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -2977,6 +3084,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3004,6 +3112,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3031,6 +3140,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [
       [
        8,
@@ -3064,6 +3174,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [
       [
        8,
@@ -3077,7 +3188,10 @@
       1003,
       1006
      ],
-     "unchanged": false
+     "unchanged": false,
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "dialog",
@@ -3092,6 +3206,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3107,7 +3222,10 @@
      ],
      "unchanged": false,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy",
@@ -3124,6 +3242,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3133,7 +3252,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy-2s",
@@ -3144,6 +3266,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3170,6 +3293,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3179,7 +3303,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "again-2s",
@@ -3190,6 +3317,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3216,6 +3344,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3224,8 +3353,8 @@
       1006
      ],
      "unchanged": false,
-     "dialog": true,
-     "footer": "  ⏸ manual mode on · ? for shortcuts"
+     "footer": "  ⏸ manual mode on · ? for shortcuts",
+     "declined": true
     }
    ],
    "settingsAfterExit": {
@@ -3265,6 +3394,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3295,6 +3425,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3324,6 +3455,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3353,6 +3485,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3388,6 +3521,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3403,7 +3537,8 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": []
     },
     {
      "label": "dialog",
@@ -3418,6 +3553,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3433,7 +3569,8 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": []
     },
     {
      "label": "copy",
@@ -3450,6 +3587,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3459,7 +3597,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy-2s",
@@ -3470,6 +3611,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3496,6 +3638,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3505,7 +3648,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "again-2s",
@@ -3516,6 +3662,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3542,6 +3689,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3550,8 +3698,8 @@
       1006
      ],
      "unchanged": false,
-     "dialog": true,
-     "footer": "  ⏸ manual mode on · ? for shortcuts"
+     "footer": "  ⏸ manual mode on · ? for shortcuts",
+     "declined": true
     }
    ],
    "settingsAfterExit": {
@@ -3591,6 +3739,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3621,6 +3770,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3650,6 +3800,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3679,6 +3830,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3714,6 +3866,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3729,7 +3882,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "dialog",
@@ -3744,6 +3900,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [
       [
        8,
@@ -3759,7 +3916,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy",
@@ -3776,6 +3936,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3785,7 +3946,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "copy-2s",
@@ -3796,6 +3960,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3822,6 +3987,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3831,7 +3997,10 @@
      ],
      "unchanged": true,
      "dialog": true,
-     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "writes": [
+      "bravo charlie"
+     ]
     },
     {
      "label": "again-2s",
@@ -3842,6 +4011,7 @@
      "row0": "",
      "hint": "",
      "draft": null,
+     "cursor": null,
      "selection": [],
      "mouse": [
       1000,
@@ -3868,6 +4038,7 @@
      "row0": "",
      "hint": "",
      "draft": "",
+     "cursor": [37, 2],
      "selection": [],
      "mouse": [
       1000,
@@ -3876,8 +4047,8 @@
       1006
      ],
      "unchanged": false,
-     "dialog": true,
-     "footer": "  ⏸ manual mode on · ? for shortcuts"
+     "footer": "  ⏸ manual mode on · ? for shortcuts",
+     "declined": true
     }
    ],
    "settingsAfterExit": {

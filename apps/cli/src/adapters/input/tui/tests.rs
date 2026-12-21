@@ -3119,6 +3119,21 @@ fn rebound_page_actions_on_one_row_and_with_arriving_output() {
     assert_eq!((shell.scroll, shell.screen()), rebound);
 }
 
+#[test]
+fn paging_a_tall_panel_keeps_the_scrolled_reply_anchored() {
+    let mut boot = Boot::default();
+    let (mut shell, _scratch) = paged(&mut boot, "f80-panel", PAGE_BINDINGS);
+    shell.key(Key::CtrlP);
+    let anchor = shell.anchor.expect("scrolled reply");
+    shell.enter("/help");
+    shell.key_at(Key::PageUp, WIDTH, 6);
+    assert_eq!(shell.panel_scroll, 3);
+    assert_eq!((shell.scroll, shell.anchor), (17, Some(anchor)));
+    shell.key_at(Key::PageDown, WIDTH, 6);
+    assert_eq!(shell.panel_scroll, 0);
+    assert_eq!((shell.scroll, shell.anchor), (17, Some(anchor)));
+}
+
 /// fixtures/terminal/scroll-bindings-120x40.json, switch and bound-cl: the classic renderer has no
 /// transcript view to page, so PageUp, PageDown and Ctrl+End there leave the fullscreen offset
 /// alone, also before new output; /tui to the other renderer starts it at the bottom, as the
