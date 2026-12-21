@@ -4,7 +4,7 @@ type: story
 title: "Run the bundled deep-research workflow by name"
 status: ready-for-agent
 blocked_by: [51, 58]
-covers: [R79]
+covers: [R79, R80]
 areas: [deep-research]
 size: M
 risk: high
@@ -23,7 +23,7 @@ A user submits `/deep-research <question>` and receives findings with citations.
 
 ## Why
 
-This is the bundled workflow registered in the reference. Spec: f12-background-and-delegated-work R79.
+This is the bundled workflow registered in the reference. Spec: f12-background-and-delegated-work R79, R80.
 
 ## Interfaces
 

@@ -62,6 +62,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 2 | 42 Workflow scripts coordinate asynchronous calls and progress | task | 30 | M | high | review |
 | 3 | 02 A background sub-agent launches, notifies and respects the limits | story | 01, 39 | M | high | review |
 | 3 | 05 --agents and --agent define and run agent types | story | 03 | M | low | review |
+| 3 | 09 ListAgents and SendMessage expose local recipients | story | 39 | M | high | review |
 | 3 | 18 attach and --bg --resume reach a held conversation | story | 16, 17 | M | medium | review |
 | 3 | 26 A sub-agent runs in a temporary worktree | story | 01, 22, 25 | M | high | review |
 | 3 | 35 --proactivity sets how much the Session acts alone | story | 33, 34 | M | low | review |
@@ -69,19 +70,19 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 4 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01, 05 | M | low | review |
 | 4 | 06 Print mode reports background sub-agent progress | story | 02, 39 | M | high | review |
 | 4 | 07 The shell offers the Agent tool and shows background agents | story | 02 | M | low | review |
-| 4 | 09 ListAgents and SendMessage reach a named agent | story | 02 | M | high | review |
+| 4 | 10 Sessions on one machine exchange messages | story | 09 | M | medium | review |
 | 4 | 19 The agent view and respawn manage background Sessions | story | 17, 05 | M | low | review |
 | 4 | 20 /background, /stop and /daemon in the shell | story | 16, 18 | M | low | review |
+| 4 | 27 Agent teams and teammate processes | story | 09 | M | medium | review |
+| 4 | 28 Observer agents watch the Session | story | 05, 09 | M | low | review |
 | 4 | 40 A background worktree waits for an attached Client | story | 16, 17, 18, 22 | S | high | review |
 | 4 | 44 Workflow agents run together under a per-run limit | story | 38, 43 | M | high | review |
 | 4 | 45 Run a trusted workflow by name | story | 43 | M | high | review |
+| 4 | 56 Send a message to a running sub-agent | story | 01, 09 | M | high | review |
 | 5 | 08 Agent views, expansion and sub-agent permission prompts in the shell | story | 07 | M | medium | review |
-| 5 | 10 Sessions on one machine exchange messages | story | 09 | M | medium | review |
 | 5 | 11 /subtask, /agents and /tasks in the shell | story | 03, 07 | M | low | review |
 | 5 | 21 The disable switch and the launch requests of a background Session | story | 16, 19, 20 | M | low | review |
 | 5 | 23 rm removes a background Session and bgIsolation chooses its folder | story | 16, 17, 22, 25, 40 | M | high | review |
-| 5 | 27 Agent teams and teammate processes | story | 09 | M | medium | review |
-| 5 | 28 Observer agents watch the Session | story | 05, 09 | M | low | review |
 | 5 | 29 Coordinator mode hands work to workers | story | 04, 09 | M | low | review |
 | 5 | 46 Persist workflow scripts and run a readable scriptPath | story | 43, 45 | M | high | review |
 | 5 | 47 Journal workflow calls and compute replay keys | story | 44 | M | high | review |
@@ -89,14 +90,17 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 5 | 49 Narrow workflow agents by type and tool rules | story | 03, 05, 44 | S | high | review |
 | 5 | 50 Run a workflow agent in a temporary worktree | story | 26, 44 | S | high | review |
 | 5 | 51 Return validated objects from workflow agents | story | 44 | S | medium | review |
-| 6 | 52 Hold same-prefix workflow agents for the first reply | story | 48, 49, 50, 51 | S | high | review |
+| 5 | 52 Hold same-prefix workflow agents for the first reply | story | 44 | S | high | review |
+| 5 | 57 Resume a completed sub-agent with a message | story | 56 | M | high | review |
+| 5 | 59 Stop a workflow and its agents through TaskStop | story | 44 | S | high | review |
 | 6 | 53 Review and follow a Workflow call in the shell | story | 43, 44, 46 | M | high | review |
-| 6 | 54 Resume an earlier workflow in the same Session | story | 46, 47 | M | high | review |
+| 6 | 54 Resume an earlier workflow in the same Session | story | 46, 47, 59 | M | high | review |
 | 7 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 43, 44, 53 | M | low | review |
-| 7 | 32 /workflows browses the running and completed workflows | story | 43, 53, 54 | M | low | review |
-| 7 | 55 Run the bundled deep-research workflow by name | story | 45, 51, 53 | M | high | review |
+| 7 | 32 /workflows browses the running and completed workflows | story | 43, 53 | M | low | review |
+| 7 | 58 Expand named workflow commands into prompts | story | 45, 53 | M | medium | review |
+| 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 
-7 waves; at most 14 tickets to build at the same time.
+8 waves; at most 14 tickets to build at the same time.
 
 ## Coverage
 
@@ -120,7 +124,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R16 | 08 |
 | R17 | 37 |
 | R18 | 09 |
-| R19 | 09 |
+| R19 | 09, 56, 57 |
 | R20 | 10 |
 | R21 | 37 |
 | R22 | 06 |
@@ -166,7 +170,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R63 | 27 |
 | R64 | 28 |
 | R65 | 29 |
-| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54 |
+| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59 |
 | R67 | 31 |
 | R68 | 31 |
 | R69 | 37 |
@@ -178,6 +182,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R75 | 35 |
 | R78 | 26 |
 | R79 | 55 |
+| R80 | 55, 58 |
 | SC1 | 36 |
 | SC2 | 36 |
 
@@ -186,6 +191,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 - Start 38, 30 and 01 first. Start 22 as review capacity allows. Prioritize sub-agents and Workflow over the later background Session, team and scheduling work. Waves express dependencies. Limit concurrent work to what people can review.
 - A person reviews every high-risk change, including worker state, script execution, approvals and removal of a worktree or branch. Keep one comparator process at a time. For recordings follow the measured behaviour over ticket wording and report differences.
 - Ticket 39 supersedes ADR 0072 on landing and amends 0066. Ticket 12 amends 0070. Ticket 30 records the bounded script runtime. Ticket 16 records service names and ticket 22 records worktree placement.
+- Land 02, 03, 05 and 26 one at a time against the shared Agent launch code. Do the same for 47 through 51 against 44’s callback. Rebase after each landing. Ticket 41 amends 30’s ADR. Ticket 26 amends 22’s ADR.
 - Ticket 36 records earlier delivery and covers SC1 and SC2. Completed tickets retain their historical dependencies. Build against the current ledger, including partial gaps.
 - Ticket 10 awaits local messaging decisions. Ticket 37 waits for host planning. R17 and R69 follow auto permission mode (product-parity/D21).
 

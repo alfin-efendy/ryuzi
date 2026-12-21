@@ -43,7 +43,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079). Use an allow rule for Workflow except in permission cases. The mock shares one reply queue. Use interchangeable replies for concurrent requests, compare them as a set and assert order only where the script orders it.
 
-Record the print cases above separately. Compare effective values and whether the guidance permits a Model choice and the log explains the override.
+Record the print cases above separately. Compare effective values and whether the guidance permits a Model choice. Inspect debug logging separately.
 
 ## Scope
 
