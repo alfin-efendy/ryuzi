@@ -335,6 +335,76 @@ impl Conversation {
         true
     }
 
+    /// Runs the prompt of a Cron job whose time came while no Turn runs and no dialog is open:
+    /// a row with when it ran, then the prompt sent as the user's text, which the transcript does
+    /// not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running scheduled task
+    /// (Dec 22 5:25am)'; requests, the last message).
+    pub(super) fn fire_scheduled(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        if !matches!(self.panel, None | Some(Panel::Background(_))) {
+            return false;
+        }
+        let Some((actions, _)) = &self.actions else {
+            return false;
+        };
+        let at = process::now_ms() as i64;
+        let fired = match actions.try_lock() {
+            Ok(mut actions) => actions.due_scheduled(at),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().due_scheduled(at),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        let Some(fired) = fired else {
+            return false;
+        };
+        let hooks = self.turn_hooks();
+        self.panel = None;
+        let when = crate::domain::cron::shown(fired.at as f64, &process::local_offset_ms);
+        let at = transcript.len();
+        transcript.push(Entry::Row(format!("∷ Running scheduled task ({when})")));
+        self.placeholder = None;
+        let recorded = Message::User(fired.prompt.clone());
+        let Ok(outgoing) = self
+            .chat
+            .submit_message(recorded.clone(), &Mentioned::default())
+        else {
+            return true;
+        };
+        self.points.push(Point {
+            line: fired.prompt,
+            sent: now,
+            history: Some(self.chat.history().len()),
+            transcript: at,
+            index: self.prompts,
+        });
+        self.prompts += 1;
+        let mode = self.mode();
+        let mut running = start(
+            &mut self.turns,
+            outgoing,
+            self.fallback.as_ref(),
+            None,
+            (recorded, mode),
+            Vec::new(),
+            hooks,
+            now,
+        );
+        running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
+        self.running = Some(running);
+        true
+    }
+
+    /// When the shell must look again for a job that comes due while it waits for input: at the
+    /// job's time, or soon while a Turn's thread holds the Actions.
+    pub(super) fn scheduled_deadline(&self, now: Instant) -> Option<Instant> {
+        let (actions, _) = self.actions.as_ref()?;
+        let next = match actions.try_lock() {
+            Ok(actions) => actions.next_scheduled(),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().next_scheduled(),
+            Err(TryLockError::WouldBlock) => return Some(now + POLL),
+        }?;
+        let wait = (next - process::now_ms() as f64).max(0.0);
+        Some(now + Duration::from_millis(wait.ceil() as u64).max(POLL))
+    }
+
     pub(super) fn drop_failed_point(&mut self) {
         if let Some(point) = self.points.pop_if(|point| point.index + 1 == self.prompts) {
             self.omitted.push(point.index);

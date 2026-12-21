@@ -2699,6 +2699,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.scheduled_deadline(now))
             .min()
     }
 

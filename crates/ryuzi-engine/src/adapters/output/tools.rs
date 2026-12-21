@@ -987,6 +987,14 @@ impl Effects for Local {
         Local::discard_outputs_on_exit(self);
     }
 
+    fn local_offset_ms(&self, at: i64) -> i64 {
+        super::process::local_offset_ms(at)
+    }
+
+    fn process_started(&self) -> Option<u64> {
+        super::process::started(std::process::id())
+    }
+
     fn web_search(
         &mut self,
         search: &Search<'_>,

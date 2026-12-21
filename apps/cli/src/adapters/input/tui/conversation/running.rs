@@ -506,6 +506,20 @@ impl Running {
             self.call = None;
             return;
         }
+        // A Cron call that ran shows its call and what it did at once: CronCreate's job and next
+        // run, CronList's jobs (fixtures/background/cron-fire-120x40.json, schedule and list).
+        if let (Some(title), Report::Worktree { record, .. }) = (&call.scheduling, report) {
+            let shown =
+                tools::cron::shown_rows(&call.tool, record, content, &process::local_offset_ms);
+            let mut rows = vec![format!("● {}", web_permission_text(title, false))];
+            for (index, row) in shown.iter().enumerate() {
+                let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                rows.push(format!("{lead}{}", web_permission_text(row, false)));
+            }
+            transcript.push(Entry::SuccessfulCall(rows));
+            self.call = None;
+            return;
+        }
         // A monitor that started shows its call and its task with the timeout in force at once
         // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
         // started · task {taskId} · timeout 10s').
@@ -803,6 +817,8 @@ pub(super) struct Call {
     web_target: Option<String>,
     /// A Monitor call's timeout in force in the shell, as its start row shows it.
     timeout: Option<String>,
+    /// A Cron call's row, as it shows once it ran.
+    scheduling: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -922,6 +938,7 @@ impl Call {
             cell_id: None,
             web_target: None,
             timeout: None,
+            scheduling: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -964,6 +981,7 @@ impl Call {
         }
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
+        self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()

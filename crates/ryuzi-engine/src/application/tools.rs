@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
@@ -192,6 +193,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || cron::is_tool(name)
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -2658,6 +2660,9 @@ mod tests {
                 actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
                 [
                     "Bash",
+                    "CronCreate",
+                    "CronDelete",
+                    "CronList",
                     "Edit",
                     "EnterWorktree",
                     "ExitWorktree",
@@ -3022,6 +3027,9 @@ mod tests {
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
             [
+                "CronCreate",
+                "CronDelete",
+                "CronList",
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
@@ -3069,6 +3077,9 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "CronCreate");
+        add(&actions, Kind::Deny, "CronDelete");
+        add(&actions, Kind::Deny, "CronList");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(

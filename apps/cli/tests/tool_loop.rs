@@ -848,6 +848,9 @@ fn tool_search_disabled() {
                 // fixtures/background/subagent-offer-print.json
                 "Agent",
                 "Bash",
+                "CronCreate",
+                "CronDelete",
+                "CronList",
                 "Edit",
                 // fixtures/context/tool-search-switches-print.json, s6-false.
                 "EnterWorktree",
@@ -889,6 +892,9 @@ fn tool_search_disabled_for_a_model_without_it() {
     let expected: Vec<String> = [
         "Agent",
         "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
         "Edit",
         "EnterWorktree",
         "ExitWorktree",

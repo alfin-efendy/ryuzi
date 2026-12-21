@@ -95,6 +95,11 @@ pub struct Judgement {
     shell_missing: bool,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
     pub(super) structured: Option<structured_output::Structured>,
+    /// The Cron tools' jobs, which every clone of this judgement shares.
+    pub(super) cron: cron::Store,
+    /// With RYUZI_DISABLE_CRON set to a true value: no Cron tool is offered or found
+    /// (fixtures/background/cron-print.json, disabled).
+    pub(super) no_cron: bool,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -271,6 +276,7 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            || (cron::is_tool(name) && self.no_cron)
             || self.policy.disables(name, server)
     }
 
@@ -621,6 +627,8 @@ impl<E: Effects> Actions<E> {
                 discovery: Default::default(),
                 shell_missing,
                 structured: None,
+                cron: Default::default(),
+                no_cron: false,
             })),
             effects,
             mcp: None,
@@ -657,6 +665,15 @@ impl<E: Effects> Actions<E> {
 
     pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
         self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
+        self
+    }
+
+    /// Takes the Cron tools' switch from the environment: RYUZI_DISABLE_CRON set to a true value
+    /// turns them off (ADR 0004).
+    pub fn with_cron(self, var: impl Fn(&str) -> Option<String>) -> Self {
+        let value = var("RYUZI_DISABLE_CRON").map(|value| value.trim().to_ascii_lowercase());
+        self.judged().no_cron =
+            value.is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"));
         self
     }
 
