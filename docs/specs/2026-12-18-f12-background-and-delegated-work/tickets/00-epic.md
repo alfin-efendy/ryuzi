@@ -6,7 +6,7 @@ status: in-progress
 approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:9f8aa283495b92fd20b9c1f393d0786c83e0dd2772d641e6f4aaa128f077d534"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:45dd7bfbfc77c25bdb264f7b5976df02a8742e99bb9045b1236f3928d59deee5"
+spec_digest: "sha256:571dbe3c23c09fc071f037dd2feff6dc7b5628f1c612c9d5de5f2dbed8fb0712"
 method: flow
 tracker: local
 tracker_container: ""
