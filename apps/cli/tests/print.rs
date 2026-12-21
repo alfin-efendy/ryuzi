@@ -41,11 +41,11 @@ mod structured_output;
 #[cfg(windows)]
 #[path = "print/subagent_worktree.rs"]
 mod subagent_worktree;
-#[path = "print/workflow.rs"]
-mod workflow;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[path = "print/workflow.rs"]
+mod workflow;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
