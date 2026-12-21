@@ -748,7 +748,10 @@ fn awkward_prompts_reach_the_worker_as_one_argument() {
         owned.record();
         assert_eq!(run.status.code(), Some(0), "{prompt:?}: {}", run.stderr);
         let short = short_of(&run.stdout);
-        assert_eq!(probe.read(&format!("jobs/{short}/state.json"))["intent"], prompt);
+        assert_eq!(
+            probe.read(&format!("jobs/{short}/state.json"))["intent"],
+            prompt
+        );
         let roster = probe.read("daemon/roster.json");
         let launched = &roster["workers"][&short]["dispatch"]["launch"]["args"];
         assert_eq!(launched.as_array().unwrap().len(), 3, "{launched}");
