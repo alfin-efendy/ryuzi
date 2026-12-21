@@ -345,9 +345,11 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Agent completions already waiting together form a single notification Turn.
-    /// Do not cross a command notification or wait for an unfinished agent. So do the events of
-    /// monitors that wait together, with the end of a monitor whose event is among them
-    /// (fixtures/background/bg-monitor-tty-120x40.json, request 4: three events and the end).
+    /// Do not cross a command notification or wait for an unfinished agent. In the interactive
+    /// shell, so do the events of monitors that wait together, with the end of a monitor whose
+    /// event is among them (fixtures/background/bg-monitor-tty-120x40.json, request 4: three
+    /// events and the end); print mode gives each its own Turn
+    /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
         let Some(first) = self.notification() else {
             return Vec::new();
@@ -357,7 +359,7 @@ impl<E: Effects> Actions<E> {
             while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
                 batch.push(next);
             }
-        } else if batch[0].event.is_some() {
+        } else if batch[0].event.is_some() && self.judged().entrypoint == Entrypoint::Shell {
             while let Some(next) = self.notification() {
                 let watched = |told: &Notification| told.ended.task.id == next.ended.task.id;
                 let ends = next.told == Told::Ended && batch.iter().any(watched);
@@ -715,5 +717,41 @@ mod tests {
         );
         assert_eq!(batch[3].summary, "Monitor \"m\" stream ended");
         assert!(actions.notification_batch().is_empty());
+    }
+
+    /// Print mode keeps a Turn for each of its monitor's events and one for the end
+    /// (fixtures/background/bg-monitor-print.json): the shell's batching is not print's.
+    #[test]
+    fn print_modes_monitor_events_are_one_notification_each() {
+        let watch = monitor("m1", "for i in 1 2; do echo MON_$i; sleep 1; done");
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::none(), Entrypoint::Print);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        wrote(
+            &mut actions,
+            &task,
+            &[
+                (
+                    0, "MON_1
+",
+                ),
+                (
+                    1_000, "MON_2
+",
+                ),
+            ],
+            Some(2_000),
+        );
+        exited(&mut actions, &task, 0);
+        let batches: Vec<Vec<Told>> = std::iter::from_fn(|| {
+            let batch = actions.notification_batch();
+            (!batch.is_empty()).then(|| batch.iter().map(|told| told.told).collect())
+        })
+        .collect();
+        assert_eq!(
+            batches,
+            [vec![Told::Event], vec![Told::Event], vec![Told::Ended]]
+        );
     }
 }
