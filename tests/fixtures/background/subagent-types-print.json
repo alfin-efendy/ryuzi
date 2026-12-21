@@ -1,0 +1,3868 @@
+{
+ "case": "subagent-types-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-03 with the offline harness on the host (driver f12_03_types.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are {\"disableAutoMode\": \"disable\"}.",
+  "PATH contains only Windows system directories, so git is not on it: the workspace is no git repository.",
+  "The mock answers every request of the target Model claude-opus-5-5 from one queue in arrival order; a request for another Model gets the text ok. Each case's env adds the variables named there."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "In print mode the environment lists the built-in types claude, Explore, general-purpose, Plan and statusline-setup. Explore and Plan sub-agents get the general-purpose sub-agent's tools without Edit, Write and NotebookEdit, and read-only instructions of their own; statusline-setup runs on the Sonnet Model with Read and Edit only, no deferred tools and no attribution reminder. Their hand-back and launch results have the general-purpose form. A file agent named Explore replaces the built-in type. CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS removes Explore and Plan from the list and refuses both as unknown types. CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS leaves the environment without a list of types, says in the Agent description that subagent_type is required, refuses general-purpose as unknown (Available agents: none) and a call without subagent_type with its own refusal naming fork. subagent_type fork is available with CLAUDE_CODE_FORK_SUBAGENT unset: the description names fork, and the fork's first request is the parent's request (system, tools, Model, effort, thinking and the conversation so far) followed by the call and a tool result plus the fork directive; model and effort of the call are ignored. With the variable 1 the Agent tool drops run_in_background, its description says that a fork runs in the background, and every call launches in the background. With 0 fork is an unknown type and the description does not name it. A fork with isolation remote is refused.",
+ "normalizations": [
+  "{ws} is the run's workspace, {temp} its temporary directory, {home} the run folder. {agentId} is a followed by 16 hexadecimal digits, {hex16} the hashed folder of the task output, {uuid} a UUID, {ms} a duration.",
+  "requests lists every Provider request in arrival order with seq from 1. conversation is sub-agent when system[0] carries cc_is_subagent=true. systemChars counts the system blocks in code points before substitution. deferredTools lists the lines of the deferred-tool announcement of the environment message; agentTypes the names of its list of agent types (null: the environment has no such list).",
+  "agentTool gives the Agent tool's description length, its input properties in order and whether its description names fork, says a fork runs in the background, says subagent_type is required or tells when to pass run_in_background false. instructionFacts lists phrases of the comparator's sub-agent instructions found in system[2], the facts its instructions carry; the prose is the comparator's and is not compared.",
+  "toolResults summarises the tool results of the last user message: a hand-back by its marker, reply line, agentId prefix and usage; a launch by its first sentence, agentId line and output_file line; any other text whole. stdoutJson gives selected fields of the json result.",
+  "fork compares the fork's first request with the main conversation's first request (system blocks after the first, tools, thinking and the first two messages, by digest, cache_control left out and a content list of one text block read as its text), and gives the call message, the tool result's text and the directive block's length, first and last lines and markers."
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, the sub-agent instructions and the statusline-setup description.",
+   "provider": "The agent type claude, the Model identifiers, x-anthropic-billing-header in system[0].",
+   "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, the .claude settings folder, the temporary folder claude."
+  }
+ },
+ "cases": [
+  {
+   "name": "gp-fg",
+   "note": "The general-purpose type in the foreground, to compare the built-in types with.",
+   "env": {},
+   "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run GP",
+       "prompt": "Say GP_OK.",
+       "subagent_type": "general-purpose",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "GP_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 3,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7115
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       3096
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "prompt": "Say GP_OK.",
+      "attributionReminder": true,
+      "instructionChars": 3096,
+      "subagentType": "general-purpose"
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7115
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 6,
+         "afterMarker": [
+          "  GP_OK done",
+          "agentId: {agentId} (use SendMessage with to: '{agentId}', summary: '<5-10 word recap>' to continue this agent)",
+          "<usage>subagent_tokens: 17",
+          "tool_uses: 0",
+          "duration_ms: {ms}</usage>"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "MAIN_DONE",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 1,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "general-purpose": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "types-fg",
+   "note": "Explore, Plan and statusline-setup, each in the foreground, one after another.",
+   "env": {},
+   "argv": [
+    "-p",
+    "Run the sub-agents.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_e",
+      "name": "Agent",
+      "input": {
+       "description": "Run EXPLORE",
+       "prompt": "Say EXPLORE_OK.",
+       "subagent_type": "Explore",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "EXPLORE_OK done"
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_p",
+      "name": "Agent",
+      "input": {
+       "description": "Run PLAN",
+       "prompt": "Say PLAN_OK.",
+       "subagent_type": "Plan",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "PLAN_OK done"
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_s",
+      "name": "Agent",
+      "input": {
+       "description": "Run STATUS",
+       "prompt": "Say STATUS_OK.",
+       "subagent_type": "statusline-setup",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "STATUS_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    },
+    {
+     "text": "EXTRA_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 7,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       3611
+      ],
+      "toolsOffered": [
+       "Bash",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "DeferredToolPlaceholder",
+       "ToolSearch"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "prompt": "Say EXPLORE_OK.",
+      "attributionReminder": true,
+      "instructionFacts": [
+       "file search specialist",
+       "READ-ONLY",
+       "STRICTLY PROHIBITED",
+       "Creating new files",
+       "Modifying existing files",
+       "Deleting files",
+       "Moving or copying files",
+       "Creating temporary files",
+       "redirect operators",
+       "Glob",
+       "Grep",
+       "Read",
+       "Bash ONLY for read-only operations",
+       "thoroughness level",
+       "final report directly as a regular message",
+       "parallel tool calls",
+       "absolute"
+      ],
+      "instructionChars": 3611,
+      "subagentType": "Explore"
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_e",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  EXPLORE_OK done"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       3936
+      ],
+      "toolsOffered": [
+       "Bash",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "DeferredToolPlaceholder",
+       "ToolSearch"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "prompt": "Say PLAN_OK.",
+      "attributionReminder": true,
+      "instructionFacts": [
+       "software architect and planning specialist",
+       "READ-ONLY",
+       "STRICTLY PROHIBITED",
+       "requirements",
+       "perspective",
+       "Glob, Grep, and Read",
+       "Bash ONLY for read-only operations",
+       "trade-offs",
+       "step-by-step implementation strategy",
+       "dependencies and sequencing",
+       "Critical Files for Implementation",
+       "3-5 files",
+       "absolute"
+      ],
+      "instructionChars": 3936,
+      "subagentType": "Plan"
+     },
+     {
+      "seq": 5,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_e",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  EXPLORE_OK done"
+         ]
+        }
+       },
+       {
+        "tool_use_id": "toolu_f1203_p",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  PLAN_OK done"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "seq": 6,
+      "conversation": "sub-agent",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       15182
+      ],
+      "toolsOffered": [
+       "Read",
+       "Edit"
+      ],
+      "deferredTools": [],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "prompt": "Say STATUS_OK.",
+      "attributionReminder": false,
+      "instructionFacts": [
+       "status line setup agent",
+       "statusLine command",
+       "PS1",
+       "~/.zshrc",
+       "~/.bashrc",
+       "printf",
+       "trailing \"$\" or \">\"",
+       "JSON input via stdin",
+       "session_id",
+       "transcript_path",
+       "cwd",
+       "model",
+       "workspace",
+       "version",
+       "context_window",
+       "settings.json",
+       "symlink",
+       "Preserve existing settings",
+       "name of the script file",
+       "statusline-setup\" agent must be used for further status line changes",
+       "forward slashes"
+      ],
+      "instructionChars": 15182,
+      "subagentType": "statusline-setup"
+     },
+     {
+      "seq": 7,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_e",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  EXPLORE_OK done"
+         ]
+        }
+       },
+       {
+        "tool_use_id": "toolu_f1203_p",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  PLAN_OK done"
+         ]
+        }
+       },
+       {
+        "tool_use_id": "toolu_f1203_s",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 6,
+         "afterMarker": [
+          "  ok",
+          "agentId: {agentId} (use SendMessage with to: '{agentId}', summary: '<5-10 word recap>' to continue this agent)",
+          "<usage>subagent_tokens: 17",
+          "tool_uses: 0",
+          "duration_ms: {ms}</usage>"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 4,
+     "result": "STATUS_OK done",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 3,
+      "requested": {
+       "background": 0,
+       "foreground": 3,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 3,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "Explore": 1,
+       "Plan": 1,
+       "statusline-setup": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "explore-bg",
+   "note": "Explore without run_in_background: launched in the background.",
+   "env": {},
+   "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run EXPLORE",
+       "prompt": "Say EXPLORE_OK.",
+       "subagent_type": "Explore"
+      }
+     }
+    },
+    {
+     "text": "TEXT_A"
+    },
+    {
+     "text": "TEXT_B"
+    },
+    {
+     "text": "TEXT_C"
+    }
+   ],
+   "expect": {
+    "providerRequests": 4,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     },
+     {
+      "seq": 3,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       3611
+      ],
+      "toolsOffered": [
+       "Bash",
+       "Glob",
+       "Grep",
+       "Read",
+       "Skill",
+       "DeferredToolPlaceholder",
+       "ToolSearch"
+      ],
+      "deferredTools": [
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "prompt": "Say EXPLORE_OK.",
+      "attributionReminder": true,
+      "instructionFacts": [
+       "file search specialist",
+       "READ-ONLY",
+       "STRICTLY PROHIBITED",
+       "Creating new files",
+       "Modifying existing files",
+       "Deleting files",
+       "Moving or copying files",
+       "Creating temporary files",
+       "redirect operators",
+       "Glob",
+       "Grep",
+       "Read",
+       "Bash ONLY for read-only operations",
+       "thoroughness level",
+       "final report directly as a regular message",
+       "parallel tool calls",
+       "absolute"
+      ],
+      "instructionChars": 3611,
+      "subagentType": "Explore"
+     },
+     {
+      "seq": 4,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "TEXT_C",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 1
+      },
+      "started_in_background": 1,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "Explore": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "explore-file",
+   "note": "A project agent file .claude/agents/Explore.md (name Explore, description FILE_EXPLORE_DESC, tools Read, body FILE_EXPLORE_BODY) replaces the built-in Explore type.",
+   "env": {},
+   "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run EXPLORE",
+       "prompt": "Say EXPLORE_OK.",
+       "subagent_type": "Explore",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "EXPLORE_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 3,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7129
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       95,
+       62,
+       1679
+      ],
+      "toolsOffered": [
+       "Read"
+      ],
+      "deferredTools": [],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "prompt": "Say EXPLORE_OK.",
+      "attributionReminder": false,
+      "instructionChars": 1679,
+      "subagentType": "Explore",
+      "instructionOpens": "FILE_EXPLORE_BODY"
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7129
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 2,
+         "afterMarker": [
+          "  EXPLORE_OK done"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "MAIN_DONE",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 1,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "Explore": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "disable-ep",
+   "note": "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1: an Explore call, then a Plan call.",
+   "env": {
+    "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS": "1"
+   },
+   "argv": [
+    "-p",
+    "Run the sub-agents.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_e",
+      "name": "Agent",
+      "input": {
+       "description": "Run EXPLORE",
+       "prompt": "Say EXPLORE_OK.",
+       "subagent_type": "Explore",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_p",
+      "name": "Agent",
+      "input": {
+       "description": "Run PLAN",
+       "prompt": "Say PLAN_OK.",
+       "subagent_type": "Plan",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "MAIN_DONE"
+    },
+    {
+     "text": "EXTRA_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 3,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "general-purpose",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "general-purpose",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_e",
+        "is_error": true,
+        "text": "Agent type 'Explore' not found. Available agents: claude, general-purpose, statusline-setup"
+       }
+      ]
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "general-purpose",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_e",
+        "is_error": true,
+        "text": "Agent type 'Explore' not found. Available agents: claude, general-purpose, statusline-setup"
+       },
+       {
+        "tool_use_id": "toolu_f1203_p",
+        "is_error": true,
+        "text": "Agent type 'Plan' not found. Available agents: claude, general-purpose, statusline-setup"
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 3,
+     "result": "MAIN_DONE",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "disable-builtin-gp",
+   "note": "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1: a general-purpose call.",
+   "env": {
+    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1"
+   },
+   "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run GP",
+       "prompt": "Say GP_OK.",
+       "subagent_type": "general-purpose",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "GP_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 2,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7141
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "agentTool": {
+       "descriptionChars": 3317,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": true,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7141
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": null,
+      "agentTool": {
+       "descriptionChars": 3317,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": true,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": true,
+        "text": "Agent type 'general-purpose' not found. Available agents: none"
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "GP_OK done",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "disable-builtin-default",
+   "note": "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1: a call without subagent_type.",
+   "env": {
+    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1"
+   },
+   "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run DEF",
+       "prompt": "Say DEF_OK.",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "DEF_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 2,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7151
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": null,
+      "agentTool": {
+       "descriptionChars": 3317,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": true,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "systemChars": [
+       74,
+       62,
+       7151
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": null,
+      "agentTool": {
+       "descriptionChars": 3317,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": true,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": true,
+        "text": "subagent_type is required: the general-purpose agent is not available in this session. Available agents: fork"
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "DEF_OK done",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "fork-unset",
+   "note": "CLAUDE_CODE_FORK_SUBAGENT unset; --effort high; a fork call with model haiku, effort low and run_in_background false.",
+   "env": {},
+   "argv": [
+    "-p",
+    "Fork the work.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--effort",
+    "high"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run FORK",
+       "prompt": "Say FORK_OK.",
+       "subagent_type": "fork",
+       "run_in_background": false,
+       "model": "haiku",
+       "effort": "low"
+      }
+     }
+    },
+    {
+     "text": "FORK_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 3,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       95,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "fork": {
+       "inheritsParentSystem": true,
+       "inheritsParentTools": true,
+       "inheritsParentMessages": true,
+       "inheritsParentThinking": true,
+       "callMessage": {
+        "role": "assistant",
+        "toolUse": {
+         "id": "toolu_f1203_1",
+         "name": "Agent",
+         "input": {
+          "description": "Run FORK",
+          "prompt": "Say FORK_OK.",
+          "subagent_type": "fork",
+          "run_in_background": false,
+          "model": "haiku",
+          "effort": "low"
+         }
+        }
+       },
+       "toolResultText": "Fork started — that fork is you.",
+       "directiveChars": 977,
+       "directiveOpens": "<fork-boilerplate>",
+       "directiveEnds": "Your directive: Say FORK_OK.",
+       "directiveMarkers": [
+        "worker fork",
+        "parent's history",
+        "NOT a continuation",
+        "ONE directive",
+        "Do NOT spawn subagents",
+        "One shot",
+        "Stay in scope",
+        "restating your task",
+        "commit hashes"
+       ]
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "text": "Fork started — that fork is you."
+       }
+      ]
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7125
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3225,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "handBack": {
+         "marker": "[Subagent hand-back]",
+         "lines": 6,
+         "afterMarker": [
+          "  FORK_OK done",
+          "agentId: {agentId} (use SendMessage with to: '{agentId}', summary: '<5-10 word recap>' to continue this agent)",
+          "<usage>subagent_tokens: 17",
+          "tool_uses: 0",
+          "duration_ms: {ms}</usage>"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "MAIN_DONE",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 1,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "fork": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fork-set",
+   "note": "CLAUDE_CODE_FORK_SUBAGENT=1; --effort high; the same fork call as fork-unset.",
+   "env": {
+    "CLAUDE_CODE_FORK_SUBAGENT": "1"
+   },
+   "argv": [
+    "-p",
+    "Fork the work.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--effort",
+    "high"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run FORK",
+       "prompt": "Say FORK_OK.",
+       "subagent_type": "fork",
+       "run_in_background": false,
+       "model": "haiku",
+       "effort": "low"
+      }
+     }
+    },
+    {
+     "text": "FORK_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 4,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       95,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "fork": {
+       "inheritsParentSystem": true,
+       "inheritsParentTools": true,
+       "inheritsParentMessages": true,
+       "inheritsParentThinking": true,
+       "callMessage": {
+        "role": "assistant",
+        "toolUse": {
+         "id": "toolu_f1203_1",
+         "name": "Agent",
+         "input": {
+          "description": "Run FORK",
+          "prompt": "Say FORK_OK.",
+          "subagent_type": "fork",
+          "run_in_background": false,
+          "model": "haiku",
+          "effort": "low"
+         }
+        }
+       },
+       "toolResultText": "Fork started — that fork is you.",
+       "directiveChars": 977,
+       "directiveOpens": "<fork-boilerplate>",
+       "directiveEnds": "Your directive: Say FORK_OK.",
+       "directiveMarkers": [
+        "worker fork",
+        "parent's history",
+        "NOT a continuation",
+        "ONE directive",
+        "Do NOT spawn subagents",
+        "One shot",
+        "Stay in scope",
+        "restating your task",
+        "commit hashes"
+       ]
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "text": "Fork started — that fork is you."
+       }
+      ]
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "ok",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 1
+      },
+      "started_in_background": 1,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "fork": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fork-set-bg",
+   "note": "CLAUDE_CODE_FORK_SUBAGENT=1; --effort high; a fork call without model, effort or run_in_background.",
+   "env": {
+    "CLAUDE_CODE_FORK_SUBAGENT": "1"
+   },
+   "argv": [
+    "-p",
+    "Fork the work.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--effort",
+    "high"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run FORK",
+       "prompt": "Say FORK_OK.",
+       "subagent_type": "fork"
+      }
+     }
+    },
+    {
+     "text": "FORK_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 4,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "sub-agent",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       95,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "fork": {
+       "inheritsParentSystem": true,
+       "inheritsParentTools": true,
+       "inheritsParentMessages": true,
+       "inheritsParentThinking": true,
+       "callMessage": {
+        "role": "assistant",
+        "toolUse": {
+         "id": "toolu_f1203_1",
+         "name": "Agent",
+         "input": {
+          "description": "Run FORK",
+          "prompt": "Say FORK_OK.",
+          "subagent_type": "fork"
+         }
+        }
+       },
+       "toolResultText": "Fork started — that fork is you.",
+       "directiveChars": 977,
+       "directiveOpens": "<fork-boilerplate>",
+       "directiveEnds": "Your directive: Say FORK_OK.",
+       "directiveMarkers": [
+        "worker fork",
+        "parent's history",
+        "NOT a continuation",
+        "ONE directive",
+        "Do NOT spawn subagents",
+        "One shot",
+        "Stay in scope",
+        "restating your task",
+        "commit hashes"
+       ]
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "text": "Fork started — that fork is you."
+       }
+      ]
+     },
+     {
+      "seq": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": false,
+        "launch": {
+         "firstSentence": "Async agent launched successfully.",
+         "agentIdLine": "agentId: {agentId}",
+         "outputFile": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+        }
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "ok",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 1,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 1
+      },
+      "started_in_background": 1,
+      "max_depth": 1,
+      "spawned_by_subagents": 0,
+      "completed": 1,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {
+       "fork": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "fork-off",
+   "note": "CLAUDE_CODE_FORK_SUBAGENT=0; --effort high; a fork call.",
+   "env": {
+    "CLAUDE_CODE_FORK_SUBAGENT": "0"
+   },
+   "argv": [
+    "-p",
+    "Fork the work.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--effort",
+    "high"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run FORK",
+       "prompt": "Say FORK_OK.",
+       "subagent_type": "fork",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "text": "FORK_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 2,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 2904,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": false,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7121
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 2904,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "run_in_background",
+        "isolation"
+       ],
+       "namesFork": false,
+       "saysForkRunsInBackground": false,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": true
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": true,
+        "text": "Agent type 'fork' not found. Available agents: claude, Explore, general-purpose, Plan, statusline-setup"
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "FORK_OK done",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "fork-remote",
+   "note": "CLAUDE_CODE_FORK_SUBAGENT=1; --effort high; a fork call with isolation remote.",
+   "env": {
+    "CLAUDE_CODE_FORK_SUBAGENT": "1"
+   },
+   "argv": [
+    "-p",
+    "Fork the work.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--effort",
+    "high"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_f1203_1",
+      "name": "Agent",
+      "input": {
+       "description": "Run FORK",
+       "prompt": "Say FORK_OK.",
+       "subagent_type": "fork",
+       "run_in_background": false,
+       "isolation": "remote"
+      }
+     }
+    },
+    {
+     "text": "FORK_OK done"
+    },
+    {
+     "text": "MAIN_DONE"
+    }
+   ],
+   "expect": {
+    "providerRequests": 2,
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      }
+     },
+     {
+      "seq": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "systemChars": [
+       74,
+       62,
+       7127
+      ],
+      "toolsOffered": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "roles": [
+       "user",
+       "system",
+       "assistant",
+       "user"
+      ],
+      "agentTypes": [
+       "claude",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "agentTool": {
+       "descriptionChars": 3047,
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "namesFork": true,
+       "saysForkRunsInBackground": true,
+       "saysTypeRequired": false,
+       "offersRunInBackgroundFalse": false
+      },
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_f1203_1",
+        "is_error": true,
+        "text": "Fork cannot use isolation: \"remote\" — a remote session cannot inherit the conversation context. Omit isolation (or use \"worktree\"), or spawn a named agent type for remote work."
+       }
+      ]
+     }
+    ],
+    "stdoutJson": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 2,
+     "result": "FORK_OK done",
+     "permission_denials": [],
+     "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "user": 0,
+       "system": 0
+      },
+      "refused": {
+       "depth_limit": 0,
+       "concurrency_limit": 0,
+       "budget": 0
+      },
+      "by_type": {}
+     }
+    }
+   }
+  }
+ ],
+ "coverage": "One run per case. Not covered: the type claude and claude-code-guide (outside this ticket), a fork's own Agent call, a fork launched by a sub-agent, isolation worktree with a fork, CLAUDE_CODE_FORK_SUBAGENT in the shell, the statusline-setup sub-agent's replies (its Model is not the mock's target, so it gets the default reply ok), and the coordinator mode."
+}

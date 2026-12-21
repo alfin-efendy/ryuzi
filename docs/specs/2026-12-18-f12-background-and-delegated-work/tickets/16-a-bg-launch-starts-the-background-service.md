@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/16
 type: story
 title: "Start a transient service and acknowledge a background launch"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R39, R40]
 areas: [background-service]

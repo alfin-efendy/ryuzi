@@ -1,0 +1,111 @@
+{
+ "case": "subagent-types-shell-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conhost.exe through the harness's ConPTY capture, 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-03 tty-disable-builtin with the offline harness on the host. Fresh home, profile, app data and temporary directory; the trusted workspace {ws} is the working directory; onboarding done; user settings {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+  "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1. Arguments --model claude-opus-5-5. The prompt Reply with ok. is typed and submitted; the mock answers OK."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "env": {
+  "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1"
+ },
+ "summary": "The interactive shell ignores CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: the main request's environment lists claude, claude-code-guide, Explore, general-purpose, Plan and statusline-setup, as without the variable.",
+ "launches": [
+  {
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "steps": [
+    "composer",
+    "type Reply with ok.",
+    "Enter",
+    "wait for OK."
+   ],
+   "requests": [
+    {
+     "seq": 2,
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "systemChars": [
+      70,
+      57,
+      7402
+     ],
+     "toolsOffered": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "deferredTools": [
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "EnterPlanMode",
+      "EnterWorktree",
+      "ExitPlanMode",
+      "ExitWorktree",
+      "Monitor",
+      "NotebookEdit",
+      "SendMessage",
+      "TaskStop",
+      "WebFetch",
+      "WebSearch"
+     ],
+     "roles": [
+      "user",
+      "system"
+     ],
+     "agentTypes": [
+      "claude",
+      "claude-code-guide",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup"
+     ],
+     "agentTool": {
+      "descriptionChars": 3047,
+      "properties": [
+       "description",
+       "prompt",
+       "subagent_type",
+       "model",
+       "effort",
+       "isolation"
+      ],
+      "namesFork": true,
+      "saysForkRunsInBackground": true,
+      "saysTypeRequired": false,
+      "offersRunInBackgroundFalse": false
+     }
+    }
+   ]
+  }
+ ],
+ "normalizations": [
+  "{ws} is the run's workspace. The title request (Model claude-haiku-5-5, no tools) is left out. The screen is not kept: the reply OK. showed as in any run."
+ ],
+ "coverage": "One run. The type list of the main request only; no Agent call."
+}
