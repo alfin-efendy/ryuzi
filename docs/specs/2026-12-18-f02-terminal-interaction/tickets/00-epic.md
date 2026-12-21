@@ -26,7 +26,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 
 ## Success criteria
 
-- SC1: an agent picks any row of `research/surface.md` and finds its requirement, and for an `in` requirement its state, proof or gap, and ticket (ticket 01 for a delivered row, the ticket of the ledger's cell for an open one).
+- SC1: an agent picks any row of `research/surface.md` and finds its requirement, and for an `in` requirement its state, proof or gap, and ticket (ticket 01 for work delivered before the plan, otherwise the ticket in the ledger).
 - SC2: `spec.mjs check` and `make docs-check` pass for this folder (ticket 01).
 
 ## Binding constraints
@@ -67,6 +67,14 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 54 Windows Terminal reports native Shift+Enter support after the kitty query | story | none | S | medium | review |
 | 1 | 56 Submitted command backgrounds end at the recorded cell | story | none | S | low | review |
 | 1 | 72 Wait for the compared terminal rows under load | task | none | M | low | review |
+| 1 | 78 Give Vim first use of Esc and distinguish Ctrl+Y from a put | story | none | M | medium | review |
+| 1 | 79 Route Ctrl+P and Ctrl+N through suggestions and queued prompts | story | none | M | medium | review |
+| 1 | 80 Keep paging and selection keys with the active renderer | story | none | M | medium | review |
+| 1 | 81 Use the bindings profile in the tour and resume lists | story | none | M | medium | review |
+| 1 | 82 Use the bindings profile for question answers and paste hints | story | none | M | medium | review |
+| 1 | 83 Read questions and grouped calls in screen-reader mode | story | none | M | medium | review |
+| 1 | 84 Review cleaned prompts before queuing and respect shell mode | story | none | M | medium | review |
+| 1 | 85 Share the detailed clock and check terminal integration after the merges | task | none | M | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -119,7 +127,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 26 tickets to build at the same time.
+9 waves; at most 34 tickets to build at the same time.
 
 ## Coverage
 
@@ -131,7 +139,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67, 77 |
 | R5 | 20 |
 | R6 | 15 |
-| R7 | 15 |
+| R7 | 15, 80 |
 | R8 | 16 |
 | R9 | 16 |
 | R10 | 21 |
@@ -144,10 +152,10 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R17 | 24 |
 | R18 | 25 |
 | R19 | 49 |
-| R20 | 26, 50 |
+| R20 | 26, 50, 80 |
 | R21 | 50 |
-| R22 | 27 |
-| R23 | 24, 73 |
+| R22 | 27, 80, 85 |
+| R23 | 24, 73, 85 |
 | R24 | 29 |
 | R25 | 28 |
 | R27 | 30 |
@@ -163,8 +171,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R37 | 35 |
 | R38 | 35 |
 | R39 | 40 |
-| R40 | 36 |
-| R41 | 06, 69, 71 |
+| R40 | 36, 83 |
+| R41 | 06, 69, 71, 78 |
 | R42 | 06 |
 | R43 | 09, 75 |
 | R44 | 01, 71 |
@@ -173,15 +181,15 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R47 | 07 |
 | R48 | 06 |
 | R49 | 08 |
-| R50 | 11, 44, 45, 46, 47 |
+| R50 | 11, 44, 45, 46, 47, 78 |
 | R51 | 08 |
 | R52 | 10 |
-| R53 | 42 |
-| R54 | 43 |
-| R55 | 12 |
+| R53 | 42, 84 |
+| R54 | 43, 84 |
+| R55 | 12, 79 |
 | R56 | 02 |
-| R57 | 03, 04, 60, 68, 70 |
-| R58 | 05 |
+| R57 | 03, 04, 60, 68, 70, 79, 85 |
+| R58 | 05, 80, 81, 82 |
 | R59 | 14, 70 |
 | R60 | 01 |
 | R61 | 14 |
@@ -198,12 +206,15 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R75 | 53 |
 | R76 | 56 |
 | R77 | 57 |
-| R78 | 74 |
+| R78 | 74, 84 |
 | R79 | 76 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
+
+- Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five drafts keep their gates.
+- Merge the key changes by function. Tickets 78 and 79 share `Shell::dispatch` with paging in 80 and the reader in 83. Tickets 80 and 82 touch different branches of `Shell::bind`. Recheck the combined dispatch order with 85.
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - The Plan names risk and gate per ticket. The orchestrator answered spike 55 in [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md) after 18 recorded the styles. Review the host isolation and per-call bounds in 61 before building on the runtime.
