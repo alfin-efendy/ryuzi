@@ -797,7 +797,7 @@ fn interrupting_a_shell_turn_stops_its_monitor_beside_a_running_sub_agent() {
         let running: Vec<String> = (actions.agents.active())
             .map(|task| task.task.id.clone())
             .collect();
-        assert_eq!(running, [id.clone()]);
+        assert_eq!(running, std::slice::from_ref(id));
     }
 
     a.send((vec![text("A.")], Usage::default())).unwrap();
