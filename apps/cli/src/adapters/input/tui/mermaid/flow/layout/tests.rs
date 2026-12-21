@@ -145,6 +145,18 @@ fn a_long_link_keeps_its_label_and_head_for_its_last_segment_and_its_stroke_thro
 }
 
 #[test]
+fn only_self_links_and_links_back_to_the_active_path_return() {
+    // D is complete when C reaches it. D -> A closes the first path, A -> B -> D.
+    let chart = read(&[
+        "graph LR",
+        "A --> B --> D --> A",
+        "A --> C --> D",
+        "C --> C",
+    ]);
+    assert_eq!(returns(&chart), [false, false, true, false, false, true]);
+}
+
+#[test]
 fn a_return_link_makes_no_segment() {
     let chart = read(&["graph LR", "A --> B"]);
     let mut items = Vec::new();
@@ -558,6 +570,24 @@ fn a_layout_too_wide_early_or_at_the_end_is_retried_compact() {
 fn tall_pair(width: usize, rows: usize) -> Vec<String> {
     let label = format!("{}{}", "Z".repeat(width - 4), "<br>x".repeat(rows - 3));
     owned(&["graph TD", &format!("A[{label}] & B[{label}]")])
+}
+
+#[test]
+fn fit_retries_at_400001_cells_and_accepts_exactly_400000() {
+    // Exercise the area test independently of painting. A one-row grid reaches both products.
+    let mut tried = Vec::new();
+    let fitted = fit(400_001, |spacing| {
+        tried.push(spacing);
+        let mut drawing = laid(&["graph TD", "A"], spacing);
+        drawing.rank_extent = 1;
+        drawing.order_extent = match spacing {
+            Spacing::Normal => 400_001,
+            Spacing::Compact => 400_000,
+        };
+        Ok(drawing)
+    });
+    assert_eq!(tried, [Spacing::Normal, Spacing::Compact]);
+    assert_eq!(fitted.unwrap().size(), Some((400_000, 1)));
 }
 
 #[test]

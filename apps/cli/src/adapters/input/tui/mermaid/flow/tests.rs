@@ -871,6 +871,93 @@ fn links_may_span_1000_ranks_together_and_not_1001() {
 }
 
 #[test]
+fn generated_charts_decline_or_fit_the_offered_columns() {
+    use std::time::{Duration, Instant};
+
+    let mut seed = 0x0094_2026_u32;
+    let mut pick = |limit: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % limit
+    };
+    let directions = ["TD", "BT", "LR", "RL", "TB"];
+    let labels = [
+        "x",
+        "中",
+        "a中b",
+        "e\u{301}",
+        "🌙",
+        "top<br>bottom",
+        "long label",
+    ];
+    let arrows = ["-->", "==>", "-.->", "---", "-->|中|", "== yes ==>"];
+    let mut drawn = 0;
+    let mut slowest = Duration::ZERO;
+    for case in 0..3_020 {
+        let direction = directions[case % directions.len()];
+        let mut statements = vec![format!("graph {direction}")];
+        let limits = case >= 3_000;
+        let columns = if limits { 600 } else { case % 600 + 1 };
+        if limits {
+            // Four chains of 50 nodes. Each has 100 pairs spanning
+            // 49 + 46 × 4 + 4 × 3 + 5 = 250 ranks, hence 1,000 in all.
+            for chain in 0..4 {
+                let first = chain * 50;
+                for (step, starts) in [(1, 49), (4, 46), (3, 4), (5, 1)] {
+                    for start in 0..starts {
+                        let from = first + start;
+                        let arrow = arrows[pick(4)];
+                        statements.push(format!("{from} {arrow} {}", from + step));
+                    }
+                }
+            }
+            let chart = chart(&statements).unwrap();
+            assert_eq!((chart.nodes.len(), chart.links.len()), (200, 400));
+        } else {
+            let count = if case % 20 == 0 { 200 } else { 2 + pick(20) };
+            for node in 0..count {
+                if node < 20 {
+                    let label = labels[pick(labels.len())];
+                    statements.push(format!("{node}[{label}]"));
+                } else {
+                    statements.push(node.to_string());
+                }
+            }
+            // Forward links in varying insertion order, with some deliberate refusals.
+            for _ in 0..pick(count * 2 - 1) {
+                let from = pick(count - 1);
+                let to = from + 1 + pick(count - from - 1);
+                let arrow = arrows[pick(arrows.len())];
+                statements.push(format!("{from} {arrow} {to}"));
+            }
+            match case % 13 {
+                0 => statements.push("0 --> 0".into()),
+                1 => statements.extend(owned(&["0 --> 1", "0 --> 1"])),
+                2 => statements.push("1 --> 0 --> 1".into()),
+                _ => {}
+            }
+        }
+        let start = Instant::now();
+        let result = diagram(&statements, columns);
+        if limits {
+            slowest = slowest.max(start.elapsed());
+        }
+        if let Some(rows) = result {
+            drawn += 1;
+            for row in rows {
+                assert!(
+                    text::width(&row) <= columns,
+                    "case {case} at {columns}: {row}"
+                );
+            }
+        }
+    }
+    assert!(drawn > 0);
+    eprintln!("{drawn} drawings, slowest of 20 calls at the limits: {slowest:?}");
+}
+
+#[test]
 fn a_flowchart_that_does_not_read_draws_nothing() {
     assert!(drawn(&["graph LR", "A --> B"], 120).is_some());
     assert_eq!(drawn(&["graph LR", "A -->"], 120), None);
