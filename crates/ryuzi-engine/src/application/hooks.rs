@@ -50,6 +50,8 @@ pub enum Approval {
     ShellPath,
     /// A change to a file ([`Ask::Edit`]).
     Edit,
+    /// A worktree call's own question ([`Ask::Worktree`]).
+    Worktree,
     Other,
 }
 
@@ -58,6 +60,7 @@ impl Approval {
         match ask {
             Ask::ShellPath { .. } => Approval::ShellPath,
             Ask::Edit(_) => Approval::Edit,
+            Ask::Worktree(_) => Approval::Worktree,
             _ => Approval::Other,
         }
     }

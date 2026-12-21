@@ -1122,7 +1122,7 @@ mod exit_plan_tests {
             },
         ];
         assert_eq!(actions.judged().offered(true), expected);
-        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch");
+        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch");
         let Check::Refuse(result, Report::Refused) =
             actions.check(&call("e", "ExitPlanMode", json!({})))
         else {
