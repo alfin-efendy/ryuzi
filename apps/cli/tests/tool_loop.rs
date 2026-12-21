@@ -13,6 +13,8 @@
 mod agent;
 #[path = "tool_loop/agent_members.rs"]
 mod agent_members;
+#[path = "tool_loop/agent_model.rs"]
+mod agent_model;
 #[path = "tool_loop/agent_options.rs"]
 mod agent_options;
 #[path = "tool_loop/agent_types.rs"]

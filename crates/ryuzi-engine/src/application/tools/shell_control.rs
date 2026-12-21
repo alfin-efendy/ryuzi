@@ -8,10 +8,12 @@ const WAIT_STEP: Duration = Duration::from_millis(50);
 /// What the call that started the background command `began` gives besides its result text, in
 /// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
 /// monitor's. An Agent call that launched a sub-agent gives, in the stream alone, the launch's
-/// object, with the ID `model` of the Model the Turn's requests go to.
+/// object, with the ID of the Model its requests go to: the one chosen for it, else `model`, the
+/// Turn's (fixtures/background/subagent-model-print.json, x-bg-c).
 pub fn start_record(call: &ToolUse, began: &Background, model: &str) -> Value {
     let task = &began.task;
     if let Some(launched) = &began.launched {
+        let model = launched.model.as_deref().unwrap_or(model);
         return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
     }
     match monitor::input(&call.input) {

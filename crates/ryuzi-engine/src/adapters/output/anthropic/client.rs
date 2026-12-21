@@ -211,9 +211,10 @@ impl Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let asked = interrupt.turn().and_then(|turn| turn.effort.as_deref());
         let effort = self
             .effort
-            .level(Self::PROVIDER, request.model)
+            .level_asked(Self::PROVIDER, request.model, asked)
             .map_err(TurnError::Invalid)?;
         let bad_request_before_content = Cell::new(false);
         let mut exchange = Exchange {
