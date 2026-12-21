@@ -56,7 +56,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/stop` | slash-command | chunk-t1ea5qt1.js: "type:"local-jsx",name:"stop",description:"Stop this background session; transcript and worktree are kept"" | R50 |
 | `/subtask` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"subtask",description:"Send a subagent off with your full context" | R25 |
 | `/tasks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"tasks",aliases:["bashes"],description:"View and manage this session's background work"" | R32 |
-| `/workflow-launch-exec` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | R72 |
+| `/workflow-launch-exec` | slash-command | chunk-apeq4vjx.js: "name:"workflow-launch-exec"" and chunk-6nwfvavx.js: "withholdScriptFromSdkEvents:u" | R72 |
 | `/workflows` | slash-command | chunk-z1v0c16v.js: "type:"local-jsx",name:"workflows",aliases:[],description:"Browse running and completed workflows"" | R71 |
 | `agent` | setting-key | chunk-w5hzhzjk.js: "agent:()=>n().optional().describe("Name of an agent (built-in or custom) to use for t" | R15 |
 | `crossSessionInbound` | setting-key | chunk-w5hzhzjk.js: "crossSessionInbound:()=>B(aYn).optional().catch(void 0" | R20 |
