@@ -245,8 +245,7 @@ fn a_definitions_file_gives_what_its_json_gives() {
 
 /// AC2: a path that cannot be read, JSON that cannot be parsed, in the argument or in a file, and
 /// a definition without a prompt end the launch with status 1, nothing on stdout, no request and
-/// the recorded stderr. The parser's own words after "JSON Parse error: " are compared by their
-/// presence only: the comparator's are its JavaScript engine's.
+/// the recorded stderr.
 #[test]
 fn an_unreadable_or_invalid_definition_ends_the_launch_as_recorded() {
     for name in ["file-missing", "schema-bad", "json-bad", "file-bad"] {
@@ -258,17 +257,7 @@ fn an_unreadable_or_invalid_definition_ends_the_launch_as_recorded() {
         assert!(run.requests.is_empty(), "{name}");
         let expected = in_workspace(expect["stderrUtf8"].as_str().unwrap(), &run);
         let stderr = run.stderr().replace("\r\n", "\n");
-        match expected.split_once("JSON Parse error: ") {
-            None => assert_eq!(stderr, expected, "{name}"),
-            Some((head, rest)) => {
-                let (_, tail) = rest.split_once('\n').unwrap();
-                let (got_head, got_rest) = stderr.split_once("JSON Parse error: ").unwrap();
-                assert_eq!(got_head, head, "{name}");
-                let (detail, got_tail) = got_rest.split_once('\n').unwrap();
-                assert!(!detail.is_empty(), "{name}");
-                assert_eq!(got_tail, tail, "{name}");
-            }
-        }
+        assert_eq!(stderr, expected, "{name}");
     }
 }
 
@@ -464,6 +453,23 @@ fn a_definitions_isolation_and_background_act_as_the_calls() {
     }
 }
 
+/// A color changes neither the recorded child request nor its foreground launch.
+#[test]
+fn color_leaves_the_child_request_unchanged() {
+    let plain = case("def-json");
+    let colored = case("m-color");
+    for key in ["toolsOffered", "firstMessage", "instructionOpens"] {
+        assert_eq!(recorded(&colored, 2)[key], recorded(&plain, 2)[key]);
+    }
+    let run = run(&colored);
+    assert_eq!(run.requests.len(), 3);
+    assert_eq!(child_request(&run), child_request(&self::run(&plain)));
+    assert_eq!(
+        result(&run)["subagent_stats"]["started_in_background"],
+        colored["expect"]["stream"]["result"]["subagent_stats"]["started_in_background"]
+    );
+}
+
 /// def-json's case with `members` added to its definition and `extra` after its argv.
 fn def_json_with(members: Value, extra: &[&str]) -> Value {
     let mut case = case("def-json");
@@ -593,5 +599,54 @@ fn a_definition_named_explore_hands_back_its_final_message_alone() {
             recorded.len() > 1,
             "{name}"
         );
+    }
+}
+
+#[test]
+fn empty_hooks_allow_a_child_but_unrecognized_modes_do_not() {
+    let allowed = run(&def_json_with(json!({"hooks": {}}), &[]));
+    assert_eq!(allowed.requests.len(), 3);
+    assert!(instructions(&body(&allowed, 1)).starts_with("REVIEWER_PROMPT"));
+    for mode in ["Default", "unknown"] {
+        let run = run(&def_json_with(json!({"permissionMode": mode}), &[]));
+        assert_eq!(run.requests.len(), 2, "{mode}");
+        let main = body(&run, 1);
+        assert!(last_result_flag(&main));
+        assert!(last_result(&main).contains("permissionMode"));
+    }
+}
+
+#[test]
+fn neither_the_main_agent_nor_a_file_of_the_same_name_bypasses_a_guard() {
+    for (name, member) in [("m-permissionMode", "permissionMode"), ("m-hooks", "hooks")] {
+        let guarded = case(name);
+        let definition: Value = serde_json::from_str(guarded["argv"][5].as_str().unwrap()).unwrap();
+        for main in [false, true] {
+            let mut members = json!({(member): definition["reviewer"][member]});
+            let mut case = if main {
+                members["tools"] = json!(["Agent", "Read"]);
+                def_json_with(members, &["--agent", "reviewer"])
+            } else {
+                def_json_with(members, &[])
+            };
+            if !main {
+                case["files"] = json!({
+                    ".claude/agents/reviewer.md": "---\nname: reviewer\ndescription: File\n---\nFile prompt\n"
+                });
+            }
+            let run = run(&case);
+            assert_eq!(run.requests.len(), 2, "{name}, main={main}");
+            if main {
+                assert!(tools_of(&body(&run, 0)).contains(&"Agent".to_owned()));
+            }
+            let reply = body(&run, 1);
+            assert!(last_result_flag(&reply));
+            let refusal = last_result(&reply);
+            assert!(
+                refusal.contains("'reviewer'") && refusal.contains(member),
+                "{refusal}"
+            );
+            assert_eq!(result(&run)["subagent_stats"]["spawned"], 0);
+        }
     }
 }

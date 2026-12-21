@@ -121,7 +121,7 @@ fn received(value: Option<&Value>) -> &'static str {
 /// The agents of a JSON object of definitions, or the lines that say what is wrong with it.
 /// Each definition keeps its prompt whole, and its `model` and `effort` as written (AC3).
 fn definitions(text: &str) -> Result<Vec<Agent>, String> {
-    let value: Value = serde_json::from_str(text)
+    let value = crate::domain::plugin::json::parse(text)
         .map_err(|error| format!("invalid JSON: JSON Parse error: {error}"))?;
     let Value::Object(object) = value else {
         return Err(format!(
