@@ -81,14 +81,12 @@ impl Run {
     /// The tool_result block for `id` in request `index`, without its cache marker.
     fn result(&self, index: usize, id: &str) -> Value {
         let messages = self.bodies[index]["messages"].as_array().unwrap();
-        let blocks = messages
+        let mut blocks = messages
             .iter()
             .filter_map(|message| message["content"].as_array())
             .flatten();
-        let found = blocks
-            .filter(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
-            .next_back();
-        let mut found = found
+        let mut found = blocks
+            .rfind(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
             .unwrap_or_else(|| panic!("no result for {id}"))
             .clone();
         found.as_object_mut().unwrap().remove("cache_control");
