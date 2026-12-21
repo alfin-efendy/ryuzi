@@ -46,6 +46,7 @@ impl Composer {
             input,
             Input::Key(Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
         );
+        let browsing = self.browsing.is_some();
         self.undo_owed.get_or_insert_with(|| self.draft.clone());
         // Right after an image's chip a typed character that is not a space or closing
         // punctuation comes after a space; any input ends that (chunk-7efwbsvy.js `SA`, chunk-
@@ -76,7 +77,7 @@ impl Composer {
                 (Vec::new(), true)
             }
             (Input::Key(key), old) => {
-                if !matches!(key, Key::Up | Key::Down)
+                if !matches!(key, Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
                     || !matches!(self.list, Some(List::Commands { .. }))
                 {
                     self.replaced_prompt = old;
@@ -111,10 +112,10 @@ impl Composer {
             }
         }
         self.vim_mode_after(vim_before);
-        if effects
+        let submitted = effects
             .iter()
-            .any(|effect| matches!(effect, Effect::Submit(_)))
-        {
+            .any(|effect| matches!(effect, Effect::Submit(_)));
+        if submitted {
             self.forget_undo();
             self.restore_stash(now);
         }
@@ -131,17 +132,30 @@ impl Composer {
                 self.dismissed = false;
             }
             self.refresh(edited, now);
+            // The kept draft that Down brings back after the newest entry draws no no-match row
+            // until it is typed in (fixtures/terminal/suggestion-queue-keys-120x40.json, lists,
+            // nomatch-n). No recording shows a recalled entry without one.
+            let kept = browsing && self.browsing.is_none();
+            if recall && kept && edited && matches!(self.list, Some(List::NoMatch)) {
+                self.list = None;
+            }
             self.end_clearing_for_redrawn_list(edited);
         }
         self.update_hints(lines, now);
         effects
             .into_iter()
             .filter(|effect| match effect {
-                Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
-                    self.history.push(text.clone());
-                    self.history_at.push(now);
-                    true
+                    let new = self.history.last() != Some(text);
+                    if new {
+                        self.history.push(text.clone());
+                        self.history_at.push(now);
+                    }
+                    self.recall_order.push(RecallEntry {
+                        at: self.history.len() - 1,
+                        submitted,
+                    });
+                    new
                 }
                 _ => true,
             })
@@ -406,6 +420,51 @@ impl Composer {
         }
     }
 
+    /// Whether Up or Ctrl+P reaches the history from here: no list takes the key and the cursor
+    /// is on the draft's first row `width` cells wide. Queued prompts come back there before the
+    /// history (chunk-7efwbsvy.js `q0`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+    pub(in super::super) fn up_reaches_history(&self, width: usize) -> bool {
+        let list_takes = match &self.list {
+            None | Some(List::NoMatch) => false,
+            Some(List::Choices { narrowed, .. }) => !narrowed,
+            Some(_) => true,
+        };
+        !list_takes && self.draft.position(&self.draft.rows(width)).0 == 0
+    }
+
+    /// Queued prompts taken back for editing: in place of the empty draft with the cursor at
+    /// their end (fixtures/terminal/queued-prompt-120x40.json, up), or before the draft on a row
+    /// of their own with the cursor kept in the draft
+    /// (fixtures/terminal/suggestion-queue-keys-120x40.json, queue-multiline).
+    pub(in super::super) fn take_back(&mut self, prompts: &[Draft]) {
+        // A second Up recalls the held prompt (queue-empty, q1-p2). Remove just the
+        // submissions returned for editing, leaving intervening commands in place.
+        for prompt in prompts.iter().rev() {
+            if let Some(at) = self
+                .recall_order
+                .iter()
+                .rposition(|entry| entry.submitted && self.history[entry.at] == *prompt)
+            {
+                self.recall_order.remove(at);
+            }
+        }
+        // The returned message supplies the mode (chunk-7efwbsvy.js KIe). Only
+        // prompts are taken from the queue, never shell commands.
+        self.shell = false;
+        self.browsing = None;
+        self.list = None;
+        self.completed_prompt = None;
+        self.replaced_prompt = None;
+        let prompts = Draft::join(prompts);
+        if self.draft.is_empty() {
+            self.draft = prompts;
+            return;
+        }
+        let cursor = prompts.chars().len() + 1 + self.draft.cursor();
+        self.draft = Draft::join(&[prompts, self.draft.clone()]);
+        self.draft.set_cursor(cursor);
+    }
+
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
     /// draft, with the cursor at its end; the draft is kept to come back to.
     pub(super) fn history_up(&mut self) {
@@ -461,9 +520,15 @@ impl Composer {
     /// commands, which start with '!', in shell mode, the others otherwise
     /// (fixtures/terminal/composer-shell-history-120x40.json).
     fn recalled(&self) -> Vec<usize> {
-        (0..self.history.len())
-            .filter(|&at| self.history[at].text().starts_with('!') == self.shell)
-            .collect()
+        let mut entries = Vec::new();
+        for entry in &self.recall_order {
+            if entries.last() != Some(&entry.at)
+                && self.history[entry.at].text().starts_with('!') == self.shell
+            {
+                entries.push(entry.at);
+            }
+        }
+        entries
     }
 
     /// The history entry at `at` as the draft shows it: a shell command without its '!'.

@@ -1,5 +1,6 @@
 //! A sub-agent reuses the Turn loop, with its own messages and tool discovery: in the foreground
-//! within its Agent call, or in the background once the Turn that launched it has ended.
+//! within its Agent call, or in the background on its own worker.
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
@@ -16,7 +17,7 @@ use super::{
 };
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
-use crate::domain::agent::{normalized, tool_name, Agent, Tools};
+use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
@@ -52,12 +53,12 @@ macro_rules! required {
 }
 macro_rules! waits {
     () => {
-        " With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
+        " With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes in a notification when the sub-agent finishes. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
     };
 }
 macro_rules! apart {
     () => {
-        " Every sub-agent runs in the background: the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. Until it comes you know nothing of the answer, so do not report or guess it. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
+        " Every sub-agent runs in the background: the call returns at once and the answer comes in a notification when the sub-agent finishes. Until it comes you know nothing of the answer, so do not report or guess it. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
     };
 }
 macro_rules! fork {
@@ -378,9 +379,13 @@ pub struct Stats {
     pub launched: usize,
     pub completed: usize,
     pub failed: usize,
+    pub stopped_by_system: usize,
     /// The launches of each type, in the order of the types' first launches
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
+    /// The usage of the replies of the sub-agents that ran on threads of their own and whose
+    /// ends were taken up ([`Launched::usage`]).
+    pub usage: Usage,
 }
 
 #[derive(Default)]
@@ -395,10 +400,14 @@ pub struct Runner {
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
-    /// order: each runs once that Turn has ended ([`run_launched`]).
+    /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
     pub(super) live: Option<SharedJudgement>,
+    /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
+    defaults: Defaults,
+    /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
+    models: Option<Models>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -439,6 +448,54 @@ impl Runner {
 }
 
 impl<E: Effects> Actions<E> {
+    /// Starts each background sub-agent with `start`, given `with`, at the Agent call that
+    /// launches it, beside the Turn that runs (print mode), in place of handing it over once the
+    /// Turn has ended.
+    pub fn start_agents_with(&mut self, start: super::StartAgents<E>, with: Box<dyn Any + Send>) {
+        self.starter = Some((start, with));
+    }
+
+    /// Whether the background sub-agents start at their calls ([`Actions::start_agents_with`]).
+    pub fn starts_agents(&self) -> bool {
+        self.starter.is_some()
+    }
+
+    /// Starts the background sub-agents queued now, when a starter is set.
+    pub(super) fn start_agents(&mut self) {
+        if let Some((start, mut with)) = self.starter.take() {
+            start(self, &mut *with);
+            self.starter = Some((start, with));
+        }
+    }
+
+    /// Where a background sub-agent's thread sends its end, for these Actions to take up.
+    pub fn arrival(&self) -> std::sync::mpsc::Sender<super::Arrived> {
+        self.arrivals.0.clone()
+    }
+
+    /// Takes up the ends of the background sub-agents that arrived from their threads, in the
+    /// order they came ([`Actions::finish_agent`]).
+    pub(super) fn take_arrivals(&mut self) {
+        while let Ok(arrived) = self.arrivals.1.try_recv() {
+            self.take_arrival(arrived);
+        }
+    }
+
+    /// Takes up the end that `arrived`: its notification names the background tasks still
+    /// running after it here, not in the sub-agent's own Actions
+    /// (fixtures/background/print-concurrency-print.json, two-children).
+    fn take_arrival(&mut self, arrived: super::Arrived) {
+        let queued = self.taken.len();
+        self.finish_agent(&arrived.id, arrived.end);
+        if self.taken.len() > queued {
+            let running = self.running_tasks();
+            if let Some(end) = self.taken.back_mut() {
+                end.ended.running = running;
+            }
+        }
+        (arrived.then)();
+    }
+
     pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
         let queued = self.agents.queued.pop_front()?;
         let mut worker = Self::new(Default::default(), self.places(), effects());
@@ -470,11 +527,18 @@ impl<E: Effects> Actions<E> {
                     Some(Err(_)) => stats.failed += 1,
                     None => {}
                 }
+                if let Some(launched) = &end.ended.launched {
+                    stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
+                }
                 self.taken.push_back(end);
             }
         }
     }
 
+    /// Runs the background sub-agent these worker Actions hold ([`Actions::next_agent`]) to its
+    /// end on `send`, until `cancel` stops it: its notification, unless it was stopped, with the
+    /// tool uses its replies asked for under print mode's entrypoint and the calls it was
+    /// denied ([`Launched::progress`], [`Launched::denials`]).
     pub fn run_agent(
         &mut self,
         cancel: &Cancel,
@@ -487,6 +551,8 @@ impl<E: Effects> Actions<E> {
         ask: &mut Ask<'_>,
         before: &mut super::BeforeTool<'_>,
     ) -> Option<Notification> {
+        let mut denials = Vec::new();
+        let mut progress = Vec::new();
         run_launched(
             self,
             &mut |request| match request {
@@ -494,15 +560,24 @@ impl<E: Effects> Actions<E> {
                 _ => unreachable!("isolated agent"),
             },
             cancel,
-            &mut Vec::new(),
+            &mut denials,
             before,
-            &mut |_, _| {},
+            &mut |step, _| {
+                if let Step::Progress(step) = step {
+                    progress.push(step.clone());
+                }
+            },
             ask,
             record,
         );
         // TaskStop may already have taken up the end of a command the worker started.
         // run_launched appends the agent's own notification last, unless it was stopped.
-        self.taken.pop_back_if(|end| end.ended.launched.is_some())
+        let mut end = self.taken.pop_back_if(|end| end.ended.launched.is_some())?;
+        if let Some(launched) = &mut end.ended.launched {
+            launched.progress = progress;
+            launched.denials = denials;
+        }
+        Some(end)
     }
 }
 
@@ -549,6 +624,15 @@ pub struct Launched {
     pub built_in: bool,
     pub prompt: String,
     pub end: Option<Result<Final, String>>,
+    /// Once it ended on a thread of its own: the tool uses its replies asked for, in order, as
+    /// print mode's task_progress records tell them ([`Progress`]).
+    pub progress: Vec<Progress>,
+    /// Once it ended on a thread of its own: the calls it was denied.
+    pub denials: Vec<ToolUse>,
+    /// Once it ended on a thread of its own: the usage of every reply it got.
+    pub usage: Usage,
+    /// The Model ID its requests name when its call, type or the environment chose one.
+    pub model: Option<String>,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -565,7 +649,7 @@ pub struct Final {
 /// (fixtures/background/task-records-print.json): the sub-agent's task and the Agent call that
 /// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
 /// uses so far, this one included, the milliseconds since its call started it, and the call.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
     pub task: String,
     pub call: String,
@@ -599,6 +683,12 @@ enum Ended {
 }
 
 impl Queued {
+    /// The ID of the Agent call that launched it.
+    #[cfg(test)]
+    pub(super) fn call(&self) -> &str {
+        &self.call
+    }
+
     /// The sub-agent as a background task among `running`, whose end `end` tells when it ended.
     fn task(&self, end: Option<Result<Final, String>>, running: Vec<RunningShell>) -> Background {
         let mut task = self
@@ -637,6 +727,10 @@ impl Child {
                 built_in: self.built_in,
                 prompt: self.prompt.clone(),
                 end,
+                progress: Vec::new(),
+                denials: Vec::new(),
+                usage: Usage::default(),
+                model: self.turn.model().map(str::to_owned),
             }),
             owner: None,
         }
@@ -809,6 +903,100 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+/// Resolves the Model a sub-agent's call, type or environment names to the Model ID its requests
+/// name, or gives the refusal that `--model` gives for it (ADR 0036).
+pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and
+/// RYUZI_SUBAGENT_EFFORT, the comparator's CLAUDE_CODE_SUBAGENT_MODEL,
+/// CLAUDE_CODE_SUBAGENT_MODEL_FORCE and CLAUDE_CODE_SUBAGENT_EFFORT (ADR 0004). Its
+/// CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS acts only in a launch its host manages, which Ryuzi has
+/// not, so RYUZI_SUBAGENT_NO_SMALL_MODELS changes nothing (subagent-model-print.json, the n and
+/// h cases).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Defaults {
+    pub model: Option<String>,
+    pub force: bool,
+    pub effort: Option<String>,
+}
+
+impl Defaults {
+    /// The values the variables `var` gives: an empty one is unset, and FORCE is set by any
+    /// value but an empty one.
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        Defaults {
+            model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
+            force: value("RYUZI_SUBAGENT_MODEL_FORCE").is_some(),
+            effort: value("RYUZI_SUBAGENT_EFFORT").map(|effort| effort.trim().to_owned()),
+        }
+    }
+}
+
+/// The Model and the effort a sub-agent asks for, as the comparator chooses them
+/// (subagent-model-print.json): the call's model, else its type's, else RYUZI_SUBAGENT_MODEL,
+/// `inherit` naming the Turn's Model where a type or the variable gives it; with
+/// RYUZI_SUBAGENT_MODEL_FORCE only the variable. The call's effort, else its type's, else
+/// RYUZI_SUBAGENT_EFFORT. None leaves the Turn's Model, or the level in force for the Model.
+fn chosen(
+    call: &ToolUse,
+    defined: Option<&Definition>,
+    defaults: &Defaults,
+) -> (Option<String>, Option<String>) {
+    let named = |model: &&str| !model.eq_ignore_ascii_case("inherit");
+    let variable = defaults.model.as_deref().filter(named);
+    let model = match (defaults.force, call.text("model")) {
+        (true, _) => variable,
+        (false, Some(model)) => Some(model),
+        (false, None) => match defined.and_then(|defined| defined.model.as_deref()) {
+            Some(model) => Some(model).filter(named),
+            None => variable,
+        },
+    };
+    let effort = (call.text("effort"))
+        .or_else(|| defined.and_then(|defined| defined.effort.as_deref()))
+        .or(defaults.effort.as_deref());
+    (model.map(str::to_owned), effort.map(str::to_owned))
+}
+
+/// The Agent tool `spec` without its model member, as RYUZI_SUBAGENT_MODEL_FORCE offers it
+/// (subagent-model-print.json, the f cases, request 1). Each schema is made once.
+fn forced(spec: ToolSpec) -> ToolSpec {
+    static MADE: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let schema = match made.iter().find(|(from, _)| *from == spec.schema) {
+        Some((_, schema)) => *schema,
+        None => {
+            let schema: &str = Box::leak(spec.schema.replacen(MODEL_MEMBER, "", 1).into());
+            made.push((spec.schema, schema));
+            schema
+        }
+    };
+    ToolSpec { schema, ..spec }
+}
+
+/// The model member of the Agent tool's schema in print mode.
+const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"#;
+
+impl<E: Effects> Actions<E> {
+    /// Takes the sub-agent variables `defaults` up, once the types are enabled: with
+    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member.
+    pub fn set_subagent_defaults(&mut self, defaults: Defaults) {
+        if defaults.force {
+            let mut judged = self.judged();
+            judged.agent_spec = Some(forced(judged.agent_spec.unwrap_or(SPEC)));
+        }
+        self.agents.defaults = defaults;
+    }
+
+    /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
+    pub fn resolve_subagent_models(&mut self, models: Models) {
+        self.agents.models = Some(models);
+    }
+}
+
 /// The type `given` names: the type of exactly that name, or else the one type whose normalized
 /// name is that of `given`. Otherwise the refusal: no such type, with the types there are, or
 /// several, with their names.
@@ -917,7 +1105,8 @@ pub(super) fn valid(call: &ToolUse) -> bool {
                 value.is_string()
             }
             "model" => one_of(value, &["sonnet", "opus", "haiku", "fable"]),
-            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max"]),
+            // x-e-c-lower is accepted outside the offer. The Model keeps its own level.
+            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max", "lower"]),
             "isolation" => one_of(value, &["worktree", "remote"]),
             "run_in_background" => value.is_boolean(),
             _ => false,
@@ -954,7 +1143,7 @@ fn hand_back(text: &str, child: &Child, tokens: u64, calls: usize) -> String {
 /// a transcript in the file, which Ryuzi does not have.
 fn launch_text(id: &str, file: &Path) -> String {
     format!(
-        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended, after this turn at the earliest. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
+        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
         file.display()
     )
 }
@@ -1028,8 +1217,14 @@ impl Runner {
     /// The background sub-agent the Agent call `call` launched, which has not run yet, as a task
     /// among `running`.
     pub(super) fn began(&self, call: &str, running: Vec<RunningShell>) -> Option<Background> {
-        let queued = self.queued.iter().find(|queued| queued.call == call)?;
-        Some(queued.task(None, running))
+        if let Some(queued) = self.queued.iter().find(|queued| queued.call == call) {
+            return Some(queued.task(None, running));
+        }
+        // Print mode starts it at its call ([`Actions::start_agents`]).
+        let active = self.active.iter().find(|active| active.task.call == call)?;
+        let mut task = active.task.clone();
+        task.running = running;
+        Some(task)
     }
 }
 
@@ -1141,7 +1336,18 @@ fn prepare<E: Effects>(
             actions, id, started, named, prompt, messages, model,
         ));
     }
-    let turn = AgentTurn::new(id);
+    let (model, effort) = chosen(call, defined.map(|d| &**d), &actions.agents.defaults);
+    let model = match (model, actions.agents.models.clone()) {
+        (Some(selected), Some(models)) => match models(&selected) {
+            Ok(id) => Some(id),
+            Err(text) => {
+                actions.agents.stats.failed += 1;
+                return Err(text);
+            }
+        },
+        (model, _) => model,
+    };
+    let turn = AgentTurn::chosen(id, model, effort);
     child.mcp_tools.clear();
     if let Some(file) = &file {
         if let Err(text) = restrict(&mut child, file, shell) {
@@ -1348,8 +1554,8 @@ type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
 /// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
-/// ended. `apart` says that it runs once the Turn that launched it has ended, not within its
-/// call. The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
+/// ended. `apart` says that it runs on its own worker.
+/// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
 #[allow(clippy::too_many_arguments)]
@@ -1541,8 +1747,9 @@ fn drive<E: Effects>(
 
 /// Launches `child` in the background for the Agent call `call`, described as `description`, or
 /// for /subtask with no call: creates its empty output file among the Session's background
-/// output and queues it to run once the Turn has ended ([`run_launched`]). The call's result, or
-/// why nothing was launched, which counts as failed.
+/// output and queues it, for a client that starts it at the call ([`Actions::start_agents`]) or
+/// once the Turn has ended (the shell). The call's result, or why nothing was launched, which
+/// counts as failed.
 fn launch<E: Effects>(
     actions: &mut Actions<E>,
     call: &str,
@@ -1565,6 +1772,7 @@ fn launch<E: Effects>(
         child,
         file,
     });
+    actions.start_agents();
     Ok(text)
 }
 
@@ -1718,14 +1926,10 @@ fn delegated<E: Effects>(
     Some(child.task(&call.id, description, file, None))
 }
 
-/// Runs the sub-agents the main conversation's Turn launched in the background, once its last
-/// reply is recorded: each to its end, in launch order, with the Turn's own `send`, `cancel` and
-/// `before`, its denied calls joining the Turn's `denials`. Each one's end is told to `observe`
-/// and its notification queued for the wait after the Turn ([`Actions::notification`]), where it
-/// is the prompt of a Turn of its own. A sub-agent that an interrupt or a refused call stopped
-/// is dropped without a notification, and so are those behind it.
+/// Runs the background sub-agent handed to a worker, leaving its notification
+/// in the worker's Actions unless the sub-agent was stopped.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run_launched<E: Effects>(
+fn run_launched<E: Effects>(
     actions: &mut Actions<E>,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,
@@ -1942,18 +2146,28 @@ mod tests {
     #[test]
     fn a_launch_names_the_sub_agent_and_its_output_file() {
         let file = Path::new(r"D:\t\a1.output");
-        assert_eq!(
-            launch_text("a1", file),
-            "Async agent launched successfully.\n\
-             agentId: a1\n\
-             The sub-agent works apart from this conversation. A notification will bring its \
-             result when it has ended, after this turn at the earliest. Until then you know \
-             nothing of its result: do not report, assume or guess it. Go on with other work or \
-             answer the user, and do not do its work a second time.\n\
-             output_file: D:\\t\\a1.output\n\
-             This file stays empty: do not read it to follow the sub-agent. Show neither it nor \
-             the ID to the user."
-        );
+        // Delivery can happen on a later request of this same Turn (in-turn-tool).
+        let launch = launch_text("a1", file);
+        let specs = [
+            SPEC,
+            WITHOUT_FORK,
+            APART,
+            REQUIRED[0],
+            REQUIRED[1],
+            REQUIRED[2],
+        ];
+        for spec in specs {
+            assert!(
+                !spec.description.contains("after your turn"),
+                "{}",
+                spec.description
+            );
+            assert!(spec.description.contains("notification"));
+        }
+        assert!(!launch.contains("after this turn"));
+        assert!(launch.starts_with("Async agent launched successfully.\nagentId: a1\n"));
+        assert!(launch.contains("\noutput_file: D:\\t\\a1.output\n"));
+        assert!(launch.contains("notification") && launch.contains("Go on"));
         let task = Task {
             id: "a1".to_owned(),
             file: file.to_owned(),
@@ -2070,5 +2284,113 @@ mod tests {
             tools(&["Agent"]).unwrap_err(),
             refusal("not available to subagents [Agent]")
         );
+    }
+
+    fn agent_call(input: &str) -> ToolUse {
+        ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(input).unwrap(),
+        }
+    }
+
+    /// The order of subagent-model-print.json: the call, else the type, else the variable;
+    /// `inherit` is the Turn's Model; with FORCE only the variable.
+    #[test]
+    fn a_sub_agent_chooses_its_model_and_effort_in_the_recorded_order() {
+        let call = agent_call(r#"{"model":"sonnet","effort":"high"}"#);
+        let bare = agent_call("{}");
+        let defined = Definition {
+            model: Some("haiku".into()),
+            effort: Some("low".into()),
+            ..Definition::default()
+        };
+        let inherit = Definition {
+            model: Some("inherit".into()),
+            ..Definition::default()
+        };
+        let variable = Defaults {
+            model: Some("claude-probe-env-04".into()),
+            force: false,
+            effort: Some("xhigh".into()),
+        };
+        let forced = Defaults {
+            force: true,
+            ..variable.clone()
+        };
+        let none = Defaults::default();
+        let pick = |call: &ToolUse, defined: Option<&Definition>, defaults: &Defaults| {
+            let (model, effort) = chosen(call, defined, defaults);
+            (model.unwrap_or_default(), effort.unwrap_or_default())
+        };
+        let both = |model: &str, effort: &str| (model.to_owned(), effort.to_owned());
+        assert_eq!(
+            pick(&call, Some(&defined), &variable),
+            both("sonnet", "high")
+        );
+        assert_eq!(pick(&bare, Some(&defined), &variable), both("haiku", "low"));
+        assert_eq!(
+            pick(&bare, None, &variable),
+            both("claude-probe-env-04", "xhigh")
+        );
+        assert_eq!(pick(&bare, Some(&inherit), &variable), both("", "xhigh"));
+        assert_eq!(pick(&bare, None, &none), both("", ""));
+        assert_eq!(
+            pick(&call, Some(&defined), &forced),
+            both("claude-probe-env-04", "high")
+        );
+        let forced_alone = Defaults {
+            force: true,
+            ..Defaults::default()
+        };
+        assert_eq!(pick(&call, Some(&defined), &forced_alone).0, "");
+        let inherited = Defaults {
+            model: Some("inherit".into()),
+            ..forced
+        };
+        assert_eq!(pick(&call, None, &inherited).0, "");
+    }
+
+    #[test]
+    fn the_variables_are_read_under_ryuzi_names() {
+        let defaults = Defaults::from_env(|name| match name {
+            "RYUZI_SUBAGENT_MODEL" => Some(" haiku ".into()),
+            "RYUZI_SUBAGENT_MODEL_FORCE" => Some("1".into()),
+            "RYUZI_SUBAGENT_EFFORT" => Some("".into()),
+            _ => None,
+        });
+        assert_eq!(
+            defaults,
+            Defaults {
+                model: Some("haiku".into()),
+                force: true,
+                effort: None,
+            }
+        );
+    }
+
+    /// With FORCE the Agent tool loses its model member alone (subagent-model-print.json,
+    /// f cases, request 1).
+    #[test]
+    fn force_takes_the_model_member_out_of_each_agent_schema() {
+        for spec in [
+            SPEC,
+            WITHOUT_FORK,
+            APART,
+            REQUIRED[0],
+            REQUIRED[1],
+            REQUIRED[2],
+        ] {
+            assert!(spec.schema.contains(MODEL_MEMBER));
+            let mut schema: Value = serde_json::from_str(spec.schema).unwrap();
+            schema["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("model");
+            let made = forced(spec);
+            assert_eq!(serde_json::from_str::<Value>(made.schema).unwrap(), schema);
+            assert_eq!(forced(spec).schema.as_ptr(), made.schema.as_ptr());
+            assert_eq!(made.description, spec.description);
+        }
     }
 }

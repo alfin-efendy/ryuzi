@@ -11,8 +11,12 @@
 
 #[path = "tool_loop/agent.rs"]
 mod agent;
+#[path = "common/agent_gates.rs"]
+mod agent_gates;
 #[path = "tool_loop/agent_members.rs"]
 mod agent_members;
+#[path = "tool_loop/agent_model.rs"]
+mod agent_model;
 #[path = "tool_loop/agent_options.rs"]
 mod agent_options;
 #[path = "tool_loop/agent_types.rs"]
@@ -1159,7 +1163,9 @@ impl ToolRun {
         if setup.manual_ticks {
             mock_args.push("--manual-ticks".to_owned());
         }
-        for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
+        let mut scripts = scripts(&dirs.workspace);
+        let gates = agent_gates::Gates::prepare(dirs.harness(), &mut scripts);
+        for (index, script) in scripts.iter().enumerate() {
             let file = dirs.harness().join(format!("queue-{}.sse", index + 1));
             fs::write(&file, script).unwrap();
             mock_args.push("--queue-events".to_owned());
@@ -1188,7 +1194,7 @@ impl ToolRun {
         for name in &setup.unset {
             command.env_remove(name);
         }
-        let (output, elapsed) = feed_timed(&mut command);
+        let (output, elapsed) = gates.run(&mut command, feed_timed);
         assert_eq!(dirs.ssh_log(), "", "git tried ssh");
         (
             ToolRun {
@@ -9911,10 +9917,22 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
             .push(("ws/note.txt".to_owned(), b"NOTE-SEVENTEEN\n".to_vec()));
         let argv = fixture["argv"].strings();
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        // A background sub-agent runs beside the main conversation (ADR 0091): its replies go
+        // to the request whose body does not hold the main prompt, the others to the main
+        // conversation's, so that the order in which they arrive does not matter; its last
+        // reply comes once the main conversation's Turn has ended, as the recording's did.
+        let prompt = argv[1].to_owned();
+        let background = case["name"].str().starts_with("bg-");
+        let route = move |n: usize, script: String| match (background, n) {
+            (false, _) | (true, 0) => script,
+            (true, 1) => format!("@unless {prompt}\n\n{script}"),
+            (true, 3) => format!("@unless {prompt}\n@hold {{gates}}/waiting\n\n{script}"),
+            (true, _) => format!("@match {prompt}\n\n{script}"),
+        };
         let run = ToolRun::new(&argv, &setup, |workspace| {
             order
                 .iter()
-                .map(|n| task_script(case, *n, workspace))
+                .map(|n| route(*n, task_script(case, *n, workspace)))
                 .collect()
         });
         assert_eq!(run.code(), Some(0), "{}", run.stderr());
@@ -10085,11 +10103,11 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     }
 
     /// A background sub-agent's tool use writes task_progress between its start and its end, as
-    /// the comparator's does. Ryuzi runs the sub-agent once the Turn has ended, so its requests
-    /// come after the main conversation's, where the recording's raced (bg-read).
+    /// the comparator's does. The sub-agent runs beside the main conversation, as the
+    /// recording's raced (bg-read): each conversation takes a Read, then the text.
     #[test]
     fn a_background_sub_agents_tool_use_writes_task_progress() {
-        let records = assert_task_case("bg-read", &[0, 1, 3, 2, 4, 5]);
+        let records = assert_task_case("bg-read", &[0, 1, 2, 3, 4, 5]);
         assert_eq!(progress(&records), [(1, "Read".to_owned())]);
     }
 
@@ -10100,7 +10118,7 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         assert_task_case("fg-bash", &[0, 1, 2, 3]);
         assert_task_case("fg-bash-diff", &[0, 1, 2, 3]);
         assert_task_case("fg-write", &[0, 1, 2, 3]);
-        assert_task_case("bg-bash", &[0, 1, 3, 2, 4, 5]);
+        assert_task_case("bg-bash", &[0, 1, 2, 3, 4, 5]);
     }
 }
 

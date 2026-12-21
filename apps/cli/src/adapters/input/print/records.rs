@@ -75,6 +75,12 @@ pub struct Records {
     begun: RefCell<Vec<String>>,
     forward: bool,
     agent: RefCell<Option<agent::Subagent>>,
+    /// The calls the background sub-agents whose ends were told since the last result was
+    /// written were denied.
+    agent_denials: RefCell<Vec<ToolUse>>,
+    /// The usage of the background sub-agents whose ends were told since the last Turn's usage
+    /// was counted.
+    agent_usage: RefCell<Vec<Usage>>,
 }
 
 impl Records {
@@ -105,6 +111,8 @@ impl Records {
             begun: RefCell::default(),
             forward: false,
             agent: RefCell::default(),
+            agent_denials: RefCell::default(),
+            agent_usage: RefCell::default(),
         }
     }
 
@@ -124,10 +132,10 @@ impl Records {
     }
 
     /// The records of a run that waits for its notification Turns: the result of a Turn is held
-    /// back while the notification Turn of a sub-agent it launched in the background is still
-    /// to run, and written immediately before the next result that is not held
-    /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent: both
-    /// results at the end; chunk-jweyq8hm.js, `heldBackResults`).
+    /// back while a sub-agent launched in the background still runs when the Turn ends, and
+    /// written immediately before the next result that is not held
+    /// (fixtures/background/print-concurrency-print.json: held in after-short, written at once in
+    /// in-turn-text; chunk-f1eyh2mj.js, `ZOl`; chunk-jweyq8hm.js, `heldBackResults`).
     pub fn holding(mut self) -> Records {
         self.holds = true;
         self
@@ -331,6 +339,8 @@ impl Records {
             }
             _ => {}
         });
+        // Also when the Turn fails.
+        self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
@@ -398,15 +408,28 @@ impl Records {
         }
         let mut actions = run.actions();
         self.ended_now(&mut actions);
+        // A Turn that reached the budget stops the sub-agents still running, told before its
+        // result (fixtures/background/print-concurrency-print.json, budget-within).
+        if let End::Budget(limit) = end {
+            for task in super::stop_for_budget(&mut actions, prices, limit) {
+                self.stopped(&task);
+            }
+        }
         let model = &run.model;
         match &outcome {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
         }
+        // With the ends told just now.
+        self.count_agents(model);
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
             self.count(&helper, &usage);
         }
+        // A background sub-agent's denied calls are told with the result written after its end
+        // (not measured).
+        let mut denials = denied.to_vec();
+        denials.append(&mut self.agent_denials.borrow_mut());
         let turn = Turn {
             stats: actions.agents.stats.clone(),
             model_usage: by_model(&self.totals, prices),
@@ -416,7 +439,7 @@ impl Records {
             index: self.results,
             origin,
             started,
-            denials: denied,
+            denials: &denials,
             structured: outcome
                 .as_ref()
                 .ok()
@@ -428,7 +451,7 @@ impl Records {
         );
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
-        if self.holds && completed && actions.awaits_agent_turn() {
+        if self.holds && completed && actions.agents.active().next().is_some() {
             self.held.push(members);
         } else {
             self.release(prices, &actions.agents.stats);
@@ -451,6 +474,15 @@ impl Records {
                 Some((_, total)) => *total = std::mem::take(total) + usage.clone(),
                 None => totals.push((model.clone(), usage.clone())),
             }
+        }
+    }
+
+    /// Adds the usage of the background sub-agents whose ends were told since to the run's
+    /// totals, under `model`: the run counts a sub-agent's replies once its end is told
+    /// (fixtures/background/print-concurrency-print.json, in-turn-text: 36 input tokens).
+    fn count_agents(&mut self, model: &ModelRef) {
+        for spent in self.agent_usage.take() {
+            self.count(model, &spent);
         }
     }
 
@@ -519,6 +551,15 @@ impl Records {
             return;
         }
         self.ended.borrow_mut().push(task.clone());
+        // A sub-agent that ran on a thread of its own tells its tool uses with its end
+        // (fixtures/background/task-records-print.json, bg-bash: task_progress before the end).
+        if let Some(launched) = &notification.ended.launched {
+            for progress in &launched.progress {
+                self.progress(progress);
+            }
+            (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
+            self.agent_usage.borrow_mut().push(launched.usage.clone());
+        }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
             _ if notification.code == bash::BACKGROUND_TIMEOUT => ("killed", "stopped"),
@@ -2328,19 +2369,42 @@ impl Input {
         self.waiting.extend(prompts);
     }
 
+    /// Every prompt read and waiting now, joined into one ([`join`]), without waiting for more.
+    pub fn waiting(&mut self) -> Option<Prompt> {
+        let reads = self.reads.as_ref();
+        while let Some(Ok(Ok(prompts))) = reads.map(Receiver::try_recv) {
+            self.waiting.extend(prompts);
+        }
+        (!self.waiting.is_empty()).then(|| join(std::mem::take(&mut self.waiting)))
+    }
+
+    /// Whether stdin has ended with no prompt left to answer.
+    pub fn closed(&mut self) -> bool {
+        let reads = self.reads.as_ref();
+        let mut closed = reads.is_none();
+        while let Some(read) = reads.map(Receiver::try_recv) {
+            match read {
+                Ok(Ok(prompts)) => self.waiting.extend(prompts),
+                Ok(Err(_)) => {}
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+        closed && self.waiting.is_empty()
+    }
+
     /// The prompt of the Turn after one that ended: every prompt waiting, joined into one
     /// ([`join`]); when none waits, the first record read next, alone, the others of its read
     /// waiting behind it; none once stdin has ended
     /// (fixtures/print/stream-json-input-batching.json, batching).
     pub fn next(&mut self) -> Option<Prompt> {
-        let reads = self.reads.as_ref();
-        while let Some(Ok(Ok(prompts))) = reads.map(Receiver::try_recv) {
-            self.waiting.extend(prompts);
+        if let Some(waiting) = self.waiting() {
+            return Some(waiting);
         }
-        if !self.waiting.is_empty() {
-            return Some(join(std::mem::take(&mut self.waiting)));
-        }
-        let mut prompts = reads?.recv().ok()?.ok()?.into_iter();
+        let mut prompts = self.reads.as_ref()?.recv().ok()?.ok()?.into_iter();
         let first = prompts.next();
         self.waiting.extend(prompts);
         first

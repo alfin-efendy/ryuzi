@@ -1,0 +1,3502 @@
+{
+  "case": "print-concurrency-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "4c6c9905-c0e8-5654-825b-23adf32cddaa",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-39 with the offline harness on the host (driver f12_39_concurrency.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}\\note.txt is seeded (NOTE-THIRTY-NINE).",
+    "User settings {profile}\\settings.json hold disableAutoMode disable; in stop-mark and stop-block also a Stop hook, bash .claude/hooks/stop.sh, which posts a marker request to the mock and appends the time to stop-marks.txt (stop-block: blocks with exit 2 and KEEP-GOING on stderr the first time). Local settings allow Read.",
+    "The mock answers every streamed request for the target Model from one queue: each request takes the next entry when it arrives, whatever conversation it belongs to; an entry with heldMs is answered that long after its request arrived. Requests that arrive within a few ms take entries in an order the mock does not fix: each case's note says which order the run took.",
+    "Every reply has 12 input and 5 output tokens; one reply costs 0.000148 at the reference's price of the Model."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "argvVariants": {
+    "stop-mark, stop-block": "the argv and --include-hook-events",
+    "input-held, input-early": [
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+    ],
+    "budget-after": "the argv with --max-budget-usd 0.0004 before the output options",
+    "budget-within": "the argv with --max-budget-usd 0.0002 before the output options"
+  },
+  "stdinUtf8": "",
+  "stdinVariants": {
+    "input-held, input-early": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run the sub-agent.\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Then this.\"}}\n"
+  },
+  "summary": "A background sub-agent starts at its Agent call and runs beside the main conversation and beside another sub-agent. Its end is told as soon as it is taken up: by the running Turn's next request when one is still to go, otherwise by a Turn of its own after the Turn; ends waiting together go in one request. The launching Turn's result is held only while a sub-agent still runs when the Turn ends, and its duration_ms is the Turn's own time. The launching Turn's Stop hooks run at its end while the sub-agent runs. With stream-json input a record already piped joins the launching Turn's next request. The sub-agent's spending counts against --max-budget-usd: a running sub-agent is stopped when the main conversation reaches the budget, and a Turn that starts at the budget sends nothing.",
+  "cases": [
+    {
+      "name": "in-turn-text",
+      "note": "AC1, the sub-agent ending within the Turn. The follow-up (request 2, main) arrived before the sub-agent's request (3) and took the held entry: the sub-agent's reply ended it while the follow-up was out. Its task records come before the follow-up's reply; the follow-up's text ends the Turn, whose result is written at once; the notification is the prompt of a Turn of its own (request 4).",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE",
+          "heldMs": 5000
+        },
+        {
+          "text": "CHILD-DONE"
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 5.83,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 651,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 658,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 756,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5762,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 767,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 771,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 5793,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 5797,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 5236,
+            "duration_api_ms": 5128,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.00044400000000000006,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "duration_ms": 27,
+            "duration_api_ms": 5137,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 12
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "in-turn-tool",
+      "note": "AC1, as in-turn-text with a held follow-up that calls Read: the Turn's next request (4) carries the notification after the Read result, as a message of its own; no notification Turn follows (4 requests in all).",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_read",
+            "name": "Read",
+            "input": {
+              "file_path": "note.txt"
+            }
+          },
+          "heldMs": 5000
+        },
+        {
+          "text": "CHILD-DONE"
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "NOTIFIED (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 5.75,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 546,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 550,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 613,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5617,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 625,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 627,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 5720,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "answeredMs": 5724,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": false
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Read"
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 3,
+            "duration_ms": 5287,
+            "duration_api_ms": 5145,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 36,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "after-short",
+      "note": "AC1 and AC3, the sub-agent ending after the Turn: the follow-up (2) arrived first and was answered at once; the sub-agent's reply (3) was held 2 s. The Turn's result is held until the notification Turn's reply and written before that Turn's result; its duration_ms is the Turn's own time.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 2000
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 3.09,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 804,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 811,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 898,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 905,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 931,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 2000,
+            "answeredMs": 2937,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 3040,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 3046,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 269,
+            "duration_api_ms": 2155,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "duration_ms": 38,
+            "duration_api_ms": 2155,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "after-long",
+      "note": "AC3, after-short with the sub-agent's reply held 8 s: the held result's duration_ms stays the Turn's own time, duration_api_ms counts the sub-agent's held request.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 8000
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 8.85,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 633,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 643,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 712,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 718,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 715,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 8000,
+            "answeredMs": 8721,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 8807,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 8812,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 213,
+            "duration_api_ms": 8121,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "duration_ms": 29,
+            "duration_api_ms": 8121,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "two-children",
+      "note": "AC2, two Agent calls in one reply. The main follow-up and both sub-agents' first requests arrived within 4 ms (2, 3, 4) and took the entries in an order the mock does not fix: the follow-up took the 8 s hold, ALPHA took MAIN-DONE and BRAVO SECOND-CHILD-DONE. Both sub-agents ended while the follow-up was out; their two notifications go in one request (5), each a block of one message.",
+      "queue": [
+        {
+          "queuedToolUses": [
+            {
+              "id": "toolu_f39_a",
+              "name": "Agent",
+              "input": {
+                "description": "Say ALPHA",
+                "prompt": "Say the word ALPHA."
+              }
+            },
+            {
+              "id": "toolu_f39_b",
+              "name": "Agent",
+              "input": {
+                "description": "Say BRAVO",
+                "prompt": "Say the word BRAVO."
+              }
+            }
+          ]
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "FIRST-CHILD-DONE",
+          "heldMs": 8000
+        },
+        {
+          "text": "SECOND-CHILD-DONE"
+        },
+        {
+          "text": "NOTIFIED-1"
+        },
+        {
+          "text": "NOTIFIED-2 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 8.72,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 555,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 560,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 647,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "heldMs": 8000,
+            "answeredMs": 8654,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_b",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 649,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 656,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 651,
+            "conversation": "sub-agent BRAVO",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 656,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 8684,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 8688,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "MAIN-DONE",
+                    "inSystemReminder": true
+                  }
+                },
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_b",
+                    "taskId": "{agentId:BRAVO}",
+                    "status": "completed",
+                    "summary": "Agent \"Say BRAVO\" finished",
+                    "result": "SECOND-CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant (sub-agent)",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "result/success",
+          "system/init",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA",
+              "Say BRAVO"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:BRAVO}",
+            "tool_use_id": "toolu_f39_b",
+            "description": "Say BRAVO",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "SECOND-CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "MAIN-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say BRAVO"
+            ]
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:BRAVO}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:BRAVO}",
+            "tool_use_id": "toolu_f39_b",
+            "status": "completed",
+            "summary": "SECOND-CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "FIRST-CHILD-DONE"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "FIRST-CHILD-DONE",
+            "num_turns": 3,
+            "duration_ms": 8203,
+            "duration_api_ms": 8174,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "",
+            "num_turns": 0,
+            "duration_ms": 5,
+            "duration_api_ms": 0,
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 0,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED-1"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED-1",
+            "num_turns": 1,
+            "duration_ms": 21,
+            "duration_api_ms": 8182,
+            "terminal_reason": "completed",
+            "result_index": 2,
+            "total_cost_usd": 0.0007400000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:BRAVO}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 60
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 12
+            },
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "two-held",
+      "note": "AC2, the two-children launch with every reply after it held 5 s and saying DONE-39, so that whichever request takes which entry, the follow-up and both sub-agents' requests are out together: all three arrived (586, 604, 605 ms) before any reply was released (5592 ms on). The Turn's result is held (both sub-agents still ran when the Turn ended); both notifications go in one request (5).",
+      "queue": [
+        {
+          "queuedToolUses": [
+            {
+              "id": "toolu_f39_a",
+              "name": "Agent",
+              "input": {
+                "description": "Say ALPHA",
+                "prompt": "Say the word ALPHA."
+              }
+            },
+            {
+              "id": "toolu_f39_b",
+              "name": "Agent",
+              "input": {
+                "description": "Say BRAVO",
+                "prompt": "Say the word BRAVO."
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-39",
+          "heldMs": 5000
+        },
+        {
+          "text": "DONE-39",
+          "heldMs": 5000
+        },
+        {
+          "text": "DONE-39",
+          "heldMs": 5000
+        },
+        {
+          "text": "NOTIFIED-1"
+        },
+        {
+          "text": "NOTIFIED-2 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 5.72,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 510,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 515,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 586,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5592,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_b",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 604,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5609,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 605,
+            "conversation": "sub-agent BRAVO",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5610,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 5682,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 5686,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "DONE-39",
+                    "inSystemReminder": true
+                  }
+                },
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_b",
+                    "taskId": "{agentId:BRAVO}",
+                    "status": "completed",
+                    "summary": "Agent \"Say BRAVO\" finished",
+                    "result": "DONE-39",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "result/success",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA",
+              "Say BRAVO"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:BRAVO}",
+            "tool_use_id": "toolu_f39_b",
+            "description": "Say BRAVO",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "DONE-39"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "DONE-39"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "DONE-39"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "DONE-39"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say BRAVO"
+            ]
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:BRAVO}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:BRAVO}",
+            "tool_use_id": "toolu_f39_b",
+            "status": "completed",
+            "summary": "DONE-39"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "DONE-39",
+            "num_turns": 3,
+            "duration_ms": 5181,
+            "duration_api_ms": 15149,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "",
+            "num_turns": 0,
+            "duration_ms": 5,
+            "duration_api_ms": 0,
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 0,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED-1"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED-1",
+            "num_turns": 1,
+            "duration_ms": 22,
+            "duration_api_ms": 15157,
+            "terminal_reason": "completed",
+            "result_index": 2,
+            "total_cost_usd": 0.0007400000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:BRAVO}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 60
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 12
+            },
+            "subagentStats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "stop-mark",
+      "note": "AC3, after-long's order with a Stop hook that posts a marker request to the mock and appends the time to a file: the Stop hook of the launching Turn runs (marker, request 4) while the sub-agent's reply is held; the notification Turn's Stop hook runs after it (request 6).",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 6000
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 6.88,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 585,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 590,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 639,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 643,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 654,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 6000,
+            "answeredMs": 6657,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 782,
+            "path": "/stop-marker",
+            "what": "the Stop hook's marker"
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 6714,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 6717,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 6819,
+            "path": "/stop-marker",
+            "what": "the Stop hook's marker"
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "system/hook_started",
+            "hook_event": "Stop",
+            "outcome": null
+          },
+          {
+            "record": "system/hook_response",
+            "hook_event": "Stop",
+            "outcome": "success"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "system/hook_started",
+            "hook_event": "Stop",
+            "outcome": null
+          },
+          {
+            "record": "system/hook_response",
+            "hook_event": "Stop",
+            "outcome": "success"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 338,
+            "duration_api_ms": 6087,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "duration_ms": 156,
+            "duration_api_ms": 6087,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "stopHookRuns": 2
+      }
+    },
+    {
+      "name": "stop-block",
+      "note": "AC3, stop-mark with a Stop hook that blocks once (exit 2, KEEP-GOING): the block's request (5) goes out while the sub-agent's reply is held, before its end; the second Stop run passes; the notification Turn follows the sub-agent's end.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 6000
+        },
+        {
+          "text": "AFTER-BLOCK"
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 6.89,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 594,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 598,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 667,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 670,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 684,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 6000,
+            "answeredMs": 6687,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 807,
+            "path": "/stop-marker",
+            "what": "the Stop hook's marker"
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 863,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 870,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "stopHookFeedback": true
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 978,
+            "path": "/stop-marker",
+            "what": "the Stop hook's marker"
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 6745,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 6748,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 8,
+            "arrivalMs": 6842,
+            "path": "/stop-marker",
+            "what": "the Stop hook's marker"
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "system/notification",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "system/hook_started",
+            "hook_event": "Stop",
+            "outcome": null
+          },
+          {
+            "record": "system/hook_response",
+            "hook_event": "Stop",
+            "outcome": "error"
+          },
+          {
+            "record": "assistant",
+            "text": "AFTER-BLOCK"
+          },
+          {
+            "record": "system/hook_started",
+            "hook_event": "Stop",
+            "outcome": null
+          },
+          {
+            "record": "system/hook_response",
+            "hook_event": "Stop",
+            "outcome": "success"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "system/hook_started",
+            "hook_event": "Stop",
+            "outcome": null
+          },
+          {
+            "record": "system/hook_response",
+            "hook_event": "Stop",
+            "outcome": "success"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "AFTER-BLOCK",
+            "num_turns": 3,
+            "duration_ms": 535,
+            "duration_api_ms": 6118,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0007400000000000001,
+            "usageInputTokens": 36,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 60
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 60
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "duration_ms": 142,
+            "duration_api_ms": 6118,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0007400000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 60
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "stopHookRuns": 3
+      }
+    },
+    {
+      "name": "input-held",
+      "note": "AC4, two user records piped together on stream-json input, the sub-agent's reply held 6 s: the second record ('Then this.') goes into the launching Turn's next request (2), after the launch's result, as a message sent while the Turn works; the notification Turn follows the sub-agent's end; the first result is held.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 6000
+        },
+        {
+          "text": "REPLY-4"
+        },
+        {
+          "text": "REPLY-5 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 7.05,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 603,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 608,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 676,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 680,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "text",
+                  "queuedUserRecord": "Then this.",
+                  "wrappedAsMidTurnMessage": true
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 699,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 6000,
+            "answeredMs": 6915,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 7007,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 7013,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "REPLY-4"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 204,
+            "duration_api_ms": 6332,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.0005920000000000001,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "REPLY-4",
+            "num_turns": 1,
+            "duration_ms": 32,
+            "duration_api_ms": 6332,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "input-early",
+      "note": "AC4, as input-held with the follow-up held 5 s and the sub-agent quick: the second record is again in request 2; the sub-agent's end is told within the Turn, whose result is written at once, and its notification Turn follows.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE",
+          "heldMs": 5000
+        },
+        {
+          "text": "CHILD-DONE"
+        },
+        {
+          "text": "REPLY-4"
+        },
+        {
+          "text": "REPLY-5 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 5.71,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 568,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 572,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 644,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5650,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f39_a",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "text",
+                  "queuedUserRecord": "Then this.",
+                  "wrappedAsMidTurnMessage": true
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 648,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 652,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 5679,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "answeredMs": 5683,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f39_a",
+                    "taskId": "{agentId:ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "CHILD-DONE",
+                    "inSystemReminder": true
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 5189,
+            "duration_api_ms": 5101,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.00044400000000000006,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "text": "REPLY-4"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "REPLY-4",
+            "num_turns": 1,
+            "duration_ms": 24,
+            "duration_api_ms": 5111,
+            "terminal_reason": "completed",
+            "result_index": 1,
+            "total_cost_usd": 0.0005920000000000001,
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 48
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 12
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "budget-after",
+      "note": "--max-budget-usd 0.0004, above the two main replies (0.000296) and below three: the sub-agent's reply, held 4 s, brings the run's total to 0.000444 after the Turn; the sub-agent completes, and its notification Turn ends with error_max_budget_usd before any request.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE",
+          "heldMs": 4000
+        },
+        {
+          "text": "NOTIFIED (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 1,
+        "seconds": 5.21,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 708,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 714,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 796,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "answeredMs": 802,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "USD budget: $0.00014800000000000002/$0.0..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 825,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "heldMs": 4000,
+            "answeredMs": 4985,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "The following deferred tools are now ava..."
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "result/success",
+          "result/error_max_budget_usd"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "CHILD-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "completed",
+            "summary": "CHILD-DONE"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "duration_ms": 251,
+            "duration_api_ms": 4285,
+            "terminal_reason": "completed",
+            "result_index": 0,
+            "total_cost_usd": 0.00044400000000000006,
+            "usageInputTokens": 24,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          },
+          {
+            "record": "result/error_max_budget_usd",
+            "is_error": true,
+            "num_turns": 1,
+            "duration_ms": 10,
+            "duration_api_ms": 4285,
+            "terminal_reason": "budget_exhausted",
+            "result_index": 1,
+            "total_cost_usd": 0.00044400000000000006,
+            "errors": [
+              "Reached maximum budget ($0.0004)"
+            ],
+            "origin": {
+              "kind": "task-notification",
+              "producer": "session-task",
+              "runId": "{runId:ALPHA}"
+            },
+            "usageInputTokens": 0,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 36
+            },
+            "sinceLastResultInputTokens": {},
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "budget-within",
+      "note": "--max-budget-usd 0.0002, above one reply and below two: the follow-up's reply reaches the budget while the sub-agent runs (its request had not gone out yet); the running sub-agent is stopped (killed and stopped records, a stderr line) before the Turn's error_max_budget_usd result.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f39_a",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA."
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE (not taken)",
+          "heldMs": 6000
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "exitCode": 1,
+        "seconds": 1.02,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 785,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "answeredMs": 791,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "# Environment\nYou have been invoked in t..."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 868,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "answeredMs": 875,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "USD budget: $0.00014800000000000002/$0.0..."
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "user (sub-agent)",
+          "result/error_max_budget_usd"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              "Agent"
+            ]
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": [
+              "Say ALPHA"
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:ALPHA}",
+            "patch": {
+              "status": "killed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:ALPHA}",
+            "tool_use_id": "toolu_f39_a",
+            "status": "stopped",
+            "summary": "Say ALPHA"
+          },
+          {
+            "record": "system/background_tasks_changed",
+            "tasks": []
+          },
+          {
+            "record": "user (sub-agent)",
+            "text": "[Request interrupted by user]"
+          },
+          {
+            "record": "result/error_max_budget_usd",
+            "is_error": true,
+            "num_turns": 2,
+            "duration_ms": 249,
+            "duration_api_ms": 75,
+            "terminal_reason": "budget_exhausted",
+            "result_index": 0,
+            "total_cost_usd": 0.00029600000000000004,
+            "errors": [
+              "Reached maximum budget ($0.0002)"
+            ],
+            "usageInputTokens": 12,
+            "modelUsageInputTokens": {
+              "claude-opus-5-5": 24
+            },
+            "sinceLastResultInputTokens": {
+              "claude-opus-5-5": 24
+            },
+            "subagentStats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "completed": 0,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 1
+              }
+            }
+          }
+        ],
+        "stderrUtf8": "Budget limit reached ($0.00 of $0.0002); stopping background agents.\n"
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name.",
+      "paths": "The temporary folder claude and the .claude settings folder."
+    }
+  },
+  "normalizations": [
+    "{ws} is the run's workspace, {profile} its profile folder. {agentId:WORD} is the ID of the sub-agent saying WORD, {runId:WORD} the run ID of its task.",
+    "requests lists the streamed requests for the target Model and the Stop hook's marker requests, in arrival order with the mock's seq; arrivalMs, answeredMs and heldMs are the mock's times in ms from its start. conversation names the main conversation or the sub-agent by the word its prompt asks for. lastMessage holds facts of the request's last message: a launch by its first line, a notification by its tool-use ID, task ID, status, summary and result, a queued user record by its text.",
+    "stdoutRecords lists the stream-json records by type and subtype, a record of a sub-agent's own conversation marked (sub-agent). stdoutPicked holds the task records without times, the assistant records' text and the results' selected fields."
+  ],
+  "coverage": "One run per case. Unmeasured: the order of a queued user record and a notification that wait together when a Turn ends (in input-held and input-early the record joined the launching Turn's next request first); a sub-agent that ends while another notification's Turn runs; the budget poll while print mode waits after the Turn; the order in which concurrent requests take queued entries, which the mock does not fix."
+}

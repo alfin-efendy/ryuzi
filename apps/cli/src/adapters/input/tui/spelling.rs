@@ -167,6 +167,8 @@ pub struct Spelling {
     /// The draft and its unchecked words when they last changed, and when they are asked for.
     seen: (String, Vec<String>),
     due: Option<Instant>,
+    /// Whether the draft is checked: in the prompt mode only.
+    active: bool,
 }
 
 impl Spelling {
@@ -194,6 +196,7 @@ impl Spelling {
             colour,
             seen: Default::default(),
             due: None,
+            active: true,
         }
     }
 
@@ -229,7 +232,12 @@ impl Spelling {
             self.due = None;
             return false;
         }
-        let unchecked: Vec<String> = Self::checked(text, cursor, pasted)
+        // Off, the draft lists no words: none is asked for, and a pending request is dropped.
+        let words = match self.active {
+            true => Self::checked(text, cursor, pasted),
+            false => Vec::new(),
+        };
+        let unchecked: Vec<String> = words
             .into_iter()
             .filter(|word| checker.verdict(&word.text).is_none())
             .map(|word| word.text)
@@ -248,6 +256,13 @@ impl Spelling {
         checker.poll(now)
     }
 
+    /// Turns the checking of the draft on or off: it is on in the prompt mode only. Off, no word
+    /// is asked for or marked; answers still come in and are kept (chunk-7efwbsvy.js `$Ie`,
+    /// `active`; fixtures/terminal/prompt-review-120x40.json, spell).
+    pub fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+
     /// When [`Spelling::follow`] has something to do after `now`.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         let checker = self.checker.as_ref()?.deadline(now);
@@ -262,7 +277,7 @@ impl Spelling {
         cursor: usize,
         pasted: &[(usize, usize)],
     ) -> Vec<(usize, usize)> {
-        let Some(checker) = &self.checker else {
+        let Some(checker) = self.checker.as_ref().filter(|_| self.active) else {
             return Vec::new();
         };
         Self::checked(text, cursor, pasted)

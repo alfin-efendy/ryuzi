@@ -333,12 +333,11 @@ fn leaving_a_session_discards_running_and_finished_workflows_and_their_notificat
     assert!(end_of(&mut actions.workflows).completed);
     assert_eq!(actions.workflow_runs().len(), 3);
     assert!(actions.running());
-    // Print mode stops polling on Ctrl+C. No further Turn picks up a stopped run.
-    assert!(actions.notification(Some(&|| true)).is_none());
+    // No further Turn picks up a stopped run.
     actions.leave_session();
     assert!(!actions.running());
     assert!(actions.workflow_runs().is_empty());
-    assert!(actions.notification(None).is_none());
+    assert!(actions.notification().is_none());
 }
 
 #[test]
@@ -349,16 +348,16 @@ fn the_monitor_wait_ceiling_does_not_cut_off_a_workflow() {
     let mut memory = Memory::default();
     let mut actions = Actions::new(Policy::default(), places(), &mut memory);
     start_monitor(&mut actions, &monitor("m1", "echo hi"), 0, 10_000.0);
-    assert!(actions.only_monitors_running());
+    assert!(actions.wait_ceiling_applies());
     launched(
         &mut actions.workflows,
         json!({
             "script": "export const meta = {name:'a', description:'A'};\nreturn 1;"
         }),
     );
-    assert!(!actions.only_monitors_running());
+    assert!(!actions.wait_ceiling_applies());
     assert!(end_of(&mut actions.workflows).completed);
-    assert!(actions.only_monitors_running());
+    assert!(actions.wait_ceiling_applies());
 }
 
 #[test]

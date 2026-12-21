@@ -307,6 +307,10 @@ pub(super) struct CallContext<'a> {
     pub(super) places: Option<&'a Places>,
     pub(super) mode: Mode,
     pub(super) mcp: &'a McpTools,
+    /// The screen-reader mode draws the Turn ([`Call::flat`]).
+    pub(super) flat: bool,
+    /// The clock the detailed view stamps replies and Agent calls with.
+    pub(super) preferences: &'a Preferences,
 }
 
 impl Running {
@@ -340,13 +344,12 @@ impl Running {
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
                 shown.describe(&call, context.places, context.mode);
+                shown.flat = context.flat;
                 if call.name == "Agent" {
                     let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
                     let model = context.model.unwrap_or_default();
-                    shown.agent = Some((
-                        prompt.into_owned(),
-                        format!("{:0>8} {model}", process::clock()),
-                    ));
+                    let label = format!("{} {model}", context.preferences.clock(true));
+                    shown.agent = Some((prompt.into_owned(), label));
                 }
                 // A pending Write can be rejected before it gets a prompt of its own.
                 if call.name == "Write" {
@@ -695,6 +698,14 @@ impl Running {
                 transcript.push(Entry::Rows(rows));
                 self.call = None;
             }
+            // In the screen-reader mode a read or search refused by its input check, a file that
+            // does not exist, ran and failed: its group counts it
+            // (screen-reader-questions-and-groups-120x40.json, r3).
+            Report::Refused if call.flat && (call.tool == "Read" || call.pattern.is_some()) => {
+                call.failed = true;
+                call.phase = Phase::Ran;
+                call.keep_result(content);
+            }
             Report::Denied | Report::Refused => {
                 transcript.push(Entry::Rows(call.not_run()));
                 self.call = None;
@@ -783,6 +794,9 @@ pub(super) struct Call {
     /// The latest hint of the group this call may join, which a Bash search shows under its row
     /// for want of its own ([`Running::group_hint`]).
     hint: Option<String>,
+    /// The screen-reader mode draws the call, which then groups as the reference groups without
+    /// its fullscreen renderer ([`Call::kind`]).
+    pub(super) flat: bool,
 }
 
 impl Call {
@@ -889,6 +903,7 @@ impl Call {
             hunks: Vec::new(),
             failed: false,
             hint: None,
+            flat: false,
         }
     }
 
@@ -1104,14 +1119,22 @@ impl Call {
 
     /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
     /// command does, a Read, Grep or Glob call that did not fail, and no Read that attached files.
+    /// In the screen-reader mode, which has no fullscreen renderer, a Bash call that does none of
+    /// the others joins no group and a Read, Grep or Glob call that failed joins one
+    /// (chunk-xghz0rbr.js, `SCe`: ordinary Bash collapses only under `gm`, and failure is not
+    /// asked; screen-reader-questions-and-groups-120x40.json, b1 and r3).
     pub(super) fn kind(&self) -> Option<grouped::Kind> {
         if self.server.is_some() {
             return None;
         }
+        let failed = self.failed && !self.flat;
         match self.tool.as_str() {
-            "Bash" => Some(grouped::bash_kind(self.command.as_deref())),
-            "Read" if !self.failed && self.loaded.is_empty() => Some(grouped::Kind::Read),
-            _ if self.pattern.is_some() && !self.failed => Some(grouped::Kind::Search),
+            "Bash" => match grouped::bash_kind(self.command.as_deref()) {
+                grouped::Kind::Command if self.flat => None,
+                kind => Some(kind),
+            },
+            "Read" if !failed && self.loaded.is_empty() => Some(grouped::Kind::Read),
+            _ if self.pattern.is_some() && !failed => Some(grouped::Kind::Search),
             _ => None,
         }
     }
