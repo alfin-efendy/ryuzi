@@ -783,6 +783,13 @@ fn unknown_columns_fit_a_drawing_of_78_cells_and_not_79() {
     assert_eq!(text::width(rows[1]), 78);
     assert_eq!(real(&fence(67), None), fence(67));
     assert_eq!(real(&fence(67), Some(81)).split('\n').count(), 5);
+
+    // The message plus its reservations and the two boxes take ten extra cells.
+    let sequence = |n| format!("```mermaid\nsequenceDiagram\nA->>B: {}\n```", "x".repeat(n));
+    assert!(real(&sequence(68), None).starts_with("```mermaid · sequence diagram\n"));
+    assert_eq!(real(&sequence(69), None), sequence(69));
+    assert_ne!(real(&sequence(69), Some(81)), sequence(69));
+    assert_eq!(real(&sequence(68), Some(0)), sequence(68));
 }
 
 #[test]
@@ -1198,7 +1205,9 @@ fn assert_only_fences_drawn(text: &str, shown: &str, columns: usize) -> Vec<Stri
     let mut open: Option<(char, usize)> = None;
     let (mut s, mut o) = (0, 0);
     while o < lines.len() {
-        let Some((indent, ticks)) = drawing_label(lines[o]) else {
+        let Some((indent, ticks)) =
+            drawing_label(lines[o]).filter(|_| source.get(s) != Some(&lines[o]))
+        else {
             assert_eq!(
                 Some(&lines[o]),
                 source.get(s),
@@ -1233,13 +1242,13 @@ fn assert_only_fences_drawn(text: &str, shown: &str, columns: usize) -> Vec<Stri
             .iter()
             .position(|line| *line == format!("{indent}{ticks}"))
             .unwrap_or_else(|| panic!("an unclosed drawing in\n{shown}"));
-        assert!(end <= MAX_ROWS, "{end} rows in\n{shown}");
+        assert!(end <= 300, "{end} rows in\n{shown}");
         for row in &lines[o + 1..o + 1 + end] {
             let row = row
                 .strip_prefix(indent)
                 .unwrap_or_else(|| panic!("{row:?}"));
             assert!(
-                text::width(row) + MARGIN + indent.len() <= columns,
+                text::width(row) + 2 + indent.len() <= columns,
                 "{row:?} at {columns} in\n{shown}"
             );
         }
@@ -1287,4 +1296,116 @@ fn generated_replies_keep_their_text_and_draw_within_the_columns() {
         "{calls} calls: {flowcharts} flowcharts and {sequences} sequence diagrams drawn, \
          slowest call {slowest:?}"
     );
+}
+
+/// A Model can quote the label as an ordinary info string before a real drawing.
+#[test]
+fn generated_checker_keeps_a_literal_drawing_label() {
+    let literal = "```mermaid · flowchart\nquoted\n```";
+    let text = format!("{literal}\n{FENCE}");
+    let drawn = real(&text, Some(80));
+    assert_eq!(drawn, format!("{literal}\n{DRAWN}"));
+    assert_eq!(
+        assert_only_fences_drawn(&text, &drawn, 80),
+        ["mermaid · flowchart"]
+    );
+}
+
+/// The same fence scan surrounds both parsers. The initial check needs an ASCII
+/// opener somewhere in the reply. Only then does the scan trim whole info strings.
+#[test]
+fn both_kinds_use_the_same_openers_closers_and_indent_budget() {
+    for (body, label) in [
+        ("graph LR\nA", "flowchart"),
+        ("sequenceDiagram\nparticipant A", "sequence diagram"),
+    ] {
+        let draw = |source: &str| real(source, Some(80));
+        let name = format!("```mermaid · {label}\n");
+        let plain = format!("```mermaid\n{body}\n```");
+        let expected = draw(&plain);
+        assert!(expected.starts_with(&name));
+        let unusual = format!("~~~\u{a0}mermaid\n{body}\n~~~");
+        assert_eq!(draw(&unusual), unusual);
+        assert_eq!(
+            draw(&format!("{plain}\n{unusual}")),
+            format!("{expected}\n{expected}")
+        );
+        for mark in ["`", "~"] {
+            let three = mark.repeat(3);
+            let two = mark.repeat(2);
+            let fence = |indent: &str, open: &str, end: &str| {
+                format!("{indent}{open}\tMermaid \r\n{body}\n{end}")
+            };
+            let good = fence("   ", &three, &format!("   {three} \t\r"));
+            let indented = expected
+                .lines()
+                .map(|s| format!("   {s}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(draw(&good), indented);
+            for refused in [
+                fence("    ", &three, &three),
+                fence("", &two, &three),
+                fence("", &three, &two),
+                fence("", &three, &format!("    {three}")),
+            ] {
+                assert_eq!(draw(&refused), refused);
+            }
+        }
+        // Leaving a single leading space on the last body line takes it one unit over.
+        let (header, line) = body.split_once('\n').unwrap();
+        let spaces = " ".repeat(20_000 - units(body));
+        let source =
+            |indent: &str| format!("  ~~~mermaid\n  {header}\n{indent}{line}{spaces}\n~~~");
+        assert!(draw(&source("  ")).trim_start().starts_with(&name));
+        assert_eq!(draw(&source(" ")), source(" "));
+    }
+}
+
+/// The growth ceiling is not an input cutoff. Fill 60,000 units with three closed
+/// fences, two at the body limit and one using all remaining space. Both kinds
+/// produce exactly 300 rows when they fit.
+#[test]
+fn a_60000_unit_reply_draws_both_kinds_at_the_row_limit() {
+    use std::time::{Duration, Instant};
+
+    let fence = |body: String, size: usize| {
+        let spaces = " ".repeat(size - units(&body));
+        format!("```mermaid\n{body}{spaces}\n```")
+    };
+    let flow = fence(
+        format!("graph LR\nA[{}]", vec!["a"; 298].join("<br>")),
+        20_000,
+    );
+    let sequence = fence(
+        format!(
+            "sequenceDiagram\nparticipant A as {}",
+            vec!["a"; 297].join("<br>")
+        ),
+        20_000,
+    );
+    let reply = format!("{flow}\n{sequence}\n{}", padded(19_953));
+    assert_eq!(units(&reply), 60_000);
+    let mut slowest = Duration::ZERO;
+    for columns in [1, 80, 120, 600] {
+        let start = Instant::now();
+        let drawn = shown(&reply, Some(columns));
+        let elapsed = start.elapsed();
+        slowest = slowest.max(elapsed);
+        if columns == 1 {
+            assert_eq!(drawn, reply);
+        } else {
+            assert_eq!(
+                assert_only_fences_drawn(&reply, &drawn, columns),
+                [
+                    "mermaid · flowchart",
+                    "mermaid · sequence diagram",
+                    "mermaid · flowchart"
+                ]
+            );
+            assert_eq!(drawn.lines().count(), 302 + 302 + 5);
+        }
+        eprintln!("60,000 units at {columns} columns: {elapsed:?}");
+    }
+    eprintln!("slowest shown call at 60,000 units: {slowest:?}");
 }

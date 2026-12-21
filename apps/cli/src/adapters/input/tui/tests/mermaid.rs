@@ -811,3 +811,17 @@ fn a_real_refusal_between_two_real_drawings_keeps_its_place() {
     let rows: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
     assert_eq!(rows, expected);
 }
+
+// File and clipboard use the same redacted 80-column Markdown rows.
+#[test]
+fn exports_keep_the_source_of_every_matrix_reply() {
+    for case in cases("default-full-80") {
+        let source = recorded("default-full-80", &case);
+        let entries = [Entry::reply(source.reply)];
+        let exported = view::export("workspace", None, &entries, &Default::default());
+        assert!(
+            exported.ends_with(&source.rows.join("\n")),
+            "{case}: {exported}"
+        );
+    }
+}

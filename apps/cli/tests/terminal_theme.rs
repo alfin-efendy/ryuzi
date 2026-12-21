@@ -2582,6 +2582,24 @@ fn mermaid_replay(launch: &str, case: &str) -> MermaidReplay {
     let block = &fixture["blocks"][key.str()];
     let columns = mermaid_mode(launch).1 .0;
     let mut rows = block["rows"].strings();
+    let clipped = block.get("clipped").is_some_and(Json::bool);
+    assert_eq!(
+        rows.last().map(|row| row.trim_start()),
+        Some(format!("After {case}").as_str()),
+        "{launch} {case}: incomplete reply"
+    );
+    if !clipped {
+        assert!(
+            rows[0].ends_with(&format!("Before {case}")),
+            "{launch} {case}: missing opening paragraph"
+        );
+    } else {
+        assert_eq!(
+            rows.len(),
+            if launch.contains("classic") { 16 } else { 17 },
+            "{launch} {case}: incomplete suffix"
+        );
+    }
     let mut cells = vec![vec![String::new(); columns]; rows.len()];
     for run in block["styles"].array() {
         let row = run[0].integer() as usize;
@@ -2603,7 +2621,7 @@ fn mermaid_replay(launch: &str, case: &str) -> MermaidReplay {
         reply: input["reply"].str().to_owned(),
         rows,
         cells,
-        clipped: block.get("clipped").is_some_and(Json::bool),
+        clipped,
         columns,
     }
 }
@@ -3068,14 +3086,38 @@ fn mermaid_exchanges_classic_80() {
     mermaid_exchanges_arm("classic", 80);
 }
 
-/// The cases of the recorded input list `inputs` (`matrix`, `more80`, `more120`, `control`), in
+/// The cases of the recorded input list `inputs` (`matrix`, `more80`, `more120`), in
 /// the order the recording typed them.
 fn mermaid_cases(inputs: &str) -> Vec<String> {
-    mermaid_fixture()["inputs"][inputs]
+    let names: Vec<String> = mermaid_fixture()["inputs"][inputs]
         .array()
         .iter()
         .map(|input| input["case"].str().to_owned())
-        .collect()
+        .collect();
+    // Pin section 1 independently of the fixture. Losing a case and its block together
+    // can leave the number of D28 differences unchanged.
+    let expected: &[&str] = match inputs {
+        "matrix" => &[
+            "flow",
+            "sequence",
+            "branch",
+            "exchange",
+            "unsupported",
+            "malformed",
+            "wide",
+            "fit",
+            "list",
+            "pair",
+            "ordinary",
+        ],
+        "more80" | "more120" => &[
+            "notes", "twice", "self", "group", "cycle", "compact", "edge", "over", "mixed",
+            "verify",
+        ],
+        _ => panic!("unknown Mermaid set {inputs}"),
+    };
+    assert_eq!(names, expected, "{inputs} order");
+    names
 }
 
 /// Ticket 89, AC1, and ticket 96, AC1 (R82): with `--ax-screen-reader` every fence of the whole
@@ -3285,6 +3327,15 @@ fn mermaid_returns_classic_80() {
 
 /// Whether `screen` shows `rows` one under the other, trailing spaces aside.
 fn shows_rows(screen: &Json, rows: &[String]) -> bool {
+    let case = rows
+        .first()
+        .and_then(|line| line.strip_prefix("● Before "))
+        .expect("incomplete source");
+    assert_eq!(
+        rows.last(),
+        Some(&format!("  After {case}")),
+        "incomplete source for {case}"
+    );
     let shown: Vec<String> = (0..screen["rows"].array().len())
         .map(|index| row(screen, index))
         .collect();
@@ -3320,6 +3371,11 @@ fn mermaid_matrix_arm(renderer: &str, columns: usize) {
         let drawn = mermaid_replay(&seeded, case).rows;
         let source = mermaid_replay(&fresh, case).rows;
         let same = drawn == source;
+        let differs = matches!(
+            case.as_str(),
+            "flow" | "sequence" | "branch" | "exchange" | "list" | "pair"
+        ) || (case == "fit" && columns == 120);
+        assert_eq!(!same, differs, "{seeded} {case}: D28");
         assert_eq!(
             shows_rows(capture.screen(case), &source),
             same,
@@ -3331,6 +3387,7 @@ fn mermaid_matrix_arm(renderer: &str, columns: usize) {
     assert_eq!(differences, if columns == 120 { 7 } else { 6 });
     if (renderer, columns) == ("full", 120) {
         let stock = mermaid_replay("stock", "flow").rows;
+        assert_eq!(stock, mermaid_replay(&fresh, "flow").rows);
         assert!(!shows_rows(capture.screen("flow"), &stock));
     }
 }
@@ -3458,4 +3515,14 @@ fn the_mermaid_reader_pairs_blocks_with_inputs() {
         mermaid_replay("more-full-120", "notes").prompt,
         "Show notes."
     );
+}
+
+/// Dropping the last paragraph of a source recording must fail before a negative
+/// comparison can mistake missing evidence for the D28 difference.
+#[test]
+#[should_panic(expected = "incomplete source")]
+fn mermaid_rejects_a_truncated_source_comparison() {
+    let mut source = mermaid_replay("default-full-120", "flow").rows;
+    source.pop();
+    shows_rows(&mermaid_fixture()["blocks"]["flow"], &source);
 }
