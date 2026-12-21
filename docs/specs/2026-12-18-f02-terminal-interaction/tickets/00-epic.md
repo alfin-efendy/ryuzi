@@ -98,6 +98,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 3 | 57 The effort indicator returns after a key notice expires | story | 03 | S | medium | review |
 | 3 | 60 Repeating the stop chord stops running background work | story | 03 | S | medium | review |
 | 3 | 65 Draw Edit result lines and changed words even with highlighting off | story | 18 | M | medium | review |
+| 3 | 90 Prepare Mermaid drawings for the reply renderer | task | 89 | M | high | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
 | 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
@@ -107,6 +108,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 61 Run the published highlighter on demand within time and memory bounds | task | 55 | M | high | review |
 | 4 | 68 Ctrl+C asks before cancelling a dialog and Esc cancels at once | story | 04 | M | medium | review |
 | 4 | 69 Ctrl+Y puts deleted text back in the draft | story | 06, 07 | M | medium | review |
+| 4 | 91 Draw Mermaid participants and messages between them | story | 90 | M | medium | review |
+| 4 | 93 Draw simple Mermaid flowcharts in the available columns | story | 90 | M | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -122,12 +125,16 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 73 Show reply and completion times in the configured IANA zone | story | 24 | M | medium | review |
 | 5 | 75 Browse and remove images in a question’s text option | story | 09, 52, 68 | M | medium | review |
 | 5 | 76 Count Bash reads and searches in the grouped tool row | story | 23, 24 | M | medium | review |
+| 5 | 92 Draw Mermaid self messages, notes and numbered exchanges | story | 91 | M | medium | review |
+| 5 | 94 Route Mermaid branches and retry crowded layouts | story | 93 | M | medium | review |
 | 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
 | 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
 | 6 | 63 Apply the reference grammar rules and measure work per call | task | 62 | M | medium | review |
+| 6 | 95 Draw Mermaid return paths and subgraph summaries | story | 94 | M | medium | review |
 | 7 | 47 Vim puts saved text back and repeats or undoes a change | story | 07, 46 | M | medium | review |
 | 7 | 64 Draw fenced reply blocks in the recorded colours | story | 63 | M | medium | review |
 | 7 | 66 Colour context and additions in Edit results by theme and colour level | story | 63, 65 | M | medium | review |
+| 7 | 96 Verify Mermaid replies with both diagram kinds active | task | 92, 95 | S | medium | review |
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
@@ -214,14 +221,18 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R79 | 76 |
 | R80 | 86 |
 | R81 | 87 |
-| R82 | 88 (spike), 89 |
+| R82 | 88 (spike), 89, 90, 96 |
+| R83 | 89, 90, 91, 92, 93, 95, 96 |
+| R84 | 93, 94, 95, 96 |
+| R85 | 91, 92, 96 |
+| R86 | 90, 91, 93, 94, 95, 96 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - Tickets 86 and 87 record result clicks and draft clicks separately. Merge the transcript and composer branches of `Shell::mouse` together and rerun both replays with selection. Neither needs the other's behaviour.
-- The owner or delegated orchestrator decides the extent of Mermaid drawing after spike 88 checks the plugin's reach and layout limits (D27). Draft 89 waits for this decision.
+- [D28](../spec.md#decision-log) answers spike 88. Ticket 89 replays the source baseline. Review the reply path and shared limits in 90 before sequence work (91–92) and flowcharts (93–95) proceed separately. Merge their ledger proofs together. Ticket 96 checks both against the same recording. Keep the fresh-profile difference open until its ADR is reviewed.
 - Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.
 - Merge the key changes by function. Tickets 78 and 79 share `Shell::dispatch` with paging in 80 and the reader in 83. Tickets 80 and 82 touch different branches of `Shell::bind`. Recheck the combined dispatch order with 85.
 
