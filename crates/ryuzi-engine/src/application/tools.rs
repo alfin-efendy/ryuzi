@@ -55,6 +55,7 @@ mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod workflow;
 pub mod worktree;
 
 use std::io;
@@ -132,6 +133,8 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// The Session's workflow runs.
+    workflows: workflow::Runs,
 }
 
 /// Whether the tool `name` runs a command in the shell, and is offered only where one is.

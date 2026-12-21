@@ -1777,6 +1777,7 @@ pub(super) fn run_launched<E: Effects>(
             code: i32::from(end.is_err()),
             ended: queued.task(Some(end), actions.running_tasks()),
             agent: false,
+            workflow: false,
         };
         observe(Step::Ended(&notification), Meta::Ordinary);
         actions.taken.push_back(notification);

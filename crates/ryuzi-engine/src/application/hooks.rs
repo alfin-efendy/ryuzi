@@ -52,6 +52,8 @@ pub enum Approval {
     Edit,
     /// A worktree call's own question ([`Ask::Worktree`]).
     Worktree,
+    /// A workflow script's review ([`Ask::Workflow`]).
+    Workflow,
     Other,
 }
 
@@ -61,6 +63,7 @@ impl Approval {
             Ask::ShellPath { .. } => Approval::ShellPath,
             Ask::Edit(_) => Approval::Edit,
             Ask::Worktree(_) => Approval::Worktree,
+            Ask::Workflow => Approval::Workflow,
             _ => Approval::Other,
         }
     }

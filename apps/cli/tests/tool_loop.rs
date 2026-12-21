@@ -40,7 +40,7 @@ use std::time::{Duration, SystemTime};
 use common::fetch::FetchReceiver;
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
-use common::{FreshDirs, OFFERED};
+use common::{FreshDirs, OFFERED, SUBAGENT_OFFERED};
 use serde_json::json;
 use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 

@@ -9,7 +9,7 @@
 //! `args`, a copy made from their JSON. What it returns, and what it hands a host function, crosses
 //! as JSON too, so nothing of the context reaches the host and nothing of the host the context.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -26,6 +26,63 @@ pub const SCRIPT_BYTES: usize = 524_288;
 pub(crate) fn overlong_script(text: &str) -> Option<usize> {
     let units = text.encode_utf16().count();
     (units > SCRIPT_BYTES).then_some(units)
+}
+
+/// The most JSON text one crossing value may have on the host: the arguments of one host call,
+/// or what a run returns. The reference runs its scripts in its own process and has no such
+/// bound; this one is Ryuzi's (the orchestrator's ruling of 2026-12-21 on ticket 43, ADR 0088).
+pub const VALUE_BYTES: usize = 4 << 20;
+
+/// The most JSON text the host may hold at once, in sum, for the calls of one top-level run and
+/// its child workflows that wait for an answer (Ryuzi's own bound, as [`VALUE_BYTES`] is).
+pub const HELD_BYTES: usize = 64 << 20;
+
+/// The JSON text the host holds for calls that wait for an answer, counted for one top-level
+/// run and shared by its child workflows. A call takes its bytes before its text is parsed and
+/// gives them back once it is answered, or when its run ends.
+#[derive(Debug, Default)]
+pub struct Copies(AtomicUsize);
+
+impl Copies {
+    /// Takes `bytes` more, or nothing when the sum would pass [`HELD_BYTES`].
+    pub fn take(&self, bytes: usize) -> bool {
+        let mut held = self.0.load(Ordering::SeqCst);
+        loop {
+            let Some(more) = held.checked_add(bytes).filter(|more| *more <= HELD_BYTES) else {
+                return false;
+            };
+            match (self.0).compare_exchange(held, more, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return true,
+                Err(now) => held = now,
+            }
+        }
+    }
+
+    /// Gives back `bytes` taken before.
+    pub fn give(&self, bytes: usize) {
+        self.0.fetch_sub(bytes, Ordering::SeqCst);
+    }
+
+    /// The bytes held now.
+    pub fn held(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// What a script is told when a value it hands the host is too large: Ryuzi's words, naming
+/// the bound.
+pub fn too_large(bytes: usize) -> String {
+    format!(
+        "a value handed to the host is {bytes} bytes of JSON text, over the limit of {VALUE_BYTES}"
+    )
+}
+
+/// What a script is told when the host already holds too much for calls that wait.
+pub fn too_much_held(bytes: usize) -> String {
+    format!(
+        "the host cannot hold {bytes} more bytes of JSON text for this call: the calls of this \
+         run that wait for an answer may hold at most {HELD_BYTES} in sum"
+    )
 }
 
 /// The bounds of every run outside tests. The time is the reference's: a script that runs this
@@ -93,6 +150,12 @@ pub trait Host: Send {
     /// A script of the host's own, run as a script in the context once the body compiled and
     /// right before the body runs; it sees the host's functions and may build globals on them.
     fn prelude(&self) -> Option<&str> {
+        None
+    }
+
+    /// The count of the JSON text held for calls that wait, when the host bounds its sum; the
+    /// runner takes and gives back each waiting call's bytes there.
+    fn copies(&self) -> Option<Arc<Copies>> {
         None
     }
 }
@@ -211,8 +274,8 @@ pub enum Outcome {
 /// Why a body was not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The body exceeds the UTF-16 limit. Report its actual size in UTF-8 bytes.
-    TooLarge { bytes: usize },
+    /// The body exceeds the limit of [`SCRIPT_BYTES`] UTF-16 code units: its length in them.
+    TooLarge { units: usize },
     /// The body is not the body of one async function: the engine's `SyntaxError`.
     Syntax(String),
 }

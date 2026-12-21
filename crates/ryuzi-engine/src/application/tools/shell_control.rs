@@ -35,6 +35,9 @@ pub struct Notification {
     pub code: i32,
     pub ended: Background,
     pub agent: bool,
+    /// The end of a workflow run: told in a Turn of its own after the Turn that runs, as a
+    /// background sub-agent's end is (workflow-inline-print.json, wf-quick).
+    pub workflow: bool,
 }
 
 /// What a [`Notification`] tells.
@@ -124,6 +127,7 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.agents.active.clear();
+        self.workflows.stop();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -134,7 +138,15 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        !self.tasks.is_empty() || !self.taken.is_empty() || !self.agents.active.is_empty()
+        !self.tasks.is_empty()
+            || !self.taken.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+    }
+
+    /// The Session's workflow runs: each one's ID, title and state.
+    pub fn workflow_runs(&self) -> &[workflow::Run] {
+        self.workflows.list()
     }
 
     pub fn shell_count(&self) -> usize {
@@ -155,9 +167,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Whether a sub-agent launched in the background ended and the Turn its notification
-    /// starts is still to run.
+    /// starts is still to run; or a workflow runs, or ended with its Turn still to run, which
+    /// holds a result as a sub-agent's end does (workflow-inline-print.json, wf-args: the first
+    /// result comes after the notification's Turn).
     pub fn awaits_agent_turn(&self) -> bool {
-        (self.taken.iter()).any(|notification| notification.ended.launched.is_some())
+        (self.taken.iter())
+            .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+            || self.workflows.running()
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -336,6 +352,9 @@ impl<E: Effects> Actions<E> {
             if self.watch(Instant::now()) {
                 continue;
             }
+            if let Some(ended) = self.workflows.next_end() {
+                return Some(self.workflow_notification(ended));
+            }
             let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
             let Some((id, code)) = self.effects.ended_task(wait) else {
                 match wait {
@@ -406,6 +425,7 @@ impl<E: Effects> Actions<E> {
                 code,
                 ended,
                 agent: started.owner.is_some(),
+                workflow: false,
             };
             // If the process finished before the foreground owner's cleanup reached
             // it, report the natural end without delivering it to the parent Model.
@@ -485,6 +505,74 @@ impl<E: Effects> Actions<E> {
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
             },
             agent: started.owner.is_some(),
+            workflow: false,
+        }
+    }
+
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script as a
+    /// background Task, or gives the result of a script that did not compile, which starts
+    /// nothing ([`workflow::launch`]).
+    pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let refused = |text: String| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            (ToolResult::not_run(&call.id, text), Report::Refused)
+        };
+        let Some(runner) = self.effects.workflow_runner() else {
+            return refused(format!("No such tool available: {}", workflow::SPEC.name));
+        };
+        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let folder = self
+            .tool_results
+            .as_ref()
+            .and_then(|results| results.parent());
+        let folder = folder.map(Path::to_path_buf);
+        let cwd = self.cwd();
+        let effects = &mut self.effects;
+        let output = |task: &str| {
+            effects
+                .agent_output(task, &cwd, session.as_deref().unwrap_or_default())
+                .map_err(|error| format!("The workflow could not be launched: {error}"))
+        };
+        match workflow::launch(call, runner, &mut self.workflows, folder.as_deref(), output) {
+            Ok(launch) => (
+                ToolResult::ran(&call.id, launch.text, Some(launch.error)),
+                Report::Workflow {
+                    grant,
+                    record: launch.record,
+                },
+            ),
+            Err(text) => refused(text),
+        }
+    }
+
+    /// The notification of a workflow run's end: its notice as a system reminder, its summary,
+    /// and the run as a task that runs no command.
+    fn workflow_notification(&self, ended: workflow::End) -> Notification {
+        let shell = RunningShell {
+            id: ended.task.clone(),
+            description: ended.description,
+            command: String::new(),
+            started: ended.started,
+        };
+        Notification {
+            told: Told::Ended,
+            prompt: bash::notification(&ended.notice),
+            notice: ended.notice,
+            summary: ended.summary,
+            code: i32::from(!ended.completed),
+            ended: Background {
+                task: Task {
+                    id: ended.task,
+                    file: ended.file,
+                },
+                call: ended.call,
+                shell,
+                running: self.running_tasks(),
+                launched: None,
+                owner: None,
+            },
+            agent: false,
+            workflow: true,
         }
     }
 
@@ -506,8 +594,9 @@ impl<E: Effects> Actions<E> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.ended.launched.is_some());
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..)).partition(|notification| {
+            notification.ended.launched.is_some() || notification.workflow
+        });
         self.taken.extend(kept);
         within
     }

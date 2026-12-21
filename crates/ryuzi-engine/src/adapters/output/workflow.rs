@@ -36,6 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use std::{panic, ptr};
@@ -51,8 +52,8 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Runtime, Value};
 
 use crate::application::workflow::{
-    overlong_script, Bound, Bounds, Call, Host, Outcome, Refusal, Returns, Runner, Script,
-    Settlement, Stop, BOUNDS,
+    overlong_script, too_large, too_much_held, Bound, Bounds, Call, Copies, Host, Outcome, Refusal,
+    Returns, Runner, Script, Settlement, Stop, BOUNDS, VALUE_BYTES,
 };
 
 /// The built-ins of a run's context. `Eval` lets the runner compile the body; the script itself
@@ -105,10 +106,8 @@ impl Runner for QuickJs {
     /// counts its bound from where the runtime starts, and the host functions the deepest call
     /// reaches still need room below it.
     fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome {
-        if overlong_script(&script.body).is_some() {
-            return Outcome::Refused(Refusal::TooLarge {
-                bytes: script.body.len(),
-            });
+        if let Some(units) = overlong_script(&script.body) {
+            return Outcome::Refused(Refusal::TooLarge { units });
         }
         let bounds = self.bounds;
         thread::scope(|scope| {
@@ -322,11 +321,31 @@ impl Clock {
 }
 
 /// The host's side of a run: the host, the next call's number and the promises waiting for an
-/// answer, each with its resolving functions.
+/// answer, each with its resolving functions, and the bytes of JSON text each of those holds in
+/// the host's count of its copies, when it keeps one.
 struct Calls<'js> {
     host: Box<dyn Host>,
     next: u64,
     waiting: HashMap<u64, (Function<'js>, Function<'js>)>,
+    copies: Option<Arc<Copies>>,
+    held: HashMap<u64, usize>,
+}
+
+impl Calls<'_> {
+    /// The call `id` was answered, or will never be: its bytes go back to the count.
+    fn release(&mut self, id: u64) {
+        if let (Some(bytes), Some(copies)) = (self.held.remove(&id), &self.copies) {
+            copies.give(bytes);
+        }
+    }
+
+    /// The run ends: every waiting call's bytes go back.
+    fn release_all(&mut self) {
+        let ids: Vec<u64> = self.held.keys().copied().collect();
+        for id in ids {
+            self.release(id);
+        }
+    }
 }
 
 /// One run in its context.
@@ -342,6 +361,7 @@ struct Run<'a, 'js> {
 impl<'a, 'js> Run<'a, 'js> {
     fn new(ctx: &'a Ctx<'js>, ends: Rc<Ends>, host: Box<dyn Host>) -> Self {
         let (later, answers) = mpsc::channel();
+        let copies = host.copies();
         Run {
             ctx,
             ends,
@@ -349,6 +369,8 @@ impl<'a, 'js> Run<'a, 'js> {
                 host,
                 next: 0,
                 waiting: HashMap::new(),
+                copies,
+                held: HashMap::new(),
             })),
             later,
             answers,
@@ -359,8 +381,11 @@ impl<'a, 'js> Run<'a, 'js> {
         self.ends.clock.start();
         let outcome = self.prepare(script).and_then(|main| self.drive(main));
         // A waiting promise's resolving functions belong to the context, which ends with the run:
-        // release them here, while it lives.
-        self.calls.borrow_mut().waiting.clear();
+        // release them here, while it lives, and the text their calls held with them.
+        let mut calls = self.calls.borrow_mut();
+        calls.waiting.clear();
+        calls.release_all();
+        drop(calls);
         outcome.unwrap_or_else(|outcome| outcome)
     }
 
@@ -408,20 +433,48 @@ impl<'a, 'js> Run<'a, 'js> {
         let later = self.later.clone();
         let named = name.to_owned();
         let call = move |ctx: Ctx<'js>, Rest(arguments): Rest<Value<'js>>| {
-            let arguments = to_json(&ctx, arguments)?;
+            let crossing = json_text(&ctx, arguments)?;
             // Converting arguments can run script too. A stop or bound between interpreter
             // polls must prevent the next host action. The run reports the latched outcome.
             if ends.reached().is_some() {
                 return Ok(Value::new_undefined(ctx));
             }
+            // A call that waits holds its text until its answer: the host's count takes it
+            // before the text is parsed, or the call is refused.
+            let copies = calls.borrow().copies.clone();
+            let bytes = match (&crossing, returns, &copies) {
+                (Crossing::Text(text), Returns::Promise | Returns::Deferred, Some(copies)) => {
+                    if !copies.take(text.len()) {
+                        let message = too_much_held(text.len());
+                        return Err(Exception::from_message(ctx.clone(), &message)?.throw());
+                    }
+                    text.len()
+                }
+                _ => 0,
+            };
+            let arguments = match crossing.parse() {
+                Ok(arguments) => arguments,
+                Err(error) => {
+                    if let Some(copies) = copies.filter(|_| bytes > 0) {
+                        copies.give(bytes);
+                    }
+                    return Err(Exception::throw_type(&ctx, &error.to_string()));
+                }
+            };
             let (id, call) = {
                 let mut calls = calls.borrow_mut();
                 let id = calls.next;
                 calls.next += 1;
+                if bytes > 0 {
+                    calls.held.insert(id, bytes);
+                }
                 let (call, answer) = Call::new(id);
                 calls.host.call(&named, arguments, answer);
                 (id, call)
             };
+            if returns == Returns::Value {
+                calls.borrow_mut().release(id);
+            }
             match returns {
                 Returns::Value => match call.returned(None) {
                     None => Ok(Value::new_undefined(ctx.clone())),
@@ -434,6 +487,7 @@ impl<'a, 'js> Run<'a, 'js> {
                     let (promise, resolve, reject) = ctx.promise()?;
                     match call.returned(Some(&later)) {
                         Some(settlement) if returns == Returns::Promise => {
+                            calls.borrow_mut().release(id);
                             settle(&ctx, &resolve, &reject, settlement)?;
                         }
                         answer => {
@@ -486,7 +540,11 @@ impl<'a, 'js> Run<'a, 'js> {
             }
             let (id, settlement) = self.answer()?;
             self.ends.clock.start();
-            let waiting = self.calls.borrow_mut().waiting.remove(&id);
+            let waiting = {
+                let mut calls = self.calls.borrow_mut();
+                calls.release(id);
+                calls.waiting.remove(&id)
+            };
             if let Some((resolve, reject)) = waiting {
                 settle(self.ctx, &resolve, &reject, settlement)
                     .map_err(|error| self.failed(error))?;
@@ -530,6 +588,11 @@ impl<'a, 'js> Run<'a, 'js> {
             .and_then(|json| json.map(|json| json.to_string()).transpose());
         let outcome = match json {
             Ok(None) => Outcome::Returned(None),
+            // The host copies no result of more than its bound for one value; the run fails.
+            Ok(Some(json)) if json.len() > VALUE_BYTES => Outcome::Threw {
+                error: format!("Error: {}", too_large(json.len())),
+                stack: None,
+            },
             Ok(Some(json)) => match serde_json::from_str(&json) {
                 Ok(value) => Outcome::Returned(Some(value)),
                 Err(error) => Outcome::Threw {
@@ -574,25 +637,45 @@ fn thrown<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Outcome {
     Outcome::Threw { error, stack }
 }
 
-/// The JSON of each argument of a host function call; an argument JSON cannot hold is `null`.
-fn to_json<'js>(
-    ctx: &Ctx<'js>,
-    arguments: Vec<Value<'js>>,
-) -> rquickjs::Result<Vec<serde_json::Value>> {
+/// The arguments of a host function call as they cross: a lone numeric handle as it is, or the
+/// JSON text of the arguments, not parsed yet.
+enum Crossing {
+    Handle(i64),
+    Text(String),
+    Nothing,
+}
+
+impl Crossing {
+    /// The JSON of each argument; an argument JSON cannot hold is `null`.
+    fn parse(self) -> serde_json::Result<Vec<serde_json::Value>> {
+        match self {
+            Crossing::Handle(number) => Ok(vec![serde_json::Value::from(number)]),
+            Crossing::Text(text) => serde_json::from_str(&text),
+            Crossing::Nothing => Ok(Vec::new()),
+        }
+    }
+}
+
+/// What the arguments of a host function call cross as; a text over [`VALUE_BYTES`] is refused
+/// with an `Error` the script can catch, before it is parsed.
+fn json_text<'js>(ctx: &Ctx<'js>, arguments: Vec<Value<'js>>) -> rquickjs::Result<Crossing> {
     // A single numeric handle can be released even when the script has made writes to
     // array indices throw. Do not build a script array for this scalar.
     if let [value] = arguments.as_slice() {
         if let Some(number) = value.as_number() {
             if number.fract() == 0.0 && number.abs() < (1_u64 << 53) as f64 {
-                return Ok(vec![serde_json::Value::from(number as i64)]);
+                return Ok(Crossing::Handle(number as i64));
             }
         }
     }
     let Some(json) = ctx.json_stringify(arguments)? else {
-        return Ok(Vec::new());
+        return Ok(Crossing::Nothing);
     };
-    serde_json::from_str(&json.to_string()?)
-        .map_err(|error| Exception::throw_type(ctx, &error.to_string()))
+    let text = json.to_string()?;
+    if text.len() > VALUE_BYTES {
+        return Err(Exception::from_message(ctx.clone(), &too_large(text.len()))?.throw());
+    }
+    Ok(Crossing::Text(text))
 }
 
 /// A copy of `value` in the context, made from its JSON; `undefined` for `None`.

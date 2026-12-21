@@ -177,7 +177,7 @@ fn run_2() {
         assert_eq!(request["messages"][1]["role"], "system");
     }
     assert_eq!(run.offered()[0], OFFERED);
-    assert_eq!(run.offered()[1], OFFERED[1..]);
+    assert_eq!(run.offered()[1], SUBAGENT_OFFERED);
     assert_eq!(first["tools"], last["tools"]);
     assert_eq!(first["system"], last["system"]);
     assert!(child["system"][2]["text"]
@@ -505,7 +505,7 @@ fn run_1() {
         .as_str()
         .unwrap()
         .starts_with("You are a sub-agent:"));
-    assert_eq!(run.offered()[2], OFFERED[1..]);
+    assert_eq!(run.offered()[2], SUBAGENT_OFFERED);
     assert_eq!(child["messages"].as_array().unwrap().len(), 2);
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
@@ -1542,7 +1542,7 @@ fn cli_exclusions() {
     let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
     for (fields, expected) in [
         ("tools: Read, Bash", &["Read"][..]),
-        ("tools: \"*\"", &OFFERED[2..]),
+        ("tools: \"*\"", &SUBAGENT_OFFERED[1..]),
     ] {
         let run = ToolRun::new(&args, &probe(fields), |_| {
             vec![delegate(typed("probe-agent")), text_script("msg_sub", "ok")]
@@ -1747,7 +1747,7 @@ fn undeclared_tools_give_the_usual_offer() {
     let run = started(&files(&[PROBE, HELPER, SKILL]), typed("user-helper"), &[]);
     assert_eq!(run.requests.len(), 3);
     let child = body(&run, 1);
-    assert_eq!(tools_of(&child), OFFERED[1..]);
+    assert_eq!(tools_of(&child), SUBAGENT_OFFERED);
     assert_eq!(
         child["system"][2]["text"],
         format!("USER_HELPER_BODY\n\n{FRAME}")
@@ -1790,7 +1790,7 @@ fn star_declares_nothing() {
     let run = started(&files(&[star]), typed("star-agent"), &[]);
     let [first, child] = [0, 1].map(|i| body(&run, i));
     assert!(environment(&first).contains("- star-agent: STAR_DESC (Tools: All tools)"));
-    assert_eq!(tools_of(&child), OFFERED[1..]);
+    assert_eq!(tools_of(&child), SUBAGENT_OFFERED);
 }
 
 #[test]

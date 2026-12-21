@@ -862,6 +862,13 @@ impl Effects for Local {
         self.shell_home.as_deref()
     }
 
+    /// Workflow scripts run in QuickJS (ADR 0088).
+    fn workflow_runner(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        Some(std::sync::Arc::new(super::workflow::QuickJs::default()))
+    }
+
     fn make_worktree(
         &mut self,
         working: &Path,

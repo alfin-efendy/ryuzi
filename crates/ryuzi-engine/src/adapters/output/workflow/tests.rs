@@ -859,7 +859,7 @@ fn a_body_up_to_the_script_bound_runs_and_a_longer_one_is_refused() {
     assert_eq!(
         run(&format!("{longest}x")),
         Outcome::Refused(Refusal::TooLarge {
-            bytes: SCRIPT_BYTES + 1
+            units: SCRIPT_BYTES + 1
         })
     );
 }
@@ -875,7 +875,7 @@ fn the_runner_counts_utf16_code_units_for_a_non_ascii_body() {
     assert_eq!(
         run(&longer),
         Outcome::Refused(Refusal::TooLarge {
-            bytes: longer.len()
+            units: SCRIPT_BYTES + 1
         })
     );
 }
