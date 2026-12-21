@@ -729,6 +729,35 @@ fn quoted_prompt_text_and_paths_with_spaces_reach_the_session_unchanged() {
     owned.end();
 }
 
+/// Prompts that a Windows command line could split or expand: each reaches the worker as the one
+/// last argument it confirms, never as a further argument or an option.
+#[test]
+fn awkward_prompts_reach_the_worker_as_one_argument() {
+    let probe = Probe::new();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    for args in [
+        &["--bg", r#"two words "quoted" and a trailing backslash\"#][..],
+        &["--bg", r"C:\folder\"],
+        &["--bg", "%PATH% and %USERPROFILE%"],
+        &["--bg", "first line\nsecond line --model x"],
+        &["--bg", "--", "--model sonnet"],
+    ] {
+        let prompt = *args.last().unwrap();
+        let run = probe.bg(args, &mock);
+        owned.record();
+        assert_eq!(run.status.code(), Some(0), "{prompt:?}: {}", run.stderr);
+        let short = short_of(&run.stdout);
+        assert_eq!(probe.read(&format!("jobs/{short}/state.json"))["intent"], prompt);
+        let roster = probe.read("daemon/roster.json");
+        let launched = &roster["workers"][&short]["dispatch"]["launch"]["args"];
+        assert_eq!(launched.as_array().unwrap().len(), 3, "{launched}");
+        assert_eq!(launched[2], prompt);
+    }
+    assert!(mock.finish().is_empty());
+    owned.end();
+}
+
 /// AS4 for the race of two cold Clients: both are acknowledged by one service, whichever
 /// service they started loses the lock and ends, and a warm launch reuses the winner.
 #[test]
