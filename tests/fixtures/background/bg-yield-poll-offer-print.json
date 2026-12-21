@@ -1,0 +1,895 @@
+{
+  "case": "bg-yield-poll-offer-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own, in a job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Cases offer-unset and offer-poll-1 of ticket f12-background-and-delegated-work/14 (case file driver/f12_14_offer.py, label f12-14), one run each on the host; the smoke check printed the pin 22c67de30d21ccd5.",
+    "The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; loopback mock Provider, a dead proxy, telemetry and autoupdate off. No non-loopback connection was recorded and no process was left running.",
+    "User settings {profile}\\settings.json hold {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}; the trusted workspace {ws} holds .claude\\settings.local.json with permissions.allow [\"Bash\"]. No hook, no MCP server, no CLAUDE.md (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+    "offer-unset leaves CLAUDE_CODE_POLL_EVENTS unset; offer-poll-1 sets CLAUDE_CODE_POLL_EVENTS=1. Neither sets CLAUDE_CODE_REMOTE, CLAUDE_CODE_POLL_EVENT_DECLARATIONS or CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL; no --input-format option is given."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-haiku-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model; queueEvents per case."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+  },
+  "seededFiles": {
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\"\n    ]\n  }\n}"
+  },
+  "normalizations": [
+    "{run} is the run root (HOME and USERPROFILE), {ws} = {run}\\ws, {profile} = {run}\\profile. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential and {sshStub} the Git SSH stub command.",
+    "Request numbers start at 1, message indices at 0. Only main requests (those with messages) are counted. A tool definition with defer_loading true is written with \" (defer_loading)\" after its name. deferredTools lists the names of the deferred-tools announcement in the environment message (index 1). newMessages lists the messages a request adds to the previous one; a tool_result without the member is written \"is_error\": \"no is_error member\".",
+    "Records keep type, subtype and the members named; uuid, session_id, timestamp, request_id and parent_tool_use_id are left out, and the init record keeps only its tools.",
+    "After masking the run folder and the device id in metadata.user_id, the three main requests of offer-unset and offer-poll-1 are equal member for member."
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code appears in the init record's claude_code_version and in the bundled attribution reminder and system prompt (prose, not copied).",
+      "paths": "The workspace settings file is .claude\\settings.local.json (ADR 0005: .ryuzi in Ryuzi).",
+      "variables": "CLAUDE_CODE_POLL_EVENTS is read as RYUZI_POLL_EVENTS in Ryuzi (ADR 0004)."
+    }
+  },
+  "summary": "Print mode offline offers neither Yield nor Poll, with CLAUDE_CODE_POLL_EVENTS unset or set to 1: neither is among the tools of any request, in the deferred-tools announcement or in the init record's tools. ToolSearch select:Yield,Poll answers \"No matching deferred tools found\" (matches [], total_deferred_tools 11), and the keyword query \"wait for background work\" finds ExitWorktree, EnterWorktree, SendMessage, TaskStop and WebSearch. The variable changes nothing in the requests.",
+  "cases": {
+    "offer-unset": {
+      "argv": [
+        "-p",
+        "Find the waiting tools.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "tu_off_u_1",
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:Yield,Poll"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "tu_off_u_2",
+            "name": "ToolSearch",
+            "input": {
+              "query": "wait for background work"
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        }
+      ],
+      "runs": 1,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "tools": [
+              "Task",
+              "Bash",
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "Edit",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Monitor",
+              "NotebookEdit",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "SendMessage",
+              "Skill",
+              "TaskStop",
+              "ToolSearch",
+              "WebFetch",
+              "WebSearch",
+              "Workflow",
+              "Write"
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_off_u_1",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "select:Yield,Poll"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_off_u_1",
+                "content": "No matching deferred tools found"
+              }
+            ],
+            "tool_use_result": {
+              "matches": [],
+              "query": "select:Yield,Poll",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "tu_off_u_1",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_off_u_2",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "wait for background work"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_off_u_2",
+                "content": [
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "ExitWorktree"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "EnterWorktree"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "SendMessage"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "TaskStop"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "WebSearch"
+                  }
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": [
+                "ExitWorktree",
+                "EnterWorktree",
+                "SendMessage",
+                "TaskStop",
+                "WebSearch"
+              ],
+              "query": "wait for background work",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "tu_off_u_2",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Done."
+              }
+            ]
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "stop_reason": "end_turn",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requestOrder": "Requests 1, 2 and 3 receive queue events 1, 2 and 3; event 4 is unused.",
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": []
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": [
+              {
+                "index": 2,
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "tu_off_u_1",
+                    "name": "ToolSearch",
+                    "input": {
+                      "query": "select:Yield,Poll"
+                    }
+                  }
+                ]
+              },
+              {
+                "index": 3,
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "tu_off_u_1",
+                    "content": "No matching deferred tools found",
+                    "is_error": "no is_error member"
+                  }
+                ]
+              },
+              {
+                "index": 4,
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "<total_tokens>14999983 tokens left</total_tokens>"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "EnterWorktree (defer_loading)",
+              "ExitWorktree (defer_loading)",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "SendMessage (defer_loading)",
+              "Skill",
+              "TaskStop (defer_loading)",
+              "ToolSearch",
+              "WebSearch (defer_loading)",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": [
+              {
+                "index": 5,
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "tu_off_u_2",
+                    "name": "ToolSearch",
+                    "input": {
+                      "query": "wait for background work"
+                    }
+                  }
+                ]
+              },
+              {
+                "index": 6,
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "tu_off_u_2",
+                    "content": [
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "ExitWorktree"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "EnterWorktree"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "SendMessage"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "TaskStop"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "WebSearch"
+                      }
+                    ],
+                    "is_error": "no is_error member"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Tool loaded."
+                  }
+                ]
+              },
+              {
+                "index": 7,
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "<total_tokens>14999983 tokens left</total_tokens>"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "files": {
+          "workspace": [
+            ".claude\\settings.local.json"
+          ],
+          "processesLeft": []
+        },
+        "network": {
+          "nonLoopback": []
+        }
+      }
+    },
+    "offer-poll-1": {
+      "argv": [
+        "-p",
+        "Find the waiting tools.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_POLL_EVENTS": "1"
+      },
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "tu_off_p_1",
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:Yield,Poll"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "tu_off_p_2",
+            "name": "ToolSearch",
+            "input": {
+              "query": "wait for background work"
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        }
+      ],
+      "runs": 1,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "tools": [
+              "Task",
+              "Bash",
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "Edit",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Monitor",
+              "NotebookEdit",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "SendMessage",
+              "Skill",
+              "TaskStop",
+              "ToolSearch",
+              "WebFetch",
+              "WebSearch",
+              "Workflow",
+              "Write"
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_off_p_1",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "select:Yield,Poll"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_off_p_1",
+                "content": "No matching deferred tools found"
+              }
+            ],
+            "tool_use_result": {
+              "matches": [],
+              "query": "select:Yield,Poll",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "tu_off_p_1",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_off_p_2",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "wait for background work"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_off_p_2",
+                "content": [
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "ExitWorktree"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "EnterWorktree"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "SendMessage"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "TaskStop"
+                  },
+                  {
+                    "type": "tool_reference",
+                    "tool_name": "WebSearch"
+                  }
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": [
+                "ExitWorktree",
+                "EnterWorktree",
+                "SendMessage",
+                "TaskStop",
+                "WebSearch"
+              ],
+              "query": "wait for background work",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "tu_off_p_2",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config"
+                }
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Done."
+              }
+            ]
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "stop_reason": "end_turn",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requestOrder": "Requests 1, 2 and 3 receive queue events 1, 2 and 3; event 4 is unused.",
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": []
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": [
+              {
+                "index": 2,
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "tu_off_p_1",
+                    "name": "ToolSearch",
+                    "input": {
+                      "query": "select:Yield,Poll"
+                    }
+                  }
+                ]
+              },
+              {
+                "index": 3,
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "tu_off_p_1",
+                    "content": "No matching deferred tools found",
+                    "is_error": "no is_error member"
+                  }
+                ]
+              },
+              {
+                "index": 4,
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "<total_tokens>14999983 tokens left</total_tokens>"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "EnterWorktree (defer_loading)",
+              "ExitWorktree (defer_loading)",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "SendMessage (defer_loading)",
+              "Skill",
+              "TaskStop (defer_loading)",
+              "ToolSearch",
+              "WebSearch (defer_loading)",
+              "Workflow",
+              "DeferredToolPlaceholder (defer_loading)",
+              "Write"
+            ],
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "newMessages": [
+              {
+                "index": 5,
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "tu_off_p_2",
+                    "name": "ToolSearch",
+                    "input": {
+                      "query": "wait for background work"
+                    }
+                  }
+                ]
+              },
+              {
+                "index": 6,
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "tu_off_p_2",
+                    "content": [
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "ExitWorktree"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "EnterWorktree"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "SendMessage"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "TaskStop"
+                      },
+                      {
+                        "type": "tool_reference",
+                        "tool_name": "WebSearch"
+                      }
+                    ],
+                    "is_error": "no is_error member"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Tool loaded."
+                  }
+                ]
+              },
+              {
+                "index": 7,
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "<total_tokens>14999983 tokens left</total_tokens>"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "files": {
+          "workspace": [
+            ".claude\\settings.local.json"
+          ],
+          "processesLeft": []
+        },
+        "network": {
+          "nonLoopback": []
+        }
+      }
+    }
+  },
+  "static": "Read from the source, not measured. Yield (chunk-4qvr4kvv.js, name Ux, searchHint \"wait for your background work\", input schema {}) is enabled by Cmo (chunk-qtedghmz.js): false while Poll is enabled, and otherwise only while the vendor flag tengu_dazzling_acorn holds {enabled: true}; offline the flag has no value and this build's flag overrides read nothing (chunk-48dbct1s.js getEnvironmentOverrides returns null). Poll (chunk-1bpw7cs3.js, name vr, searchHint \"wait for and receive queued harness events\", input schema {}, output members content, eventCount and remainingWakeCount) is enabled by qA (chunk-tf66pe1g.js): CLAUDE_CODE_POLL_EVENTS or a host's own-event delivery, and a remote Session (chunk-wq4xtgxt.js Rn: CLAUDE_CODE_REMOTE with no CLAUDE_CODE_ENVIRONMENT_KIND, or lg: a self-hosted byoc one), and a poll-event ingress other than none (chunk-1fxgzmkf.js Yt: host for stream-json input or an SDK URL). The declarations reader aen of chunk-apeq4vjx.js returns nothing in this build, so CLAUDE_CODE_POLL_EVENT_DECLARATIONS leaves the declared kinds at their default. CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL adds a paragraph to Poll's prompt.",
+  "coverage": "One run per case. Not covered, because the harness cannot make the comparator offer the tools: the Yield wait for a background command and its timing (the ticket's bg-yield-print.json), a second Yield call in one reply (duplicate_call), a Poll delivery and a second Poll with nothing queued (bg-poll-print.json), CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL with Poll offered (bg-poll-notifications-print.json) and CLAUDE_CODE_POLL_EVENT_DECLARATIONS (bg-poll-declarations-print.json); those recordings were not made. Not run: a remote Session (CLAUDE_CODE_REMOTE, F14), the host's poll_event input (F11, and auto mode by product-parity/D21), the interactive shell, and json output."
+}

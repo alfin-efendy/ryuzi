@@ -61,6 +61,8 @@ Each pipe name is `\\.\pipe\ryuzi-daemon-<nonce>-<role>`. The nonce comes from `
 - `pty-<short>`: the worker's terminal pipe (ticket 63).
 - `rv-<short>`: the Session's message pipe (tickets 63 and 71).
 
+**Amendment, 2026-12-22.** Ticket 71 follows the reference source (`chunk-nve6b5rm.js`, `ghc`) and recording (`bg-launch-piped.json`, `expected.profile.roster` and `session`). The roster uses `rv-<short>` for rendezvous. Each Session process serves a separate inbox for local peers at `\\.\pipe\LOCAL\ryuzi-msg-<32 hex>` by default or at the local pipe named by `--messaging-socket-path`.
+
 The service creates the control pipe as its first instance, which fails when another process already owns the name. Each instance grants access only to the Windows user running the service and refuses remote clients. The worker pipes must do the same. Each request carries the control key. The service refuses a wrong key, rechecks trust in the requested Workspace and accepts only an empty options list until a later ticket implements options.
 
 ### The launch request and its acknowledgement

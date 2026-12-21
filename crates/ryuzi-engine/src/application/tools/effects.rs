@@ -265,6 +265,18 @@ pub trait Effects {
     /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
     /// A manual move instead returns the task that now owns the live process tree.
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Runs `command` as [`Effects::bash`] does, but moves a command still running at its
+    /// timeout to the background for Session `session` instead of ending it: the run then
+    /// holds that task, what the command printed until then, and `timed_out`. Effects without
+    /// background commands end it as [`Effects::bash`] does.
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        _session: &str,
+    ) -> Result<ShellRun, String> {
+        self.bash(command, cancel)
+    }
     /// Starts `command` in the background for Session `session`, in a process tree of its own
     /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
     /// its exit code.
@@ -290,6 +302,13 @@ pub trait Effects {
     /// `cwd`: its path.
     fn agent_output(&mut self, _id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
         Err("There is no folder for a background task's output".to_owned())
+    }
+    /// The runner of workflow scripts, when this build has one: the Workflow tool is offered
+    /// only with it.
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        None
     }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
@@ -477,6 +496,10 @@ pub enum Report {
     /// tool's own check; `record` is what the comparator's records report of it: the moves'
     /// object, or the failure's text (fixtures/background/worktree-tools-print.json).
     Worktree { grant: Grant, record: Value },
+    /// Workflow ran under this grant; `record` is what the comparator's records report of it: the
+    /// launch's object, or that of a script that failed to compile
+    /// (fixtures/background/workflow-inline-print.json, toolUseResults).
+    Workflow { grant: Grant, record: Value },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
     /// A redirection denial also names the source of the file rule in the shell.
@@ -647,12 +670,27 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).has_shell()
     }
 
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        (**self).workflow_runner()
+    }
+
     fn shell_home(&self) -> Option<&str> {
         (**self).shell_home()
     }
 
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         (**self).bash(command, cancel)
+    }
+
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        session: &str,
+    ) -> Result<ShellRun, String> {
+        (**self).bash_moving(command, cancel, session)
     }
 
     fn start_task(&mut self, command: &ShellCommand<'_>, session: &str) -> Result<Task, String> {

@@ -52,6 +52,8 @@ pub enum Approval {
     Edit,
     /// A worktree call's own question ([`Ask::Worktree`]).
     Worktree,
+    /// A workflow script's review ([`Ask::Workflow`]).
+    Workflow,
     Other,
 }
 
@@ -61,6 +63,7 @@ impl Approval {
             Ask::ShellPath { .. } => Approval::ShellPath,
             Ask::Edit(_) => Approval::Edit,
             Ask::Worktree(_) => Approval::Worktree,
+            Ask::Workflow => Approval::Workflow,
             _ => Approval::Other,
         }
     }
@@ -296,6 +299,10 @@ pub struct ToolHooks {
 /// formatted for the Model. Changes and shell runs already live in the report.
 pub enum Completion<'a> {
     Bash(&'a ShellRun),
+    /// A Bash call that started its command in the background: the start's object, the
+    /// response the hook gets (fixtures/background/background-task-read-print.json,
+    /// bs-read-ended, hooks.note).
+    Background(&'a Value),
     Failure(&'a str),
     Change(&'a Change),
     Text {

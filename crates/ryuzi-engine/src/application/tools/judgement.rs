@@ -51,6 +51,10 @@ pub struct Judgement {
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
+    /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
+    /// run_in_background, and a Bash call that names it is refused
+    /// (fixtures/background/bg-switch-disable-print.json, disable).
+    pub(super) no_background: bool,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
@@ -89,6 +93,8 @@ pub struct Judgement {
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
     /// nowhere, ToolSearch's list of deferred tools included.
     shell_missing: bool,
+    /// Whether the effects can run workflow scripts.
+    workflows: bool,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
     pub(super) structured: Option<structured_output::Structured>,
 }
@@ -246,7 +252,9 @@ impl Judgement {
             false => model,
         };
         self.withheld_by_agent(name)
-            || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
+            // A sub-agent is offered Agent below the spawn depth limit, which its agent
+            // exclusions keep (subagent-limits-print.json, nested-fg and depth-fg).
+            || (name == agent::SPEC.name && self.agents == agent::Scope::Disabled)
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || (name == question::SPEC.name && !self.capabilities.user_question)
             || ((name == plan::SPEC.name || name == plan::ENTER.name)
@@ -265,6 +273,13 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // Workflow is print mode's main conversation's, where the build runs scripts: the
+            // shell's is ticket 53's, and a sub-agent is offered none
+            // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
+            || (name == workflow::SPEC.name
+                && (!self.workflows
+                    || self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
             || self.policy.disables(name, server)
     }
 
@@ -277,7 +292,10 @@ impl Judgement {
     }
 
     pub(crate) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
-        let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
+        // A sub-agent's first request lists no agent types (subagent-limits-print.json,
+        // nested-fg, request 2).
+        let child = matches!(self.agents, agent::Scope::Child(_));
+        let agents = (self.places.root().is_some() && !child && !self.disabled(agent::SPEC.name))
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
         for text in [self.skill_listing(), agents, announcement]
@@ -362,6 +380,12 @@ impl Judgement {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
                 *agent = spec;
             }
+        }
+        if let Some(bash) = tools
+            .iter_mut()
+            .find(|tool| self.no_background && tool.name == BASH_FOREGROUND.name)
+        {
+            *bash = BASH_FOREGROUND;
         }
         if let Some(question) = tools
             .iter_mut()
@@ -571,6 +595,7 @@ fn content_hash(bytes: &[u8]) -> u64 {
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         let shell_missing = !effects.has_shell();
+        let workflows = effects.workflow_runner().is_some();
         Actions {
             agents: agent::Runner::default(),
             #[cfg(any(test, feature = "testing"))]
@@ -581,6 +606,7 @@ impl<E: Effects> Actions<E> {
                 background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
+                no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 task_tools: Default::default(),
@@ -604,6 +630,7 @@ impl<E: Effects> Actions<E> {
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
+                workflows,
                 structured: None,
             })),
             effects,
@@ -629,6 +656,7 @@ impl<E: Effects> Actions<E> {
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
+            workflows: Default::default(),
         }
     }
 

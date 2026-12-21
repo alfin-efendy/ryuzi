@@ -202,6 +202,7 @@ pub(super) fn session<P: Profile>(
     let mut chat = launch.chat;
     let mut key = launch.key;
     let hosted = launch.hosted;
+    let inbox = launch.inbox;
     let home = profile::home_dir();
     // A background Session submits its prompt as soon as its shell opens.
     let mut initial_prompt = hosted.as_ref().and_then(|hosted| hosted.prompt.clone());
@@ -641,9 +642,9 @@ pub(super) fn session<P: Profile>(
     let registration = match hosted {
         Some(hosted) => {
             let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
-            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy)
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
         }
-        None => daemon::Registration::interactive(&opened.id, &workspace, busy),
+        None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
     };
     let mut shell = Shell {
         first_composer: true,

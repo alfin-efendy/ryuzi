@@ -50,11 +50,12 @@ use shell_control::{Start, Started};
 mod specs;
 pub mod structured_output;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
-use specs::{DECLINED, DONT_ASK_GUIDANCE};
+use specs::{BASH_FOREGROUND, DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod workflow;
 pub mod worktree;
 
 use std::io;
@@ -140,6 +141,8 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// The Session's workflow runs.
+    workflows: workflow::Runs,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -153,6 +156,30 @@ pub struct Arrived {
     pub id: String,
     pub end: Option<Notification>,
     pub then: Box<dyn FnOnce() + Send>,
+    /// A sub-agent's background sub-agent that these Actions take over as running in its place
+    /// ([`Actions::hand_over_agent`]), with no end yet.
+    adopted: Option<agent::Active>,
+}
+
+impl Arrived {
+    /// Sub-agent `id`'s end, `None` when it was stopped, and what follows once it is taken up.
+    pub fn ended(id: String, end: Option<Notification>, then: Box<dyn FnOnce() + Send>) -> Self {
+        Arrived {
+            id,
+            end,
+            then,
+            adopted: None,
+        }
+    }
+
+    fn adopting(active: agent::Active) -> Self {
+        Arrived {
+            id: active.task.task.id.clone(),
+            end: None,
+            then: Box::new(|| {}),
+            adopted: Some(active),
+        }
+    }
 }
 
 /// Whether the tool `name` runs a command in the shell, and is offered only where one is.
@@ -1461,11 +1488,7 @@ mod tests {
         drop(worker);
         let arrival = actions.arrival();
         arrival
-            .send(Arrived {
-                id: id.clone(),
-                end,
-                then: Box::new(|| {}),
-            })
+            .send(Arrived::ended(id.clone(), end, Box::new(|| {})))
             .unwrap();
         let told = actions.ended_now();
         let [told] = told.as_slice() else {
@@ -3417,6 +3440,7 @@ mod tests {
     /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     pub(super) struct Memory {
+        pub(super) workflows: bool,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3439,6 +3463,13 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn workflow_runner(
+            &self,
+        ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+            self.workflows
+                .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
         fn has_shell(&self) -> bool {
             !self.no_shell
         }
@@ -5431,6 +5462,7 @@ mod tests {
         actions.agent_owner = Some(agent::Owner {
             id: "child".into(),
             foreground: true,
+            depth: 1,
         });
         start_background(&mut actions, 1);
         let from_agent = task_stop(r#"{"task_id":"b1"}"#);

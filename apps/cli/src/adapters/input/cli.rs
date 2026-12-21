@@ -60,6 +60,8 @@ pub enum Invocation {
         prefill: Option<String>,
         worktree: Option<Option<String>>,
         agents: AgentOptions,
+        /// The pipe `--messaging-socket-path` names for the Session's inbox.
+        messaging: Option<String>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -440,8 +442,22 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
-    let Some((rest, text)) = hidden::prefill(&args) else {
-        return parse_split(&args);
+    // `--messaging-socket-path <path>` names the inbox of an interactive launch; any other use
+    // parses as before (chunk-ht86dyvc.js).
+    if let Some((rest, path)) = hidden::messaging(&args) {
+        let mut invocation = parse_prefilled(&rest);
+        if let Ok(Invocation::Interactive { messaging, .. }) = &mut invocation {
+            *messaging = Some(path);
+            return invocation;
+        }
+    }
+    parse_prefilled(&args)
+}
+
+/// [`parse_words`] once the screen reader option is taken out.
+fn parse_prefilled(args: &[&str]) -> Result<Invocation, UsageError> {
+    let Some((rest, text)) = hidden::prefill(args) else {
+        return parse_split(args);
     };
     let mut invocation = parse_split(&rest)?;
     if let Invocation::Interactive { prefill, .. } = &mut invocation {
@@ -468,6 +484,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             prefill: None,
             worktree: None,
             agents: AgentOptions::default(),
+            messaging: None,
         })
     };
     match Some(args) {
@@ -492,6 +509,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             prefill: None,
             worktree: None,
             agents: AgentOptions::default(),
+            messaging: None,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -508,6 +526,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
                 prefill: None,
                 worktree: None,
                 agents: AgentOptions::default(),
+                messaging: None,
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -633,8 +652,11 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
-        // The draft is one argument even when its text looks like combined flags.
-        if matches!(word.as_str(), "--prefill" | "--prefill-b64") {
+        // The draft and the pipe path stay whole even when they look like combined flags.
+        if matches!(
+            word.as_str(),
+            "--prefill" | "--prefill-b64" | "--messaging-socket-path"
+        ) {
             split.push(word);
             split.extend(words.next());
             continue;
@@ -867,8 +889,8 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     while let Some(word) = words.next() {
         match word {
             SCREEN_READER => continue,
-            // As in split_combined, the draft can itself look like an option or the separator.
-            "--prefill" | "--prefill-b64" => {
+            // As in split_combined, keep the draft and the pipe path verbatim.
+            "--prefill" | "--prefill-b64" | "--messaging-socket-path" => {
                 rest.push(word);
                 rest.extend(words.next());
             }
@@ -1510,6 +1532,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         prefill: None,
         worktree: None,
         agents: AgentOptions::default(),
+        messaging: None,
     }))
 }
 
@@ -1668,6 +1691,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             prefill: None,
             worktree,
             agents,
+            messaging: None,
         }),
         Err(message) => shell_refused(message),
     }))
@@ -2306,6 +2330,74 @@ mod tests {
             parsed(&["-p", "hi", "--ax-screen-reader"]),
             Ok(Invocation::Print(_))
         ));
+    }
+
+    /// chunk-ht86dyvc.js: `--messaging-socket-path <path>` names an interactive launch's inbox,
+    /// in either spelling and whatever its value looks like; the last one counts, a launch
+    /// without the option names none, and other uses parse as they did.
+    #[test]
+    fn the_messaging_socket_path_names_the_shells_inbox() {
+        let pipe = r"\\.\pipe\inbox";
+        for (args, want) in [
+            (&["--messaging-socket-path", pipe][..], Some(pipe)),
+            (&["--messaging-socket-path=-x"][..], Some("-x")),
+            (&["--messaging-socket-path", ""][..], Some("")),
+            (
+                &[
+                    "--messaging-socket-path",
+                    "a",
+                    "--model",
+                    "m",
+                    "--messaging-socket-path",
+                    pipe,
+                ],
+                Some(pipe),
+            ),
+            (
+                &["--prefill", "hi", "--messaging-socket-path", pipe],
+                Some(pipe),
+            ),
+            (&[][..], None),
+        ] {
+            let Ok(Invocation::Interactive { messaging, .. }) = parsed(args) else {
+                panic!("{args:?}: expected a shell");
+            };
+            assert_eq!(messaging.as_deref(), want, "{args:?}");
+        }
+        assert!(matches!(
+            parsed(&["--messaging-socket-path"]),
+            Err(UsageError::MissingValue("--messaging-socket-path <path>"))
+        ));
+        let print = ["-p", "hi", "--messaging-socket-path", pipe];
+        assert!(!matches!(
+            parsed(&print),
+            Ok(Invocation::Interactive { .. })
+        ));
+    }
+
+    #[test]
+    fn the_messaging_path_and_draft_keep_option_like_values_verbatim() {
+        for value in ["-pc", "--ax-screen-reader", "--messaging-socket-path"] {
+            let args = ["--messaging-socket-path", value];
+            let Ok(Invocation::Interactive { messaging, .. }) = parsed(&args) else {
+                panic!("missing path {value}");
+            };
+            assert_eq!(messaging.as_deref(), Some(value));
+        }
+        let args = [
+            "--prefill",
+            "--messaging-socket-path",
+            "--messaging-socket-path",
+            r"\\.\pipe\x",
+        ];
+        let Ok(Invocation::Interactive {
+            messaging, prefill, ..
+        }) = parsed(&args)
+        else {
+            panic!("missing draft");
+        };
+        assert_eq!(prefill.as_deref(), Some("--messaging-socket-path"));
+        assert_eq!(messaging.as_deref(), Some(r"\\.\pipe\x"));
     }
 
     #[test]

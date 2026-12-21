@@ -237,6 +237,40 @@ pub(super) fn prefill<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, Option<Stri
     found.then_some((rest, text))
 }
 
+/// The words of a launch without its `--messaging-socket-path <path>` options, and the path of
+/// the last, when the launch has one with a value and does not start with a command word. The
+/// value is taken whatever it looks like, as the reference's parser takes a required value.
+pub(super) fn messaging<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, String)> {
+    const OPTION: &str = "--messaging-socket-path";
+    if args.first().is_some_and(|word| may_name_command(word)) {
+        return None;
+    }
+    let mut rest = Vec::with_capacity(args.len());
+    let mut path = None;
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            "--" => {
+                rest.push(word);
+                rest.extend(words.by_ref());
+            }
+            "--prefill" | "--prefill-b64" => {
+                rest.push(word);
+                rest.push(words.next()?);
+            }
+            OPTION => path = Some(words.next()?.to_owned()),
+            _ => match word
+                .strip_prefix(OPTION)
+                .and_then(|rest| rest.strip_prefix('='))
+            {
+                Some(value) => path = Some(value.to_owned()),
+                None => rest.push(word),
+            },
+        }
+    }
+    path.map(|path| (rest, path))
+}
+
 /// Classifies the hidden option `option`, whose signature is `signature`, and the arguments
 /// after it. Only the shapes the hidden-option fixture and this cycle's differential measured are
 /// answered; every other use is not implemented yet.

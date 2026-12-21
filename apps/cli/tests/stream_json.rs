@@ -352,6 +352,7 @@ fn assert_like(
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",
+                        "Workflow",
                         "Write",
                     ]
                     .map(|name| Json::String(name.to_owned()));

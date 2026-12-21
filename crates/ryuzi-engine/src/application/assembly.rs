@@ -572,6 +572,10 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and RYUZI_SUBAGENT_EFFORT: the
     // comparator's CLAUDE_CODE_SUBAGENT_ variables of those names (ADR 0004).
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
+    // RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
+    // RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS: the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
+    // CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
+    actions.set_subagent_limits(super::tools::agent::Limits::from_env(environment));
     let mut context = context;
     match &launch_agents.main {
         Some(MainAgent::Option(name)) => {

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/13
 type: story
 title: "Read finished Bash output and apply background switches"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R28, R33, R34]
 areas: [background-switches]

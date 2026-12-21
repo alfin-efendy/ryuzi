@@ -286,6 +286,8 @@ pub struct Launched {
     pub agents: crate::application::assembly::LaunchAgents,
     /// The background job this shell is the Session of, when its worker started it.
     pub hosted: Option<Hosted>,
+    /// The Session's inbox for local peers, bound before the console opened.
+    pub inbox: Option<crate::adapters::output::daemon::Inbox>,
 }
 
 /// A background Session's shell (ADR 0089): the short id of its job and the prompt it submits

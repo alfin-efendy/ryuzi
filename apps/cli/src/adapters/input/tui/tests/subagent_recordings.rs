@@ -703,7 +703,10 @@ fn subagent_run() {
         );
         assert_eq!(requests.len(), 3);
         assert_eq!(requests[1].messages, [user("Say the word SUB_ALPHA.")]);
-        assert!(!requests[1].tools.iter().any(|tool| tool.name == "Agent"));
+        // The sub-agent is offered Agent, as recorded (requests[3]; f12-background-and-delegated-work/02).
+        let recorded_tools = run["requests"][3]["toolsOffered"].as_array().unwrap();
+        assert!(recorded_tools.iter().any(|tool| tool == "Agent"));
+        assert!(requests[1].tools.iter().any(|tool| tool.name == "Agent"));
         assert!(result(&requests[2], "toolu_sa_tr_1").contains(child));
         let screen = shell.screen();
         assert_eq!(screen[8], rows["8"]);
