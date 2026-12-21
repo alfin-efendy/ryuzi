@@ -1,7 +1,8 @@
-//! Flowcharts read and drawn (tickets 93 and 94; research/mermaid-fences.md, section 4).
+//! Flowcharts read and drawn (tickets 93 to 95; research/mermaid-fences.md, section 4).
 //! Expected rows are worked out from the traced rules; where a recording shows the same chart
-//! (`flow`, `twice`, `group`, `branch`, `compact` of fixtures/terminal/mermaid-fences-120x40.json)
-//! its rows are used. The placement's parts are tested in `layout/tests.rs`.
+//! (`flow`, `twice`, `group`, `cycle`, `branch`, `compact` of
+//! fixtures/terminal/mermaid-fences-120x40.json) its rows are used. The placement's parts are
+//! tested in `layout/tests.rs`.
 
 use super::*;
 
@@ -197,9 +198,9 @@ fn invalid_or_trailing_syntax_fails_the_flowchart() {
     ] {
         assert!(!reads(&["graph", "A --> B", statement]), "{statement}");
     }
-    // `end` closes no group; a group is ticket 95's and keeps its source until then.
+    // `end` closes no group when none is open; a group reads since ticket 95.
     assert!(!reads(&["graph", "A", "end"]));
-    assert!(!reads(&["graph", "subgraph one", "A", "end"]));
+    assert!(reads(&["graph", "subgraph one", "A", "end"]));
     assert!(reads(&["graph", "subgraph"]));
 }
 
@@ -719,14 +720,14 @@ fn a_drawing_holds_at_most_400000_cells() {
 }
 
 #[test]
-fn return_links_and_groups_keep_their_source_until_ticket_95() {
+fn return_links_and_groups_draw() {
     for statements in [
         &["graph LR", "A --> A"][..],
         &["graph LR", "A --> B --> A"],
         &["graph LR", "A --> B --> C --> A"],
         &["graph LR", "subgraph one", "A --> B", "end"],
     ] {
-        assert_eq!(drawn(statements, 120), None, "{statements:?}");
+        assert!(drawn(statements, 120).is_some(), "{statements:?}");
     }
 }
 
@@ -962,4 +963,616 @@ fn a_flowchart_that_does_not_read_draws_nothing() {
     assert!(drawn(&["graph LR", "A --> B"], 120).is_some());
     assert_eq!(drawn(&["graph LR", "A -->"], 120), None);
     assert_eq!(drawn(&["graph LR", "A[x] y"], 120), None);
+}
+
+// Ticket 95: return paths and groups.
+
+/// The drawing of `cycle` (fixture, `more-*`, at both sizes and in both renderers): `graph BT`,
+/// `A --> B --> A`. The link back from B leaves B's top, runs down the channel on the right and
+/// enters A from below with its head.
+const CYCLE: [&str; 12] = [
+    "  ┌───┐",
+    "  │   │",
+    "┌─┴─┐ │",
+    "│ B │ │",
+    "└───┘ │",
+    "  ▲   │",
+    "  │   │",
+    "┌─┴─┐ │",
+    "│ A │ │",
+    "└───┘ │",
+    "  ▲   │",
+    "  └───┘",
+];
+
+#[test]
+fn the_recorded_cycle_draws_its_return_on_the_right() {
+    let statements = ["graph BT", "A --> B --> A"];
+    // At 120 and at 80 columns: 118 and 78 cells offered.
+    assert_eq!(drawn(&statements, 118).unwrap(), CYCLE);
+    assert_eq!(drawn(&statements, 78).unwrap(), CYCLE);
+    // Seven columns, the channel's among them: exactly fits, and one fewer does not.
+    assert!(drawn(&statements, 7).is_some());
+    assert_eq!(drawn(&statements, 6), None);
+}
+
+/// The drawing of `group` (fixture, `more-*`, at both sizes and in both renderers): its boxes, then
+/// the summary of `subgraph key[One]` with its members' labels.
+const GROUP: [&str; 10] = [
+    " ┌─────┐",
+    " │ Top │",
+    " └──┬──┘",
+    "    │",
+    "   go",
+    "    ▼",
+    "╭──────╮",
+    "│ Done │",
+    "╰──────╯",
+    "subgraph One: Top, Done",
+];
+
+#[test]
+fn the_recorded_group_draws_its_summary_below_the_boxes() {
+    let statements = [
+        "flowchart TB",
+        "subgraph key[One]",
+        "A[Top] -->|go| B(Done)",
+        "end",
+    ];
+    assert_eq!(drawn(&statements, 118).unwrap(), GROUP);
+    assert_eq!(drawn(&statements, 78).unwrap(), GROUP);
+    // No rectangle around the group: the chart without it draws the same rows less the summary.
+    assert_eq!(
+        rows(&["flowchart TB", "A[Top] -->|go| B(Done)"]),
+        GROUP[..9]
+    );
+    // The summary takes 23 cells: it fits exactly, and one cell fewer keeps the source.
+    assert!(drawn(&statements, 23).is_some());
+    assert_eq!(drawn(&statements, 22), None);
+}
+
+#[test]
+fn a_self_link_returns_through_its_own_channel() {
+    // Out of the box's far side, through a channel beyond the ranks, into its near side.
+    assert_eq!(
+        rows(&["graph TD", "A --> A"]),
+        [
+            "  ┌───┐",
+            "  ▼   │",
+            "┌───┐ │",
+            "│ A │ │",
+            "└─┬─┘ │",
+            "  │   │",
+            "  └───┘",
+        ]
+    );
+    assert_eq!(
+        rows(&["graph LR", "A --> A"]),
+        [
+            "    ┌───┐",
+            "┌──▶│ A ├─┐",
+            "│   └───┘ │",
+            "│         │",
+            "└─────────┘",
+        ]
+    );
+    // Reflected: the channel's turns swap ends and the text stays upright. The first column is
+    // the cell the trailing gap's track leaves free.
+    assert_eq!(
+        rows(&["graph RL", "A --> A"]),
+        [
+            "   ┌───┐",
+            " ┌─┤ A │◀──┐",
+            " │ └───┘   │",
+            " │         │",
+            " └─────────┘",
+        ]
+    );
+    // The trailing gap's track and the cell after it count toward the width: 12 columns.
+    assert!(drawn(&["graph LR", "A --> A"], 12).is_some());
+    assert_eq!(drawn(&["graph LR", "A --> A"], 11), None);
+    // A vertical channel widens the drawing: seven columns, not five.
+    assert!(drawn(&["graph TD", "A --> A"], 7).is_some());
+    assert_eq!(drawn(&["graph TD", "A --> A"], 6), None);
+}
+
+#[test]
+fn a_reverse_pair_returns_from_the_later_rank() {
+    assert_eq!(
+        rows(&["graph LR", "A --> B", "B --> A"]),
+        [
+            "    ┌───┐   ┌───┐",
+            "┌──▶│ A ├──▶│ B ├─┐",
+            "│   └───┘   └───┘ │",
+            "│                 │",
+            "└─────────────────┘",
+        ]
+    );
+    // Without a head the entry joins its target, in the link's stroke along the channel.
+    assert_eq!(
+        rows(&["graph LR", "A --> B -.- A"]),
+        [
+            "    ┌───┐   ┌───┐",
+            "┌┄┄┄┤ A ├──▶│ B ├┄┐",
+            "┆   └───┘   └───┘ ┆",
+            "┆                 ┆",
+            "└┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘",
+        ]
+    );
+}
+
+#[test]
+fn a_return_enters_with_its_label_and_head() {
+    // Horizontal: the label in the band of the gap before the target, a space either side.
+    assert_eq!(
+        rows(&["graph LR", "A --> B", "B -->|back| A"]),
+        [
+            "          ┌───┐   ┌───┐",
+            "┌─ back ─▶│ A ├──▶│ B ├─┐",
+            "│         └───┘   └───┘ │",
+            "│                       │",
+            "└───────────────────────┘",
+        ]
+    );
+    // Vertical: the label on the row of the band, over the link, and the slot widened for it.
+    assert_eq!(
+        rows(&["graph TD", "A --> B", "B -->|back| A"]),
+        [
+            "   ┌───┐",
+            " back  │",
+            "   ▼   │",
+            " ┌───┐ │",
+            " │ A │ │",
+            " └─┬─┘ │",
+            "   │   │",
+            "   ▼   │",
+            " ┌───┐ │",
+            " │ B │ │",
+            " └─┬─┘ │",
+            "   │   │",
+            "   └───┘",
+        ]
+    );
+}
+
+#[test]
+fn a_labelled_return_counts_among_its_targets_links_in() {
+    assert!(drawn(&["graph LR", "A --> B", "B -->|back| A"], 120).is_some());
+    assert!(drawn(&["graph LR", "A -->|x| A"], 120).is_some());
+    assert_eq!(drawn(&["graph LR", "A -->|x| A", "B --> A"], 120), None);
+    assert_eq!(
+        drawn(&["graph LR", "A --> B", "B -->|back| A", "C --> A"], 120),
+        None
+    );
+    assert_eq!(
+        drawn(&["graph LR", "A --> B --> A", "C -->|x| A"], 120),
+        None
+    );
+}
+
+#[test]
+fn a_return_link_spans_two_ranks_toward_the_1000() {
+    // 100 + (100 + 99 + ... + 92) = 964 spans, and 18 self links of two each: 1,000.
+    let far: Vec<usize> = (92..=100).rev().collect();
+    let with = |loops: usize, extra: Option<&str>| {
+        let mut statements = spans(&far);
+        statements.extend((1..=loops).map(|n| format!("N{n} --> N{n}")));
+        statements.extend(extra.map(str::to_owned));
+        statements
+    };
+    assert!(diagram(&with(18, None), 100_000).is_some());
+    // 17 self links and a link of two ranks: 1,000; of three ranks: 1,001.
+    assert!(diagram(&with(17, Some("N0 --> N2")), 100_000).is_some());
+    assert_eq!(diagram(&with(17, Some("N0 --> N3")), 100_000), None);
+}
+
+#[test]
+fn return_channels_count_toward_the_width_and_retry_compact() {
+    let statements = ["graph TD", "A[aa] & B[aa]", "A --> A"];
+    // Normal spacing: three cells between the boxes, the channel two beyond: 17 columns.
+    assert_eq!(
+        drawn(&statements, 17).unwrap(),
+        [
+            "   ┌────────────┐",
+            "   ▼            │",
+            "┌────┐   ┌────┐ │",
+            "│ aa │   │ aa │ │",
+            "└──┬─┘   └────┘ │",
+            "   │            │",
+            "   └────────────┘",
+        ]
+    );
+    // Compact: one cell between the boxes, 15 columns.
+    let compact = [
+        "   ┌──────────┐",
+        "   ▼          │",
+        "┌────┐ ┌────┐ │",
+        "│ aa │ │ aa │ │",
+        "└──┬─┘ └────┘ │",
+        "   │          │",
+        "   └──────────┘",
+    ];
+    assert_eq!(drawn(&statements, 16).unwrap(), compact);
+    assert_eq!(drawn(&statements, 15).unwrap(), compact);
+    assert_eq!(drawn(&statements, 14), None);
+}
+
+/// Each group's title and its members' identifiers.
+fn groups(chart: &Chart) -> Vec<(&str, Vec<&str>)> {
+    chart
+        .groups
+        .iter()
+        .map(|group| {
+            let members = group
+                .members
+                .iter()
+                .map(|&node| chart.nodes[node].id.as_str())
+                .collect();
+            (group.title.as_str(), members)
+        })
+        .collect()
+}
+
+#[test]
+fn a_group_is_titled_plainly_or_by_its_name() {
+    let chart = read(&[
+        "graph TD",
+        "subgraph One",
+        "A",
+        "end",
+        "subgraph key[Two<br>lines]",
+        "B",
+        "end",
+        "subgraph  name [ \"Three\" ]",
+        "C",
+        "end",
+    ])
+    .unwrap();
+    assert_eq!(
+        groups(&chart),
+        [
+            ("One", vec!["A"]),
+            ("Two lines", vec!["B"]),
+            ("Three", vec!["C"])
+        ]
+    );
+    // A bracket at the start, or a title not ending in one, is part of a plain title.
+    let chart = read(&[
+        "graph",
+        "subgraph [One]",
+        "end",
+        "subgraph a[b] c",
+        "end",
+        "A",
+    ])
+    .unwrap();
+    assert_eq!(groups(&chart), [("[One]", vec![]), ("a[b] c", vec![])]);
+    // `subgraph` alone is a node.
+    assert_eq!(
+        nodes(&read(&["graph", "subgraph"]).unwrap())[0].0,
+        "subgraph"
+    );
+}
+
+#[test]
+fn a_node_joins_the_group_it_is_first_used_in() {
+    // B existed before the group and enters it; a member used again, in or out of its group,
+    // stays once and in place.
+    let chart = read(&[
+        "graph TD",
+        "A --> B",
+        "subgraph g",
+        "C --> B",
+        "B --> C",
+        "end",
+        "C --> D",
+    ])
+    .unwrap();
+    assert_eq!(groups(&chart), [("g", vec!["C", "B"])]);
+}
+
+#[test]
+fn empty_and_repeated_groups_read() {
+    let chart = read(&[
+        "graph TD",
+        "A",
+        "subgraph g",
+        "end",
+        "subgraph g",
+        "A",
+        "end",
+        "subgraph g",
+        "end",
+    ])
+    .unwrap();
+    assert_eq!(
+        groups(&chart),
+        [("g", vec![]), ("g", vec!["A"]), ("g", vec![])]
+    );
+    // A group still needs a node in the chart.
+    assert!(!reads(&["graph TD", "subgraph g", "end"]));
+}
+
+#[test]
+fn nested_unmatched_and_unclosed_groups_fail() {
+    assert!(reads(&["graph TD", "subgraph a", "A", "end"]));
+    assert!(!reads(&[
+        "graph TD",
+        "subgraph a",
+        "subgraph b",
+        "A",
+        "end",
+        "end"
+    ]));
+    assert!(!reads(&["graph TD", "A", "end"]));
+    assert!(!reads(&["graph TD", "subgraph a", "A", "end", "end"]));
+    assert!(!reads(&["graph TD", "subgraph a", "A"]));
+    assert!(!reads(&[
+        "graph TD",
+        "subgraph a",
+        "A",
+        "end",
+        "subgraph b"
+    ]));
+}
+
+#[test]
+fn a_group_name_is_letters_numbers_and_underscores_by_scalar() {
+    assert!(reads(&["graph TD", "subgraph key_1[One]", "A", "end"]));
+    for name in ["a-b", "a b", "a.b", "a$"] {
+        let statement = format!("subgraph {name}[One]");
+        assert!(!reads(&["graph TD", &statement, "A", "end"]), "{name}");
+    }
+    // Unlike a node's identifier, a name is tested a scalar at a time: a letter outside the basic
+    // plane may stand in it.
+    assert!(reads(&["graph TD", "subgraph 𝔸[One]", "A", "end"]));
+    assert!(!reads(&["graph TD", "𝔸"]));
+}
+
+#[test]
+fn a_group_name_may_not_be_a_node_identifier() {
+    // A plain title is the group's name; a node of that identifier, before or after, fails.
+    assert!(!reads(&["graph TD", "subgraph A", "A", "end"]));
+    assert!(!reads(&["graph TD", "A", "subgraph A", "end"]));
+    assert!(!reads(&["graph TD", "subgraph A", "end", "B --> A"]));
+    // A named group's name is its name, not its title.
+    assert!(!reads(&[
+        "graph TD",
+        "subgraph key[One]",
+        "B",
+        "end",
+        "key"
+    ]));
+    assert!(reads(&["graph TD", "subgraph key[One]", "One", "end"]));
+    // A title that is no identifier cannot collide.
+    assert!(reads(&["graph TD", "subgraph a b", "a", "b", "end"]));
+}
+
+#[test]
+fn a_node_belongs_to_one_group() {
+    assert!(!reads(&[
+        "graph TD",
+        "subgraph a",
+        "A",
+        "end",
+        "subgraph b",
+        "A",
+        "end"
+    ]));
+    // Groups of one name are still two groups.
+    assert!(!reads(&[
+        "graph TD",
+        "subgraph a",
+        "A",
+        "end",
+        "subgraph a",
+        "B --> A",
+        "end"
+    ]));
+    // Outside any group a member is used freely.
+    assert!(reads(&["graph TD", "subgraph a", "A", "end", "A --> B"]));
+}
+
+#[test]
+fn group_names_spend_the_hidden_budget_with_the_labels() {
+    // Seven hidden 16-cell names and one hidden 16-cell identifier: 128 cells.
+    let mut statements = owned(&["graph"]);
+    for n in 0..7 {
+        statements.push(format!("subgraph {}[t]", long_id(n)));
+        statements.push("end".to_owned());
+    }
+    statements.push(format!("{}[x]", long_id(7)));
+    assert!(chart(&statements).is_some(), "128 cells");
+    // A plain title and a name its title shows hide nothing.
+    statements.extend(owned(&[
+        "subgraph plain",
+        "end",
+        "subgraph shown[shown]",
+        "end",
+    ]));
+    assert!(chart(&statements).is_some());
+    statements.extend(owned(&["subgraph k[t]", "end"]));
+    assert_eq!(chart(&statements), None, "129 cells");
+    // A name wider than 16 cells cannot be hidden at all, though it may show itself.
+    assert!(!reads(&[
+        "graph",
+        "A",
+        "subgraph identifier1234567[t]",
+        "end"
+    ]));
+    assert!(reads(&[
+        "graph",
+        "A",
+        "subgraph identifier1234567[identifier1234567]",
+        "end"
+    ]));
+}
+
+#[test]
+fn a_summary_names_the_final_labels_in_first_membership_order() {
+    // B enters the group before A; both are renamed after it closes, B on two lines.
+    let grouped = rows(&[
+        "graph LR",
+        "A --> B",
+        "subgraph g[Pair]",
+        "B --> A",
+        "end",
+        "A[Alpha]",
+        "B[two<br>lines]",
+    ]);
+    let plain = rows(&[
+        "graph LR",
+        "A --> B",
+        "B --> A",
+        "A[Alpha]",
+        "B[two<br>lines]",
+    ]);
+    assert_eq!(grouped.last().unwrap(), "subgraph Pair: two lines, Alpha");
+    // Nothing is drawn around the members: the rows above the summary are the chart's own.
+    assert_eq!(grouped[..grouped.len() - 1], plain);
+}
+
+#[test]
+fn every_group_has_a_summary_row_in_declaration_order() {
+    let drawn = rows(&[
+        "graph TD",
+        "subgraph b",
+        "B",
+        "end",
+        "subgraph a",
+        "end",
+        "A",
+        "subgraph b",
+        "C",
+        "end",
+    ]);
+    // Three boxes side by side, then one row a group; an empty group keeps the space after
+    // its colon.
+    assert_eq!(drawn.len(), 6);
+    assert_eq!(
+        drawn[3..],
+        ["subgraph b: B", "subgraph a: ", "subgraph b: C"]
+    );
+}
+
+#[test]
+fn a_summary_wider_than_the_columns_keeps_the_source() {
+    // The box is five cells wide, `subgraph wide: A` sixteen.
+    let statements = ["graph TD", "subgraph wide", "A", "end"];
+    assert_eq!(
+        drawn(&statements, 16).unwrap(),
+        ["┌───┐", "│ A │", "└───┘", "subgraph wide: A"]
+    );
+    assert_eq!(drawn(&statements, 15), None);
+    // Through the reply: 18 columns offer 16 cells, 17 offer 15 and keep the whole fence.
+    let fence = "Before\n```mermaid\ngraph TD\nsubgraph wide\nA\nend\n```\nAfter";
+    let shown = super::super::rewrite(fence, 18, &super::super::diagram);
+    assert!(shown.contains("\nsubgraph wide: A\n"), "{shown}");
+    assert_eq!(
+        super::super::rewrite(fence, 17, &super::super::diagram),
+        fence
+    );
+}
+
+#[test]
+fn summary_rows_count_toward_the_300_rows() {
+    // A box of three rows and `groups` empty groups.
+    let fence = |groups: usize| {
+        format!(
+            "```mermaid\ngraph TD\nA\n{}```",
+            "subgraph g\nend\n".repeat(groups)
+        )
+    };
+    // 300 rows draw, between the label row and the closing ticks.
+    let shown = super::super::rewrite(&fence(297), 120, &super::super::diagram);
+    assert_eq!(shown.split('\n').count(), 302);
+    assert!(shown.ends_with("subgraph g: \n```"), "{shown}");
+    // 301 rows keep the source.
+    let over = fence(298);
+    assert_eq!(
+        super::super::rewrite(&over, 120, &super::super::diagram),
+        over
+    );
+}
+
+#[test]
+fn generated_returns_and_groups_decline_or_fit_the_offered_columns() {
+    use std::time::{Duration, Instant};
+
+    let mut seed = 0x0095_2026_u32;
+    let mut pick = |limit: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % limit
+    };
+    let directions = ["TD", "BT", "LR", "RL"];
+    let arrows = ["-->", "==>", "-.->", "---", "-->|中|", "-- back -->"];
+    let (mut drawn, mut grouped) = (0, 0);
+    let mut slowest = Duration::ZERO;
+    for case in 0..2_020 {
+        let direction = directions[case % directions.len()];
+        let mut statements = vec![format!("graph {direction}")];
+        let limits = case >= 2_000;
+        let columns = if limits { 600 } else { case % 300 + 1 };
+        if limits {
+            // 200 nodes in a chain and 201 links back: 199 + 2 x 201 = 601 spans, 400 pairs.
+            statements.push(
+                (0..200)
+                    .map(|n| format!("N{n}"))
+                    .collect::<Vec<_>>()
+                    .join(" --> "),
+            );
+            statements.extend((0..200).map(|n| format!("N{n} --> N{}", n / 2)));
+            statements.push("N199 --> N0".into());
+            let chart = chart(&statements).unwrap();
+            assert_eq!((chart.nodes.len(), chart.links.len()), (200, 400));
+        } else {
+            let count = 1 + pick(12);
+            let mut open = false;
+            for _ in 0..pick(count * 3) + 1 {
+                match pick(10) {
+                    0 if !open => {
+                        statements.push(format!("subgraph g{}", pick(3)));
+                        open = true;
+                    }
+                    1 if open => {
+                        statements.push("end".into());
+                        open = false;
+                    }
+                    2 => statements.push(["subgraph x", "end", "subgraph G[Y]"][pick(3)].into()),
+                    _ => {
+                        let (from, to) = (pick(count), pick(count));
+                        let arrow = arrows[pick(arrows.len())];
+                        statements.push(format!("{from}[n{from}] {arrow} {to}"));
+                    }
+                }
+            }
+            if open && pick(4) > 0 {
+                statements.push("end".into());
+            }
+        }
+        let start = Instant::now();
+        let result = diagram(&statements, columns);
+        if limits {
+            slowest = slowest.max(start.elapsed());
+        }
+        if let Some(rows) = result {
+            drawn += 1;
+            grouped += usize::from(statements.iter().any(|s| s.starts_with("subgraph")));
+            for row in rows {
+                assert!(
+                    text::width(&row) <= columns,
+                    "case {case} at {columns}: {row}"
+                );
+            }
+        }
+    }
+    assert!(
+        drawn > 0 && grouped > 0,
+        "{drawn} drawings, {grouped} grouped"
+    );
+    eprintln!(
+        "{drawn} drawings, {grouped} grouped, slowest of 20 calls at the limits: {slowest:?}"
+    );
 }

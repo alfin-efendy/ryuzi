@@ -242,6 +242,12 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
                 // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80.
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
+            } else if (launch, case, offset, x) == ("more-full-80", "cycle", 1, 1) {
+                // The blank row under the first paragraph, where conhost kept the white of an
+                // earlier frame (R4); the frame leaves it default.
+                assert_eq!(cell, "fg=#ffffff");
+                assert_eq!(buf[(x, y)].symbol(), " ");
+                assert_eq!(actual, "");
             } else if (launch, case, offset) == ("seed-full-120", "fit", 4) && cell == "fg=#999999"
             {
                 // Blank cells of the recorded row where conhost kept the grey of an earlier
@@ -406,6 +412,19 @@ fn the_flowchart_draws_the_recorded_branch_and_compact_spacing() {
         assert_classic(&format!("seed-classic-{columns}"), "branch");
         assert_fullscreen(&format!("more-full-{columns}"), "compact", false);
         assert_classic(&format!("more-classic-{columns}"), "compact");
+    }
+}
+
+/// AC1 of ticket 95: Ryuzi's own flowchart draws the return path of `cycle` on the right and the
+/// summary of `group` below its boxes (`more-*`) as recorded, in both renderers at both sizes,
+/// every cell's style included; the classic `cycle` at 80 columns by its visible suffix.
+#[test]
+fn the_flowchart_draws_the_recorded_return_path_and_group_summary() {
+    for columns in [120, 80] {
+        for case in ["group", "cycle"] {
+            assert_fullscreen(&format!("more-full-{columns}"), case, false);
+            assert_classic(&format!("more-classic-{columns}"), case);
+        }
     }
 }
 

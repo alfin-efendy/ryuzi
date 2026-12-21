@@ -3204,6 +3204,41 @@ fn mermaid_branches_classic_80() {
     mermaid_branches_arm("classic", 80);
 }
 
+/// Ticket 95, AC1 (R84, R83, R86, D28): Ryuzi's own flowchart draws the summary of `group`
+/// (`subgraph One: Top, Done` below the boxes, no rectangle around them) and the return path of
+/// `cycle` (`graph BT`, up the channel on the right) in one launch of `renderer` at `columns`
+/// (`more-*`), compared as the simple paths are; at 80x24 the classic `cycle` shows only its
+/// visible suffix, the reply's top scrolled off. The composer is unchanged and each next request
+/// carries the original reply.
+fn mermaid_returns_arm(renderer: &str, columns: usize) {
+    let launch = format!("more-{renderer}-{columns}");
+    mermaid_drawings_arm(&[(launch.clone(), "group"), (launch, "cycle")]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_returns_fullscreen_120() {
+    mermaid_returns_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_returns_fullscreen_80() {
+    mermaid_returns_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_returns_classic_120() {
+    mermaid_returns_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_returns_classic_80() {
+    mermaid_returns_arm("classic", 80);
+}
+
 /// The Mermaid reader pairs each launch's block keys with its named inputs in order, resolves
 /// shared blocks by key, and gives the visible rows, the cells and the clipping recorded.
 #[test]
