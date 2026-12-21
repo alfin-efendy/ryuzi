@@ -1,0 +1,60 @@
+{
+  "case": "composer-word-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b88a59e7-4bd5-4b5f-b6ce-8ec570b3394f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Stock harness, fresh onboarded profile and trusted empty workspace per launch. Theme auto and disableAutoMode disable. Classic adds tui default. No arguments or Provider requests.",
+    "Wait for the composer, idle 1500 ms, type the draft and idle 1500 ms. For each step press start, then the indicated key twice. Each press settles for 400 ms of quiet plus a 300 ms sleep. Exit with two Ctrl+C writes.",
+    "Named keys use Win32 input records with the modifier held. When raw is present send those VT bytes instead of the named key. Columns are the zero-based inverse cell at start, after one press and after two. The draft row stays unchanged.",
+    "Both launches exited with code 0, no failed steps, leftover processes or non-loopback connections."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "draft": "alpha beta gamma delta",
+  "launches": [
+    {
+      "renderer": "fullscreen",
+      "row": 37,
+      "text": "❯ alpha beta gamma delta",
+      "steps": [
+        {"start": "End", "key": "Ctrl+Left", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Ctrl+Right", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Ctrl+Right", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Alt+Left", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Alt+Right", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Alt+Right", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Ctrl+Left", "raw": "\u001b[1;5D", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Ctrl+Right", "raw": "\u001b[1;5C", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Ctrl+Right", "raw": "\u001b[1;5C", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Alt+Left", "raw": "\u001b[1;3D", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Alt+Right", "raw": "\u001b[1;3C", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Alt+Right", "raw": "\u001b[1;3C", "columns": [2, 7, 12]}
+      ]
+    },
+    {
+      "renderer": "classic",
+      "row": 6,
+      "text": "❯ alpha beta gamma delta",
+      "steps": [
+        {"start": "End", "key": "Ctrl+Left", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Ctrl+Right", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Ctrl+Right", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Alt+Left", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Alt+Right", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Alt+Right", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Ctrl+Left", "raw": "\u001b[1;5D", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Ctrl+Right", "raw": "\u001b[1;5C", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Ctrl+Right", "raw": "\u001b[1;5C", "columns": [2, 7, 12]},
+        {"start": "End", "key": "Alt+Left", "raw": "\u001b[1;3D", "columns": [24, 19, 13]},
+        {"start": "End", "key": "Alt+Right", "raw": "\u001b[1;3C", "columns": [24, 24, 24]},
+        {"start": "Home", "key": "Alt+Right", "raw": "\u001b[1;3C", "columns": [2, 7, 12]}
+      ]
+    }
+  ]
+}
