@@ -4286,6 +4286,63 @@ fn resume_rename_and_preview_read_their_contexts() {
     );
 }
 
+/// In /resume an unbound Esc leaves a nonempty rename intact and briefly labels the rule.
+/// The empty field and the preview have no such hint (resume-confirm, launch 2).
+#[test]
+#[ignore = "pseudo-console lane"]
+fn slash_resume_rename_shows_the_clear_hint() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("BRAVO_PROMPT", "Reply."),
+        &env,
+    );
+    write_bindings(&probe, "confirm");
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("type", "/resume"),
+        keys("submit", &["Enter"]),
+        wait_for("list", "rename · Esc to close"),
+        keys("rename", &["Ctrl+R"]),
+        wait_for("field", "New session name"),
+        text("edit", "_X"),
+        wait_for("typed", "> _X"),
+        keys("esc", &["Esc"]),
+        wait_for("hint", "esc again to clear"),
+        wait_gone("expired", "esc again to clear"),
+        keys("kill", &["Ctrl+U"]),
+        wait_for("placeholder", "> BRAVO_PROMPT"),
+        keys("empty", &["Esc"]),
+        keys("cancel", &["Ctrl+E"]),
+        wait_gone("back", "New session name"),
+        keys("space", &["Space"]),
+        wait_for("preview", "ctrl+u to go back"),
+        keys("preview-esc", &["Esc"]),
+        keys("leave", &["Ctrl+U"]),
+        wait_for("returned", "rename · Esc to close"),
+        keys("close", &["Esc"]),
+        wait_for("closed", "Resume cancelled"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    let hint = recorded_rows("resume-confirm", 2, "key-rc-rn-01-escape", "esc again");
+    assert_eq!(hint, [row(cap.screen("hint"), 31)]);
+    for label in ["hint", "expired"] {
+        assert_eq!(row(cap.screen(label), 37), "  > _X");
+    }
+    assert_eq!(row(cap.screen("empty"), 37), "  > BRAVO_PROMPT");
+    for label in ["empty", "preview-esc"] {
+        assert!(rows_with(cap.screen(label), "esc again to clear").is_empty());
+    }
+    assert_eq!(cap.exit_code(), 0);
+}
+
 /// Whether a Session journal under `dir` holds `text`.
 fn journals_holding(dir: &Path, text: &str) -> bool {
     fs::read_dir(dir)
@@ -4319,16 +4376,18 @@ fn ctrl_q_interrupts_the_resume_pickers() {
     let armed = recorded_rows("resume-interrupt", 2, "ctrlq-pair-1", "again to exit");
     assert_eq!(armed, ["  Press Ctrl-C again to exit"]);
 
-    let steps = [
-        wait_for("list", "rename · Esc to close"),
-        keys("first", &["Ctrl+Q"]),
-        wait_for("armed", "again to exit"),
-        keys("second", &["Ctrl+Q"]),
-        wait_exit("exit"),
-    ];
-    let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
-    assert_eq!(rows_with(cap.screen("armed"), "again to exit"), armed);
-    assert_eq!(cap.exit_code(), 1);
+    for key in ["Ctrl+Q", "Ctrl+C"] {
+        let steps = [
+            wait_for("list", "rename · Esc to close"),
+            keys("first", &[key]),
+            wait_for("armed", "again to exit"),
+            keys("second", &[key]),
+            wait_exit("exit"),
+        ];
+        let cap = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+        assert_eq!(rows_with(cap.screen("armed"), "again to exit"), armed);
+        assert_eq!(cap.exit_code(), 1);
+    }
 
     // The recording's second press came 1.3 s after the first.
     let steps = [
@@ -4345,21 +4404,23 @@ fn ctrl_q_interrupts_the_resume_pickers() {
     assert_eq!(rows_with(cap.screen("rearmed"), "again to exit"), armed);
     assert_eq!(cap.exit_code(), 1);
 
-    let mut steps = vec![
-        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("type", "/resume"),
-        keys("submit", &["Enter"]),
-        wait_for("picker", "rename · Esc to close"),
-        keys("first", &["Ctrl+Q"]),
-        wait_for("armed", "again to close"),
-        keys("second", &["Ctrl+Q"]),
-        wait_for("cancelled", "Resume cancelled"),
-    ];
-    steps.extend(exit_by_ctrl_c_twice());
-    let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
-    assert_eq!(
-        rows_with(cap.screen("armed"), "again to close"),
-        ["  Press Ctrl-C again to close"]
-    );
-    assert_eq!(cap.exit_code(), 0);
+    for key in ["Ctrl+Q", "Ctrl+C"] {
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("type", "/resume"),
+            keys("submit", &["Enter"]),
+            wait_for("picker", "rename · Esc to close"),
+            keys("first", &[key]),
+            wait_for("armed", "again to close"),
+            keys("second", &[key]),
+            wait_for("cancelled", "Resume cancelled"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+        assert_eq!(
+            rows_with(cap.screen("armed"), "again to close"),
+            ["  Press Ctrl-C again to close"]
+        );
+        assert_eq!(cap.exit_code(), 0);
+    }
 }

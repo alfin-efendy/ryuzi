@@ -123,6 +123,7 @@ pub(super) fn choose_masked(
     let mut focus = 0;
     let mut search = Search::default();
     let mut rename: Option<Draft> = None;
+    let mut clear_hint_until = None;
     let mut error = None;
     let mut preview = None;
     let mut scroll: usize = 0;
@@ -200,6 +201,15 @@ pub(super) fn choose_masked(
             )
         };
         if let Some(draft) = &rename {
+            // Only the fullscreen /resume rule carries the nonempty field's Esc hint
+            // (list-bindings-120x40.json, key-rc-rn-01-escape and key-rc-rn2-01-escape).
+            if clear_hint_until.is_some() {
+                let tail = " esc again to clear ▔";
+                rows[1] = format!(
+                    "{}{tail}",
+                    "▔".repeat(width.saturating_sub(wrap::cells(tail)))
+                );
+            }
             // The field starts empty with the Session's name as its placeholder
             // (chunk-a0n7jvjg.js E0o: Ctrl+R sets the value to ""; list-bindings-120x40.json).
             let shown = if draft.is_empty() {
@@ -249,8 +259,16 @@ pub(super) fn choose_masked(
             console.first_frame()?;
             first = false;
         }
-        let event = boot.next(console, cancellation.deadline())?;
+        let deadline = cancellation
+            .deadline()
+            .into_iter()
+            .chain(clear_hint_until)
+            .min();
+        let event = boot.next(console, deadline)?;
         let now = Instant::now();
+        if clear_hint_until.is_some_and(|end| now >= end) {
+            clear_hint_until = None;
+        }
         let Some(Event::Input(input)) = event else {
             cancellation.expire(now);
             continue;
@@ -278,9 +296,20 @@ pub(super) fn choose_masked(
                 } else {
                     &[Context::Global, Context::Select]
                 };
+                let waiting = chords.waiting_at(console.last_read);
                 let resolved = key.decoded().map_or(Resolved::Unbound, |decoded| {
                     chords.press(table, focused, decoded, console.last_read)
                 });
+                if key == Key::Esc
+                    && !waiting
+                    && matches!(resolved, Resolved::Cancelled | Resolved::Unbound)
+                    && current.is_some()
+                    && console.alternate
+                    && rename.as_ref().is_some_and(|draft| !draft.is_empty())
+                {
+                    clear_hint_until = Some(now + super::composer::ESC_WINDOW);
+                    continue;
+                }
                 let action = match resolved {
                     Resolved::Started | Resolved::Cancelled => continue,
                     Resolved::Action { action, .. } => Some(action),
@@ -347,6 +376,7 @@ pub(super) fn choose_masked(
             }
         };
         if let Some(draft) = &mut rename {
+            clear_hint_until = None;
             match key {
                 Key::Esc => rename = None,
                 Key::CtrlU => {

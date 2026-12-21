@@ -24,11 +24,12 @@ mod vim;
 use std::time::{Duration, Instant};
 
 pub(super) use editor_helpers::{command_name, editor_command, editor_name, normalize_paste};
+pub(super) use types::ESC_WINDOW;
 pub use types::{Effect, Paths, Resume, EXIT_WINDOW};
 use types::{
     ExitKey, Files, List, Look, Reading, CHOICE_COLUMN, CHORD_NOTICE, COMMAND_FORM, EDITOR_HINT,
-    EFFORT_NOTICE, ESC_WINDOW, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW,
-    NO_IMAGE_NOTICE, PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
+    EFFORT_NOTICE, INDEX_FAILED, KILL_AGENTS_CONFIRM, KILL_AGENTS_WINDOW, NO_IMAGE_NOTICE,
+    PASTE_BREAKS, PASTE_HINT, PASTE_LIMIT, PASTE_ROWS_KEPT,
 };
 pub(super) use vim::indicated;
 

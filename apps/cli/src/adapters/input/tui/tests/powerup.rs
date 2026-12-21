@@ -148,7 +148,7 @@ fn powerup_banner_is_a_hidden_notice_until_ctrl_o() {
 }
 
 /// The profile of list-bindings-120x40.json named `name`, as the shell reads it.
-fn bound_shell<'a>(boot: &'a mut Boot, name: &str) -> Shell<'a> {
+fn bound_shell<'a>(boot: &'a mut Boot, name: &str) -> (Shell<'a>, Scratch) {
     let fx: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../../tests/fixtures/terminal/list-bindings-120x40.json"
     ))
@@ -159,8 +159,7 @@ fn bound_shell<'a>(boot: &'a mut Boot, name: &str) -> Shell<'a> {
     let (conversation, _) = talk(chat(&[]));
     let mut shell = shell(boot, conversation);
     shell.composer.keybindings = Some(keybindings::file::Profile::open(path));
-    std::mem::forget(dir);
-    shell
+    (shell, dir)
 }
 
 /// The panel's row that holds `words`.
@@ -174,7 +173,7 @@ fn panel_row(shell: &Shell, words: &str) -> String {
 #[test]
 fn powerup_list_reads_the_select_profile() {
     let mut boot = Boot::default();
-    let mut shell = bound_shell(&mut boot, "select");
+    let (mut shell, _dir) = bound_shell(&mut boot, "select");
     shell.enter("/powerup");
     assert_eq!(
         panel_row(&shell, "to navigate"),
@@ -186,17 +185,30 @@ fn powerup_list_reads_the_select_profile() {
     assert!(panel_row(&shell, "❯").contains("Steer"));
     shell.key(Key::CtrlN);
     assert!(panel_row(&shell, "❯").contains("Talk"));
-    shell.key(Key::CtrlK);
+    // The last key at the three-second deadline no longer completes select:accept.
+    let start = Instant::now();
+    let press = |shell: &mut Shell, key, ms| {
+        shell.input(
+            Input::Key(key),
+            start + Duration::from_millis(ms),
+            WIDTH,
+            HEIGHT,
+        )
+    };
+    press(&mut shell, Key::CtrlK, 0);
+    press(&mut shell, Key::CtrlE, 3000);
+    assert!(panel_row(&shell, "❯").contains("Talk"));
+    press(&mut shell, Key::CtrlK, 3001);
     assert!(panel_row(&shell, "❯").contains("Talk"));
     // The shell polls between the chord's keys: the open panel keeps it waiting.
-    shell.tick(Instant::now());
-    shell.key(Key::CtrlE);
+    shell.tick(start + Duration::from_millis(6000));
+    press(&mut shell, Key::CtrlE, 6000);
     assert_eq!(
         panel_row(&shell, "to go back"),
         "  Enter to mark done · Esc to go back"
     );
-    shell.key(Key::Esc);
-    shell.key(Key::Esc);
+    press(&mut shell, Key::Esc, 6001);
+    press(&mut shell, Key::Esc, 6002);
     assert!(shell.conversation.panel(WIDTH).is_none());
 }
 
@@ -205,7 +217,7 @@ fn powerup_list_reads_the_select_profile() {
 #[test]
 fn powerup_list_reads_the_confirmation_profile() {
     let mut boot = Boot::default();
-    let mut shell = bound_shell(&mut boot, "confirm");
+    let (mut shell, _dir) = bound_shell(&mut boot, "confirm");
     shell.enter("/powerup");
     assert_eq!(
         panel_row(&shell, "to navigate"),
