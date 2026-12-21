@@ -186,17 +186,18 @@ fn resolved(path: &str) -> (String, Vec<String>) {
     (root, components)
 }
 
-/// The short ids among `shorts` that start with `prefix`: the jobs `stop <id>` may mean
-/// (chunk-06334fgv.js `Fe`). Only 8 lowercase hexadecimal digits name a job.
+/// Only 8 lowercase hexadecimal digits name a job (chunk-06334fgv.js `Fe`).
+pub(crate) fn is_short(short: &str) -> bool {
+    short.len() == 8
+        && short
+            .bytes()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The short ids among `shorts` that start with `prefix`: the jobs `stop <id>` may mean.
 pub fn matching<'a>(shorts: impl IntoIterator<Item = &'a str>, prefix: &str) -> Vec<String> {
-    let named = |short: &&str| {
-        short.len() == 8
-            && short
-                .bytes()
-                .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
-    };
     (shorts.into_iter())
-        .filter(named)
+        .filter(|short| is_short(short))
         .filter(|short| short.starts_with(prefix))
         .map(str::to_owned)
         .collect()

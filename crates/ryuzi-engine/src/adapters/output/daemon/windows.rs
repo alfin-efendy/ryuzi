@@ -703,6 +703,7 @@ impl Service {
             drop(workers);
             return refuse(connection, "ENOJOB", ENDED);
         };
+        let session_id = worker.entry["sessionId"].clone();
         worker.killed.get_or_insert_with(Instant::now);
         drop(worker.input.take());
         let (workers, _) = self
@@ -719,7 +720,7 @@ impl Service {
         if !self
             .profile
             .job_record(short)
-            .is_some_and(|job| background::settled(&job))
+            .is_some_and(|job| job["sessionId"] == session_id && background::settled(&job))
         {
             return refuse(
                 connection,
@@ -837,11 +838,9 @@ impl Service {
         let killed = worker.killed.is_some();
         // Only the dispatch thread writes the job, once, after the worker has ended.
         if acknowledged && killed {
-            if let Some(job) = self
-                .profile
-                .job_record(short)
-                .filter(|job| !background::settled(job))
-            {
+            if let Some(job) = self.profile.job_record(short).filter(|job| {
+                job["sessionId"] == worker.entry["sessionId"] && !background::settled(job)
+            }) {
                 let path = self.profile.job(short).join("state.json");
                 let stopped = background::stopped(&job, process::now_ms());
                 if let Err(error) = write_json(&path, &stopped) {
@@ -990,12 +989,9 @@ impl Service {
 
 /// The short id a request names: 8 lowercase hexadecimal digits (chunk-fhsb242g.js `sOa`).
 fn requested_short(request: &Value) -> Option<&str> {
-    request["short"].as_str().filter(|short| {
-        short.len() == 8
-            && short
-                .bytes()
-                .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
-    })
+    request["short"]
+        .as_str()
+        .filter(|short| background::is_short(short))
 }
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {

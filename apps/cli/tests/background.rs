@@ -3200,11 +3200,72 @@ fn agents_json_skips_invalid_job_files() {
         fs::write(&path, text).unwrap();
         probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
     }
+    let job = json!({"short":"0c12c12c","cwd":"D:/work","sessionId":"0c12c12c-1111-4222-8333-c12c12c00001",
+        "createdAt":1,"updatedAt":2,"state":"working","detail":"","template":"bg","intent":""});
     let mut file = fs::File::create(&path).unwrap();
-    write!(file, r#"{{"short":"0c12c12c","cwd":"D:/work","sessionId":"0c12c12c-1111-4222-8333-c12c12c00001","createdAt":1,"state":"working"}}"#).unwrap();
+    write!(file, "{job}").unwrap();
     file.write_all(&vec![b' '; 8 * 1024 * 1024]).unwrap();
     drop(file);
     probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+    fs::write(&path, job.to_string()).unwrap();
+    let run = probe.client(&["agents", "--json", "--all"], &mock);
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap()[0]["id"],
+        "0c12c12c"
+    );
+    for key in [
+        "detail",
+        "template",
+        "intent",
+        "updatedAt",
+        "cwd",
+        "state",
+        "sessionId",
+        "createdAt",
+    ] {
+        let mut invalid = job.clone();
+        invalid.as_object_mut().unwrap().remove(key);
+        fs::write(&path, invalid.to_string()).unwrap();
+        probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+        invalid[key] = json!([]);
+        fs::write(&path, invalid.to_string()).unwrap();
+        probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+    }
+    owned.end();
+}
+
+#[test]
+fn agents_json_skips_noncanonical_job_names() {
+    let probe = Probe::new();
+    let mock = probe.mock();
+    let copy = probe.profile.join("jobs/0C12C12C");
+    fs::create_dir_all(&copy).unwrap();
+    let job = json!({"short":"0C12C12C","cwd":"D:/work","sessionId":"0c12c12c-1111-4222-8333-c12c12c00001",
+        "createdAt":1,"updatedAt":2,"state":"working","detail":"","template":"bg","intent":""});
+    fs::write(copy.join("state.json"), job.to_string()).unwrap();
+    probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+}
+
+#[test]
+fn stop_does_not_settle_a_different_session_with_the_same_short_id() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = probe.bg(&["--bg"], &mock);
+    let short = short_of(&launch.stdout);
+    registered(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let service = service_of(&probe);
+    let mut job = probe.job(&short);
+    job["sessionId"] = format!("{short}-1111-4222-8333-c12c12c00001").into();
+    let path = probe.profile.join(format!("jobs/{short}/state.json"));
+    fs::write(&path, job.to_string()).unwrap();
+    let run = probe.client(&["stop", &short], &mock);
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    assert!(run.stderr.contains("couldn't confirm"));
+    assert_eq!(probe.job(&short), job);
+    tree.gone();
+    service_gone(&probe, service);
     owned.end();
 }
 
@@ -3235,6 +3296,37 @@ fn agents_json_reads_only_bounded_pid_registrations() {
     let mut record = waiting.clone();
     record["pid"] = json!(1);
     fs::write(&path, record.to_string()).unwrap();
+    probe.answers(&args, &mock, &printed(&[waiting]));
+}
+
+/// chunk-xpddsh3c.js Sec and chunk-cappy2yf.js q supply defaults for missing or
+/// invalid fields and omit invalid optional fields before listing a live process.
+#[test]
+fn agents_json_normalizes_incomplete_pid_registrations() {
+    let probe = Probe::new();
+    let mock = probe.mock();
+    let pid = std::process::id();
+    let sessions = probe.profile.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let path = sessions.join(format!("{pid}.json"));
+    let args = ["agents", "--json"];
+    let expected = json!({"pid":pid,"cwd":"?","kind":"interactive","startedAt":0});
+    for record in [
+        json!({"kind":"interactive"}),
+        json!({"kind":"interactive","cwd":[],"startedAt":"bad","sessionId":true,"status":"bad"}),
+        json!({"kind":"interactive","startedAt":-1,"parkedJobId":false}),
+    ] {
+        fs::write(&path, record.to_string()).unwrap();
+        probe.answers(&args, &mock, &printed(std::slice::from_ref(&expected)));
+    }
+    fs::write(
+        &path,
+        r#"{"kind":"interactive","status":"waiting","waitingFor":{}}"#,
+    )
+    .unwrap();
+    fs::copy(&path, sessions.join(format!("0{pid}.json"))).unwrap();
+    let mut waiting = expected;
+    waiting["status"] = "waiting".into();
     probe.answers(&args, &mock, &printed(&[waiting]));
 }
 

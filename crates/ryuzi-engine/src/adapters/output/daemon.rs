@@ -114,10 +114,11 @@ impl Profile {
     fn job_record(&self, short: &str) -> Option<Value> {
         let job = read_record(&self.job(short).join("state.json"), 8 * 1024 * 1024)?;
         (job["short"] == short
-            && job["sessionId"].is_string()
-            && job["cwd"].is_string()
-            && job["state"].is_string()
-            && job["createdAt"].is_u64())
+            && ["sessionId", "cwd", "state", "detail", "template", "intent"]
+                .iter()
+                .all(|key| job[*key].is_string())
+            && job["createdAt"].is_u64()
+            && job["updatedAt"].is_u64())
         .then_some(job)
     }
 
@@ -129,6 +130,7 @@ impl Profile {
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
             .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|short| background::is_short(short))
             .collect();
         names.sort();
         names
@@ -169,6 +171,26 @@ impl Profile {
             };
             if same {
                 record["pid"] = pid.into();
+                // Defaults and optional fields of a live registration (chunk-xpddsh3c.js
+                // Sec and chunk-cappy2yf.js q). The file on disk stays untouched.
+                if !record["cwd"].is_string() {
+                    record["cwd"] = "?".into();
+                }
+                if !record["startedAt"]
+                    .as_f64()
+                    .is_some_and(|at| (0.0..=4e15).contains(&at))
+                {
+                    record["startedAt"] = 0.into();
+                }
+                if let Some(fields) = record.as_object_mut() {
+                    fields.retain(|key, value| match key.as_str() {
+                        "sessionId" | "jobId" | "parkedJobId" | "waitingFor" => value.is_string(),
+                        "status" => {
+                            matches!(value.as_str(), Some("busy" | "shell" | "idle" | "waiting"))
+                        }
+                        _ => true,
+                    });
+                }
                 live.push(record);
             }
         }
