@@ -114,6 +114,8 @@ pub(super) struct Shell<'a> {
     pub(super) spelling: Spelling,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    /// The grouped rows a click opened.
+    pub(super) expanded: super::result_clicks::Expanded,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -243,6 +245,7 @@ pub(super) struct Shown {
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
     selection: Option<(Cell, Cell)>,
+    opened: Vec<usize>,
 }
 
 impl Shell<'_> {
@@ -315,9 +318,15 @@ impl Shell<'_> {
     ) -> Vec<Effect> {
         let dialog = self.dismissal();
         let testing = self.conversation.scroll_test().is_some();
+        let detailed = self.conversation.detailed();
         let effects = self.dispatch(before_prompt, input, now, width, height);
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
+        }
+        // The detailed transcript and back closes what clicks opened
+        // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
+        if detailed != self.conversation.detailed() {
+            self.expanded.clear();
         }
         // Closing /scroll-speed brings the transcript back to its bottom, under the dialog's row
         // (fixtures/terminal/wheel-scroll-120x40.json, ruler close).
@@ -1054,6 +1063,7 @@ impl Shell<'_> {
             MouseAction::Press => self.selection.clear(),
             MouseAction::Drag => self.selection.drag(cell),
             MouseAction::Release => {
+                let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
                     let text = self.selection.text(&rows);
                     if !text.trim().is_empty() {
@@ -1061,7 +1071,14 @@ impl Shell<'_> {
                         self.selection.copied = Some(text);
                     }
                 }
+                // A release that selected nothing is a click (chunk-jejvrp4j.js).
+                if pressed && !self.selection.shown() && mouse.row < shown {
+                    self.click_result(cell.row, cell.column, &rows, now, (width, height));
+                }
             }
+        }
+        if self.selection.shown() {
+            self.expanded.cancel();
         }
     }
 
@@ -1696,6 +1713,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        self.expire_results(now);
         let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
@@ -2010,6 +2028,7 @@ impl Shell<'_> {
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
+            self.expanded.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -2699,6 +2718,7 @@ impl Shell<'_> {
             plain_code: self.conversation.plain_code(),
             panel_styles,
             selection: self.selection.range(),
+            opened: self.expanded.opened().to_vec(),
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -2751,6 +2771,7 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
             selection: shown.selection,
             scroll_test: shown.scroll_test,
+            opened: shown.opened.clone(),
         };
         (shown, frame)
     }

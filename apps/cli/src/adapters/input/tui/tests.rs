@@ -493,6 +493,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
         selection: Default::default(),
+        expanded: Default::default(),
     }
 }
 
@@ -14695,4 +14696,90 @@ fn the_webfetch_prompt_offers_no_amend() {
     }
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// fixtures/terminal/result-clicks-120x40.json, scroll and seq: scrolled up past a reply whose
+/// one line wraps, a click on the grouped row's text opens that group in place: its call and
+/// twelve result rows from the screen row it had, a blank row under them, and the rows below moved
+/// down while the first row stays. A click inside the opened rows closes it once 250 ms passed.
+#[test]
+fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    let long = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor \
+                incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud \
+                exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat duis aute \
+                irure dolor in reprehenderit in voluptate velit esse cillum dolore.";
+    let tall: Vec<String> = (1..=40)
+        .map(|n| format!("Row{n:02} sierra tango"))
+        .collect();
+    let numbers: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+    let submitted = |line: &str| Entry::Submitted {
+        line: line.into(),
+        result: Vec::new(),
+    };
+    shell.transcript = vec![
+        submitted("Say a long line."),
+        Entry::reply(long.into()),
+        submitted("Read sample.txt."),
+        Entry::Group(vec![grouped::Folded {
+            kind: grouped::Kind::Command,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(seq 1 12)".into(), numbers)),
+        }]),
+        Entry::reply("TS-ONE-DONE".into()),
+        submitted("Say the rows."),
+        Entry::reply(tall.join("\n")),
+    ];
+    // Scroll until the group's row is the third row of the screen: the long line's three rows,
+    // the row of the reply that wraps, are all above it.
+    let (rows, skipped, shown) = {
+        let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+        frame.transcript_view(WIDTH, HEIGHT).unwrap()
+    };
+    assert_eq!(skipped + shown, rows.len());
+    let group = rows
+        .iter()
+        .position(|row| row == "  Ran 1 shell command")
+        .unwrap();
+    let wrapped = rows
+        .iter()
+        .position(|row| row.ends_with("dolore."))
+        .unwrap();
+    assert!(rows[wrapped - 2].starts_with("● Lorem"), "{rows:?}");
+    shell.scroll = skipped - (group - 2);
+    let before = shell.screen();
+    assert_eq!(before[2], "  Ran 1 shell command");
+    assert_eq!(before[0], "❯ Read sample.txt.");
+    let click = |shell: &mut Shell, text: &str, now: Instant| {
+        for input in keys::Parser::default().push(text) {
+            shell.input(input, now, WIDTH, HEIGHT);
+        }
+    };
+    let start = Instant::now();
+    // One-based column 5, row 3: the 'n' of 'Ran'.
+    click(&mut shell, "\x1b[<0;5;3M\x1b[<0;5;3m", start);
+    let opened = shell.screen();
+    assert_eq!(opened[0..2], before[0..2]);
+    assert_eq!(opened[2], "● Bash(seq 1 12)");
+    assert_eq!(opened[3], "  ⎿ \u{a0}1");
+    assert_eq!(opened[4], "     2");
+    assert_eq!(opened[14], "     12");
+    assert_eq!(opened[15..17], ["", ""]);
+    assert_eq!(opened[17], "● TS-ONE-DONE");
+    // Row 34 holds the jump hint of a scrolled transcript.
+    assert_eq!(opened[17..34], before[4..21]);
+    // A blank cell after a result row's text opens and closes nothing.
+    click(&mut shell, "\x1b[<0;40;5M\x1b[<0;40;5m", start);
+    shell.expire_results(start + Duration::from_secs(1));
+    assert_eq!(shell.screen(), opened);
+    // The '2' of the second result row closes it 250 ms later.
+    click(&mut shell, "\x1b[<0;6;5M\x1b[<0;6;5m", start);
+    shell.expire_results(start + Duration::from_millis(249));
+    assert_eq!(shell.screen(), opened);
+    shell.expire_results(start + Duration::from_millis(250));
+    assert_eq!(shell.screen(), before);
 }

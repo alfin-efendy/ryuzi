@@ -1314,6 +1314,9 @@ pub struct Frame<'a> {
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
+    /// The transcript entries a click opened ([`super::result_clicks`]): drawn as the detailed
+    /// transcript draws them, with a blank row under them.
+    pub(super) opened: Vec<usize>,
 }
 
 /// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
@@ -1912,9 +1915,12 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
+                    let opened = self.opened_by_click(index);
                     let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let rows =
-                            entry.transcript_rows(width, self.detailed || self.verbose, false);
+                        let verbose = self.detailed || self.verbose || opened;
+                        let mut rows = entry.transcript_rows(width, verbose, false);
+                        // fixtures/terminal/result-clicks-120x40.json, seq open.
+                        rows.extend(opened.then(String::new));
                         let entry_roles = entry_roles(entry, rows.len(), width);
                         (rows, entry_roles)
                     });
@@ -2063,6 +2069,51 @@ impl Frame<'_> {
         let (above, ..) = self.above(width);
         let skipped = self.scroll_start(above.len().saturating_sub(room));
         Some((above, skipped, room))
+    }
+
+    /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
+    /// its entries collapsed.
+    fn opened_by_click(&self, index: usize) -> bool {
+        !self.detailed && !self.verbose && self.opened.contains(&index)
+    }
+
+    /// The grouped entry whose rows hold `row` of the transcript's rows ([`Frame::above`]) on a
+    /// screen `width` columns wide, by its index: what a click there opens or closes. The
+    /// detailed transcript and a panel have none (fixtures/terminal/result-clicks-120x40.json,
+    /// ctrlo detail-click).
+    pub(super) fn entry_at(&self, width: usize, row: usize) -> Option<usize> {
+        if self.detailed || self.panel.is_some() {
+            return None;
+        }
+        let (_, _, ends, ..) = self.above(width);
+        // The entries `above` ends, as it draws them: a compaction summary and a validation error
+        // only in the detailed transcript, and a run of file changes as one row in focus view.
+        let mut drawn = Vec::new();
+        let mut entries = self.transcript.iter().enumerate().peekable();
+        while let Some((index, entry)) = entries.next() {
+            match entry {
+                Entry::Summary(_) | Entry::ToolError(_) => continue,
+                Entry::FileChange { .. } if self.focus => {
+                    while let Some((_, Entry::FileChange { .. })) = entries.peek() {
+                        entries.next();
+                    }
+                }
+                _ => {}
+            }
+            drawn.push(index);
+        }
+        let at = ends.iter().position(|&end| row < end)?;
+        let index = *drawn.get(at)?;
+        let entry = &self.transcript[index];
+        let Entry::Group(_) = entry else {
+            return None;
+        };
+        let opened = self.opened_by_click(index);
+        let rows = entry
+            .transcript_rows(width, self.verbose || opened, false)
+            .len()
+            + usize::from(opened);
+        (row + rows >= ends[at]).then_some(index)
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
