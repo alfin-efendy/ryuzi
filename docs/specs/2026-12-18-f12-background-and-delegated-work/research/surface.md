@@ -221,7 +221,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Poll` | tool | chunk-1bpw7cs3.js: "name:vr,searchHint:"wait for and receive queued harness events"" | R35 |
 | `ScheduleWakeup` | tool | chunk-706v46py.js: "name:Na,searchHint:" | R74 |
 | `SendFile` | tool | chunk-n5aqb1g2.js: "searchHint:"send files to another Claude Code session"" | R77 |
-| `SendMessage` | tool | chunk-nkgzbsyw.js: "name:kn,searchHint:"send messages to agent teammates"" | R19 |
+| `SendMessage` | tool | chunk-nkgzbsyw.js: "case"agent-live"", "case"agent-stopped"" | R19 |
 | `SubagentHandback` | tool | chunk-dy1shxyf.js: "name:Qc,searchHint:"deliver your final report to the agent that spawned you"" | R17 |
 | `TaskCreate` | tool | chunk-706v46py.js: "searchHint:"create a task in the task list"" | R37 |
 | `TaskGet` | tool | chunk-706v46py.js: "searchHint:"retrieve a task by ID"" | R37 |
