@@ -1305,12 +1305,19 @@ pub(super) fn classic_reply_rows(
             let diagram_label = matches!(text, std::borrow::Cow::Owned(_))
                 && runs
                     .iter()
-                    .any(|&(_, _, mark)| mark == markdown::Mark::Language)
+                    .any(|(_, _, mark)| *mark == markdown::Mark::Language)
                 && matches!(
                     row.strip_prefix("● ").unwrap_or(&row).trim(),
                     "mermaid" | "mermaid · flowchart" | "mermaid · sequence diagram"
                 );
-            theme::paint(&mut buf, area, &[role], &[runs], colours, None);
+            theme::paint(
+                &mut buf,
+                area,
+                &[role],
+                std::slice::from_ref(&runs),
+                colours,
+                None,
+            );
             // In classic, only the first Mermaid label dims its spaces (pair and twice).
             // Count the earlier label even when its fence stays source.
             if diagram_label {
@@ -1323,24 +1330,25 @@ pub(super) fn classic_reply_rows(
                 }
                 seen_diagram = true;
             }
-            styled_row(&row, &buf)
+            styled_row(&row, &buf, 0, 0, &runs)
         })
         .collect()
 }
 
-/// `text`, the first row of `buf`, with each grapheme in the style of its first cell there, a
+/// `text`, starting at `column` on row `y` of `buf`, with each grapheme in the style of its first cell there, a
 /// change of style written as a reset and the new style's SGR, and a reset at the end.
-fn styled_row(text: &str, buf: &Buffer) -> String {
+fn styled_row(text: &str, buf: &Buffer, y: u16, column: usize, runs: &[Marked]) -> String {
     let mut out = String::new();
     let mut current = Style::default();
-    let mut used = 0;
+    let mut used = column;
+    let mut end = None;
     for grapheme in text.graphemes(true) {
         let shown = |colour: Color| (colour != Color::Reset).then_some(colour);
         let style = u16::try_from(used)
             .ok()
             .filter(|&x| x < buf.area.width)
             .map_or(Style::default(), |x| {
-                let cell = &buf[(x, 0)];
+                let cell = &buf[(x, y)];
                 Style {
                     fg: shown(cell.fg),
                     bg: shown(cell.bg),
@@ -1353,8 +1361,18 @@ fn styled_row(text: &str, buf: &Buffer) -> String {
             out.push_str(&full_sgr(style));
             current = style;
         }
+        if let Some((_, to, markdown::Mark::Link(url))) =
+            runs.iter().find(|(from, _, _)| *from == used)
+        {
+            out.push_str(&format!("\x1b]8;;{url}\x1b\\"));
+            end = Some(*to);
+        }
         out.push_str(grapheme);
         used += wrap::cells(grapheme);
+        if end == Some(used) {
+            out.push_str("\x1b]8;;\x1b\\");
+            end = None;
+        }
     }
     if current != Style::default() {
         out.push_str("\x1b[0m");
@@ -2375,6 +2393,51 @@ impl Frame<'_> {
         Some((skipped + local, column.checked_sub(2)?))
     }
 
+    /// Ratatui's diff has no hyperlink attribute. Repaint just the linked cells,
+    /// preserving selection styles and skipping text covered by a prompt or menu.
+    pub(super) fn reply_links(&self, buf: &Buffer) -> String {
+        let width = usize::from(buf.area.width);
+        let mut out = String::new();
+        let Some((above, skip, room)) = self.transcript_view(width, usize::from(buf.area.height))
+        else {
+            return out;
+        };
+        for (y, runs) in above.marks.iter().skip(skip).take(room).enumerate() {
+            for run @ (from, to, mark) in runs {
+                if !matches!(mark, markdown::Mark::Link(_)) || *to > width {
+                    continue;
+                }
+                let row = &above.rows[skip + y];
+                let mut x = 0;
+                let mut label = String::new();
+                for g in row.graphemes(true) {
+                    if x >= *to {
+                        break;
+                    }
+                    if x >= *from {
+                        if buf[(x as u16, y as u16)].symbol() != g {
+                            label.clear();
+                            break;
+                        }
+                        label.push_str(g);
+                    }
+                    x += wrap::cells(g);
+                }
+                if !label.is_empty() && !label.contains(char::is_control) && x == *to {
+                    out.push_str(&format!("\x1b[{};{}H", y + 1, from + 1));
+                    out.push_str(&styled_row(
+                        &label,
+                        buf,
+                        y as u16,
+                        *from,
+                        std::slice::from_ref(run),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
     /// its entries collapsed.
     fn opened_by_click(&self, index: usize) -> bool {
@@ -2409,16 +2472,58 @@ impl Frame<'_> {
         Some((column, format!(" {hint} ")))
     }
 
+    pub(super) fn reply_link(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<String> {
+        if !mouse.ctrl_or_alt || mouse.action != super::keys::MouseAction::Release {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        let above = &view.0;
+        if jump || !matches!(above.roles.get(row)?, Role::Reply(_) | Role::Prose(_)) {
+            return None;
+        }
+        super::reply_links::at(&above.rows[row], &above.marks[row], mouse.column)
+    }
+
     /// A release and a motion hit the same visible cells. The painted background
     /// of an opened box fills its otherwise blank cells (chunk-jejvrp4j.js, Do and br).
     pub(super) fn target(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<Target> {
+        if self.detailed {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        if jump {
+            return Some(Target::Jump);
+        }
+        let above = &view.0;
+        let role = *above.roles.get(row)?;
+        let index = match role {
+            Role::Group(i) | Role::Opened(i) | Role::Write(i) => i,
+            _ => return None,
+        };
+        let painted = matches!(role, Role::Opened(_)) && self.colours.panel_palette().is_some();
+        (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
+    }
+
+    fn pointer_row(
         &self,
         (above, skipped, room): &(Rc<Above>, usize, usize),
         width: usize,
         height: usize,
         mouse: super::keys::Mouse,
-    ) -> Option<Target> {
-        if self.detailed || self.panel.is_some() || mouse.column >= width {
+    ) -> Option<(usize, bool)> {
+        if self.panel.is_some() || mouse.column >= width {
             return None;
         }
         let (skipped, room) = (*skipped, *room);
@@ -2433,10 +2538,13 @@ impl Frame<'_> {
         }
         let bottom = above.rows.len().saturating_sub(room);
         let row = skipped + mouse.row;
+        if self.detailed {
+            return Some((row, false));
+        }
         if skipped < bottom && mouse.row + 1 == end {
             if let Some((start, hint)) = self.jump_pill(width) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
-                    return Some(Target::Jump);
+                    return Some((row, true));
                 }
             }
         }
@@ -2446,13 +2554,7 @@ impl Frame<'_> {
         {
             return None;
         }
-        let role = *above.roles.get(row)?;
-        let index = match role {
-            Role::Group(i) | Role::Opened(i) | Role::Write(i) => i,
-            _ => return None,
-        };
-        let painted = matches!(role, Role::Opened(_)) && self.colours.panel_palette().is_some();
-        (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
+        Some((row, false))
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can

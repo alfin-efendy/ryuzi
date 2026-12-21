@@ -79,6 +79,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reply_links;
 mod session_recordings;
 mod session_setup;
 mod shell_hooks;
@@ -497,6 +498,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         spelling: super::spelling::Spelling::new(&Default::default()),
         registration: None,
         selection: Default::default(),
+        links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
     }

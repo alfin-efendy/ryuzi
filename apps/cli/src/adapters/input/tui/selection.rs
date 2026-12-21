@@ -16,7 +16,7 @@ use super::wrap;
 
 /// Two presses within this time and one cell of each other are one more click
 /// (chunk-jejvrp4j.js `GJt` and `ys`).
-const MULTI_CLICK: Duration = Duration::from_millis(500);
+pub(super) const MULTI_CLICK: Duration = Duration::from_millis(500);
 /// The cells at the start of an entry's row that are never selected.
 const GUTTER: usize = 2;
 /// The indent of a call's result rows, whose cells are never selected.

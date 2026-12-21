@@ -1483,8 +1483,8 @@ fn paint_edits(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked
         if row >= area.height {
             break;
         }
-        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
-            let Mark::Edit(style) = mark else { continue };
+        for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
+            let &Mark::Edit(style) = mark else { continue };
             for x in from..to.min(usize::from(area.width)) {
                 if let Ok(x) = u16::try_from(x) {
                     buf[(area.x + x, area.y + row)].set_style(style);
@@ -1506,8 +1506,8 @@ fn paint_hidden(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marke
         if row >= area.height {
             break;
         }
-        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
-            if mark != Mark::Hidden {
+        for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
+            if *mark != Mark::Hidden {
                 continue;
             }
             for x in from..to.min(usize::from(area.width)) {
@@ -1623,12 +1623,13 @@ fn paint_roles(
                 if let Role::Reply(_) = role {
                     set(0, 1, fg(palette.text));
                 }
-                for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+                for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
                     match (mark, palette.code) {
                         (Mark::Code, Some(code)) => set(from, to, fg(code)),
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
-                        (Mark::Syntax(style), _) => set(from, to, style),
+                        (Mark::Syntax(style), _) => set(from, to, *style),
+                        (Mark::Link(_), _) => set(from, to, fg(Color::Indexed(12))),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
@@ -2582,8 +2583,8 @@ mod tests {
                         "{context}: row {index}"
                     );
                     let mut actual = vec![Vec::new(); 120];
-                    for &(from, to, mark) in &marks[offset + 2] {
-                        let Mark::Edit(style) = mark else { panic!() };
+                    for &(from, to, ref mark) in &marks[offset + 2] {
+                        let &Mark::Edit(style) = mark else { panic!() };
                         for cell in &mut actual[from..to] {
                             *cell = attributes(style);
                         }
