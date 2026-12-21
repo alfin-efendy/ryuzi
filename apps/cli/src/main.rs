@@ -49,10 +49,14 @@ fn main() -> ExitCode {
     // A background Session's own process is its shell, with its prompt and its job (ADR 0089).
     // The job's variable is for this process only, not for the processes it starts.
     let (invocation, hosted) = match invocation {
-        Ok(Invocation::Hosted { session_id, prompt }) => {
+        Ok(Invocation::Hosted {
+            session_id,
+            prompt,
+            resume,
+        }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id);
+            let shell = cli::background::shell(session_id, resume);
             (Ok(shell), Some(tui::Hosted { job, prompt }))
         }
         invocation => (invocation, None),
@@ -469,7 +473,11 @@ fn main() -> ExitCode {
             {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
-            (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            {
+                let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
+                actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                (assembled.chat).offer(&actions);
+            }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
             // own (ADR 0091).
             (assembled.turns).start_agents_at_launch(
@@ -673,6 +681,7 @@ fn main() -> ExitCode {
         }
         Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
+        Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,

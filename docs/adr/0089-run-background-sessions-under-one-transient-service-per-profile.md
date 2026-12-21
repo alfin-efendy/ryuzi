@@ -81,6 +81,7 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
 
 ### One writer
 
+- Amendment 2026-12-22 (f12-background-and-delegated-work/18). The control operations `attach` and `wake` open a Session's screen and resume a stopped Session from its journal. Their request and reply lines are defined in `crates/ryuzi-engine/src/adapters/output/daemon/client.rs` and `windows.rs` in the same folder. After the `attach` reply, `terminal.rs` defines the input, resize, output, replacement and end frames on that connection.
 - The Session's journal has exactly one writer, the Session process under the worker. The Client never opens it, and the service never writes it. An attached Client (ticket 18) replaces the earlier attached Client as the one that drives the Session's screen. Journal ownership does not move to it ([decision D23](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log)).
 - The job is written by one process at a time. The service writes it at acceptance and after a worker ends (tickets 64 and 17). The Session's worker writes it while it runs (ticket 63).
 

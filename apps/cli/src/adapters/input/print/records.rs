@@ -452,7 +452,7 @@ impl Records {
         );
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
-        if self.holds && completed && actions.agents.active().next().is_some() {
+        if self.holds && completed && super::runs_beside(&actions) {
             self.held.push(members);
         } else {
             self.release(prices, &actions.agents.stats);
@@ -536,6 +536,10 @@ impl Records {
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
+        // A workflow's task records are F01's shapes, not written yet (R66's gap).
+        if notification.workflow {
+            return;
+        }
         if (notification.agent
             && !self
                 .began
@@ -940,6 +944,13 @@ impl Records {
                 };
                 (record.to_string(), entry(("permission_decision", decision)))
             }
+            // A Workflow launch reports its object, and so does a script that did not compile,
+            // with the rule that let it run (fixtures/background/workflow-inline-print.json,
+            // wf-quick and v-reserved, toolUseResults).
+            Report::Workflow { grant, record } => (
+                record.to_string(),
+                entry(("permission_decision", decision(*grant))),
+            ),
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch).
             Report::Refused if tools::worktree::is_tool(&call.name) => {
@@ -2124,9 +2135,10 @@ fn reported(call: &ToolUse, hook: Meta) -> Meta {
             Meta::Unanswered
         }
         // A worktree call's own question, in any mode
-        // (fixtures/background/worktree-tools-print.json, switch-unknown).
+        // (fixtures/background/worktree-tools-print.json, switch-unknown), and a workflow's
+        // review (fixtures/background/workflow-inline-print.json, p-none).
         Meta::Unasked {
-            approval: Approval::Worktree,
+            approval: Approval::Worktree | Approval::Workflow,
             child: false,
             ..
         } => Meta::Unanswered,

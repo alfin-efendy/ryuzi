@@ -93,6 +93,8 @@ pub struct Judgement {
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
     /// nowhere, ToolSearch's list of deferred tools included.
     shell_missing: bool,
+    /// Whether the effects can run workflow scripts.
+    workflows: bool,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
     pub(super) structured: Option<structured_output::Structured>,
 }
@@ -271,6 +273,13 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // Workflow is print mode's main conversation's, where the build runs scripts: the
+            // shell's is ticket 53's, and a sub-agent is offered none
+            // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
+            || (name == workflow::SPEC.name
+                && (!self.workflows
+                    || self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
             || self.policy.disables(name, server)
     }
 
@@ -586,6 +595,7 @@ fn content_hash(bytes: &[u8]) -> u64 {
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         let shell_missing = !effects.has_shell();
+        let workflows = effects.workflow_runner().is_some();
         Actions {
             agents: agent::Runner::default(),
             #[cfg(any(test, feature = "testing"))]
@@ -620,6 +630,7 @@ impl<E: Effects> Actions<E> {
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
+                workflows,
                 structured: None,
             })),
             effects,
@@ -645,6 +656,7 @@ impl<E: Effects> Actions<E> {
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
+            workflows: Default::default(),
         }
     }
 

@@ -1,7 +1,7 @@
 //! The tools Ryuzi offers, as the request names them (ADR 0025): each tool's name, input schema
 //! and description, a call's input as its schema orders it and as the history keeps it, and the
 //! results a refused, cancelled or unanswered call gets.
-use super::{agent, bash, monitor, plan, question, tasks, tool_search, worktree};
+use super::{agent, bash, monitor, plan, question, tasks, tool_search, workflow, worktree};
 use crate::domain::action::ToolUse;
 use serde_json::{Map, Value};
 
@@ -16,7 +16,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 23] = [
+pub const TOOLS: [ToolSpec; 24] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -98,6 +98,7 @@ pub const TOOLS: [ToolSpec; 23] = [
     monitor::SPEC,
     worktree::ENTER,
     worktree::EXIT,
+    workflow::SPEC,
 ];
 
 /// Bash while RYUZI_DISABLE_BACKGROUND_TASKS is set in print mode: the comparator offers it

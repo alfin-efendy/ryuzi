@@ -231,6 +231,8 @@ pub enum Call<'a> {
     ToolSearch,
     /// A stop of a background command the Session holds.
     TaskStop,
+    /// A Workflow call with an inline script.
+    Workflow,
     Mcp {
         name: &'a str,
         server: McpServer<'a>,
@@ -346,6 +348,8 @@ pub enum Ask {
     /// ExitWorktree's removal of work: the question's text, which is also the text of the
     /// refusal where nobody can be asked.
     Worktree(String),
+    /// A workflow script to review before it runs.
+    Workflow,
 }
 
 impl Rule {

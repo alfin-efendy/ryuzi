@@ -2,9 +2,9 @@
 
 - Status: accepted
 - Date: 2026-12-21
-- Decided by: the orchestrator under the owner's delegation (the engine, [decision D15](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log); the checks before a run, decision D20); the bounds by ticket f12-background-and-delegated-work/30; the amendment of 2026-12-21 by ticket f12-background-and-delegated-work/41
+- Decided by: the orchestrator under the owner's delegation (the engine, [decision D15](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log); the checks before a run, decision D20); the bounds by ticket f12-background-and-delegated-work/30; the amendment of 2026-12-21 by ticket f12-background-and-delegated-work/41; the note of 2026-12-21 on the globals, the children and the host's copies by ticket f12-background-and-delegated-work/43, under the orchestrator's rulings on tickets 42 and 43
 - Kind: architecture, script execution
-- Deviates from reference: yes: a run ends when its engine holds 256 MiB, a recursion past the 4 MiB stack bound throws sooner than in the reference, a script cannot catch the end of its stretch, and the messages of the closed calls are Ryuzi's own; since the amendment of 2026-12-21, `meta` forms only a parser reads are refused, the three refusals the reference takes from its parser alone are left to the engine, and module syntax fails at validation
+- Deviates from reference: yes: a run ends when its engine holds 256 MiB, a recursion past the 4 MiB stack bound throws sooner than in the reference, a script cannot catch the end of its stretch, and the messages of the closed calls are Ryuzi's own; since the amendment of 2026-12-21, `meta` forms only a parser reads are refused, the three refusals the reference takes from its parser alone are left to the engine, and module syntax fails at validation; since the note of ticket 43, child workflows run 16 at once and 1,000 outstanding, each in a run of its own bounds, and the host copies at most 4 MiB of JSON text for one value and 64 MiB in sum for a run's waiting calls
 - Spec: f12-background-and-delegated-work/R66
 - Amends: none
 - Amended by: none
@@ -84,6 +84,15 @@ Matching tokens instead of a syntax tree has limits:
 
 Its parser lets the reference also refuse a function of more than 1,000 parameters (chunk-w22kd6jb.js `a5n`), a write to a `super` member (`Ti`, behind a flag), and a `/` that its parser and its engine read differently (chunk-5j9ffekg.js `ZAo` and `exo`, behind a flag). Ryuzi leaves each of these to QuickJS. QuickJS compiles and runs 1,001 parameters (its limit is 65,534), a write to a `super` member, and each `/` as it reads it. These reference cases were read from source and not measured.
 
+### Note of 2026-12-21 (ticket f12-background-and-delegated-work/43: the globals, the children and the host's copies)
+
+Ticket 42 built the workflow globals; this note records what it added to the port, under the orchestrator's ruling on ticket 42's child capacity, and the bound on the host's copies, under its ruling on ticket 43.
+
+- **The globals.** `Host::prelude()` optionally supplies the application's script after compilation and before the workflow body runs. The application supplies the workflow globals (`application/workflow/globals.rs` and `globals.js`) through this prelude and private host bindings. A delayed answer starts a new stretch.
+- **The children.** Each child has a separate bounded run. At most 16 children execute at once per parent. Further ready children wait in call order without spending a stretch while the parent waits. At most 1,000 child calls may be resolving, waiting or running. The next rejects with a catchable Error naming workflow() and the limit. On return, stop, time or memory exhaustion the parent drops waiting scripts and arguments, stops running children and joins their workers. Dropped calls never start. The host JSON reader has a nesting limit of 128. A child's script bound counts UTF-16 code units, as a run's does, and `Refusal::TooLarge` reports the length in them.
+- **The host's copies.** A value crosses to the host as JSON text: a host call's arguments and a run's result. The reference runs its scripts in its own process and bounds none of these, so the bounds are Ryuzi's own. The text of one host call's arguments, and that of a run's result, is at most 4 MiB (`VALUE_BYTES`), measured before the host parses it. A call over it is refused with an `Error` the script can catch, naming the limit; a result over it ends the run as failed, with a message naming the limit. The calls of one top-level run and its children that wait for an answer hold at most 64 MiB of JSON text in sum (`HELD_BYTES`), counted by `Copies`, which the host offers through `Host::copies()`. A call that would pass the sum is refused the same way, and each call gives its bytes back once, as soon as the host sends or drops its answer or the run ends. Clearing a timer drops its answer.
+- **The callbacks.** A host callback must return: one that never does holds the parent's join. For the Workflow tool (ticket 43), `Runner::start` gives the Session the script thread to join. The tool answers every callback at once. agent() and workflow() fail with an error the script can catch until tickets 44 to 46 build them. On Session exit the tool signals each run through its `Stop`, joins its thread, clears the list and discards its undelivered end.
+
 ## Options not chosen
 
 - **The highlighter's engine.** One engine per thread would carry state between the shell's blocks and a workflow. Its wrapper exposes only highlight.js calls. ADR 0085 keeps it in the terminal adapter.
@@ -95,7 +104,7 @@ Its parser lets the reference also refuse a function of more than 1,000 paramete
 ## Consequences
 
 - The engine crate compiles QuickJS's C sources. The workspace already needs a C compiler for them (ADR 0085).
-- Nothing calls the runner yet. The release executable gains its code when the Workflow tool calls it (ticket f12-background-and-delegated-work/43). QuickJS is already in the executable for the highlighter.
+- The Workflow tool calls the runner since ticket f12-background-and-delegated-work/43. QuickJS was already in the executable for the highlighter.
 - A host function that answers later gets an `Answer` that it may move to another thread. A caller stops a run with `Stop`. A promise whose answer never comes stays pending until `Stop`, as a script that waits forever does in the reference.
 - The messages of the closed calls are Ryuzi's own (ADR 0025 as amended by [ADR 0079](0079-word-the-prose-sent-to-the-provider-for-each-provider.md)). The tests compare them by the facts they carry. Ticket f12-background-and-delegated-work/43 records the public refusals.
 
@@ -127,3 +136,6 @@ The engine's `workflow` tests take 3.5 s in the unit lane.
   - `crates/ryuzi-engine/src/application/workflow/validation/tests.rs`: the `meta` reader, the bounds, the places of syntax errors, the clock and random reads, the refused constructs and the two stages.
   - `crates/ryuzi-engine/src/adapters/output/workflow/check/tests.rs`: the compile-only step beside a run, and the engine running 1,000 and 1,001 parameters, a `super` member write and both readings of a `/`.
   - In the reference build: chunk-619fhr2y.js `UP` and its reader; chunk-b9n4x7ks.js `oen`, `"exceeds ${qP} bytes"`; chunk-gwsjqgy4.js `ZUr`; chunk-dy1shxyf.js `Ti` and `vBt`; chunk-w22kd6jb.js `"a5n=1000"`; chunk-5j9ffekg.js `ZAo` and `exo`.
+- For the note of 2026-12-21 (ticket 43):
+  - `crates/ryuzi-engine/src/application/workflow/globals/tests.rs`: the globals, the children's capacity, and the tests of the host's copies and of a child's bound in UTF-16 code units (`a_call_crosses_with_at_most_four_mib_of_json_text`, `a_childs_arguments_cross_with_at_most_four_mib_of_json_text`, `a_runs_result_crosses_with_at_most_four_mib_of_json_text`, `waiting_calls_hold_at_most_sixty_four_mib_of_json_text_in_sum`, `a_childs_script_bound_counts_utf16_code_units_and_says_so`).
+  - `crates/ryuzi-engine/src/application/tools/workflow/tests.rs`: a run launched by the Workflow tool and the callbacks that answer at once.

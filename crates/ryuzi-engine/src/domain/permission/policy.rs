@@ -350,6 +350,26 @@ impl Policy {
                     false => Decision::Allow(Grant::Mode),
                 }
             }
+            // An inline workflow script runs when an allow rule for the whole Workflow tool lets it,
+            // as bypassPermissions does, unless an ask rule for the tool asks first; a rule for a
+            // named workflow does not reach it, and every other call asks (chunk-8d7sd4x9.js,
+            // `checkPermissions`; fixtures/background/workflow-inline-print.json, p-none, p-ask
+            // and p-named-allow). A deny rule for the whole tool takes it out of the tools
+            // offered (`disables`).
+            Call::Workflow => {
+                let rule = |kind| {
+                    self.rules(kind)
+                        .iter()
+                        .find(|(rule, _)| rule.covers("Workflow", None, kind))
+                };
+                match (rule(Kind::Ask), rule(Kind::Allow)) {
+                    (None, Some((_, source))) => Decision::Allow(Grant::Rule(*source)),
+                    (None, None) if self.mode == Mode::BypassPermissions => {
+                        Decision::Allow(Grant::Mode)
+                    }
+                    _ => Decision::Ask(Ask::Workflow),
+                }
+            }
             Call::WebSearch => {
                 if !self
                     .ask
@@ -4515,6 +4535,30 @@ mod tests {
             ),
             Decision::Ask(Ask::Rule)
         );
+    }
+
+    /// An inline workflow script runs under an allow rule for the whole Workflow tool or in
+    /// bypassPermissions; an ask rule for the tool, a rule for a named workflow and no rule ask
+    /// (fixtures/background/workflow-inline-print.json, the wf- and p- cases; chunk-8d7sd4x9.js,
+    /// `checkPermissions`).
+    #[test]
+    fn an_inline_workflow_runs_only_under_a_rule_for_the_whole_tool() {
+        let decide = |policy: &Policy| policy.decide(Call::Workflow, &places());
+        let mut policy = Policy::default();
+        assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow));
+        policy.allow(rule("Workflow(quick)"), Source::Local);
+        assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow));
+        policy.allow(rule("Workflow"), Source::Local);
+        assert_eq!(decide(&policy), Decision::Allow(Grant::Rule(Source::Local)));
+        policy.add(Kind::Ask, rule("Workflow"), Source::User);
+        assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow));
+        let mut bypass = Policy {
+            mode: Mode::BypassPermissions,
+            ..Policy::default()
+        };
+        assert_eq!(decide(&bypass), Decision::Allow(Grant::Mode));
+        bypass.mode = Mode::DontAsk;
+        assert_eq!(decide(&bypass), Decision::Deny(Denial::DontAsk));
     }
 
     #[test]

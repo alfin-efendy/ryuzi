@@ -1163,3 +1163,90 @@ fn an_open_input_pipe_does_not_strand_an_arrived_notification() {
     assert_eq!(ran.results().len(), 2);
     assert_eq!(notified(&bodies(case), "toolu_f39_a"), (1, Some(3)));
 }
+
+/// One reply with the Agent call `agent` saying `word`, then the Workflow call `workflow` of a
+/// script that returns at once (fixtures/background/workflow-inline-print.json, wf-quick).
+fn agent_and_workflow(agent: &str, word: &str, workflow: &str) -> String {
+    let script =
+        "export const meta = { name: 'quick', description: 'Return at once' };\nreturn 7;\n";
+    let calls = [
+        (agent, "Agent", agent_input(word)),
+        (workflow, "Workflow", json!({ "script": script })),
+    ];
+    let mut events = vec![json!({"type":"message_start","message":{"id":"msg_f43_two",
+        "type":"message","role":"assistant","model":"{{model}}","content":[],"stop_reason":null,
+        "stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}})];
+    for (index, (id, name, input)) in calls.iter().enumerate() {
+        events.extend([
+            json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use",
+                "id":id,"name":name,"input":{}}}),
+            json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta",
+                "partial_json":input.to_string()}}),
+            json!({"type":"content_block_stop","index":index}),
+        ]);
+    }
+    events.extend([
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},
+            "usage":{"output_tokens":5}}),
+        json!({"type":"message_stop"}),
+    ]);
+    let sse = |event: &Value| {
+        let kind = event["type"].as_str().unwrap();
+        format!("event: {kind}\ndata: {event}\n\n")
+    };
+    events.iter().map(sse).collect()
+}
+
+/// Ticket 43: a workflow's end and a sub-agent's end that wait together when the Turn ends are
+/// each told once in one request, in either order. Both are ordinary completions of the same
+/// Turn (chunk-7pst6nva.js, p1l and Yp, source only). Hold the main reply until both have ended.
+#[test]
+fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent_and_workflow("toolu_f43_agent", "ALPHA", "toolu_f43_wf"),
+        routed(
+            &[main_only(), hold(&main_gate)],
+            text("msg_f43_main", "MAIN-DONE"),
+        ),
+        held_child("ALPHA", &child_gate, "msg_f43_alpha", "ALPHA-DONE"),
+        routed(&[main_only()], text("msg_f43_note", "NOTIFIED")),
+        routed(&[main_only()], text("msg_f43_extra", "EXTRA")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let allowed = json!({"permissions": {"allow": ["Workflow"]}});
+    let running = case.run(&PROMPT, "", Some(allowed));
+    case.release_child_after_follow_up();
+    case.child_answered("ALPHA");
+    case.logged("[engine] background sub-agent ended", 1);
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(results, [json!("MAIN-DONE"), json!("NOTIFIED")]);
+    let kinds = ran.kinds();
+    let first = kinds.iter().position(|k| k == "result/success").unwrap();
+    let last_init = kinds.iter().rposition(|k| k == "system/init").unwrap();
+    assert!(first > last_init, "held for the workflow: {kinds:?}");
+    let bodies = bodies(case);
+    assert_eq!(
+        bodies.len(),
+        4,
+        "the launch, the follow-up, the sub-agent, one notification request"
+    );
+    assert_eq!(bodies.iter().filter(|body| is_child(body)).count(), 1);
+    let (agent, agent_at) = notified(&bodies, "toolu_f43_agent");
+    let (workflow, workflow_at) = notified(&bodies, "toolu_f43_wf");
+    assert_eq!((agent, workflow), (1, 1), "each told once");
+    assert_eq!((agent_at, workflow_at), (Some(3), Some(3)));
+    let messages = bodies[3]["messages"].as_array().unwrap();
+    let blocks = messages.last().unwrap()["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    for block in blocks {
+        let text = block["text"].as_str().unwrap();
+        assert_eq!(text.matches("<task-notification>").count(), 1, "{text}");
+    }
+}

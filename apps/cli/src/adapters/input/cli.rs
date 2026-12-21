@@ -142,10 +142,12 @@ pub enum Invocation {
         session: Vec<String>,
     },
     /// `--session-id <id> [--] [prompt]` started by a background Session's worker: the shell of
-    /// that Session, which submits `prompt` at once (ADR 0089).
+    /// that Session, which submits `prompt` at once (ADR 0089); or `--resume <id>`, the shell of a
+    /// stopped Session woken with its conversation and no prompt (`resume`).
     Hosted {
         session_id: String,
         prompt: Option<String>,
+        resume: bool,
     },
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
     /// `all`, only those under `cwd` when given.
@@ -156,6 +158,10 @@ pub enum Invocation {
     },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {
+        words: Vec<String>,
+    },
+    /// `attach`, with the words that follow it.
+    Attach {
         words: Vec<String>,
     },
     /// Not implemented yet; it must not report success.

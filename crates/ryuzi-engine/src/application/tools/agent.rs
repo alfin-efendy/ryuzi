@@ -2389,6 +2389,7 @@ fn run_launched<E: Effects>(
             code: i32::from(end.is_err()),
             ended: queued.task(Some(end), actions.running_tasks()),
             agent: false,
+            workflow: false,
             event: None,
         };
         observe(Step::Ended(&notification), Meta::Ordinary);
