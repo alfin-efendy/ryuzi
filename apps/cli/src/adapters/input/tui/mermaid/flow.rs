@@ -1,7 +1,8 @@
 //! Mermaid flowcharts (`graph` and `flowchart`), drawn from a fence's statements
 //! (research/mermaid-fences.md, section 4). Ticket 93 reads every flowchart; ticket 94 places
 //! and draws its forward graph ([`layout`]): branches, joins, side-by-side nodes and links across
-//! ranks. Return links and groups (ticket 95) decline until then, and their fences stay source.
+//! ranks; ticket 95 routes its return links through channels beside the ranks and reads its
+//! groups (`subgraph` to `end`), each summed up on a row of its own below the drawing.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -64,12 +65,22 @@ pub(super) struct Link {
     pub(super) head: bool,
 }
 
+/// A group of nodes, `subgraph` to `end`, in the order declared (`At`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Group {
+    /// Its title, its label's lines joined by spaces.
+    pub(super) title: String,
+    /// Its nodes by index, in the order each first stood in it.
+    pub(super) members: Vec<usize>,
+}
+
 /// A flowchart as its statements read (`Ie`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Chart {
     pub(super) direction: Direction,
     pub(super) nodes: Vec<Node>,
     pub(super) links: Vec<Link>,
+    pub(super) groups: Vec<Group>,
 }
 
 /// The direction a header names (`bt`): `graph` or `flowchart`, alone or with white space and
@@ -94,12 +105,17 @@ fn direction(header: &str) -> Option<Direction> {
     }
 }
 
-/// Whether `c` may stand in an identifier (`ee`): a letter, a number or an underscore in one
-/// UTF-16 unit, as the reference tests a string a unit at a time.
-fn identifier(c: char) -> bool {
+/// Whether `c` is a letter, a number or an underscore (`ee`).
+fn word(c: char) -> bool {
     static WORD: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("identifier"));
-    c.len_utf16() == 1 && WORD.is_match(c.encode_utf8(&mut [0; 4]))
+    WORD.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+/// Whether `c` may stand in a node's identifier (`ee`): a [`word`] character in one UTF-16 unit,
+/// as the reference tests a node's identifier a unit at a time.
+fn identifier(c: char) -> bool {
+    c.len_utf16() == 1 && word(c)
 }
 
 /// A statement being read, at a byte of its text.
@@ -217,6 +233,14 @@ struct Reading {
     by_id: HashMap<String, usize>,
     /// The directed pairs read.
     linked: HashSet<(usize, usize)>,
+    /// The group open, by index: groups do not nest.
+    open: Option<usize>,
+    /// Each grouped node's group, by their indices.
+    group_of: HashMap<usize, usize>,
+    /// Each group's name: its identifier, or its title when it has none.
+    names: HashSet<String>,
+    /// The cells the groups' names hide.
+    hidden: text::Hidden,
 }
 
 impl Reading {
@@ -262,7 +286,7 @@ impl Reading {
             return None;
         }
         let rounded = shape.is_some_and(|(.., rounded)| *rounded);
-        match (self.by_id.get(id), label) {
+        let index = match (self.by_id.get(id), label) {
             (Some(&index), Some(label)) => {
                 let node = &mut self.chart.nodes[index];
                 let shown = node.label.join("\n");
@@ -271,9 +295,9 @@ impl Reading {
                 }
                 node.label = label;
                 node.rounded = rounded;
-                Some(index)
+                index
             }
-            (Some(&index), None) => Some(index),
+            (Some(&index), None) => index,
             (None, label) => {
                 if self.chart.nodes.len() >= MAX_NODES {
                     return None;
@@ -285,9 +309,57 @@ impl Reading {
                     label: label.unwrap_or_else(|| vec![id.to_owned()]),
                     rounded,
                 });
-                Some(index)
+                index
+            }
+        };
+        self.join(index)?;
+        Some(index)
+    }
+
+    /// Makes node `index` a member of the open group the first time it is used in one; a node
+    /// already in another group fails (`kt`).
+    fn join(&mut self, index: usize) -> Option<()> {
+        let Some(open) = self.open else {
+            return Some(());
+        };
+        match self.group_of.get(&index) {
+            Some(&group) => (group == open).then_some(()),
+            None => {
+                self.group_of.insert(index, open);
+                self.chart.groups[open].members.push(index);
+                Some(())
             }
         }
+    }
+
+    /// Opens the group of `subgraph <rest>` (`At`): a plain title, or a name of letters, numbers
+    /// and underscores before a bracketed title. Its name spends the hidden cells its title hides
+    /// (`Y`). A group inside another fails.
+    fn subgraph(&mut self, rest: &str) -> Option<()> {
+        let rest = text::trim(rest);
+        let bracket = rest.find('[').filter(|&at| at > 0 && rest.ends_with(']'));
+        let (id, title) = match bracket {
+            Some(at) => (text::trim(&rest[..at]), &rest[at + 1..rest.len() - 1]),
+            None => ("", rest),
+        };
+        if rest.is_empty() || !id.chars().all(word) || self.open.is_some() {
+            return None;
+        }
+        let lines = text::label(title);
+        if !self.hidden.spend(id, &lines) {
+            return None;
+        }
+        let title = lines.join(" ");
+        self.names.insert(match bracket {
+            Some(_) => id.to_owned(),
+            None => title.clone(),
+        });
+        self.open = Some(self.chart.groups.len());
+        self.chart.groups.push(Group {
+            title,
+            members: Vec::new(),
+        });
+        Some(())
     }
 
     /// The set of nodes at the cursor, joined by `&` (`Le`); a node twice fails it.
@@ -343,9 +415,9 @@ impl Reading {
 }
 
 /// The flowchart `statements` read, or `None` when they do not (`Ie`): a header, then statements
-/// of nodes and links, at least one node, and the identifiers the labels hide within
-/// [`text::HIDDEN_BUDGET`]. A group (`subgraph` to `end`) is ticket 95's and fails until then;
-/// an `end` with no group open fails.
+/// of nodes and links and groups (`subgraph` to an exact `end`), at least one node, and the
+/// identifiers the labels and group names hide within [`text::HIDDEN_BUDGET`]. A group left open,
+/// an `end` with none open and a node whose identifier names a group fail.
 pub(super) fn chart(statements: &[String]) -> Option<Chart> {
     let direction = direction(statements.first()?)?;
     let mut reading = Reading {
@@ -353,30 +425,71 @@ pub(super) fn chart(statements: &[String]) -> Option<Chart> {
             direction,
             nodes: Vec::new(),
             links: Vec::new(),
+            groups: Vec::new(),
         },
         by_id: HashMap::new(),
         linked: HashSet::new(),
+        open: None,
+        group_of: HashMap::new(),
+        names: HashSet::new(),
+        hidden: text::Hidden::default(),
     };
     for statement in &statements[1..] {
-        if statement == "end" || statement.starts_with("subgraph ") {
-            return None;
+        if statement == "end" {
+            reading.open.take()?;
+            continue;
         }
-        reading.statement(statement)?;
+        match statement.strip_prefix("subgraph ") {
+            Some(rest) => reading.subgraph(rest)?,
+            None => reading.statement(statement)?,
+        }
     }
-    let chart = reading.chart;
-    let mut hidden = text::Hidden::default();
+    let Reading {
+        chart,
+        open,
+        names,
+        mut hidden,
+        ..
+    } = reading;
+    let named = chart.nodes.iter().any(|node| names.contains(&node.id));
     let spent = chart
         .nodes
         .iter()
         .all(|node| hidden.spend(&node.id, &node.label));
-    (!chart.nodes.is_empty() && spent).then_some(chart)
+    (open.is_none() && !chart.nodes.is_empty() && !named && spent).then_some(chart)
 }
 
 /// The rows of the flowchart `statements` make within `cells` columns, or `None` when they make
 /// none or it does not fit at either spacing (`Ie` and `_e`): wider than `cells` or above
-/// 400,000 cells.
+/// 400,000 cells, or with a group's summary wider than `cells`. The summaries follow the
+/// drawing's rows and count in its height.
 pub(super) fn diagram(statements: &[String], cells: usize) -> Option<Vec<String>> {
-    layout::drawn(&chart(statements)?, cells)
+    let chart = chart(statements)?;
+    let summaries = summaries(&chart);
+    if summaries.iter().any(|row| text::width(row) > cells) {
+        return None;
+    }
+    let mut rows = layout::drawn(&chart, cells)?;
+    rows.extend(summaries);
+    Some(rows)
+}
+
+/// The summary row of each group of `chart`, in the order declared (`_e`): `subgraph`, its title,
+/// a colon and its members' final labels, each on one line, in the order they joined it, with
+/// nothing drawn around them. An empty group keeps the space after its colon.
+fn summaries(chart: &Chart) -> Vec<String> {
+    chart
+        .groups
+        .iter()
+        .map(|group| {
+            let members: Vec<String> = group
+                .members
+                .iter()
+                .map(|&node| chart.nodes[node].label.join(" "))
+                .collect();
+            format!("subgraph {}: {}", group.title, members.join(", "))
+        })
+        .collect()
 }
 
 mod layout;

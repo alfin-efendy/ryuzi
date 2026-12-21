@@ -889,7 +889,9 @@ pub fn run_with_hooks<E: Effects>(
                 // (fixtures/background/bg-start-1-print.json, expected.journal). A sub-agent's
                 // launch is recorded as an ordinary result.
                 if let Some(began) = began.as_ref().filter(|began| began.launched.is_none()) {
-                    tool_record = Some(ToolRecord::Background(start_record(call, began, &model)));
+                    let entrypoint = actions.judged().entrypoint;
+                    let record = start_record(call, began, &model, entrypoint);
+                    tool_record = Some(ToolRecord::Background(record));
                 }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),

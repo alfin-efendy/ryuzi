@@ -41,6 +41,7 @@ use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
+use crate::domain::session::Entrypoint;
 use crate::domain::turn::{
     is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
 };
@@ -867,7 +868,7 @@ impl Records {
                                 "" => self.model.as_str(),
                                 answering => answering,
                             };
-                            tools::start_record(call, began, model).to_string()
+                            tools::start_record(call, began, model, Entrypoint::Print).to_string()
                         }
                         None => string(&result.content),
                     },

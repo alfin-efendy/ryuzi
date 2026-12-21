@@ -21,7 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, S
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
 };
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
@@ -101,11 +101,29 @@ type Ended = (String, i32);
 /// `kept`: the stop that comes later reports the keeper's.
 struct Running {
     id: String,
+    worktree_lock: Option<Arc<AgentLock>>,
     job: Arc<job::Job>,
     settled: Arc<AtomicBool>,
     kept: Arc<AtomicBool>,
     thread: JoinHandle<()>,
     sink: Sink,
+}
+
+/// A command's job is ended before its Running entry is dropped, on completion, stop and
+/// teardown alike. The last occupant releases the agent lock without removing the checkout.
+struct AgentLock(worktree::Session);
+
+impl Drop for AgentLock {
+    fn drop(&mut self) {
+        if let Err(error) = super::git::worktree::unlock(&self.0) {
+            // The Agent has already returned its result.
+            let _ = writeln!(
+                io::stderr(),
+                "Could not unlock {}: {error}",
+                self.0.path.display()
+            );
+        }
+    }
 }
 
 impl Local {
@@ -256,6 +274,7 @@ impl Local {
         });
         self.tasks.push(Running {
             id: task.id.clone(),
+            worktree_lock: None,
             job,
             settled,
             kept: Arc::default(),
@@ -840,6 +859,37 @@ fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
     None
 }
 
+/// Keep the directory handle until settlement. The OS cannot reuse its identity in the
+/// meantime. Never follow a replacement junction or link when comparing the two entries.
+fn checkout_directory(path: &Path) -> Option<fs::File> {
+    let mut options = plan_options();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        options.custom_flags(0x0200_0000 | 0x0020_0000);
+    }
+    let file = options.read(true).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    (meta.is_dir() && !redirected(&meta)).then_some(file)
+}
+
+fn same_directory(original: &fs::File, current: &fs::File) -> bool {
+    #[cfg(windows)]
+    {
+        transient::identity(original)
+            .is_some_and(|id| id.1 != [0; 16] && transient::identity(current) == Some(id))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |file: &fs::File| file.metadata().map(|meta| (meta.dev(), meta.ino())).ok();
+        id(original).is_some_and(|old| id(current) == Some(old))
+    }
+    #[cfg(not(any(windows, unix)))]
+    false
+}
+
 fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
     !is_link && path == plain
 }
@@ -879,6 +929,20 @@ impl Effects for Local {
         super::git::worktree::unlock(session)
     }
 
+    fn defer_worktree_unlock(
+        &mut self,
+        session: &worktree::Session,
+        commands: &[&str],
+    ) -> Result<(), String> {
+        let lock = Arc::new(AgentLock(session.clone()));
+        for task in &mut self.tasks {
+            if commands.contains(&task.id.as_str()) {
+                task.worktree_lock = Some(lock.clone());
+            }
+        }
+        Ok(())
+    }
+
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
         super::git::worktree::changes(path, base)
     }
@@ -889,6 +953,30 @@ impl Effects for Local {
         discard: bool,
     ) -> Result<(), worktree::RemovalError> {
         super::git::worktree::remove(session, discard)
+    }
+
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<agent::Checkout, worktree::Unmade> {
+        let settings = super::settings::worktree_settings(working);
+        let made =
+            super::git::worktree::make_for_agent(working, name, &settings, std::process::id())?;
+        let directory = checkout_directory(&made.path);
+        Ok(agent::Checkout {
+            session: made.entered(working.to_path_buf()),
+            verify: Box::new(move |session| {
+                directory
+                    .zip(checkout_directory(&session.path))
+                    .is_some_and(|(old, current)| same_directory(&old, &current))
+                    && super::git::worktree::still_registered(session)
+            }),
+        })
+    }
+
+    fn git_status(&self, dir: &Path) -> Option<crate::domain::context::GitStatus> {
+        super::git::status(dir)
     }
 
     fn discard_outputs_on_exit(&mut self) {

@@ -231,7 +231,7 @@ pub(super) fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> 
 }
 
 /// How many lines of a Write's content its rows in the transcript show.
-const WRITTEN_LINES: usize = 10;
+pub(super) const WRITTEN_LINES: usize = 10;
 
 /// The rows of the content a Write made or would have made, under its call's row: its first
 /// [`WRITTEN_LINES`] lines numbered as [`content_rows`] numbers them, then '… +{n} lines' five
