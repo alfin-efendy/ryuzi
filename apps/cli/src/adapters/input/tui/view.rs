@@ -1925,7 +1925,17 @@ impl Frame<'_> {
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
-                    roles.extend(entry_roles);
+                    if opened {
+                        // Include the blank rows immediately above and below the calls.
+                        if above.last().is_some_and(String::is_empty) {
+                            *roles.last_mut().unwrap() = Role::Opened(index);
+                        }
+                        roles.resize(above.len() + rows.len(), Role::Opened(index));
+                    } else if matches!(entry, Entry::Group(_)) && !self.detailed && !self.verbose {
+                        roles.resize(above.len() + rows.len(), Role::Group(index));
+                    } else {
+                        roles.extend(entry_roles);
+                    }
                     if matches!(
                         entry,
                         Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
@@ -2081,39 +2091,25 @@ impl Frame<'_> {
     /// screen `width` columns wide, by its index: what a click there opens or closes. The
     /// detailed transcript and a panel have none (fixtures/terminal/result-clicks-120x40.json,
     /// ctrlo detail-click).
-    pub(super) fn entry_at(&self, width: usize, row: usize) -> Option<usize> {
+    pub(super) fn entry_at(&self, width: usize, height: usize, row: usize) -> Option<usize> {
         if self.detailed || self.panel.is_some() {
             return None;
         }
-        let (_, _, ends, ..) = self.above(width);
-        // The entries `above` ends, as it draws them: a compaction summary and a validation error
-        // only in the detailed transcript, and a run of file changes as one row in focus view.
-        let mut drawn = Vec::new();
-        let mut entries = self.transcript.iter().enumerate().peekable();
-        while let Some((index, entry)) = entries.next() {
-            match entry {
-                Entry::Summary(_) | Entry::ToolError(_) => continue,
-                Entry::FileChange { .. } if self.focus => {
-                    while let Some((_, Entry::FileChange { .. })) = entries.peek() {
-                        entries.next();
-                    }
-                }
-                _ => {}
-            }
-            drawn.push(index);
-        }
-        let at = ends.iter().position(|&end| row < end)?;
-        let index = *drawn.get(at)?;
-        let entry = &self.transcript[index];
-        let Entry::Group(_) = entry else {
+        let room = self.room(width, height)?.1;
+        let (above, prompts, ends, roles, _) = self.above(width);
+        let bottom = above.len().saturating_sub(room);
+        let skipped = self.scroll_start(bottom);
+        // The first row may be clipped or covered by the pinned prompt.
+        if row == skipped
+            && ((skipped > 0 && ends.contains(&(skipped + 1)))
+                || (skipped < bottom && prompts.iter().any(|&prompt| prompt <= skipped)))
+        {
             return None;
-        };
-        let opened = self.opened_by_click(index);
-        let rows = entry
-            .transcript_rows(width, self.verbose || opened, false)
-            .len()
-            + usize::from(opened);
-        (row + rows >= ends[at]).then_some(index)
+        }
+        match roles.get(row)? {
+            Role::Group(index) | Role::Opened(index) => Some(*index),
+            _ => None,
+        }
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can

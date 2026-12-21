@@ -1044,10 +1044,9 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = {
-            let (_, frame) = self.frame(None, width, height);
-            frame.transcript_view(width, height)
-        };
+        let view = self
+            .mouse_frame(width, height)
+            .transcript_view(width, height);
         let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
@@ -1878,7 +1877,16 @@ impl Shell<'_> {
         } else {
             now
         };
+        if console.queued()
+            && matches!(input, Input::Key(Key::Mouse(_)))
+            && self.expanded.batch.is_none()
+        {
+            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
+        if !console.queued() {
+            self.expanded.batch = None;
+        }
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
             self.tick(now);

@@ -19,6 +19,8 @@ pub const CLOSE_DELAY: Duration = Duration::from_millis(250);
 #[derive(Debug, Default)]
 pub struct Expanded {
     opened: Vec<usize>,
+    /// The layout still on screen until the console has dispatched a batch of mouse reports.
+    pub(super) batch: Option<(Vec<usize>, usize)>,
     /// Each closing entry and when it closes.
     closing: BTreeMap<usize, Instant>,
     /// The screen the last click was read on, whose rows keep a scrolled transcript in place.
@@ -74,6 +76,7 @@ impl Expanded {
 
     /// The transcript was switched to or from the detailed one: every entry is closed.
     pub fn clear(&mut self) {
+        self.batch = None;
         self.opened.clear();
         self.closing.clear();
     }
@@ -108,6 +111,16 @@ pub fn blank(row: &str, column: usize) -> bool {
 }
 
 impl Shell<'_> {
+    /// A second click before redraw selects from the previous layout (seq and mixed).
+    pub(super) fn mouse_frame(&self, width: usize, height: usize) -> super::view::Frame<'_> {
+        let (_, mut frame) = self.frame(None, width, height);
+        if let Some((opened, scroll)) = &self.expanded.batch {
+            frame.opened.clone_from(opened);
+            frame.scroll = *scroll;
+        }
+        frame
+    }
+
     /// A click on `cell` of the fullscreen transcript `rows` on a screen `width` x `height`, at
     /// `now`: on a grouped row's character it opens or closes that group.
     pub(super) fn click_result(
@@ -121,10 +134,7 @@ impl Shell<'_> {
         if rows.get(row).is_none_or(|text| blank(text, column)) {
             return;
         }
-        let entry = {
-            let (_, frame) = self.frame(None, width, height);
-            frame.entry_at(width, row)
-        };
+        let entry = self.mouse_frame(width, height).entry_at(width, height, row);
         if let Some(entry) = entry {
             self.expanded.screen = (width, height);
             self.keeping_top(|expanded| expanded.click(entry, now));

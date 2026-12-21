@@ -696,11 +696,8 @@ fn header_row(text: &str) -> bool {
 /// Whether a recorded row is compared: the comparator's header rows and the detailed
 /// transcript's footer are other requirements'.
 fn compared(text: &str) -> bool {
-    !header_row(text) && !text.starts_with("  Showing detailed transcript") && text != STALE
+    !header_row(text) && !text.starts_with("  Showing detailed transcript")
 }
-
-/// A recorded row left out of the comparison: the notice of a copy that read a stale screen.
-const STALE: &str = "{stale}";
 
 /// The rows of `screen` that differ from the `recorded` rows ([`compared`]): '{completion}' is a
 /// completion row with any verb, '{stamp}' a reply's clock and '<run>' the probe's home. The
@@ -801,7 +798,13 @@ fn clicks_run(fixture: &Json, name: &str) -> Replayed {
             ),
             None => {
                 let text = reply(script["text"]["text"].str());
-                answers.push(text.lines().last().unwrap().trim().to_owned());
+                // The scroll case's first reply wraps across three screen rows.
+                let last = text.lines().last().unwrap().trim();
+                answers.push(if last.len() > 120 {
+                    last.split_whitespace().last().unwrap().to_owned()
+                } else {
+                    last.to_owned()
+                });
                 text_script(script["text"]["id"].str(), &text)
             }
         };
@@ -870,13 +873,12 @@ fn clicks_run(fixture: &Json, name: &str) -> Replayed {
             extra.push((key, value.str().to_owned()));
         }
     }
-    let capture = probe.launch_with(
-        &["--permission-mode", "default"],
-        &ws,
-        (120, 40),
-        &steps,
-        &extra,
-    );
+    let args = &["--permission-mode", "default"];
+    let capture = if name == "colour" {
+        probe.launch_coloured(args, &ws, (120, 40), &steps, &extra)
+    } else {
+        probe.launch_with(args, &ws, (120, 40), &steps, &extra)
+    };
     let writes = fs::read_to_string(log)
         .unwrap()
         .lines()
@@ -928,35 +930,24 @@ fn assert_click_results(requests: &[Json], case: &Json, home: &str) {
 }
 
 /// Replays `name` and compares, after each input, the rows and the inverse cells, and at the end
-/// the clipboard writes and the tool results. An input `stale` names is compared by its rows
-/// only, and the writes are not compared: two clicks in one write that the comparator read on the
-/// screen drawn before the first (ticket f02-terminal-interaction/86, Rulings).
-fn assert_clicks(name: &str, stale: &[&str]) {
+/// the clipboard writes and the tool results.
+fn assert_clicks(name: &str) {
     let fixture = common::fixture(CLICKS);
     let case = clicks_case(&fixture, name);
     let (capture, inputs, writes, requests, home) = clicks_run(&fixture, name);
     let mut failures = Vec::new();
     let mut recorded_writes = Vec::new();
-    let mut stale_notice = false;
     for input in &inputs {
         let label = &input.label;
         let screen = capture.screen(label);
-        // The notice of a copy that read a stale screen names another count while it shows.
-        stale_notice |= stale.contains(&label.as_str());
-        let mut rows = input.rows.clone();
-        if stale_notice && rows[35].trim_start().starts_with("copied ") {
-            rows[35] = STALE.to_owned();
-        }
-        let mut differences = click_differences(screen, &rows, &home);
-        if !stale.contains(&label.as_str()) {
-            recorded_writes.extend(input.writes.iter().cloned());
-            let actual = inverse_runs(screen);
-            if actual != input.inverse {
-                differences.push(format!(
-                    "inverse: expected {:?}, got {actual:?}",
-                    input.inverse
-                ));
-            }
+        let mut differences = click_differences(screen, &input.rows, &home);
+        recorded_writes.extend(input.writes.iter().cloned());
+        let actual = inverse_runs(screen);
+        if actual != input.inverse {
+            differences.push(format!(
+                "inverse: expected {:?}, got {actual:?}",
+                input.inverse
+            ));
         }
         if label.starts_with("close-") {
             differences.extend(
@@ -981,9 +972,7 @@ fn assert_clicks(name: &str, stale: &[&str]) {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    if stale.is_empty() {
-        assert_eq!(writes, recorded_writes, "{name}: clipboard writes");
-    }
+    assert_eq!(writes, recorded_writes, "{name}: clipboard writes");
     assert_click_results(&requests, case, &home);
     assert_eq!(capture.exit_code(), 0);
 }
@@ -994,7 +983,7 @@ fn assert_clicks(name: &str, stale: &[&str]) {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_click_opens_and_closes_a_grouped_call_as_recorded() {
-    assert_clicks("seq", &["double"]);
+    assert_clicks("seq");
 }
 
 /// result-clicks, double: a double click with 150 ms between its clicks opens a group and selects
@@ -1002,7 +991,7 @@ fn a_click_opens_and_closes_a_grouped_call_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_double_click_opens_a_group_and_selects_its_word_as_recorded() {
-    assert_clicks("double", &[]);
+    assert_clicks("double");
 }
 
 /// result-clicks, ctrlo: the detailed transcript and back closes every opened group, a click in
@@ -1010,14 +999,14 @@ fn a_double_click_opens_a_group_and_selects_its_word_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_detailed_transcript_closes_opened_groups_as_recorded() {
-    assert_clicks("ctrlo", &[]);
+    assert_clicks("ctrlo");
 }
 
 /// result-clicks, drag: a drag over an opened group selects and copies its rows and leaves it open.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_drag_on_an_opened_group_selects_and_keeps_it_open_as_recorded() {
-    assert_clicks("drag", &[]);
+    assert_clicks("drag");
 }
 
 /// result-clicks, mixed: a group of five calls opens past the screen's bottom and moves the rows
@@ -1025,7 +1014,7 @@ fn a_drag_on_an_opened_group_selects_and_keeps_it_open_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_group_of_calls_and_a_single_read_open_as_recorded() {
-    assert_clicks("mixed", &["group-double"]);
+    assert_clicks("mixed");
 }
 
 /// result-clicks, replies: reply text, a short reply and a fenced block open nothing; the group
@@ -1033,7 +1022,7 @@ fn a_group_of_calls_and_a_single_read_open_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn replies_open_nothing_and_move_under_an_opened_group_as_recorded() {
-    assert_clicks("replies", &[]);
+    assert_clicks("replies");
 }
 
 /// result-clicks, vars-clicks and classic: with clicks off, and in the classic renderer, a click
@@ -1041,6 +1030,43 @@ fn replies_open_nothing_and_move_under_an_opened_group_as_recorded() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn clicks_off_and_the_classic_renderer_open_nothing_as_recorded() {
-    assert_clicks("vars-clicks", &[]);
-    assert_clicks("classic", &[]);
+    assert_clicks("vars-clicks");
+    assert_clicks("classic");
+}
+
+/// The opened call takes the recorded background through both blank rows and loses it on close.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_opened_group_has_the_recorded_colours() {
+    let fixture = common::fixture(CLICKS);
+    let case = clicks_case(&fixture, "colour");
+    let (capture, _, writes, requests, home) = clicks_run(&fixture, "colour");
+    for label in ["open", "close"] {
+        let screen = capture.screen(label);
+        let recorded = case["steps"]
+            .array()
+            .iter()
+            .find(|step| step["label"].str() == format!("{label}-late"))
+            .unwrap();
+        let group = |snapshot: &Json| {
+            snapshot["styles"]
+                .array()
+                .iter()
+                .filter(|run| (7..=21).contains(&run[0].integer()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(group(screen), group(recorded), "{label}");
+    }
+    assert!(writes.is_empty());
+    assert_click_results(&requests, case, &home);
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// The four wheel inputs move the group past a wrapped reply. The pinned prompt stays put
+/// across both clicks while the rows below the group move.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_scrolled_group_opens_and_closes_in_place_as_recorded() {
+    assert_clicks("scroll");
 }

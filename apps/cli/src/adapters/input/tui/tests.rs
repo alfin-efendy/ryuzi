@@ -14782,4 +14782,15 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
     assert_eq!(shell.screen(), opened);
     shell.expire_results(start + Duration::from_millis(250));
     assert_eq!(shell.screen(), before);
+
+    // The pinned prompt covers the group when its summary scrolls to the first row.
+    shell.scroll = skipped - group;
+    let pinned = shell.screen();
+    assert_eq!(pinned[0], "❯ Read sample.txt.");
+    click(
+        &mut shell,
+        "\x1b[<0;5;1M\x1b[<0;5;1m",
+        start + Duration::from_secs(2),
+    );
+    assert_eq!(shell.screen(), pinned);
 }
