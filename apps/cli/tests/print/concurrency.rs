@@ -1056,9 +1056,10 @@ fn isolated_pair(cancel: bool) {
         .collect();
     assert_eq!(notices.len(), 2);
     for name in [&a, &b] {
+        let id = name.strip_prefix("agent-").unwrap();
         assert!(notices
             .iter()
-            .any(|r| r["task_id"] == &name[6..] && r["status"] == status));
+            .any(|r| r["task_id"] == id && r["status"] == status));
     }
     if !cancel {
         let requests = bodies(case);
