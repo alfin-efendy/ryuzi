@@ -1192,19 +1192,46 @@ fn base64_bytes(text: &str) -> Vec<u8> {
     bytes
 }
 
-/// Replays one case of question-attachments-120x40.json in the pseudo console: the stand-in
-/// clipboard answers the recorded images in turn, every recorded key is pressed, and after each
-/// the dialog's rows and inverse cells, the transcript or the composer's row are the recorded
-/// ones; the request after the dialog carries the recorded answers and images in order.
+/// Replays one case of question-attachments-120x40.json in the pseudo console.
 fn attachments(name: &str) {
-    let data: Value = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/terminal/question-attachments-120x40.json"
-    ))
-    .unwrap();
+    replay_dialog(
+        &serde_json::from_str(include_str!(
+            "../../../tests/fixtures/terminal/question-attachments-120x40.json"
+        ))
+        .unwrap(),
+        name,
+    );
+}
+
+/// Replays one case of question-bindings-120x40.json in the pseudo console, its profile's
+/// keybindings.json written before the launch.
+fn bindings(name: &str) {
+    replay_dialog(
+        &serde_json::from_str(include_str!(
+            "../../../tests/fixtures/terminal/question-bindings-120x40.json"
+        ))
+        .unwrap(),
+        name,
+    );
+}
+
+/// Replays one case of a question recording in the pseudo console: the case's profile, if it
+/// names one, is the profile's keybindings.json, the stand-in clipboard answers the recorded
+/// images in turn, every recorded key is pressed (a recorded pause is kept), and after each the
+/// dialog's rows and inverse cells, the transcript or the composer's row are the recorded ones;
+/// the request after an answered dialog carries the recorded answers and images in order.
+fn replay_dialog(data: &Value, name: &str) {
     let case = &data["expected"]["cases"][name];
     let probe = Probe::new();
     let ws = probe.dir(r"home\ws");
     probe.seed_profile(&[&ws]);
+    if let Some(profile) = case["profile"].as_str() {
+        fs::write(
+            probe.profile.join("keybindings.json"),
+            data["profiles"][profile].to_string(),
+        )
+        .unwrap();
+    }
     let assets = probe.dir("assets");
     let files: Vec<String> = ["first", "second"]
         .iter()
@@ -1267,6 +1294,10 @@ fn attachments(name: &str) {
         let label = step["label"].as_str().unwrap();
         for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
             let id = format!("{label}-{i}");
+            if let Some(pause) = input["sleepMs"].as_u64() {
+                steps.push(sleep(&id, pause));
+                continue;
+            }
             steps.push(match input["text"].as_str() {
                 Some(words) => text(&id, words),
                 None => {
@@ -1354,6 +1385,19 @@ fn attachments(name: &str) {
     let sent = &case["request"]["afterDialog"];
     if sent.is_null() {
         assert_eq!(bodies.len(), 1, "{name}: no request after the dialog");
+        return;
+    }
+    // A declined dialog's refusal is Ryuzi's own (ADR 0025); a prompt sent after it is a request
+    // of its own.
+    let declined = (steps_of.iter())
+        .filter_map(|step| step["transcript"][0].as_str())
+        .any(|row| row.starts_with("● Declined"));
+    if declined {
+        assert_eq!(
+            bodies.len() as u64,
+            case["request"]["mainRequests"].as_u64().unwrap(),
+            "{name}"
+        );
         return;
     }
     assert_eq!(bodies.len(), 2, "{name}");
@@ -1445,4 +1489,54 @@ fn question_attachments_numbers() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn question_attachments_esc() {
     attachments("esc");
+}
+
+/// question-bindings-120x40.json, reb: Select's Down and Esc on Ctrl+P and Ctrl+U, the image
+/// paste on the chord Ctrl+K Ctrl+E and the Attachments keys on Ctrl+P, Ctrl+N, Ctrl+W and Ctrl+U:
+/// each original does nothing, each replacement acts, the hints name them, the answer carries
+/// the image that is left.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_rebound() {
+    bindings("reb");
+}
+
+/// question-bindings-120x40.json, reb-esc: an unbound Esc does nothing on an option and in the
+/// selection; Ctrl+U there is select:cancel before attachments:exit and declines the dialog.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_cancel_before_exit() {
+    bindings("reb-esc");
+}
+
+/// question-bindings-120x40.json, reb-chord: a chord cancelled by an unbound Esc, one that
+/// waited past three seconds, then a completed one in the Other input.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_chords_in_the_other_input() {
+    bindings("reb-chord");
+}
+
+/// question-bindings-120x40.json, reb-ctrlu and reb-ctrlu2: the Other input and 'Chat about
+/// this' read their arrows and Ctrl+P themselves; Ctrl+U declines, also with text in the input.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_the_inputs_own_keys() {
+    bindings("reb-ctrlu");
+    bindings("reb-ctrlu2");
+}
+
+/// question-bindings-120x40.json, def3: the rebound profile's keys under the defaults.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_default_profile() {
+    bindings("def3");
+}
+
+/// question-bindings-120x40.json, both-chord3: Alt+V and the chord both paste; Esc ending a
+/// waiting chord also declines the dialog, Esc being select:cancel.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_bindings_esc_ends_the_chord_and_the_dialog() {
+    bindings("both-chord3");
 }

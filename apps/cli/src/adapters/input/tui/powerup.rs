@@ -1,4 +1,5 @@
 //! The /powerup lessons (powerup-120x40 and powerup-frames-120x40, D18).
+use super::keybindings::{self, Binding, Context};
 use super::{view, wrap, Key};
 use crate::adapters::output::profile;
 use std::time::{Duration, Instant};
@@ -190,6 +191,43 @@ pub struct Panel {
     models: String,
     started: Instant,
     tick: usize,
+    hints: Hints,
+}
+
+/// The keys the list's and a lesson's hints name, from the bindings profile.
+struct Hints {
+    navigate: Option<String>,
+    view: Option<String>,
+    close: Option<String>,
+    done: Option<String>,
+    back: Option<String>,
+}
+
+impl Hints {
+    fn of(table: &[Binding]) -> Self {
+        let select = |action| keybindings::hint_keys(table, action, Context::Select);
+        let confirm = |action| keybindings::hint_keys(table, action, Context::Confirmation);
+        Self {
+            navigate: keybindings::hint_pair(
+                table,
+                ["select:previous", "select:next"],
+                Context::Select,
+            ),
+            view: select("select:accept"),
+            close: confirm("confirm:no"),
+            done: confirm("confirm:yes"),
+            back: confirm("confirm:no"),
+        }
+    }
+}
+
+/// A hint row: each key with what it does, in the order given, leaving out an action no key runs.
+fn hint_row(parts: [(&Option<String>, &str); 3]) -> String {
+    let parts: Vec<String> = parts
+        .iter()
+        .filter_map(|(keys, verb)| keys.as_ref().map(|keys| format!("{keys} to {verb}")))
+        .collect();
+    format!("  {}", parts.join(" · "))
 }
 
 impl Panel {
@@ -202,26 +240,74 @@ impl Panel {
             models: models.join(", "),
             started,
             tick: 0,
+            hints: Hints::of(keybindings::table()),
         }
     }
 
-    /// True only when Esc closes the list. Practice never changes Session permissions.
-    pub fn key(&mut self, key: Key) -> std::io::Result<bool> {
+    /// The keys of the hint rows, from `table`.
+    pub fn bind(&mut self, table: &[Binding]) {
+        self.hints = Hints::of(table);
+    }
+
+    /// The contexts whose keys the open view reads (chunk-s7715qhf.js `_7n`): the list is a
+    /// Select inside a dialog whose `confirm:no` closes it, and a lesson is the dialog alone,
+    /// with `confirm:yes` marking it done.
+    pub fn contexts(&self) -> &'static [Context] {
+        if self.viewing {
+            &[Context::Confirmation]
+        } else {
+            &[Context::Select, Context::Confirmation]
+        }
+    }
+
+    /// Whether the open view runs `action`. A key whose binding in one of its contexts names
+    /// another action goes on to the next context: Esc is the Select's `select:cancel`, which
+    /// the list does not run, so the dialog's `confirm:no` closes it
+    /// (list-bindings-120x40.json, powerup-confirm).
+    pub fn handles(&self, action: &str) -> bool {
+        if self.viewing {
+            matches!(action, "confirm:no" | "confirm:yes")
+        } else {
+            matches!(
+                action,
+                "select:previous"
+                    | "select:next"
+                    | "select:first"
+                    | "select:last"
+                    | "select:accept"
+                    | "confirm:no"
+            )
+        }
+    }
+
+    /// Whether `binding` is read while the panel is open: another context's, an unbinding, or
+    /// one of the actions [`Panel::handles`].
+    pub fn keeps(&self, binding: &Binding) -> bool {
+        !self.contexts().contains(&binding.context)
+            || binding
+                .action
+                .as_deref()
+                .is_none_or(|action| self.handles(action))
+    }
+
+    /// Runs a bound action; true only when it closes the list. Practice never changes Session
+    /// permissions.
+    pub fn act(&mut self, action: &str) -> std::io::Result<bool> {
+        let count = LESSONS.len();
         let lesson = &LESSONS[self.selected];
-        match (self.viewing, key) {
-            (false, Key::Up) => self.selected = (self.selected + LESSONS.len() - 1) % LESSONS.len(),
-            (false, Key::Down) => self.selected = (self.selected + 1) % LESSONS.len(),
-            (false, Key::Esc) => return Ok(true),
-            (false, Key::Enter) => {
+        match (self.viewing, action) {
+            (false, "select:previous") => self.selected = (self.selected + count - 1) % count,
+            (false, "select:next") => self.selected = (self.selected + 1) % count,
+            (false, "select:first") => self.selected = 0,
+            (false, "select:last") => self.selected = count - 1,
+            (false, "confirm:no") => return Ok(true),
+            (false, "select:accept") => {
                 self.viewing = true;
                 self.mode = 0;
                 self.advance(Instant::now());
             }
-            (true, Key::BackTab) if lesson.demo.is_empty() => {
-                self.mode = (self.mode + 1) % MODES.len()
-            }
-            (true, Key::Esc) => self.viewing = false,
-            (true, Key::Enter) => {
+            (true, "confirm:no") => self.viewing = false,
+            (true, "confirm:yes") => {
                 let known: Vec<_> = LESSONS
                     .iter()
                     .map(|l| l.id)
@@ -231,6 +317,15 @@ impl Panel {
                 self.viewing = false;
             }
             _ => {}
+        }
+        Ok(false)
+    }
+
+    /// A key no binding of the open view reads: Shift+Tab cycles the modes of the lesson that
+    /// has no demo.
+    pub fn key(&mut self, key: Key) -> std::io::Result<bool> {
+        if self.viewing && key == Key::BackTab && LESSONS[self.selected].demo.is_empty() {
+            self.mode = (self.mode + 1) % MODES.len();
         }
         Ok(false)
     }
@@ -275,7 +370,11 @@ impl Panel {
             ));
         }
         rows.push(String::new());
-        rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
+        rows.push(hint_row([
+            (&self.hints.navigate, "navigate"),
+            (&self.hints.view, "view"),
+            (&self.hints.close, "close"),
+        ]));
         rows
     }
 
@@ -321,7 +420,11 @@ impl Panel {
             paragraph(&mut rows, note, width);
         }
         rows.push(String::new());
-        rows.push("  Enter to mark done · Esc to go back".into());
+        rows.push(hint_row([
+            (&self.hints.done, "mark done"),
+            (&self.hints.back, "go back"),
+            (&None, ""),
+        ]));
         rows
     }
 }

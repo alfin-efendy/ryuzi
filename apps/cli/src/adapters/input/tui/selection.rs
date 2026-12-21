@@ -19,6 +19,8 @@ use super::wrap;
 const MULTI_CLICK: Duration = Duration::from_millis(500);
 /// The cells at the start of an entry's row that are never selected.
 const GUTTER: usize = 2;
+/// The indent of a call's result rows, whose cells are never selected.
+const RESULT_INDENT: &str = "     ";
 
 /// The notice of a copy: `copied 44 chars to clipboard` (chunk-xxmeht65.js `_Ar`).
 pub fn copied(text: &str) -> String {
@@ -68,6 +70,11 @@ impl Selection {
     /// Whether a selection is shown.
     pub fn shown(&self) -> bool {
         self.anchor.is_some() && self.focus.is_some()
+    }
+
+    /// Whether the button pressed in the transcript is still held.
+    pub fn held(&self) -> bool {
+        self.dragging
     }
 
     /// The selection's first and last cells, in reading order.
@@ -271,7 +278,7 @@ pub fn runs(
     }
     (start.row..=end.row.min(rows.len() - 1))
         .filter_map(|row| {
-            let first = gutter(&rows[row]);
+            let first = row_gutter(rows, row);
             let from = if row == start.row {
                 start.column.max(first)
             } else {
@@ -306,6 +313,21 @@ fn gutter(row: &str) -> usize {
         0
     } else {
         GUTTER
+    }
+}
+
+/// The cells at the start of row `index` of `rows` that a selection leaves out: [`gutter`], and
+/// in a call's result the cells before its text, '⎿' and the spaces after it on its first row and
+/// the indent of the result's rows under it (fixtures/terminal/result-clicks-120x40.json, drag).
+fn row_gutter(rows: &[String], index: usize) -> usize {
+    let result = rows[..=index]
+        .iter()
+        .rev()
+        .find(|row| !row.starts_with(RESULT_INDENT))
+        .is_some_and(|row| row.starts_with("  ⎿"));
+    match result {
+        true if !rows[index].is_empty() => RESULT_INDENT.len(),
+        _ => gutter(&rows[index]),
     }
 }
 
@@ -376,6 +398,50 @@ mod tests {
 
     fn cell(row: usize, column: usize) -> Cell {
         Cell { row, column }
+    }
+
+    /// fixtures/terminal/result-clicks-120x40.json, drag: in a call's result the selection starts
+    /// five cells in, after '⎿' and the spaces before the text, on the rows of the result below
+    /// too; a reply's row five cells in starts two cells in.
+    #[test]
+    fn a_drag_over_result_rows_starts_after_their_indent() {
+        let rows: Vec<String> = [
+            "● Bash(seq 1 12)",
+            "  ⎿ \u{a0}1",
+            "     2",
+            "     3",
+            "     4",
+            "",
+            "● Reply.",
+            "     code",
+        ]
+        .map(String::from)
+        .into();
+        let at = Instant::now();
+        let mut selection = Selection::default();
+        selection.press(cell(2, 5), at, &rows, (120, 40));
+        selection.drag(cell(4, 6));
+        assert!(selection.release());
+        let range = selection.range().unwrap();
+        assert_eq!(
+            runs(range, &rows, 120),
+            [(2, 5, 120), (3, 5, 120), (4, 5, 7)]
+        );
+        assert_eq!(selection.text(&rows), "2\n3\n4");
+        selection.press(cell(0, 9), at + MULTI_CLICK, &rows, (120, 40));
+        selection.drag(cell(1, 6));
+        assert!(selection.release());
+        assert_eq!(
+            runs(selection.range().unwrap(), &rows, 120),
+            [(0, 9, 120), (1, 5, 7)]
+        );
+        selection.press(cell(6, 4), at + MULTI_CLICK * 2, &rows, (120, 40));
+        selection.drag(cell(7, 9));
+        assert!(selection.release());
+        assert_eq!(
+            runs(selection.range().unwrap(), &rows, 120),
+            [(6, 4, 120), (7, 2, 10)]
+        );
     }
 
     #[test]

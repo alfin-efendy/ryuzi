@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::question::Route;
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -114,6 +115,8 @@ pub(super) struct Shell<'a> {
     pub(super) spelling: Spelling,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    /// The grouped rows a click opened.
+    pub(super) expanded: super::result_clicks::Expanded,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -243,6 +246,7 @@ pub(super) struct Shown {
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
     selection: Option<(Cell, Cell)>,
+    opened: Vec<usize>,
 }
 
 impl Shell<'_> {
@@ -315,9 +319,15 @@ impl Shell<'_> {
     ) -> Vec<Effect> {
         let dialog = self.dismissal();
         let testing = self.conversation.scroll_test().is_some();
+        let detailed = self.conversation.detailed();
         let effects = self.dispatch(before_prompt, input, now, width, height);
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
+        }
+        // The detailed transcript and back closes what clicks opened
+        // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
+        if detailed != self.conversation.detailed() {
+            self.expanded.clear();
         }
         // Closing /scroll-speed brings the transcript back to its bottom, under the dialog's row
         // (fixtures/terminal/wheel-scroll-120x40.json, ruler close).
@@ -337,6 +347,10 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
+        // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
+        // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
+        let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
         let mut input = match self.bind(input, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
@@ -483,6 +497,8 @@ impl Shell<'_> {
             Input::Key(Key::CtrlG) if self.conversation.on_other() => {
                 return vec![Effect::EditDraft]
             }
+            // It leaves the mode or ends a waiting visual command; only NORMAL's Esc stops it.
+            Input::Key(Key::Esc) if vim_escape && !self.conversation.modal() => {}
             Input::Key(key)
                 if self.conversation.key(
                     key,
@@ -540,7 +556,12 @@ impl Shell<'_> {
                 self.conversation.paste(&text);
                 return Vec::new();
             }
-            Input::Key(Key::Up) if self.composer.draft().is_empty() && self.has_prompts() => {
+            // Up and Ctrl+P take the queued prompts back on the draft's first row, before the
+            // history (chunk-vd2jpngb.js `Dr`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+            Input::Key(Key::Up | Key::CtrlP)
+                if self.has_prompts()
+                    && self.composer.up_reaches_history(view::text_width(width)) =>
+            {
                 self.recall_waiting();
                 return Vec::new();
             }
@@ -761,6 +782,18 @@ impl Shell<'_> {
         {
             focused.push(Context::Scroll);
         }
+        // The /powerup list is a Select in a dialog, a lesson the dialog alone (powerup.rs).
+        if let Some(contexts) = self
+            .conversation
+            .powerup_contexts()
+            .filter(|_| self.export.is_none())
+        {
+            for context in contexts {
+                if !focused.contains(context) {
+                    focused.push(*context);
+                }
+            }
+        }
         focused
     }
 
@@ -791,7 +824,8 @@ impl Shell<'_> {
             key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
         let focused = self.focused_contexts();
-        if !focused.contains(&Context::Chat) {
+        // The /powerup panel's chords are its own (list-bindings-120x40.json, select:accept).
+        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() {
             self.composer.cancel_chord();
         }
         // Ctrl+C copies a selection and clears it, and arms no exit
@@ -801,25 +835,39 @@ impl Shell<'_> {
             self.interrupt_selection(now);
             return Err(Vec::new());
         }
-        // The question dialog's Other input takes the image paste key and, with images, the
-        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
-        // reads only an image there: without one it does nothing.
-        if let Some(action) = self.conversation.question_action(decoded) {
-            match action {
-                "chat:imagePaste" => {
+        // The question dialog reads its keys through the bindings profile: the Select keys of
+        // its options and, in the Other input, the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
+        // question-bindings-120x40.json). The paste reads only an image there: without one it
+        // does nothing.
+        let table = self.composer.key_table();
+        if let Some(route) = self.conversation.question_action(table, key, read) {
+            match route {
+                Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
+                Route::Paste => {
                     if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
                         let number = self.composer.next_paste();
                         let image = clipboard::image(&bytes);
                         self.conversation.paste_question_image(number, image);
                     }
                 }
-                action => self.conversation.question_attachments(action),
+                Route::Attachments(action) => self.conversation.question_attachments(action),
+                Route::Spent => {}
             }
             return Err(Vec::new());
         }
         // The dialog is read first: the resolved binding borrows the composer's table.
         let dialog = self.dismissal();
-        let resolved = self.composer.bind(&focused, decoded, read);
+        // The /powerup panel reads the bindings profile and passes over the actions it does
+        // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
+        let resolved = match self.conversation.powerup() {
+            Some(panel) if self.export.is_none() => {
+                panel.bind(self.composer.list_table());
+                self.composer
+                    .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
+            }
+            _ => self.composer.bind(&focused, decoded, read),
+        };
         if self.selection.shown()
             && !selection::kept_by(decoded)
             && !matches!(
@@ -904,6 +952,12 @@ impl Shell<'_> {
         read: Instant,
         now: Instant,
     ) -> Ran {
+        if self
+            .conversation
+            .powerup_action(action, &mut self.transcript)
+        {
+            return Ran::Done;
+        }
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -1036,10 +1090,9 @@ impl Shell<'_> {
         {
             return;
         }
-        let view = {
-            let (_, frame) = self.frame(None, width, height);
-            frame.transcript_view(width, height)
-        };
+        let view = self
+            .mouse_frame(width, height)
+            .transcript_view(width, height);
         let Some((rows, skipped, shown)) = view.filter(|view| view.2 > 0) else {
             return;
         };
@@ -1055,6 +1108,7 @@ impl Shell<'_> {
             MouseAction::Press => self.selection.clear(),
             MouseAction::Drag => self.selection.drag(cell),
             MouseAction::Release => {
+                let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
                     let text = self.selection.text(&rows);
                     if !text.trim().is_empty() {
@@ -1062,7 +1116,14 @@ impl Shell<'_> {
                         self.selection.copied = Some(text);
                     }
                 }
+                // A release that selected nothing is a click (chunk-jejvrp4j.js).
+                if pressed && !self.selection.shown() && mouse.row < shown {
+                    self.click_result(cell.row, cell.column, &rows, now, (width, height));
+                }
             }
+        }
+        if self.selection.shown() {
+            self.expanded.cancel();
         }
     }
 
@@ -1239,7 +1300,12 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
-                Effect::Powerup => self.conversation.show_powerup(),
+                Effect::Powerup => {
+                    self.conversation.show_powerup();
+                    if let Some(panel) = self.conversation.powerup() {
+                        panel.bind(self.composer.list_table());
+                    }
+                }
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1297,6 +1363,12 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
+        // The picker reads the profile's bindings as the composer does, on a copy of its own.
+        let mut keybindings = self
+            .composer
+            .keybindings
+            .as_ref()
+            .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
             self.boot,
@@ -1305,6 +1377,7 @@ impl Shell<'_> {
                 .as_ref()
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
+            keybindings.as_mut(),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1700,6 +1773,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        self.expire_results(now);
         let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
         if let Some(done) = self.conversation.poll_stop(
@@ -1730,7 +1804,11 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
-        if self.conversation.modal() || running != self.conversation.turn_running() {
+        // The /powerup panel waits for its own chords (list-bindings-120x40.json).
+        let panel_chord = self.conversation.powerup_open();
+        if (self.conversation.modal() && !panel_chord)
+            || running != self.conversation.turn_running()
+        {
             self.composer.cancel_chord();
         }
         took
@@ -1755,10 +1833,7 @@ impl Shell<'_> {
         if !prompts.is_empty() {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
-            if !self.composer.draft().is_empty() {
-                prompts.push(self.composer.draft().clone());
-            }
-            self.composer.restore(draft::Draft::join(&prompts), None);
+            self.composer.take_back(&prompts);
         }
     }
 
@@ -1864,6 +1939,12 @@ impl Shell<'_> {
         } else {
             now
         };
+        if console.queued()
+            && matches!(input, Input::Key(Key::Mouse(_)))
+            && self.expanded.batch.is_none()
+        {
+            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
@@ -1963,6 +2044,7 @@ impl Shell<'_> {
             }
         }
         let draft = self.composer.draft();
+        self.spelling.set_active(!self.composer.shell_mode());
         self.spelling.follow(
             &draft.text(),
             draft.cursor(),
@@ -1973,7 +2055,12 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
-        if self.conversation.modal() || console.take_resize() {
+        self.conversation.question_bindings(&mut self.composer);
+        if self.conversation.modal() {
+            if !self.conversation.powerup_open() {
+                self.composer.cancel_chord();
+            }
+        } else if console.take_resize() {
             self.composer.cancel_chord();
         }
         if self.export.is_none()
@@ -2014,10 +2101,16 @@ impl Shell<'_> {
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
+            self.expanded.deadline(),
         ]
         .into_iter()
         .flatten()
         .min();
+        // A batch of mouse reports ends with its read, also when the read's last inputs were
+        // dropped or taken before they reached the console's handler.
+        if !console.queued() {
+            self.expanded.batch = None;
+        }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
         // A lone ESC can still cancel the summary, even if a wake or an
@@ -2051,6 +2144,7 @@ impl Shell<'_> {
                     && !self.composer.list_open()
                     && !self.composer.shortcuts
                     && self.export.is_none()
+                    && !self.composer.vim_editing()
                     && input == Input::Key(Key::Esc);
                 let dispatch = |shell: &mut Self| {
                     if escape_for_turn && !shell.conversation.turn_running() {
@@ -2710,6 +2804,7 @@ impl Shell<'_> {
             plain_code: self.conversation.plain_code(),
             panel_styles,
             selection: self.selection.range(),
+            opened: self.expanded.opened().to_vec(),
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -2762,6 +2857,7 @@ impl Shell<'_> {
             panel_styles: shown.panel_styles.clone(),
             selection: shown.selection,
             scroll_test: shown.scroll_test,
+            opened: shown.opened.clone(),
         };
         (shown, frame)
     }
@@ -2789,10 +2885,13 @@ impl Shell<'_> {
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
     /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
-    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json), and where Vim takes
+    /// Esc (fixtures/terminal/vim-turn-keys-120x40.json).
     fn interrupt_hint(&self) -> Option<&'static str> {
-        (self.conversation.busy() && self.composer.draft().is_empty())
-            .then_some("  esc to interrupt")
+        (self.conversation.busy()
+            && self.composer.draft().is_empty()
+            && !self.composer.vim_editing())
+        .then_some("  esc to interrupt")
     }
 
     /// The mode label stays with a draft (fixtures/authorization/turn-keys-120x40.json,
@@ -2802,20 +2901,25 @@ impl Shell<'_> {
     /// terminal/classic-stream-and-esc-120x40.json).
     /// With Vim on, the indicator of every mode but NORMAL comes first
     /// (fixtures/terminal/vim-modes-120x40.json); the other permission modes' rows with it were
-    /// not recorded.
+    /// not recorded. Where Vim takes Esc, the row leaves out `esc to interrupt`
+    /// (fixtures/terminal/vim-turn-keys-120x40.json, chunk-7efwbsvy.js `escapeStopsTurn`).
     fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let indicator = self
             .composer
             .vim_indicator()
             .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
-        let busy = (switching || self.conversation.busy()) && empty;
+        let taken = self.composer.vim_editing();
+        let busy = (switching || self.conversation.busy()) && empty && !taken;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => {
                 let mut footer = self.conversation.shell_footer(empty, width);
                 if self.status_line.is_some() {
                     footer = footer.replacen(" · ? for shortcuts", "", 1);
+                }
+                if taken {
+                    footer = footer.replacen(" · esc to interrupt", "", 1);
                 }
                 return Some(composer::indicated(&footer, indicator));
             }
@@ -2934,7 +3038,30 @@ impl Shell<'_> {
                 } else {
                     Vec::new()
                 };
-                let entry_count = self.drawn_entries();
+                let rendering = Instant::now();
+                let mut rows = view::classic_frame(width, height, &frame);
+                // Between calls the last group can still grow. Keep it in the redrawable
+                // frame until the next call incorporates it or the group ends, otherwise
+                // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
+                // scrolled off the screen cannot be redrawn: a group that does not fit above
+                // the frame is printed, and once printed it stays above the frame.
+                let pending = self
+                    .transcript
+                    .last()
+                    .filter(|entry| {
+                        matches!(entry, Entry::Group(_))
+                            && !frame.detailed
+                            && self.conversation.turn_running()
+                            && !self.conversation.folding()
+                            && (switching || drawing.printed < self.transcript.len())
+                    })
+                    .map(|entry| {
+                        let mut group = entry.transcript_rows(width, frame.verbose, true);
+                        group.push(String::new());
+                        group
+                    })
+                    .filter(|group| group.len() + rows.len() < height);
+                let entry_count = self.drawn_entries() - usize::from(pending.is_some());
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
@@ -2948,7 +3075,15 @@ impl Shell<'_> {
                         .iter()
                         .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                         .flat_map(|entry| {
-                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            let mut rows = match entry {
+                                Entry::Reply { text, .. } => view::classic_reply_rows(
+                                    text,
+                                    width,
+                                    frame.colours,
+                                    frame.plain_code,
+                                ),
+                                _ => entry.transcript_rows(width, frame.verbose, true),
+                            };
                             rows.push(String::new());
                             rows
                         }),
@@ -2958,8 +3093,9 @@ impl Shell<'_> {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
                     printed.clear();
                 }
-                let rendering = Instant::now();
-                let mut rows = view::classic_frame(width, height, &frame);
+                if let Some(group) = pending {
+                    rows.splice(..0, group);
+                }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
                 let mut layout = None;
@@ -3006,6 +3142,13 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), wrap::cells(&before)),
+                    question: self.conversation.reader_question(),
+                    group: self.conversation.reader_group(
+                        Instant::now(),
+                        width,
+                        self.transcript.last(),
+                    ),
+                    ran: self.conversation.reader_ran(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

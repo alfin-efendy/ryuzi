@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_cells, keys, quick, resize, sleep, text, wait_for,
-    wait_for_within, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
+    wait_for_within, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -58,6 +58,7 @@ fn ours(line: &str, workspace: &Path) -> String {
         .replace(RECORDED_MODEL, MODEL_LINE)
         .replace("claude: ", &format!("{COMMAND}: "))
         .replace("Claude wants", &format!("{PRODUCT} wants"))
+        .replace("Claude's", &format!("{PRODUCT}'s"))
         .replace("{workspacePath}", &workspace.display().to_string())
 }
 
@@ -737,4 +738,809 @@ fn the_plan_exit_announcement_is_held() {
             .iter()
             .any(|row| row == &format!("{COMMAND}: PLAN_REPLY_DONE")));
     }
+}
+
+// Questions, prompts and grouped calls in the screen-reader mode (ticket 83), compared with
+// fixtures/terminal/screen-reader-questions-and-groups-120x40.json.
+
+const QUESTIONS: &str = "terminal/screen-reader-questions-and-groups-120x40.json";
+const COLOR: &str = r#"{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","description":"Red option"},{"label":"Blue","description":"Blue option"}],"multiSelect":false}]}"#;
+const TWO: &str = r#"{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","description":"Red option"},{"label":"Blue","description":"Blue option"}],"multiSelect":false},{"question":"Which size?","header":"Size","options":[{"label":"Small","description":"Small option"},{"label":"Large","description":"Large option"}],"multiSelect":false}]}"#;
+/// The start of a numbered prompt's answer line.
+const ANSWER: &str = "Select with numbers";
+
+/// A mock reply of the recording: a tool call (its name and input JSON, `{workspace}` standing
+/// for the working folder) or a text reply.
+enum Reply {
+    Call(&'static str, &'static str),
+    Text(&'static str),
+}
+
+/// How a launch of the questions recording runs: its permission mode, whether the workspace's
+/// local settings allow Bash, Read, Grep and Glob, and whether each reply waits for its ticks.
+struct Launch {
+    name: &'static str,
+    mode: &'static str,
+    allow: bool,
+    held: bool,
+}
+
+impl Launch {
+    fn new(name: &'static str) -> Launch {
+        Launch {
+            name,
+            mode: "default",
+            allow: false,
+            held: false,
+        }
+    }
+}
+
+/// One launch in the screen-reader mode against the mock with `replies`; `steps` gets the mock.
+/// The workspace holds the recording's sample.txt and other.txt. Returns the capture, the
+/// workspace and the mock's requests.
+fn reader_run(
+    launch: Launch,
+    replies: &[Reply],
+    steps: impl FnOnce(&MockProvider) -> Vec<Step>,
+) -> (Capture, PathBuf, Vec<Json>) {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    fs::write(ws.join("sample.txt"), "alpha\nneedle one\nbeta\n").unwrap();
+    fs::write(ws.join("other.txt"), "omega\nneedle two\n").unwrap();
+    if launch.allow {
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        fs::write(
+            ws.join(".ryuzi/settings.local.json"),
+            r#"{"permissions":{"allow":["Bash","Read","Grep","Glob"]}}"#,
+        )
+        .unwrap();
+    }
+    let escaped = ws.display().to_string().replace('\\', "\\\\");
+    let mut args: Vec<String> = vec!["--reply".into(), "ok".into(), "--target-model".into()];
+    args.push(MODEL.into());
+    if launch.held {
+        args.push("--manual-ticks".into());
+    }
+    for (index, reply) in replies.iter().enumerate() {
+        let id = format!("{}_{index}", launch.name.replace('-', "_"));
+        let script = match reply {
+            Reply::Call(tool, input) => tool_use_script(
+                &format!("msg_{id}"),
+                &format!("toolu_{id}"),
+                tool,
+                &input.replace("{workspace}", &escaped),
+            ),
+            Reply::Text(text) => text_script(&format!("msg_{id}"), text),
+        };
+        args.extend(["--queue-events".into(), queue(&probe, &id, script)]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let steps = steps(&mock);
+    let capture = probe.launch_with(
+        &["--permission-mode", launch.mode, "--ax-screen-reader"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{}", launch.name);
+    (capture, ws, mock.finish())
+}
+
+/// The recorded launch `name` of the questions recording.
+fn question_launch(fixture: &Json, name: &str) -> Json {
+    fixture["launches"]
+        .array()
+        .iter()
+        .find(|launch| launch["name"].str() == name)
+        .unwrap_or_else(|| panic!("no launch {name}"))
+        .clone()
+}
+
+/// The screen after each of `labels` is the recorded snapshot of the same label, row by row with
+/// its cursor.
+fn assert_snapshots(capture: &Capture, launch: &Json, labels: &[&str], ws: &Path) {
+    for label in labels {
+        assert_rows(capture, label, snapshot(launch, label), ws);
+    }
+}
+
+/// The first steps of a launch: the first frame, then `prompt` sent.
+fn send(tag: &str, prompt: &str) -> Vec<Step> {
+    vec![
+        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        text(&format!("type-{tag}"), prompt),
+        keys(&format!("submit-{tag}"), &["Enter"]),
+    ]
+}
+
+/// The steps of a prompt answered after it is drawn: key 1, Backspace, key 1, then Enter.
+fn digit_steps(tag: &str) -> Vec<Step> {
+    vec![
+        keys(&format!("{tag}-1"), &["1"]),
+        keys(&format!("{tag}-bs"), &["Backspace"]),
+        keys(&format!("{tag}-1b"), &["1"]),
+        keys(&format!("{tag}-enter"), &["Enter"]),
+    ]
+}
+
+/// Waits for the reply `text` of a Turn and the end of its Turn: the footer without its
+/// interrupt hint.
+fn done(label: &str, text: &str) -> [Step; 2] {
+    [
+        wait_for(&format!("{label}-reply"), &format!("{COMMAND}: {text}")),
+        wait_gone(label, "esc to interrupt"),
+    ]
+}
+
+/// The tool results Ryuzi sent, each once in the order first sent, are the recorded ones: in the
+/// same order, failed or not, with the same lines. The lines are compared in any order: the order
+/// of a Glob's files is the tool's, which this ticket does not change (the recording lists
+/// sample.txt before other.txt, Ryuzi after it).
+fn assert_tool_results(requests: &[Json], launch: &Json, ws: &Path) {
+    let mut sent: Vec<(bool, String)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for request in requests {
+        let body = Json::parse(request["bodyUtf8"].str());
+        let Some(messages) = body.get("messages") else {
+            continue;
+        };
+        for message in messages.array() {
+            let Json::Array(content) = &message["content"] else {
+                continue;
+            };
+            for block in content {
+                if block["type"].str() != "tool_result" {
+                    continue;
+                }
+                let id = block["tool_use_id"].str().to_owned();
+                if seen.contains(&id) {
+                    continue;
+                }
+                let text = match &block["content"] {
+                    Json::Array(parts) => parts
+                        .iter()
+                        .map(|part| part["text"].str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    other => other.str().to_owned(),
+                };
+                let failed = matches!(block.get("is_error"), Some(Json::Bool(true)));
+                seen.push(id);
+                sent.push((failed, text));
+            }
+        }
+    }
+    let recorded: Vec<(bool, String)> = launch["requests"]
+        .array()
+        .iter()
+        .flat_map(|request| request["toolResults"].array())
+        .map(|result| {
+            (
+                matches!(result["isError"], Json::Bool(true)),
+                result["content"]
+                    .str()
+                    .replace("{workspacePath}", &ws.display().to_string()),
+            )
+        })
+        .collect();
+    let lines = |results: Vec<(bool, String)>| -> Vec<(bool, Vec<String>)> {
+        results
+            .into_iter()
+            .map(|(failed, text)| {
+                let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+                lines.sort();
+                (failed, lines)
+            })
+            .collect()
+    };
+    assert_eq!(
+        lines(sent),
+        lines(recorded),
+        "the tool results reach the Provider"
+    );
+}
+
+/// The lines of the running Turn of `prompt` while its reply is held, from `you: <prompt>` to the
+/// line before the spinner: the recorded ones against ours.
+fn assert_active(capture: &Capture, launch: &Json, label: &str, prompt: &str, ws: &Path) {
+    let expected: Vec<String> = expected_rows(snapshot(launch, label), ws)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    let you = format!("you: {prompt}");
+    let from = expected
+        .iter()
+        .position(|line| *line == you)
+        .expect("the prompt");
+    let to = expected
+        .iter()
+        .position(|line| line == "{verb}…")
+        .expect("the spinner");
+    let rows: Vec<String> = capture.screen(label)["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .collect();
+    let at = rows
+        .iter()
+        .position(|line| *line == you)
+        .unwrap_or_else(|| panic!("{label}: our prompt in {rows:?}"));
+    let ours = &rows[at..(at + to - from).min(rows.len())];
+    let want = &expected[from..to];
+    assert!(
+        ours.len() == want.len()
+            && ours
+                .iter()
+                .zip(want)
+                .all(|(actual, want)| same(want, actual)),
+        "{label}: {ours:?}, recorded {want:?}"
+    );
+}
+
+/// A single-select question answered digit by digit: the flat question without a permission
+/// prefix, the digits on the answer line until Enter, nothing answered by the first digit, and
+/// the answer that reaches the Provider.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_question_takes_its_digits_until_enter() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "question");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("question"),
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("QUESTION-DONE"),
+        ],
+        |_| {
+            let mut steps = send("q", "Ask me.");
+            steps.push(wait_for("q-ask", ANSWER));
+            steps.extend(digit_steps("q"));
+            steps.extend(done("q-done", "QUESTION-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &["q-ask", "q-1", "q-bs", "q-1b", "q-done"],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// Two questions: each page takes its own digits, the heading marks the answered ones, and the
+/// review page reads the answers, asks y or n, refuses a digit and submits on y.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_review_page_reads_its_answers_and_asks_y_or_n() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "review");
+    let (capture, ws, _) = reader_run(
+        Launch::new("review"),
+        &[
+            Reply::Call("AskUserQuestion", TWO),
+            Reply::Text("REVIEW-DONE"),
+        ],
+        |_| {
+            let mut steps = send("v", "Ask me twice.");
+            steps.push(wait_for("v-ask", ANSWER));
+            steps.extend(digit_steps("v"));
+            steps.extend(digit_steps("v2"));
+            steps.extend(digit_steps("v3"));
+            steps.push(keys("v-cancel", &["Escape"]));
+            steps.push(wait_for("v-declined", "Declined"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    let mut labels = vec!["v-ask".to_owned()];
+    for tag in ["v", "v2", "v3"] {
+        for step in ["1", "bs", "1b", "enter"] {
+            labels.push(format!("{tag}-{step}"));
+        }
+    }
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    assert_snapshots(&capture, &launch, &labels, &ws);
+
+    let launch = question_launch(&fixture, "review-y");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("review-y"),
+        &[
+            Reply::Call("AskUserQuestion", TWO),
+            Reply::Text("REVIEWY-DONE"),
+        ],
+        |_| {
+            let mut steps = send("w", "Ask me twice.");
+            steps.extend([
+                wait_for("w-ask", ANSWER),
+                keys("w-2", &["2"]),
+                keys("w-2-enter", &["Enter"]),
+                keys("w2-1", &["1"]),
+                keys("w2-1-enter", &["Enter"]),
+                text("w3-y", "y"),
+                keys("w3-y-enter", &["Enter"]),
+            ]);
+            steps.extend(done("w-done", "REVIEWY-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(&capture, &launch, &["w2-1-enter", "w3-y", "w-done"], &ws);
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// Refused numbers are named above the answer line until the next digit; an empty Enter and a
+/// stray letter do nothing; Escape with a digit typed declines and sends nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn refused_numbers_and_escape() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "refusals");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("refusals"),
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("REFUSALS-DONE"),
+        ],
+        |_| {
+            let mut steps = send("n", "Ask me.");
+            steps.extend([
+                wait_for("n-ask", ANSWER),
+                keys("n-enter-empty", &["Enter"]),
+                keys("n-9", &["9"]),
+                keys("n-9-enter", &["Enter"]),
+                text("n-a", "a"),
+                keys("n-a-enter", &["Enter"]),
+                keys("n-enter-again", &["Enter"]),
+                keys("n-0", &["0"]),
+                keys("n-0-enter", &["Enter"]),
+                keys("n-2", &["2"]),
+                keys("n-2-enter", &["Enter"]),
+            ]);
+            steps.extend(done("n-done", "REFUSALS-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &[
+            "n-ask",
+            "n-enter-empty",
+            "n-9",
+            "n-9-enter",
+            "n-a",
+            "n-a-enter",
+            "n-enter-again",
+            "n-0",
+            "n-0-enter",
+            "n-2",
+            "n-done",
+        ],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+
+    let launch = question_launch(&fixture, "escape");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("escape"),
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("ESCAPE-DONE"),
+        ],
+        |_| {
+            let mut steps = send("e", "Ask me.");
+            steps.extend([
+                wait_for("e-ask", ANSWER),
+                keys("e-1", &["1"]),
+                keys("e-escape", &["Escape"]),
+                wait_for("e-esc", "Declined"),
+            ]);
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(&capture, &launch, &["e-1", "e-esc"], &ws);
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// Other is chosen by its number and takes digits and letters as text; an empty Enter asks for
+/// text, Escape returns to the list, and the message stays until a digit is typed there.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn other_takes_text_and_escape_returns_to_the_list() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "other");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("other"),
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("OTHER-DONE"),
+        ],
+        |_| {
+            let mut steps = send("o", "Ask me.");
+            steps.extend([
+                wait_for("o-ask", ANSWER),
+                keys("o-3", &["3"]),
+                keys("o-enter", &["Enter"]),
+                keys("o-5", &["5"]),
+                text("o-x", "x"),
+                keys("o-enter2", &["Enter"]),
+            ]);
+            steps.extend(done("o-done", "OTHER-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &["o-3", "o-enter", "o-5", "o-x", "o-done"],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+
+    let launch = question_launch(&fixture, "other-esc");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("other-esc"),
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("OTHERESC-DONE"),
+        ],
+        |_| {
+            let mut steps = send("z", "Ask me.");
+            steps.extend([
+                wait_for("z-ask", ANSWER),
+                keys("z-3", &["3"]),
+                keys("z-3-enter", &["Enter"]),
+                keys("z-empty-enter", &["Enter"]),
+                text("z-ab", "ab"),
+                keys("z-bs", &["Backspace"]),
+                keys("z-esc", &["Escape"]),
+                keys("z-1", &["1"]),
+                keys("z-1-enter", &["Enter"]),
+            ]);
+            steps.extend(done("z-done", "OTHERESC-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &[
+            "z-3",
+            "z-3-enter",
+            "z-empty-enter",
+            "z-ab",
+            "z-bs",
+            "z-esc",
+            "z-1",
+            "z-done",
+        ],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// A digit typed before the question is drawn stays in the draft, out of the answer line, and
+/// the draft comes back after the answer.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_digit_before_the_question_stays_in_the_draft() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "early");
+    let (capture, ws, requests) = reader_run(
+        Launch {
+            held: true,
+            ..Launch::new("early")
+        },
+        &[
+            Reply::Call("AskUserQuestion", COLOR),
+            Reply::Text("EARLY-DONE"),
+        ],
+        |mock| {
+            let tick = format!("{}/__mock/tick?n=6", mock.base_url());
+            let mut steps = send("y", "Ask me.");
+            steps.extend([
+                wait_for("y-sent", "you: Ask me."),
+                text("y-early-key", "1"),
+                wait_for("y-early", "$\u{a0} 1"),
+                post("y-release", &tick),
+                wait_for("y-ask", ANSWER),
+            ]);
+            steps.extend(digit_steps("y"));
+            steps.push(post("y-reply", &tick));
+            steps.extend(done("y-done", "EARLY-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &["y-ask", "y-1", "y-bs", "y-1b", "y-done"],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// The permission and plan prompts keep their `Permission Required:` title and take the same
+/// digits as before.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_and_plan_prompts_keep_their_prefix() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "permission");
+    let (capture, ws, requests) = reader_run(
+        Launch::new("permission"),
+        &[
+            Reply::Call(
+                "Bash",
+                r#"{"command":"mkdir made","description":"Make a folder"}"#,
+            ),
+            Reply::Text("PERMISSION-DONE"),
+        ],
+        |_| {
+            let mut steps = send("p", "Make a folder.");
+            steps.push(wait_for("p-ask", "Esc to cancel"));
+            steps.extend(digit_steps("p"));
+            steps.extend(done("p-done", "PERMISSION-DONE"));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(
+        &capture,
+        &launch,
+        &["p-ask", "p-1", "p-bs", "p-1b", "p-done"],
+        &ws,
+    );
+    assert_tool_results(&requests, &launch, &ws);
+
+    let launch = question_launch(&fixture, "plan");
+    let (capture, ws, _) = reader_run(
+        Launch {
+            mode: "plan",
+            ..Launch::new("plan")
+        },
+        &[
+            Reply::Call(
+                "ExitPlanMode",
+                r##"{"plan":"# Plan\n\n1. Make the folder made.\n"}"##,
+            ),
+            Reply::Text("PLAN-DONE"),
+        ],
+        |_| {
+            let mut steps = send("x", "Plan it.");
+            steps.push(wait_for("x-ask", "Exit plan mode?"));
+            steps.extend(digit_steps("x"));
+            steps.push(wait_for("x-done", &format!("{COMMAND}: PLAN-DONE")));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_snapshots(&capture, &launch, &["x-ask", "x-1", "x-bs", "x-1b"], &ws);
+}
+
+/// The steps of one Turn whose `calls` calls run before its held reply: the calls released, the
+/// prompt sent, the running Turn taken once `active` shows, then the reply released and the
+/// Turn's end taken.
+fn held_turn(
+    mock: &MockProvider,
+    tag: &str,
+    prompt: &str,
+    calls: usize,
+    active: &str,
+    reply: &str,
+) -> Vec<Step> {
+    let tick = |n: usize| format!("{}/__mock/tick?n={n}", mock.base_url());
+    let mut steps = vec![
+        post(&format!("{tag}-calls"), &tick(6 * calls)),
+        text(&format!("type-{tag}"), prompt),
+        keys(&format!("submit-{tag}"), &["Enter"]),
+        wait_for(&format!("{tag}-active"), active),
+        post(&format!("{tag}-release"), &tick(6)),
+    ];
+    steps.extend(done(&format!("{tag}-done"), reply));
+    steps
+}
+
+/// Consecutive reads and searches stay collapsed with their counts, the hint `(ctrl+o to
+/// expand)` and a failure count once the group ends; the running group is read as a call with
+/// its latest target; each result reaches the Provider.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn reads_and_searches_stay_collapsed_with_their_counts() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "reads");
+    let sample = r#"{"file_path":"{workspace}\\sample.txt"}"#;
+    let turns = [
+        (
+            "r1",
+            "Read both.",
+            2,
+            "tool: Reading 2 files…",
+            "READS-DONE",
+        ),
+        (
+            "r2",
+            "Search both.",
+            2,
+            "tool: Searching for 2 patterns…",
+            "SEARCHES-DONE",
+        ),
+        (
+            "r3",
+            "Read a missing one.",
+            2,
+            "tool error: Reading 2 files…",
+            "FAILREAD-DONE",
+        ),
+        (
+            "r4",
+            "Cat and grep.",
+            2,
+            "tool: Searching for 1 pattern, reading 1 file…",
+            "BASHREAD-DONE",
+        ),
+    ];
+    let (capture, ws, requests) = reader_run(
+        Launch {
+            allow: true,
+            held: true,
+            ..Launch::new("reads")
+        },
+        &[
+            Reply::Call("Read", sample),
+            Reply::Call("Read", r#"{"file_path":"{workspace}\\other.txt"}"#),
+            Reply::Text("READS-DONE"),
+            Reply::Call(
+                "Grep",
+                r#"{"pattern":"needle","path":"{workspace}\\sample.txt"}"#,
+            ),
+            Reply::Call("Glob", r#"{"pattern":"*.txt"}"#),
+            Reply::Text("SEARCHES-DONE"),
+            Reply::Call("Read", sample),
+            Reply::Call("Read", r#"{"file_path":"{workspace}\\missing.txt"}"#),
+            Reply::Text("FAILREAD-DONE"),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"cat sample.txt","description":"Show the sample"}"#,
+            ),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"grep needle sample.txt","description":"Find the needle"}"#,
+            ),
+            Reply::Text("BASHREAD-DONE"),
+        ],
+        |mock| {
+            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            for (tag, prompt, calls, active, reply) in turns {
+                steps.extend(held_turn(mock, tag, prompt, calls, active, reply));
+            }
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    for (tag, prompt, ..) in turns {
+        assert_active(&capture, &launch, &format!("{tag}-active"), prompt, &ws);
+        assert_snapshots(&capture, &launch, &[format!("{tag}-done").as_str()], &ws);
+    }
+    assert_tool_results(&requests, &launch, &ws);
+}
+
+/// Ordinary Bash calls are read one by one, as `tool:` calls with `Done` or their output; a
+/// failed one as `tool error:` with its error; between them reads and searches stay collapsed.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ordinary_bash_calls_are_read_one_by_one() {
+    let fixture = common::fixture(QUESTIONS);
+    let launch = question_launch(&fixture, "bash");
+    let turns = [
+        (
+            "b1",
+            "Make two.",
+            2,
+            "tool: Bash (mkdir also)\nDone",
+            "TWOBASH-DONE",
+        ),
+        ("b2", "Make again.", 1, "File exists", "FAILBASH-DONE"),
+        (
+            "b3",
+            "Mix them.",
+            4,
+            "tool: Searching for 1 pattern, reading 1 file…",
+            "MIXBASH-DONE",
+        ),
+    ];
+    let (capture, ws, requests) = reader_run(
+        Launch {
+            allow: true,
+            held: true,
+            ..Launch::new("bash")
+        },
+        &[
+            Reply::Call(
+                "Bash",
+                r#"{"command":"mkdir made","description":"Make a folder"}"#,
+            ),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"mkdir also","description":"Make another folder"}"#,
+            ),
+            Reply::Text("TWOBASH-DONE"),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"mkdir made","description":"Make the folder again"}"#,
+            ),
+            Reply::Text("FAILBASH-DONE"),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"cat sample.txt","description":"Show the sample"}"#,
+            ),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"mkdir third","description":"Make a third folder"}"#,
+            ),
+            Reply::Call("Read", r#"{"file_path":"{workspace}\\sample.txt"}"#),
+            Reply::Call(
+                "Bash",
+                r#"{"command":"grep needle sample.txt","description":"Find the needle"}"#,
+            ),
+            Reply::Text("MIXBASH-DONE"),
+        ],
+        |mock| {
+            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            for (tag, prompt, calls, active, reply) in turns {
+                steps.extend(held_turn(mock, tag, prompt, calls, active, reply));
+            }
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    for (tag, prompt, ..) in turns {
+        assert_active(&capture, &launch, &format!("{tag}-active"), prompt, &ws);
+        assert_snapshots(&capture, &launch, &[format!("{tag}-done").as_str()], &ws);
+    }
+    assert_tool_results(&requests, &launch, &ws);
+
+    let launch = question_launch(&fixture, "output");
+    let (capture, ws, _) = reader_run(
+        Launch {
+            allow: true,
+            held: true,
+            ..Launch::new("output")
+        },
+        &[
+            Reply::Call(
+                "Bash",
+                r#"{"command":"printf hello","description":"Print a word"}"#,
+            ),
+            Reply::Text("OUTPUT-DONE"),
+        ],
+        |mock| {
+            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            steps.extend(held_turn(
+                mock,
+                "o1",
+                "Print it.",
+                1,
+                "tool: Bash (printf hello)\nhello",
+                "OUTPUT-DONE",
+            ));
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        },
+    );
+    assert_active(&capture, &launch, "o1-active", "Print it.", &ws);
+    assert_snapshots(&capture, &launch, &["o1-done"], &ws);
 }

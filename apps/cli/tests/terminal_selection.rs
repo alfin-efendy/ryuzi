@@ -17,10 +17,10 @@ mod common;
 use std::fs;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_runs, keys, quick, raw, row, text, wait_for, wait_gone, Capture,
-    Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, text, wait_for, wait_gone,
+    Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
@@ -85,9 +85,19 @@ fn mouse_variables_false_disable_mouse_wins_over_clicks() {
 /// All launches send clipboard writes to a fresh log, including those without a write.
 fn launch(reply: &str, steps: &[Step], case: Option<&Json>) -> (Capture, Vec<String>) {
     let probe = Probe::new();
+    let mock = MockProvider::start(&probe.dir("mock"), reply);
+    run(&probe, mock, steps, case)
+}
+
+/// [`launch`] against a mock already started in `probe`'s folder.
+fn run(
+    probe: &Probe,
+    mock: MockProvider,
+    steps: &[Step],
+    case: Option<&Json>,
+) -> (Capture, Vec<String>) {
     let workspace = probe.dir("home/workspace");
     probe.seed_profile(&[&workspace]);
-    let mock = MockProvider::start(&probe.dir("mock"), reply);
     let log = probe.dir("clipboard").join("writes.jsonl");
     fs::write(&log, "").unwrap();
     let mut extra = vec![
@@ -254,6 +264,145 @@ fn selection_edge_horizontal_shift_crosses_a_row_boundary() {
     assert_eq!(selection(capture.screen("back")), [(8, 8, 119)]);
 }
 
+/// The drag over "bravo" in the reply row "● Alpha bravo" under the prompt.
+const DRAG_BRAVO: &str = "\x1b[<0;9;9M\x1b[<32;13;9M\x1b[<0;13;9m";
+
+/// A launch whose one reply the mock holds until a step releases it (`--manual-ticks`): `steps`
+/// gets the address that releases `n` more of its events, `n` appended. `copyOnSelect` is `copy`.
+fn held(script: &str, copy: bool, steps: impl FnOnce(&str) -> Vec<Step>) -> (Capture, Vec<String>) {
+    let probe = Probe::new();
+    let root = probe.dir("mock");
+    let queued = root.join("held.sse");
+    fs::write(&queued, script).unwrap();
+    let queued = queued.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(
+        &root,
+        &[
+            "--target-model",
+            "claude-opus-5-5",
+            "--manual-ticks",
+            "--queue-events",
+            &queued,
+        ],
+    );
+    let tick = format!("{}/__mock/tick?n=", mock.base_url());
+    let mut steps = steps(&tick);
+    steps.extend(exit_by_ctrl_c_twice());
+    let case = Json::parse(&format!(r#"{{"copyOnSelect":{copy},"env":null}}"#));
+    run(&probe, mock, &steps, Some(&case))
+}
+
+/// The steps up to the held reply's text block, "Alpha bravo", selected while its Turn runs.
+fn select_while_running(tick: &str) -> Vec<Step> {
+    vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Say the words."),
+        quick(keys("submit", &["Enter"])),
+        wait_for("running", "esc to interrupt"),
+        post("block", &format!("{tick}4")),
+        wait_for("reply", "Alpha bravo"),
+        raw("select", DRAG_BRAVO),
+    ]
+}
+
+/// Whether a row of `screen` holds `text`.
+fn shows(screen: &Json, text: &str) -> bool {
+    (0..40).any(|at| row(screen, at).contains(text))
+}
+
+const ARMED_EXIT: &str = "Press Ctrl-C again to exit";
+
+/// Ctrl+C on a selection shown while a Turn runs copies it and clears it, and neither interrupts
+/// the Turn nor arms the exit; the next press, without a selection, interrupts the Turn as it does
+/// without one. With `copyOnSelect` the release wrote the text and Ctrl+C writes it no second time
+/// (ticket 27's order: chunk-7efwbsvy.js `IB`, chunk-b91r404j.js `$t` predispatch).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_copies_a_selection_before_the_running_turn() {
+    for copy in [false, true] {
+        let (capture, writes) = held(&text_script("msg_held", "Alpha bravo"), copy, |tick| {
+            let mut steps = select_while_running(tick);
+            steps.extend([
+                keys("copy", &["Ctrl+C"]),
+                wait_for("copied", "copied 5 chars to clipboard"),
+                keys("again", &["Ctrl+C"]),
+                wait_gone("stopped", "esc to interrupt"),
+            ]);
+            steps
+        });
+        assert_eq!(selection(capture.screen("select")), [(8, 8, 13)], "{copy}");
+        let copied = capture.screen("copied");
+        assert!(selection(copied).is_empty(), "{copy}");
+        assert!(shows(copied, "esc to interrupt"), "{copy}");
+        assert!(!shows(copied, "Interrupted"), "{copy}");
+        assert!(!shows(copied, ARMED_EXIT), "{copy}");
+        assert!(!shows(capture.screen("stopped"), ARMED_EXIT), "{copy}");
+        assert_eq!(writes, ["bravo"], "{copy}");
+    }
+}
+
+/// The held reply's text block, "Alpha bravo", then an AskUserQuestion call in the same message:
+/// nine events, the text's four first.
+fn text_then_question() -> String {
+    let question = r#"{"questions":[{"question":"Which colour fits?","header":"Colour","multiSelect":false,"options":[{"label":"Red","description":"Warm"},{"label":"Blue","description":"Cool"}]}]}"#;
+    let events = |script: String| -> Vec<String> {
+        script
+            .split_terminator("\n\n")
+            .map(|event| format!("{event}\n\n"))
+            .collect()
+    };
+    let reply = events(text_script("msg_held", "Alpha bravo"));
+    let ask = events(tool_use_script(
+        "msg_held",
+        "toolu_ask",
+        "AskUserQuestion",
+        question,
+    ));
+    let mut script = reply[..4].concat();
+    for event in &ask[1..4] {
+        script.push_str(&event.replace(r#""index":0"#, r#""index":1"#));
+    }
+    script + &ask[4..].concat()
+}
+
+/// A selection made while a Turn runs stays when the question dialog opens over the transcript,
+/// undrawn. Ctrl+C takes it first: the dialog is neither answered nor dismissed and no exit is
+/// armed, and the next press, without a selection, reaches the dialog, which keeps it open as it
+/// does without one; Esc then declines. With `copyOnSelect` the release wrote the text and Ctrl+C
+/// writes it no second time. Without it, Ctrl+C writes nothing: the copy reads the selected text
+/// from the transcript's rows, which the dialog has taken the place of (`Frame::room`). This test
+/// pins today's behavior until ticket 80 records the selection and Ctrl+C under the dialog.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_takes_a_selection_before_the_question_dialog() {
+    for copy in [false, true] {
+        let (capture, writes) = held(&text_then_question(), copy, |tick| {
+            let mut steps = select_while_running(tick);
+            steps.extend([
+                post("ask", &format!("{tick}5")),
+                wait_for("dialog", "Which colour fits?"),
+                keys("copy", &["Ctrl+C"]),
+                keys("again", &["Ctrl+C"]),
+                keys("decline", &["Esc"]),
+                wait_for("declined", "Declined to answer"),
+            ]);
+            steps
+        });
+        assert_eq!(selection(capture.screen("select")), [(8, 8, 13)], "{copy}");
+        let dialog = capture.screen("dialog");
+        assert!(selection(dialog).is_empty(), "{copy}");
+        for label in ["copy", "again"] {
+            let screen = capture.screen(label);
+            for at in 0..40 {
+                assert_eq!(row(screen, at), row(dialog, at), "{copy} {label} row {at}");
+            }
+        }
+        assert!(!shows(capture.screen("declined"), ARMED_EXIT), "{copy}");
+        let expected: &[&str] = if copy { &["bravo"] } else { &[] };
+        assert_eq!(writes, expected, "{copy}");
+    }
+}
+
 /// The comparator's variable under Ryuzi's name (ADR 0004).
 fn ryuzi_name(name: &str) -> &'static str {
     match name {
@@ -400,13 +549,27 @@ fn replay(name: &str) {
             shown = now;
             continue;
         };
-        steps.push(match input.get("raw") {
-            Some(bytes) => raw(label, bytes.str()),
+        // Wait for a new copy notice before checking its row. Measure its lifetime from
+        // the input that posted it, including the time it took to draw.
+        let new_notice = now.as_deref().filter(|_| now != shown);
+        let sent = if new_notice.is_some() {
+            format!("{label} input")
+        } else {
+            label.to_owned()
+        };
+        let action = match input.get("raw") {
+            Some(bytes) => raw(&sent, bytes.str()),
             None => {
                 let names = input["keys"].strings();
-                keys(label, &names.iter().map(String::as_str).collect::<Vec<_>>())
+                keys(&sent, &names.iter().map(String::as_str).collect::<Vec<_>>())
             }
-        });
+        };
+        if let Some(notice) = new_notice {
+            steps.push(quick(action));
+            steps.push(wait_for(label, notice));
+        } else {
+            steps.push(action);
+        }
         checked.push(Checked {
             step,
             before: shown.clone(),
@@ -414,7 +577,7 @@ fn replay(name: &str) {
         if let Some(text) = &now {
             let hinted = text.ends_with(notices["autoCopyHint"].str());
             let lasts = notices[if hinted { "hintedMs" } else { "plainMs" }].integer();
-            posted = Some((label.to_owned(), lasts));
+            posted = Some((sent, lasts));
         }
         shown = now;
         selected = !recorded_selection(step).is_empty();
