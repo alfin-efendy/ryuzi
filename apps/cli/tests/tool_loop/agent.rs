@@ -1394,9 +1394,10 @@ fn exclusions_leave_nothing() {
     assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
     check_zero_tools(&run, "probe-agent");
 
-    // With no tools declaration the exclusions can also exhaust the ordinary child set.
-    let all =
-        "Bash, Edit, Glob, Grep, Read, Skill, Write, NotebookEdit, TaskStop, WebFetch, WebSearch";
+    // With no tools declaration the exclusions can also exhaust the ordinary child set, which
+    // holds the worktree tools (fixtures/background/subagent-worktree-print.json, child-enter).
+    let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
+               NotebookEdit, TaskStop, WebFetch, WebSearch";
     let setup = probe(&format!("disallowedTools: {all}"));
     let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
     assert_eq!(
