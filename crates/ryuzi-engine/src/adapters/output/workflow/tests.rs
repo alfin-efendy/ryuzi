@@ -1,8 +1,10 @@
-//! The runner behind the application port (ADR 0087), with stub host functions and a stretch of
-//! one second instead of thirty.
+//! The runner behind the application port (ADR 0088), with stub host functions and a short
+//! stretch for tests that intentionally exhaust it.
 
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,14 +16,62 @@ use crate::application::workflow::{
     BOUNDS, SCRIPT_BYTES,
 };
 
-/// The bounds of these tests: a short stretch and a small engine.
+/// Allow normal runs the full stretch even on a busy builder.
 const TEST: Bounds = Bounds {
-    stretch: Duration::from_secs(1),
     memory: 32 << 20,
-    stack: BOUNDS.stack,
+    ..BOUNDS
 };
 
+const SHORT: Bounds = Bounds {
+    stretch: Duration::from_secs(1),
+    ..TEST
+};
+
+// A limit independent of the script clock, including when a run never gets an answer.
+const WATCHDOG: Duration = Duration::from_secs(90);
+
+struct TestRunner(Arc<QuickJs>);
+
+impl TestRunner {
+    fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome {
+        let runner = self.0.clone();
+        let script = script.clone();
+        let signal = stop.clone();
+        let (send, done) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let outcome = runner.run(&script, host, &signal);
+            let _ = send.send(outcome);
+        });
+        let result = done.recv_timeout(WATCHDOG);
+        if let Err(mpsc::RecvTimeoutError::Timeout) = result {
+            stop.stop();
+            panic!("workflow did not finish within {WATCHDOG:?}");
+        }
+        worker.join().unwrap();
+        result.unwrap()
+    }
+}
+
 type Calls = Arc<Mutex<Vec<(String, Vec<Value>)>>>;
+
+// The run has its own thread. Advance its clock for simulated work and waits. Release a
+// delayed answer only once the runner waits, regardless of when the OS schedules the host.
+type Delayed = (Duration, Box<dyn FnOnce() + Send>);
+thread_local! {
+    static OFFSET: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    static DELAYED: RefCell<VecDeque<Delayed>> = const { RefCell::new(VecDeque::new()) };
+}
+
+pub(super) fn offset() -> Duration {
+    OFFSET.get()
+}
+
+pub(super) fn on_wait() {
+    if let Some((delay, give)) = DELAYED.with_borrow_mut(VecDeque::pop_front) {
+        OFFSET.set(offset() + delay);
+        thread::spawn(give).join().unwrap();
+    }
+}
 
 /// A host of stub functions, each recorded in `calls`:
 ///
@@ -29,10 +79,12 @@ type Calls = Arc<Mutex<Vec<(String, Vec<Value>)>>>;
 ///   another thread after `ms` (50 by default), and `never()` not at all;
 /// - `fail(message)` rejects its promise during the call, `failLater(message)` after 50 ms;
 /// - `value(value)` returns `value`, `throws(message)` throws, `silent()` returns nothing;
-/// - `work(ms)` returns after `ms` spent on the run's thread;
+/// - `work(ms)` advances the clock on the run's thread, `elapsed()` reports the advance in ms,
+///   and `cancel()` sets the run's stop signal from another thread;
 /// - `agent(prompt)` fulfils its promise with the prompt after 20 ms, and `log(text)` returns.
 struct Stub {
     calls: Calls,
+    stop: Option<Stop>,
 }
 
 impl Stub {
@@ -41,6 +93,7 @@ impl Stub {
         (
             Box::new(Stub {
                 calls: calls.clone(),
+                stop: None,
             }),
             calls,
         )
@@ -50,7 +103,9 @@ impl Stub {
 impl Host for Stub {
     fn functions(&self) -> Vec<HostFunction> {
         let promise = ["echo", "later", "never", "fail", "failLater", "agent"];
-        let value = ["value", "throws", "silent", "work", "log"];
+        let value = [
+            "value", "throws", "silent", "work", "log", "cancel", "elapsed",
+        ];
         let offer = |names: &[&str], returns| {
             names
                 .iter()
@@ -80,13 +135,22 @@ impl Host for Stub {
             .to_owned();
         let ms = |at: usize, default| arguments.get(at).and_then(Value::as_u64).unwrap_or(default);
         match name {
+            "elapsed" => answer.value(Some(json!(offset().as_millis()))),
+            "cancel" => {
+                let stop = self.stop.clone().unwrap();
+                thread::spawn(move || stop.stop()).join().unwrap();
+            }
+            "never" if self.stop.is_some() => {
+                let stop = self.stop.clone().unwrap();
+                after(0, answer, move |_| stop.stop());
+            }
             "echo" | "value" => answer.value(first),
             "later" => after(ms(1, 50), answer, move |answer| answer.value(first)),
             "agent" => after(20, answer, move |answer| answer.value(first)),
             "fail" | "throws" => answer.error(message),
             "failLater" => after(50, answer, move |answer| answer.error(message)),
             "work" => {
-                thread::sleep(Duration::from_millis(ms(0, 0)));
+                OFFSET.set(offset() + Duration::from_millis(ms(0, 0)));
                 answer.value(None);
             }
             "log" => answer.value(None),
@@ -97,14 +161,17 @@ impl Host for Stub {
 
 /// Gives `answer` from another thread after `ms`.
 fn after(ms: u64, answer: Answer, give: impl FnOnce(Answer) + Send + 'static) {
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(ms));
-        give(answer);
+    DELAYED.with_borrow_mut(|queue| {
+        queue.push_back((Duration::from_millis(ms), Box::new(move || give(answer))));
     });
 }
 
-fn runner() -> QuickJs {
-    QuickJs::new(TEST)
+fn runner() -> TestRunner {
+    TestRunner(Arc::new(QuickJs::new(TEST)))
+}
+
+fn short() -> TestRunner {
+    TestRunner(Arc::new(QuickJs::new(SHORT)))
 }
 
 fn script(body: &str) -> Script {
@@ -531,72 +598,144 @@ fn a_date_from_an_explicit_value_is_deterministic() {
 // AC3: time, memory and stack bounds, a stop, and the runner after a failure.
 
 #[test]
+fn the_default_runner_uses_the_recorded_bounds() {
+    assert_eq!(SCRIPT_BYTES, 524_288);
+    assert_eq!(BOUNDS.stretch, Duration::from_secs(30));
+    assert_eq!(BOUNDS.memory, 256 << 20);
+    assert_eq!(BOUNDS.stack, 4 << 20);
+    let runner = TestRunner(Arc::new(QuickJs::default()));
+    let check = |body| runner.run(&script(body), Stub::host().0, &Stop::default());
+    assert_eq!(
+        check("return new ArrayBuffer(33 << 20).byteLength;"),
+        Outcome::Returned(Some(json!(33 << 20)))
+    );
+    assert_eq!(
+        check("return new ArrayBuffer(256 << 20).byteLength;"),
+        Outcome::Exhausted(Bound::Memory)
+    );
+    assert_eq!(check("work(30000);"), Outcome::Exhausted(Bound::Time));
+    assert_eq!(
+        check("return 'again';"),
+        Outcome::Returned(Some(json!("again")))
+    );
+}
+
+#[test]
+fn a_run_stopped_before_it_starts_makes_no_host_call() {
+    let stop = Stop::default();
+    stop.stop();
+    let (host, calls) = Stub::host();
+    let outcome = runner().run(&script("log('too late');"), host, &stop);
+    assert_eq!(outcome, Outcome::Stopped);
+    assert_eq!(*calls.lock().unwrap(), []);
+}
+
+#[test]
+fn stopping_during_a_call_prevents_the_next_host_call() {
+    let stop = Stop::default();
+    let calls = Calls::default();
+    let host = Stub {
+        calls: calls.clone(),
+        stop: Some(stop.clone()),
+    };
+    let outcome = runner().run(&script("cancel(); log('too late');"), Box::new(host), &stop);
+    assert_eq!(outcome, Outcome::Stopped);
+    assert_eq!(*calls.lock().unwrap(), [("cancel".into(), vec![])]);
+}
+
+#[test]
 fn a_busy_loop_ends_after_one_stretch() {
     let started = Instant::now();
-    assert_eq!(run("while (true) {}"), Outcome::Exhausted(Bound::Time));
+    assert_eq!(
+        short().run(&script("while (true) {}"), Stub::host().0, &Stop::default()),
+        Outcome::Exhausted(Bound::Time)
+    );
     let took = started.elapsed();
-    assert!(took >= TEST.stretch, "{took:?}");
-    assert!(took < TEST.stretch * 30, "{took:?}");
+    assert!(took >= SHORT.stretch, "{took:?}");
 }
 
 #[test]
 fn a_busy_loop_after_an_answer_ends_after_one_stretch() {
+    let (host, calls) = Stub::host();
     assert_eq!(
-        run("await later(1, 20); while (true) {}"),
+        short().run(
+            &script("await later(1, 20); try { while (true) {} } catch { log('recovered'); }"),
+            host,
+            &Stop::default(),
+        ),
         Outcome::Exhausted(Bound::Time)
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [("later".into(), vec![json!(1), json!(20)])]
     );
 }
 
 #[test]
 fn settled_awaits_do_not_end_a_stretch() {
-    assert_eq!(run("for (;;) await null;"), Outcome::Exhausted(Bound::Time));
-}
-
-#[test]
-fn waiting_for_an_answer_does_not_spend_the_stretch() {
-    let started = Instant::now();
     assert_eq!(
-        run("return await later('answered', 2500);"),
-        Outcome::Returned(Some(json!("answered")))
-    );
-    assert!(started.elapsed() >= Duration::from_millis(2500));
-}
-
-#[test]
-fn a_script_that_waits_between_stretches_runs_longer_than_one() {
-    let started = Instant::now();
-    assert_eq!(
-        run("for (let i = 0; i < 8; i++) { work(200); await later(i, 1); } return 'done';"),
-        Outcome::Returned(Some(json!("done")))
-    );
-    assert!(started.elapsed() > TEST.stretch);
-}
-
-#[test]
-fn work_on_the_host_counts_toward_the_stretch() {
-    assert_eq!(
-        run("for (let i = 0; i < 8; i++) work(200); return 'done';"),
+        short().run(
+            &script("for (;;) await null;"),
+            Stub::host().0,
+            &Stop::default(),
+        ),
         Outcome::Exhausted(Bound::Time)
     );
 }
 
 #[test]
+fn waiting_for_an_answer_does_not_spend_the_stretch() {
+    assert_eq!(
+        run("const reply = await later('answered', 75000); return [reply, elapsed()];"),
+        Outcome::Returned(Some(json!(["answered", 75000])))
+    );
+}
+
+#[test]
+fn a_script_that_waits_between_stretches_runs_longer_than_one() {
+    assert_eq!(
+        run("for (let i = 0; i < 8; i++) { work(6000); await later(i, 1); } return ['done', elapsed()];"),
+        Outcome::Returned(Some(json!(["done", 48008])))
+    );
+}
+
+#[test]
+fn work_on_the_host_counts_toward_the_stretch() {
+    let (host, calls) = Stub::host();
+    assert_eq!(
+        runner().run(
+            &script("for (let i = 0; i < 8; i++) work(6000); log('too late'); return 'done';"),
+            host,
+            &Stop::default(),
+        ),
+        Outcome::Exhausted(Bound::Time)
+    );
+    let calls = calls.lock().unwrap();
+    assert!((1..=5).contains(&calls.len()), "{calls:?}");
+    assert!(calls.iter().all(|(name, _)| name == "work"));
+}
+
+#[test]
 fn excessive_allocation_ends_the_run() {
     assert_eq!(
-        run("const kept = []; for (;;) kept.push(new Array(1 << 16).fill(kept.length));"),
+        run("const kept = []; while (kept.length < 80) kept.push(new Array(1 << 16).fill(kept.length));"),
         Outcome::Exhausted(Bound::Memory)
     );
 }
 
 #[test]
 fn a_caught_refusal_still_ends_the_run() {
+    let (host, calls) = Stub::host();
     assert_eq!(
-        run(
-            "try { const kept = []; for (;;) kept.push(new Array(1 << 16).fill(0)); }
-             catch (error) { return String(error); }"
+        runner().run(
+            &script("try { const kept = []; while (kept.length < 80) kept.push(new Array(1 << 16).fill(0)); }
+                     catch (error) { log('too late'); return String(error); }"),
+            host,
+            &Stop::default(),
         ),
         Outcome::Exhausted(Bound::Memory)
     );
+    assert_eq!(*calls.lock().unwrap(), []);
 }
 
 #[test]
@@ -621,46 +760,55 @@ fn five_hundred_levels_of_recursion_fit_the_stack_bound() {
     );
 }
 
-/// Runs `body` with the default stretch of thirty seconds and stops it after 200 ms.
-fn stopped(body: &str) -> (Outcome, Duration) {
+/// Stop from another thread once the body is running or waiting. Reuse the same adapter
+/// immediately and check that neither a global nor a promise of the first run survives.
+fn stopped(body: &str) {
+    // A missing stop check must fail the test before the script's own timeout can mask it.
+    let runner = TestRunner(Arc::new(QuickJs::new(Bounds {
+        stretch: WATCHDOG * 2,
+        ..TEST
+    })));
     let stop = Stop::default();
-    let stopper = stop.clone();
-    let started = Instant::now();
-    let stopping = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(200));
-        stopper.stop();
-    });
-    let outcome = QuickJs::new(Bounds {
-        memory: TEST.memory,
-        ..BOUNDS
-    })
-    .run(&script(body), Stub::host().0, &stop);
-    stopping.join().unwrap();
-    (outcome, started.elapsed())
+    let host = Stub {
+        calls: Calls::default(),
+        stop: Some(stop.clone()),
+    };
+    let first = script(&format!("globalThis.leaked = 1; {body}"));
+    assert_eq!(runner.run(&first, Box::new(host), &stop), Outcome::Stopped);
+    assert_eq!(
+        runner.run(
+            &script("return await later(typeof leaked);"),
+            Stub::host().0,
+            &Stop::default(),
+        ),
+        Outcome::Returned(Some(json!("undefined")))
+    );
 }
 
 #[test]
 fn a_stop_ends_a_waiting_run() {
-    let (outcome, took) = stopped("await never();");
-    assert_eq!(outcome, Outcome::Stopped);
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    stopped("await never();");
 }
 
 #[test]
 fn a_stop_ends_a_busy_run() {
-    let (outcome, took) = stopped("for (;;) {}");
-    assert_eq!(outcome, Outcome::Stopped);
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    stopped("cancel(); for (;;) {}");
 }
 
 #[test]
 fn the_runner_runs_again_after_each_failure() {
-    let runner = runner();
-    let again = || runner.run(&script("return 'again';"), Stub::host().0, &Stop::default());
+    let runner = short();
+    let again = || {
+        runner.run(
+            &script("return typeof leaked;"),
+            Stub::host().0,
+            &Stop::default(),
+        )
+    };
     let failures = [
         ("while (true) {}", Outcome::Exhausted(Bound::Time)),
         (
-            "const kept = []; for (;;) kept.push(new Array(1 << 16).fill(0));",
+            "const kept = []; while (kept.length < 80) kept.push(new Array(1 << 16).fill(0));",
             Outcome::Exhausted(Bound::Memory),
         ),
         (
@@ -673,12 +821,16 @@ fn the_runner_runs_again_after_each_failure() {
     ];
     for (body, failure) in failures {
         assert_eq!(
-            runner.run(&script(body), Stub::host().0, &Stop::default()),
+            runner.run(
+                &script(&format!("globalThis.leaked = 1; {body}")),
+                Stub::host().0,
+                &Stop::default(),
+            ),
             failure
         );
         assert_eq!(
             again(),
-            Outcome::Returned(Some(json!("again"))),
+            Outcome::Returned(Some(json!("undefined"))),
             "after {body}"
         );
     }
@@ -688,7 +840,7 @@ fn the_runner_runs_again_after_each_failure() {
         runner.run(&script("await never();"), Stub::host().0, &stop),
         Outcome::Stopped
     );
-    assert_eq!(again(), Outcome::Returned(Some(json!("again"))));
+    assert_eq!(again(), Outcome::Returned(Some(json!("undefined"))));
 }
 
 #[test]
@@ -730,10 +882,10 @@ fn only_the_adapter_names_the_engine() {
     assert!(named.is_empty(), "{named:?}");
 }
 
-/// The costs ADR 0087 records. A measurement, not a check: run it alone with
+/// The costs ADR 0088 records. A measurement, not a check: run it alone with
 /// `-- --ignored --nocapture adapters::output::workflow::tests::costs`.
 #[test]
-#[ignore = "a measurement for ADR 0087"]
+#[ignore = "a measurement for ADR 0088"]
 fn costs() {
     fn median(mut samples: Vec<Duration>) -> Duration {
         samples.sort();
@@ -762,6 +914,13 @@ fn costs() {
     let longest = format!("{start}{}", "x".repeat(SCRIPT_BYTES - start.len()));
     let (_, longest, peak) = timed(&longest, 11);
     println!("a body of {SCRIPT_BYTES} bytes: median of 11 {longest:?}, engine peak {peak} bytes");
+    // Hold two sets of 1,000 distinct strings. The padding needs two bytes per code unit.
+    let (_, _, peak) = timed(
+        "const held = Array.from({length: 2000}, (_, i) => String(i).padStart(64000, 'Ā'));
+         return held.length;",
+        1,
+    );
+    println!("two sets of 1,000 results of 64,000 UTF-16 units: engine peak {peak} bytes");
     for stack in [512 << 10, 1 << 20, BOUNDS.stack, 16 << 20] {
         let depth = QuickJs::new(Bounds { stack, ..BOUNDS }).run(
             &script(

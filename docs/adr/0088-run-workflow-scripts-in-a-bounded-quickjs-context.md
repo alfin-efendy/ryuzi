@@ -1,4 +1,4 @@
-# 0087. Run workflow scripts in a bounded QuickJS context
+# 0088. Run workflow scripts in a bounded QuickJS context
 
 - Status: accepted
 - Date: 2026-12-21
@@ -39,13 +39,15 @@ A run uses its own thread with twice the stack bound, and the caller waits for i
 | The stack | 4 MiB, on a thread of 8 MiB | Ryuzi's own |
 | The body | 524,288 bytes | the reference: chunk-xs8qwraz.js `qP=524288` |
 
-The interrupt handler ends a run in three cases: a stretch has run 30 s, the allocator refused an allocation, or the caller set `Stop`. QuickJS calls the handler every 10,000 polls of its interpreter and its regular expression matcher. The runner also checks the same three cases when the job queue is empty.
+The interrupt handler ends a run when a stretch has run 30 s, the allocator refused an allocation, or the caller set `Stop`. QuickJS calls the handler every 10,000 polls of its interpreter and its regular expression matcher. The runner also checks these conditions when the job queue is empty and immediately before handing each call to the host. A synchronous host call already in progress must return on its own.
 
-A stretch starts when the runner starts running the script: at the start and after each host answer. It ends when the job queue is empty and the body waits for the host. Awaiting a promise that has already settled stays in the stretch. The reference resets its clock only when Bun's event loop turns, which a microtask does not do.
+A stretch starts when the runner starts running the script and after each delayed host answer. It ends when the job queue is empty and the body waits for the host. Awaiting a promise that has already settled stays in the stretch. The reference resets its clock only when Bun's event loop turns, which a microtask does not do.
+
+The reference's loop guard throws an error the script can catch. A handler that then yields to the host can resume on the next turn. QuickJS makes the interrupt uncatchable, so that same run ends with `Exhausted(Time)` in Ryuzi.
 
 A caught allocation failure still ends the run. A recursion past the stack bound throws a `RangeError` that the script may catch, as in the reference. The runner refuses a body over 524,288 bytes before it starts anything.
 
-256 MiB holds 1,000 results of 64,000 characters each in UTF-16 twice over. 1,000 is the reference's limit of `agent()` calls per run (chunk-8srvyna2.js `$oa=1000`). A runaway script ends there instead of growing the process.
+The reference limits each run to 1,000 calls to `agent()` (chunk-8srvyna2.js `$oa=1000`). For sizing we allowed two copies of each result at 64,000 UTF-16 code units. The measured peak below fits in 256 MiB. The limit covers allocations in QuickJS. The host owns its own data and work.
 
 ### How the context matches the reference's
 
@@ -57,7 +59,7 @@ A caught allocation failure still ends the run. A recursion past the stack bound
 | `Math.random()`, `Date.now()`, `Date()` and `new Date()` without arguments throw (chunk-dy1shxyf.js `nr`) | The same calls throw an `Error` in Ryuzi's words; `Date.parse`, `Date.UTC` and a date of an explicit value work |
 | `delete Error.captureStackTrace` (chunk-t2cfn2f4.js `i5n`) | The same |
 | No `require`, `process`, `fetch` or `fs` in a fresh context | No module loader, so `import()` rejects, and none of QuickJS's `std` or `os` modules |
-| A loop guard and a `vm` timeout after 30 s without yielding (chunk-dy1shxyf.js `sr`) | The interrupt handler; the script cannot catch it |
+| A catchable loop guard and a `vm` timeout after 30 s without yielding (chunk-dy1shxyf.js `sr`) | The interrupt ends the run even inside a `try` block |
 | Unhandled rejections are swallowed (chunk-dy1shxyf.js `Ei`) | QuickJS has no rejection tracker, so it ignores them too |
 | Refused when the tool validates the script: `import()`, `with`, `await using`, more than 1,000 parameters, the `__wRg$` prefix, writes to `super` members, an ambiguous `/` | Ticket f12-background-and-delegated-work/41. Until then `with` is a strict-mode `SyntaxError` and `import()` rejects |
 | Stand-ins for `Proxy` and `bind`, and sealed host values (chunk-t2cfn2f4.js `uUe`, `mFi`) | Not copied. They guard a context that shares Bun's heap with the host. Ryuzi's context shares no object with the host |
@@ -87,6 +89,7 @@ These are dev test builds on the shared Windows host of 2026-12-21, with QuickJS
 | The engine's peak for an empty body | 205,448 bytes |
 | 1,000 host calls answered during the call | 6.9 ms median of 11 |
 | A body of 524,288 bytes | 3.2 ms median of 11; peak 1,252,432 bytes |
+| Two sets of 1,000 distinct strings of 64,000 UTF-16 code units each, two bytes per unit | Engine peak 256,336,472 bytes |
 | Recursion depth at a stack bound of 512 KiB, 1 MiB, 4 MiB and 16 MiB | 107, 216, 872 and 3,493 levels |
 | The engine crate's unit test binary | 57,135,616 to 58,741,760 bytes (+1,606,144) |
 

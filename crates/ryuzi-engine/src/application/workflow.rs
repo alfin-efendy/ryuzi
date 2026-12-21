@@ -1,4 +1,4 @@
-//! Running the body of a workflow script (ADR 0087): the port a runner implements, what a run is
+//! Running the body of a workflow script (ADR 0088): the port a runner implements, what a run is
 //! given, and what it gives back. The Workflow tool hands a runner the body that follows the
 //! script's `meta` statement and its arguments; the runner runs the body in a context of its own,
 //! bounded in time, memory and stack, and calls the host for each function the host offers. No
@@ -22,7 +22,7 @@ pub const SCRIPT_BYTES: usize = 524_288;
 
 /// The bounds of every run outside tests. The time is the reference's: a script that runs this
 /// long without waiting for the host is stopped (chunk-dy1shxyf.js `co`). The memory and the stack
-/// are Ryuzi's own, chosen in ADR 0087.
+/// are Ryuzi's own, chosen in ADR 0088.
 pub const BOUNDS: Bounds = Bounds {
     stretch: Duration::from_secs(30),
     memory: 256 << 20,

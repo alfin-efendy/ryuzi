@@ -1,4 +1,4 @@
-//! The workflow runner: a script's body run in QuickJS through `rquickjs` (ADR 0087), apart from
+//! The workflow runner: a script's body run in QuickJS through `rquickjs` (ADR 0088), apart from
 //! the shell's highlighter, which keeps its own engine (ADR 0085).
 //!
 //! Each run gets a runtime and a context of its own, dropped when the run ends, so nothing a body
@@ -79,7 +79,7 @@ const FILE: &str = "workflow.js";
 /// How often a waiting run looks whether it was stopped.
 const POLL: Duration = Duration::from_millis(20);
 
-/// The most the engine of the last run held, for the measurements of ADR 0087.
+/// The most the engine of the last run held, for the measurements of ADR 0088.
 #[cfg(test)]
 static PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -142,7 +142,7 @@ fn run(bounds: Bounds, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Out
     let Ok(context) = Context::custom::<Intrinsics>(&runtime) else {
         return Outcome::Exhausted(Bound::Memory);
     };
-    let outcome = context.with(|ctx| Run::new(&ctx, &ends, host).outcome(script));
+    let outcome = context.with(|ctx| Run::new(&ctx, ends.clone(), host).outcome(script));
     // The context goes before the runtime it belongs to.
     drop(context);
     drop(runtime);
@@ -283,6 +283,13 @@ struct Clock {
 }
 
 impl Clock {
+    fn now() -> Instant {
+        let now = Instant::now();
+        #[cfg(test)]
+        let now = now + tests::offset();
+        now
+    }
+
     fn new(stretch: Duration) -> Self {
         Clock {
             stretch,
@@ -293,7 +300,7 @@ impl Clock {
 
     /// The script starts to run: a new stretch.
     fn start(&self) {
-        self.end.set(Some(Instant::now() + self.stretch));
+        self.end.set(Some(Self::now() + self.stretch));
     }
 
     /// The script waits for the host: the stretch ends, unless it ran out before.
@@ -303,7 +310,7 @@ impl Clock {
     }
 
     fn expired(&self) -> bool {
-        if self.end.get().is_some_and(|end| Instant::now() >= end) {
+        if self.end.get().is_some_and(|end| Self::now() >= end) {
             self.expired.set(true);
         }
         self.expired.get()
@@ -321,7 +328,7 @@ struct Calls<'js> {
 /// One run in its context.
 struct Run<'a, 'js> {
     ctx: &'a Ctx<'js>,
-    ends: &'a Ends,
+    ends: Rc<Ends>,
     calls: Rc<RefCell<Calls<'js>>>,
     /// Where a host function's later answer goes, and where the run waits for it.
     later: Sender<(u64, Settlement)>,
@@ -329,7 +336,7 @@ struct Run<'a, 'js> {
 }
 
 impl<'a, 'js> Run<'a, 'js> {
-    fn new(ctx: &'a Ctx<'js>, ends: &'a Ends, host: Box<dyn Host>) -> Self {
+    fn new(ctx: &'a Ctx<'js>, ends: Rc<Ends>, host: Box<dyn Host>) -> Self {
         let (later, answers) = mpsc::channel();
         Run {
             ctx,
@@ -393,10 +400,16 @@ impl<'a, 'js> Run<'a, 'js> {
     /// A global function that hands the host its calls.
     fn offer(&self, name: &str, returns: Returns) -> rquickjs::Result<Function<'js>> {
         let calls = self.calls.clone();
+        let ends = self.ends.clone();
         let later = self.later.clone();
         let named = name.to_owned();
         let call = move |ctx: Ctx<'js>, Rest(arguments): Rest<Value<'js>>| {
             let arguments = to_json(&ctx, arguments)?;
+            // Converting arguments can run script too. A stop or bound between interpreter
+            // polls must prevent the next host action. The run reports the latched outcome.
+            if ends.reached().is_some() {
+                return Ok(Value::new_undefined(ctx));
+            }
             let (id, call) = {
                 let mut calls = calls.borrow_mut();
                 let id = calls.next;
@@ -472,6 +485,8 @@ impl<'a, 'js> Run<'a, 'js> {
 
     /// The next host answer, or the outcome of a run stopped while it waited.
     fn answer(&self) -> Result<(u64, Settlement), Outcome> {
+        #[cfg(test)]
+        tests::on_wait();
         loop {
             match self.answers.recv_timeout(POLL) {
                 Ok(answer) => return Ok(answer),

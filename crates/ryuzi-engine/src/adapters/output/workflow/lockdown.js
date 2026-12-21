@@ -1,4 +1,4 @@
-// Ryuzi's own: runs in a workflow run's context before the body (ADR 0087). A repeated run must
+// Ryuzi's own: runs in a workflow run's context before the body (ADR 0088). A repeated run must
 // see the same values, so the clock and the random numbers are closed, and a body may run only the
 // code it was given, so nothing compiles a string. The runner compiles the body itself.
 (() => {
