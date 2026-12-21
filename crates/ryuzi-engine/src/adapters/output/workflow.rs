@@ -444,6 +444,7 @@ impl<'a, 'js> Run<'a, 'js> {
     /// Runs the body and its jobs, stretch after stretch, until its promise settles or the run
     /// ends otherwise.
     fn drive(&self, main: Function<'js>) -> Result<Outcome, Outcome> {
+        self.introduce()?;
         let promise = main
             .call::<_, rquickjs::Promise>(())
             .map_err(|error| self.failed(error))?;
@@ -480,6 +481,19 @@ impl<'a, 'js> Run<'a, 'js> {
                 settle(self.ctx, &resolve, &reject, settlement)
                     .map_err(|error| self.failed(error))?;
             }
+        }
+    }
+
+    /// Runs the host's prelude, if it has one, once the body compiled and before it runs.
+    fn introduce(&self) -> Result<(), Outcome> {
+        // The prelude calls the host: the borrow ends before it runs.
+        let prelude = self.calls.borrow().host.prelude().map(str::to_owned);
+        match prelude {
+            Some(prelude) => self
+                .ctx
+                .eval::<(), _>(prelude)
+                .map_err(|error| self.failed(error)),
+            None => Ok(()),
         }
     }
 
