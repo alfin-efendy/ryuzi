@@ -217,6 +217,8 @@ pub enum State {
     Running,
     Completed,
     Failed,
+    /// Stopped by print mode's wait ceiling ([`Runs::stop_running`]).
+    Stopped,
 }
 
 /// A run of the Session's run list.
@@ -330,6 +332,44 @@ impl Runs {
         }
         // Even an interrupted run sends an end. No sender can add another after the joins.
         self.ends.try_iter().for_each(drop);
+    }
+}
+
+/// A run [`Runs::stop_running`] stopped: what its task is listed by.
+pub(super) struct Stopped {
+    pub task: String,
+    pub call: String,
+    pub file: PathBuf,
+    pub description: String,
+    pub started: Instant,
+}
+
+impl Runs {
+    /// Stops the runs that still run, as print mode's wait ceiling does, and waits for their
+    /// threads; each keeps its place in the list. Their ends are never told. The runs stopped, in
+    /// launch order.
+    pub(super) fn stop_running(&mut self) -> Vec<Stopped> {
+        let running = |run: &&mut Run| run.state == State::Running;
+        for run in self.list.iter_mut().filter(running) {
+            run.stop.stop();
+        }
+        let mut stopped = Vec::new();
+        for run in self.list.iter_mut().filter(running) {
+            if let Some(thread) = run.thread.take() {
+                let _ = thread.join();
+            }
+            run.state = State::Stopped;
+            stopped.push(Stopped {
+                task: run.task.clone(),
+                call: run.call.clone(),
+                file: run.file.clone(),
+                description: run.description.clone(),
+                started: run.started,
+            });
+        }
+        // An end not taken up yet is a run's that was still running: all of them were joined.
+        self.ends.try_iter().for_each(drop);
+        stopped
     }
 }
 

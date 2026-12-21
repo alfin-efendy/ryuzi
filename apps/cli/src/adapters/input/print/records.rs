@@ -451,7 +451,7 @@ impl Records {
         );
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
-        if self.holds && completed && actions.agents.active().next().is_some() {
+        if self.holds && completed && super::runs_beside(&actions) {
             self.held.push(members);
         } else {
             self.release(prices, &actions.agents.stats);

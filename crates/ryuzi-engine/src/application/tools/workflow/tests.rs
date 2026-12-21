@@ -340,24 +340,48 @@ fn leaving_a_session_discards_running_and_finished_workflows_and_their_notificat
     assert!(actions.notification().is_none());
 }
 
+/// Print mode's wait ceiling counts a running workflow as it counts a monitor or a sub-agent,
+/// and stops it with them: the reference sweeps every running task but a script's once the
+/// ceiling passed (chunk-jweyq8hm.js, `Hv.park`: `jwe`, `oWe`, `vD`), and lists it as `workflow`
+/// (`I$a`). A stopped run's end is never told. Settled from the source, not recorded.
 #[test]
-fn the_monitor_wait_ceiling_does_not_cut_off_a_workflow() {
+fn the_wait_ceiling_counts_a_running_workflow_and_stops_it() {
     use super::super::tests::{monitor, places, start_monitor, Memory};
     use super::super::{Actions, Policy};
 
     let mut memory = Memory::default();
     let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    let held = "export const meta = {name:'held', description:'Held run'};
+                await new Promise(done => setTimeout(done, 2147483647));";
+    assert!(!launched(&mut actions.workflows, json!({"script": held})).error);
+    assert!(actions.wait_ceiling_applies(), "a workflow alone");
     start_monitor(&mut actions, &monitor("m1", "echo hi"), 0, 10_000.0);
-    assert!(actions.wait_ceiling_applies());
-    launched(
-        &mut actions.workflows,
-        json!({
-            "script": "export const meta = {name:'a', description:'A'};\nreturn 1;"
-        }),
+    assert!(actions.wait_ceiling_applies(), "with a monitor");
+    let quick = "export const meta = {name:'quick', description:'Quick'};
+return 1;";
+    assert!(!launched(&mut actions.workflows, json!({"script": quick})).error);
+
+    let stopped = actions.stop_workflows();
+    let described: Vec<&str> = (stopped.iter())
+        .map(|task| task.shell.description.as_str())
+        .collect();
+    // The quick run may have ended by now: still running until its end is taken up, it is
+    // stopped with the other one.
+    assert_eq!(described, ["Held run", "Quick"]);
+    assert!(stopped.iter().all(|task| task.launched.is_none()));
+    let states: Vec<State> = actions
+        .workflow_runs()
+        .iter()
+        .map(|run| run.state)
+        .collect();
+    assert_eq!(states, [State::Stopped, State::Stopped]);
+    assert!(
+        actions.stop_workflows().is_empty(),
+        "each run is stopped once"
     );
-    assert!(!actions.wait_ceiling_applies());
-    assert!(end_of(&mut actions.workflows).completed);
-    assert!(actions.wait_ceiling_applies());
+    assert!(!actions.awaits_workflow());
+    assert!(actions.wait_ceiling_applies(), "the monitor is left");
+    assert!(actions.workflows.next_end().is_none(), "no end is told");
 }
 
 #[test]

@@ -79,6 +79,11 @@ fn replay(name: &str) -> Run {
 }
 
 fn run_case(case: Value) -> Run {
+    run_with(case, &[], "")
+}
+
+/// `case` run by Ryuzi with the variables `envs` set and `stdin` fed.
+fn run_with(case: Value, envs: &[(&str, &str)], stdin: &str) -> Run {
     let permissions = match &case["localSettings"] {
         Value::Null => json!({}),
         settings => settings["permissions"].clone(),
@@ -109,8 +114,9 @@ fn run_case(case: Value) -> Run {
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
-        .envs(dirs.git_guard());
-    let output = feed(&mut command, "");
+        .envs(dirs.git_guard())
+        .envs(envs.iter().copied());
+    let output = feed(&mut command, stdin);
     Run {
         output,
         bodies: bodies(mock),
@@ -576,4 +582,97 @@ fn compilation_refuses_reserved_names_imports_and_await_using_without_a_launch()
         let error = used["error"].as_str().unwrap();
         assert!(text.ends_with(error), "{name}: {error}");
     }
+}
+
+// The run's waits after the last Turn.
+
+/// wf-quick with the script `script` and the replies `texts`.
+fn quick_with(script: &str, texts: Value) -> Value {
+    let mut case = case("wf-quick");
+    case["queuedToolUse"]["input"] = json!({ "script": script });
+    case["queuedTexts"] = texts;
+    case
+}
+
+/// Print mode's wait ceiling stops a workflow still running once the last Turn has ended, as it
+/// stops a monitor or a sub-agent, and lists it as `workflow` with its summary on stderr; the
+/// run then ends with the launching Turn's result, and no notification Turn. Settled from the
+/// reference's source, not recorded: chunk-jweyq8hm.js `Hv.park` sweeps every running task but
+/// a script's (`jwe`, `oWe`, `vD`), and `Nv` names a task by `I$a` (`local_workflow`:
+/// `workflow`). The script's timer of 15 s ends a run that the ceiling never reaches.
+#[test]
+fn the_print_wait_ceiling_stops_a_running_workflow() {
+    let script = "export const meta = { name: 'held', description: 'Held run' };
+                  await new Promise(done => setTimeout(done, 15000));
+return 1;
+";
+    let case = quick_with(script, json!(["LAUNCHED-FORTY-THREE"]));
+    let run = run_with(case, &[("RYUZI_PRINT_BG_WAIT_CEILING_MS", "500")], "");
+    let stderr = String::from_utf8_lossy(&run.output.stderr);
+    assert!(
+        stderr.contains(r#"after the last turn (workflow "Held run"); stopping them."#),
+        "{stderr}"
+    );
+    assert_eq!(run.output.status.code(), Some(0));
+    assert_eq!(run.bodies.len(), 2, "no notification Turn");
+    let stdout = std::str::from_utf8(&run.output.stdout).unwrap();
+    let records: Vec<Value> = (stdout.lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let results: Vec<&Value> = (records.iter())
+        .filter(|record| record["type"] == "result")
+        .collect();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["result"], "LAUNCHED-FORTY-THREE");
+}
+
+/// With stream-json input, the run waits for a workflow once stdin has ended, as for a
+/// sub-agent: the end starts a Turn of its own, and the launching Turn's result is held until
+/// that Turn's, as with a prompt argument (wf-quick; stream-json input not recorded).
+#[test]
+fn stream_json_input_waits_for_a_workflow_and_holds_the_launching_result() {
+    let mut case = case("wf-quick");
+    case["argv"] = json!([
+        "-p",
+        "--model",
+        "claude-opus-5-5",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+    ]);
+    let record =
+        json!({"type": "user", "message": {"role": "user", "content": "Run the workflow."}});
+    let run = run_with(
+        case,
+        &[],
+        &format!(
+            "{record}
+"
+        ),
+    );
+    assert_eq!(
+        run.bodies.len(),
+        3,
+        "the call, the reply after it, the notification"
+    );
+    let note = run.last_prompt(2);
+    assert_eq!(tag(note, "tool-use-id"), Some("toolu_wf43"));
+    let records = run.records();
+    let kinds = kinds(&records);
+    let first = kinds
+        .iter()
+        .position(|kind| kind == "result/success")
+        .unwrap();
+    let last_init = kinds
+        .iter()
+        .rposition(|kind| kind == "system/init")
+        .unwrap();
+    assert!(first > last_init, "the first result is held: {kinds:?}");
+    let said: Vec<&Value> = (records.iter())
+        .filter(|record| record["type"] == "result")
+        .map(|record| &record["result"])
+        .collect();
+    assert_eq!(said, ["AFTER-FORTY-THREE", "NOTIFIED-FORTY-THREE"]);
 }

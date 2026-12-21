@@ -176,14 +176,19 @@ impl<E: Effects> Actions<E> {
         running
     }
 
-    /// Whether a sub-agent launched in the background ended and the Turn its notification
-    /// starts is still to run; or a workflow runs, or ended with its Turn still to run, which
-    /// holds a result as a sub-agent's end does (workflow-inline-print.json, wf-args: the first
-    /// result comes after the notification's Turn).
+    /// Whether a sub-agent launched in the background or a workflow ended and the Turn its
+    /// notification starts is still to run.
     pub fn awaits_agent_turn(&self) -> bool {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
-            || self.workflows.running()
+    }
+
+    /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
+    /// Turn that ends meanwhile holds its result until that Turn's, as a sub-agent still running
+    /// does (workflow-inline-print.json, wf-quick and wf-args: the first result comes after the
+    /// notification's Turn, even for a script that returns at once).
+    pub fn awaits_workflow(&self) -> bool {
+        self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -231,10 +236,10 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A Bash Task has its own deadline. Print mode's wait ceiling applies
-    /// when the remaining work consists of monitors and background sub-agents.
+    /// when the remaining work consists of monitors, background sub-agents and workflows
+    /// (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
     pub fn wait_ceiling_applies(&self) -> bool {
-        (!self.tasks.is_empty() || !self.agents.active.is_empty())
-            && !self.workflows.running()
+        (!self.tasks.is_empty() || !self.agents.active.is_empty() || self.workflows.running())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -251,6 +256,22 @@ impl<E: Effects> Actions<E> {
                 self.agents.stats.stopped_by_system += 1;
                 task.running = self.running_tasks();
                 Some(task)
+            })
+            .collect()
+    }
+
+    /// Stops every workflow still running, as print mode's wait ceiling does: their tasks, in the
+    /// order they started, each with the tasks still running after it. Their ends are never told.
+    pub fn stop_workflows(&mut self) -> Vec<Background> {
+        let stopped = self.workflows.stop_running();
+        let running = self.running_tasks();
+        stopped
+            .into_iter()
+            .map(|run| {
+                let mut task = workflow_task(run.task, run.file, run.call, run.description);
+                task.shell.started = run.started;
+                task.running.clone_from(&running);
+                task
             })
             .collect()
     }
@@ -560,29 +581,16 @@ impl<E: Effects> Actions<E> {
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,
     /// and the run as a task that runs no command.
     fn workflow_notification(&self, ended: workflow::End) -> Notification {
-        let shell = RunningShell {
-            id: ended.task.clone(),
-            description: ended.description,
-            command: String::new(),
-            started: ended.started,
-        };
+        let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
+        task.shell.started = ended.started;
+        task.running = self.running_tasks();
         Notification {
             told: Told::Ended,
             prompt: bash::notification(&ended.notice),
             notice: ended.notice,
             summary: ended.summary,
             code: i32::from(!ended.completed),
-            ended: Background {
-                task: Task {
-                    id: ended.task,
-                    file: ended.file,
-                },
-                call: ended.call,
-                shell,
-                running: self.running_tasks(),
-                launched: None,
-                owner: None,
-            },
+            ended: task,
             agent: false,
             workflow: true,
         }
@@ -670,6 +678,24 @@ impl<E: Effects> Actions<E> {
         }
         taken.extend(ended);
         self.taken = taken;
+    }
+}
+
+/// A workflow run's task `task`, with its output file `file`, started by the call `call` and
+/// summarized by `description`: a task that runs no command, started now.
+fn workflow_task(task: String, file: PathBuf, call: String, description: String) -> Background {
+    Background {
+        shell: RunningShell {
+            id: task.clone(),
+            description,
+            command: String::new(),
+            started: Instant::now(),
+        },
+        task: Task { id: task, file },
+        call,
+        running: Vec::new(),
+        launched: None,
+        owner: None,
     }
 }
 
