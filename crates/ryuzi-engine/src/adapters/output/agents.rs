@@ -75,7 +75,7 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         tools,
         disallowed_tools,
         source,
-        definition: Definition::default(),
+        definition: Default::default(),
     })
 }
 
@@ -235,14 +235,14 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
             },
             disallowed_tools: disallowed.unwrap_or_default(),
             source: Source::Flag,
-            definition: Definition {
+            definition: Box::new(Definition {
                 model,
                 effort,
                 isolation,
                 background,
                 permission_mode,
                 hooks,
-            },
+            }),
         }),
         _ => Err(checked.issues),
     }
@@ -372,7 +372,7 @@ mod tests {
                 tools: Tools::All,
                 disallowed_tools: Vec::new(),
                 source: Source::User,
-                definition: Definition::default(),
+                definition: Default::default(),
             })
         );
         assert_eq!(agent("---\nname: no-description-agent\n---\nHi.\n"), None);

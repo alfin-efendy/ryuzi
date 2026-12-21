@@ -34,8 +34,8 @@ pub struct Agent {
     pub tools: Tools,
     pub disallowed_tools: Vec<String>,
     pub source: Source,
-    /// The members only a `--agents` definition carries.
-    pub definition: Definition,
+    /// The members only a `--agents` definition carries, boxed to keep an agent small.
+    pub definition: Box<Definition>,
 }
 
 /// What a `--agents` definition sets besides what an agent file sets: its Model and effort,
@@ -120,7 +120,7 @@ pub fn agent(name: &str, description: &str) -> Agent {
         tools: Tools::All,
         disallowed_tools: Vec::new(),
         source: Source::User,
-        definition: Definition::default(),
+        definition: Default::default(),
     }
 }
 
