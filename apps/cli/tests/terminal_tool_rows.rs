@@ -1354,3 +1354,118 @@ fn pointer_jump_with_new_messages() {
         assert!(!row(capture.screen("bottom"), 34).contains("new message"));
     }
 }
+
+// Stock result-kinds-120x40.json. The result itself supplies the draw barrier for each
+// transition. An inert click is followed by a draft change so it too crosses a redraw.
+mod result_kinds {
+    use super::*;
+    use serde_json::json;
+
+    fn replay(name: &str, closed: &str, opened: Option<&str>) {
+        let fixture=common::fixture("terminal/result-kinds-120x40.json");
+        let case=clicks_case(&fixture,name);
+        let probe=Probe::new();
+        let ws=workspace(&probe);
+        let path=ws.join("note.txt");
+        if matches!(name,"over"|"edit"|"long"|"huge"|"error") {
+            fs::write(&path,"old\n").unwrap();
+        }
+        if name=="classic" {probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);}
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        fs::write(ws.join(".ryuzi/settings.local.json"),r#"{"permissions":{"allow":["Read","Edit","Write","Bash"]}}"#).unwrap();
+        let mut scripts=Vec::new();
+        if name=="fail" {scripts.push(text_script("msg_before","READY-FIRST"));}
+        if name=="shell" {
+            scripts.push(text_script("msg_shell","SHELL-DONE"));
+            scripts.push(text_script("msg_tail","TAIL-DONE"));
+        } else {
+            let (tool,input)=match name {
+                "fail"=>("Bash",json!({"command":"seq 1 20; exit 1"})),
+                "missing"=>("Read",json!({"file_path":path})),
+                "error"|"edit"|"long"|"huge"=>{
+                    let n=match name {"long"=>60,"huge"=>4001,_=>1};
+                    let old=if name=="error" {(0..15).map(|i|format!("absent {i:02}")).collect::<Vec<_>>().join("\n")}else{"old".into()};
+                    let new=if name=="error" {"new".into()}else{(0..n).map(|i|format!("fresh {i:04}")).collect::<Vec<_>>().join("\n")};
+                    ("Edit",json!({"file_path":path,"old_string":old,"new_string":new}))
+                }
+                _=>{
+                    let n=match name {"short"=>3,"over"=>12,_=>60};
+                    let content=if name=="wide" {format!("{}\n","x".repeat(109)).repeat(6)}else{(0..n).map(|i|format!("line {i:02}\n")).collect()};
+                    ("Write",json!({"file_path":path,"content":content}))
+                }
+            };
+            scripts.push(tool_use_script("msg_call","toolu_call",tool,&input.to_string()));
+            scripts.push(text_script("msg_end","CASE-DONE"));
+        }
+        let mut args=vec!["--target-model".to_owned(),MODEL.to_owned()];
+        for (i,script) in scripts.into_iter().enumerate(){
+            args.extend(["--queue-events".into(),queue(&probe,&format!("kinds-{i}"),script)]);
+        }
+        let mock=MockProvider::start_with(&probe.dir("mock"),&args.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut steps=vec![wait_for("composer",&format!("{PRODUCT} v{VERSION}"))];
+        if name=="fail" {
+            steps.extend([text("ready","Ready."),keys("go",&["Enter"]),wait_for("first","READY-FIRST\n\n✻ ")]);
+        }
+        if name=="shell" {
+            steps.extend([text("bang","!"),text("one","seq 1 20"),keys("go",&["Enter"]),wait_for("last","SHELL-DONE\n\n✻ "),text("again","!"),text("two","echo tail")]);
+        }else{
+            steps.push(text("prompt","Run it."));
+        }
+        let done=if name=="shell" {"TAIL-DONE"}else{"CASE-DONE"};
+        steps.extend([keys("submit",&["Enter"]),wait_for("before",&format!("{done}\n\n✻ ")),pointer_input(case,"send-first-click")]);
+        if let Some(opened)=opened {
+            steps.push(wait_for("first-click",opened));
+        } else {
+            steps.extend([text("mark","probe-one"),wait_for("first-click","probe-one")]);
+        }
+        // Break the double-press sequence on an empty cell outside the result. The two
+        // recorded reports can now run even less than 500 ms apart on a fast host.
+        steps.extend([raw("blank","\x1b[<0;119;35M\x1b[<0;119;35m"),pointer_input(case,"send-second-click")]);
+        if opened.is_some() {
+            steps.push(wait_for("second-click",closed));
+        } else {
+            steps.extend([text("mark-again","-two"),wait_for("second-click","probe-one-two")]);
+        }
+        steps.extend([keys("details",&["Ctrl+O"]),wait_for("detail","Showing detailed transcript"),keys("return",&["Ctrl+O"]),wait_gone("back","Showing detailed transcript")]);
+        if opened.is_none(){steps.extend([keys("clear",&["Ctrl+U"]),wait_gone("cleared","probe-one-two")]);}
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture=probe.launch_coloured(&["--permission-mode","default"],&ws,(120,40),&steps,&[("ANTHROPIC_BASE_URL",mock.base_url()),("ANTHROPIC_MODEL",MODEL.into()),("CLIPBOARD_STAND_IN_LOG",probe.dir("clipboard").join("writes").display().to_string())]);
+        mock.finish();
+        assert_eq!(capture.exit_code(),0);
+        for step in case["steps"].array(){
+            let label=step["label"].str();
+            if label.starts_with("send-"){continue;}
+            let screen=capture.screen(label);
+            let mut checked=0;
+            for pair in step["rows"].array(){
+                let at=pair[0].integer() as usize;
+                let want=pair[1].str();
+                if !(want.starts_with("  ⎿ ")||want.starts_with("     ")&&!want.contains("{stamp}")&&!want.contains("/effort")||want.starts_with("● ")&&want.contains('(')||want.starts_with("  Read 1")||want.starts_with("  Ran 1")||want.starts_with("! ")) {continue;}
+                let actual=row(screen,at).replace(&probe.home.display().to_string(),"<run>");
+                assert_eq!(actual,want,"{name} {label} row {at}");
+                checked+=1;
+            }
+            assert!(checked>0);
+        }
+    }
+
+    macro_rules! recorded {
+        ($name:ident,$closed:expr,$opened:expr) => {
+            #[test]
+            #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+            fn $name(){replay(stringify!($name),$closed,$opened)}
+        };
+    }
+    recorded!(short,"line 02",None);
+    recorded!(sixty,"… +50 lines",Some("line 59"));
+    recorded!(classic,"… +50 lines",None);
+    recorded!(over,"+line 11",None);
+    recorded!(edit,"+fresh 0000",None);
+    recorded!(long,"+fresh 0059",None);
+    recorded!(huge,"… +4002 lines",Some("fresh 4000"));
+    recorded!(missing,"Read 1 file",Some("Error: File does not exist"));
+    recorded!(error,"Couldn't edit file",Some("absent 14"));
+    recorded!(wide,"… +1 line",Some("6 xxxxxxxxxxxx"));
+    recorded!(fail,"Ran 1 shell command",Some("Error: Exit code 1"));
+    recorded!(shell,"… +17 lines",Some("     20"));
+}
