@@ -218,15 +218,18 @@ impl<E: Effects> Actions<E> {
         !self.tasks.is_empty() && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
-    /// Stop without scheduling another Turn, as for an explicit TaskStop.
-    pub fn stop_monitors(&mut self) -> Vec<Background> {
-        let ids: Vec<_> = self
-            .tasks
+    pub(in crate::application) fn monitor_ids(&self) -> Vec<String> {
+        self.tasks
             .iter()
             .filter(|t| t.watch.is_some())
             .map(|t| t.task.id.clone())
-            .collect();
-        ids.iter()
+            .collect()
+    }
+
+    /// Stop without scheduling another Turn, as for an explicit TaskStop.
+    pub fn stop_monitors(&mut self) -> Vec<Background> {
+        self.monitor_ids()
+            .iter()
             .filter_map(|id| self.stop_background(id))
             .collect()
     }
@@ -472,7 +475,15 @@ impl<E: Effects> Actions<E> {
             }
             match last {
                 Some(text) => {
-                    let mut stopped = self.event(at, &text, Told::Expired, Some(&file));
+                    let guidance = (self.judged().entrypoint == Entrypoint::Shell)
+                        .then(|| monitor::locked(&watch).shell_stop(&file));
+                    let mut stopped = self.event(
+                        at,
+                        guidance.as_deref().unwrap_or(&text),
+                        Told::Expired,
+                        Some(&file),
+                    );
+                    stopped.event = Some(text);
                     self.tasks.remove(at);
                     stopped.ended.running = self.running_tasks();
                     self.taken.push_back(stopped);

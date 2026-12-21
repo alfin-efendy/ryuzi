@@ -218,6 +218,17 @@ pub fn started(id: &str, timeout_ms: f64) -> String {
     )
 }
 
+/// The shell keeps the task prefix and describes the watch in its own words (ADR 0079).
+pub(super) fn shell_started(id: &str, timeout_ms: f64) -> String {
+    format!(
+        "Monitor started (task {id}, deadline {}). Each event triggers a notification. The watch \
+         ends earlier if the command exits or you call TaskStop with this ID. At expiry you get \
+         one notice. Start Monitor again to keep watching. Continue working without polling or \
+         sleeping. An event that arrives while you wait for the user is not their reply.",
+        shown(timeout_ms)
+    )
+}
+
 /// What a Monitor call that started monitor `id` gives besides its result text: the task, the
 /// timeout in force and that the monitor ends with the Session
 /// (fixtures/background/bg-monitor-print.json, expected.journal.toolUseResults[1]).
@@ -494,8 +505,8 @@ pub struct Watch {
     silent: bool,
     /// The events that are due and that nobody has taken yet ([`Watch::told`]).
     due: Vec<String>,
-    /// The notice of a monitor that left events out for too long and is to be stopped for it.
-    halt: Option<String>,
+    /// Events left out and seconds of suppression when output forced a stop.
+    halt: Option<(usize, u64)>,
     /// The last notice of a monitor that was stopped, until it is taken.
     last: Option<String>,
 }
@@ -592,11 +603,40 @@ impl Watch {
                 self.offer(group, self.deadline);
             }
         }
-        self.last = Some(match self.halt.take() {
-            Some(notice) => notice,
+        self.last = Some(match self.halt {
+            Some((count, seconds)) => too_much(count, seconds),
             None => expired(self.timeout_ms, self.sent, self.errors.then_some(file)),
         });
         self.silent = true;
+    }
+
+    /// The shell displays the recorded stop row, but sends the Model its own guidance.
+    pub(super) fn shell_stop(&self, file: &Path) -> String {
+        if let Some((count, seconds)) = self.halt {
+            return format!(
+                "[Monitor stopped after suppressing {count} events in {seconds}s. \
+                 Narrow the source before starting another watch.]"
+            );
+        }
+        let after = shown(self.timeout_ms);
+        if self.sent > 0 {
+            return format!(
+                "[Monitor expired after {after}. Events delivered: {}. Run Monitor again to continue.]",
+                self.sent
+            );
+        }
+        let errors = if self.errors {
+            format!(
+                " Check `{}` for errors. Stderr does not produce events.",
+                file.display()
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "[Monitor expired after {after}. No events arrived.{errors} \
+             To resume the watch, run Monitor again. Try a wider filter if you expected output.]"
+        )
     }
 
     /// The events that became due since the last call, in order, and the last notice of a
@@ -659,7 +699,7 @@ impl Watch {
             }
             Passage::LeftOut => {}
             Passage::Stop(count, seconds) => {
-                self.halt = Some(too_much(count, seconds));
+                self.halt = Some((count, seconds));
                 self.silent = true;
             }
         }

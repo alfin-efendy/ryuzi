@@ -24,7 +24,7 @@ This record amends ADR 0070; the rest of ADR 0070 stands.
 
 **The schema and the timeout.** The shell's schema has the members of print mode's: `description`, `timeout_ms`, `command` and `ws`, and no `persistent` (`bg-monitor-tty-120x40.json` and `bg-monitor-persistent-120x40.json`, `expected.definitions.Monitor`). Only the description of `timeout_ms` differs: it states the shell's cap. A timeout above 1800000 counts as 1800000 in the shell, where print mode's cap stays 600000 (chunk-d822kf2c.js `Smt`). Print mode's schema is unchanged.
 
-**The lifetime of a command watch.** A member the schema does not name is left alone, as ADR 0070 says, so `persistent: true` is dropped: no watch outlives its timeout. A watch ends when its command exits, at its timeout with one notice, by `TaskStop`, or with the Session. The start result the journal keeps is `{"taskId", "timeoutMs", "persistent": false}` with the timeout in force, in the shell as in print mode.
+**The lifetime of a command watch.** The shell ignores `persistent: true` because its schema omits that member. A watch ends when its command exits, at its timeout with one notice, by `TaskStop`, or with the Session. Interrupting the Turn that started a watch in the shell stops that watch. Watches from earlier Turns continue. The start result the journal keeps is `{"taskId", "timeoutMs", "persistent": false}` with the timeout in force, in the shell as in print mode.
 
 **Permission checks.** A Monitor call in the shell is checked as ADR 0070 says: the input first, then the decision of its command as Bash's, each allow rule for the whole `Monitor` tool standing in the place of one for the whole `Bash` tool. Where that decision asks, the shell asks with its permission prompt, whose form for Monitor is not measured.
 
@@ -38,7 +38,7 @@ The schema with `persistent` and a watch without a timeout: it is what the ticke
 
 ## Consequences
 
-R30 stays `partial`: the `ws` source is refused, and the persistent variant is not built. Not measured, and built by Ryuzi's own reading: the shell's footer while a monitor runs (the recording names `1 monitor` where Ryuzi's footer counts background commands as shells), the permission prompt of a Monitor call, `TaskStop` on a shell's watch, the exit while a watch runs, an event of several lines in its row, and how the notifications of a monitor and of another background command that wait together are delivered.
+R30 stays `partial` because the `ws` source is refused and the persistent variant is absent. The recording names `1 monitor` where Ryuzi's footer counts background commands as shells. The recordings do not cover the permission prompt, `TaskStop` on a shell's watch, interrupting the launching Turn, Session exit with an active watch, multiline rows or delivery alongside other background tasks.
 
 ## Evidence
 

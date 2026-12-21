@@ -1238,6 +1238,9 @@ fn run<E: Effects>(
                 partial: &partial,
                 structured: structured.as_ref(),
             };
+            // A shell Turn can be interrupted while its next Provider request is out.
+            // Keep watches from earlier Turns, even across Stop hook continuations.
+            let prior = (!print).then(|| actions.monitor_ids());
             let outcome = tool_rounds(
                 &mut actions,
                 &mut messages,
@@ -1620,6 +1623,13 @@ fn run<E: Effects>(
                 &limits,
                 (&send, &hooks_stop),
             );
+            if let Some(prior) = prior.filter(|_| stop.is_cancelled() || stop.stopped()) {
+                for id in actions.monitor_ids() {
+                    if !prior.contains(&id) {
+                        actions.stop_shell(&id);
+                    }
+                }
+            }
             let turn = match outcome {
                 Ok((turn, end)) => {
                     let end = end.unwrap_or(match turn.stopped {

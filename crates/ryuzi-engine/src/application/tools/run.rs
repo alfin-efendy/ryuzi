@@ -423,7 +423,11 @@ impl<E: Effects> Actions<E> {
                         (text, Some(false), None)
                     }
                     Start::Monitor(timeout, watch) => {
-                        (monitor::started(&task.id, timeout), None, Some(watch))
+                        let text = match self.judged().entrypoint {
+                            Entrypoint::Print => monitor::started(&task.id, timeout),
+                            Entrypoint::Shell => monitor::shell_started(&task.id, timeout),
+                        };
+                        (text, None, Some(watch))
                     }
                 };
                 self.tasks.push(Started {

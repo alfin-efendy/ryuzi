@@ -6,9 +6,8 @@
 //! shell's schema and is dropped: the watch ends at its timeout of 1 s, and the line its command
 //! prints later is never delivered).
 //!
-//! Each watch ends in its test: by itself, or at its timeout, which a marker file its command
-//! would write only after the timeout shows; the harness's job ends whatever the program left
-//! when it exits.
+//! Check the Git Bash process itself at a harness checkpoint, before the Session can clean it
+//! up, and again after exit. The harness's job contains the command even on a failed assertion.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -19,19 +18,53 @@ mod common;
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, forward, keys, post, row, sleep, text, tree, wait_for, wait_for_within,
-    Probe, Step, PRODUCT, VERSION,
+    checkpoint, exit_by_ctrl_c_twice, forward, keys, keys_apart, post, row, sleep, text, tree,
+    wait_exit, wait_for, wait_for_within, Probe, Step, PRODUCT, VERSION,
 };
+use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
 
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-haiku-5-5";
 /// The events of one queued script ([`tool_use_script`], [`text_script`]).
 const EVENTS: usize = 6;
+
+/// How the watch should end, and where its process must already be gone.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Natural,
+    Timeout,
+    TaskStop,
+    Interrupt,
+    Session,
+}
+
+fn watch_pid(ws: &Path) -> Option<u32> {
+    let until = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < until {
+        if let Some(pid) = fs::read_to_string(ws.join(".ryuzi/watch.pid"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+        {
+            return Some(pid);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    None
+}
+
+fn stopped(pid: u32) -> bool {
+    let until = Instant::now() + Duration::from_secs(5);
+    while !process::gone(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    process::gone(pid)
+}
 
 /// A recorded case: its fixture, the Provider's scripts in queue order, and the workspace.
 struct Case {
@@ -105,20 +138,68 @@ impl Case {
 
     /// Launches the shell with the recorded argv: the prompt `prompt`, the search and the
     /// Monitor call released, then `rest`, which ends with the exit.
-    fn run(&self, prompt: &str, rest: Vec<Step>) -> common::shell::Capture {
+    fn run(&self, prompt: &str, end: End, rest: Vec<Step>) -> common::shell::Capture {
         let mut steps = vec![
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
             sleep("start-idle", 1000),
             text("type", prompt),
             keys("submit", &["Enter"]),
             self.tick("search and call", 2),
-            wait_for("started", "Monitor started · task "),
+            checkpoint(wait_for("started", "Monitor started · task ")),
         ];
         steps.extend(rest);
         let argv: Vec<&str> = self.fixture["argv"].array().iter().map(Json::str).collect();
-        let extra = [("ANTHROPIC_BASE_URL", self.mock.base_url())];
-        self.probe
-            .launch_with(&argv, &self.ws, SIZE, &steps, &extra)
+        // Git Bash's native Windows PID, without changing the recorded Monitor command.
+        let init = self.probe.dir("harness").join("watch.sh");
+        fs::write(
+            &init,
+            r#"if [[ $BASH_EXECUTION_STRING == "eval "* ]]; then
+    printf '%s\n' "$(</proc/$$/winpid)" > .ryuzi/watch.pid
+fi
+"#,
+        )
+        .unwrap();
+        let extra = [
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("BASH_ENV", forward(&init)),
+        ];
+        let mut pid = None;
+        let mut alive = false;
+        let mut gone = None;
+        let capture =
+            self.probe.launch_observed(
+                &argv,
+                &self.ws,
+                SIZE,
+                &steps,
+                &extra,
+                |record| match record["label"].str() {
+                    "started" => {
+                        pid = watch_pid(&self.ws);
+                        alive = pid.is_some_and(|p| !process::gone(p));
+                    }
+                    "interrupted" | "stopped" | "acked" | "held-command" => {
+                        gone = pid.map(stopped);
+                        if matches!(end, End::TaskStop | End::Timeout) {
+                            fs::write(self.ws.join("release"), "").unwrap();
+                        }
+                    }
+                    _ => {}
+                },
+            );
+        let pid = pid.expect("watch recorded the native PID");
+        if matches!(end, End::Interrupt | End::Session | End::TaskStop) {
+            assert!(alive, "watch {pid} already gone at start");
+        }
+        if end != End::Session {
+            assert_eq!(
+                gone,
+                Some(true),
+                "watch {pid} still running before Session exit"
+            );
+        }
+        assert!(process::gone(pid), "watch {pid} survived the Session");
+        capture
     }
 
     /// The step `label`'s recorded rows, `{taskId}` written as `task`, without the completion
@@ -183,7 +264,30 @@ fn tool_result(body: &Value, id: &str) -> String {
         .flatten()
         .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
         .unwrap_or_else(|| panic!("no result for {id}"));
+    assert_ne!(block["is_error"], true, "{block}");
     block["content"].as_str().unwrap().to_owned()
+}
+
+/// The task prefix is functional (also used by FILL). Check guidance by fact: the deadline,
+/// source exit, one expiry notice, rearming, delivery without polling and how to stop early.
+fn check_start(result: &str, task: &str, deadline: &str) {
+    assert!(
+        result.starts_with(&format!("Monitor started (task {task}, ")),
+        "{result}"
+    );
+    for fact in [
+        deadline,
+        "exit",
+        "one notice",
+        "expiry",
+        "again",
+        "event",
+        "poll",
+        "sleep",
+        "TaskStop",
+    ] {
+        assert!(result.contains(fact), "{fact} in {result}");
+    }
 }
 
 /// What `text` holds between the tags `name`.
@@ -196,7 +300,14 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// The tags of the task notification `text` holds, by name, as the recordings list them.
 fn notification(text: &str) -> Value {
     let mut fields = serde_json::Map::new();
-    for name in ["task-id", "tool-use-id", "status", "summary", "event"] {
+    for name in [
+        "task-id",
+        "tool-use-id",
+        "output-file",
+        "status",
+        "summary",
+        "event",
+    ] {
         if let Some(value) = tag(text, name) {
             fields.insert(name.to_owned(), json!(value));
         }
@@ -240,8 +351,9 @@ fn the_shell_shows_a_monitors_lines_as_event_rows_and_its_end() {
     let case = Case::new("bg-monitor-tty-120x40.json", |_| {}, &[]);
     let capture = case.run(
         "MON_PROBE",
+        End::Natural,
         vec![
-            sleep("held", 7000),
+            checkpoint(sleep("held-command", 7000)),
             case.tick("watching and the notification turn", 5),
             wait_for_within("MON_END", "● Ack 1.", 20_000),
             sleep("MON_END-idle", 1500),
@@ -253,6 +365,18 @@ fn the_shell_shows_a_monitors_lines_as_event_rows_and_its_end() {
     assert_eq!(capture.exit_code(), 0);
     let screen = capture.screen("MON_END-idle");
     let task = task_of(screen);
+    // The two call rows are already visible before the held reply is released.
+    for (at, recorded) in case
+        .rows("MON_T1", &task)
+        .into_iter()
+        .filter(|(at, _)| matches!(at, 8 | 9))
+    {
+        assert_eq!(
+            row(capture.screen("started"), at),
+            recorded,
+            "MON_T1 row {at}"
+        );
+    }
     for (at, recorded) in case.rows("MON_END", &task) {
         assert_eq!(row(screen, at), recorded, "MON_END row {at}");
     }
@@ -269,23 +393,30 @@ fn the_shell_shows_a_monitors_lines_as_event_rows_and_its_end() {
         expected["providerRequests"].integer() as usize
     );
     let result = tool_result(&bodies[2], call);
-    assert!(
-        result.starts_with(&format!("Monitor started (task {task}, ")),
-        "{result}"
-    );
-    for marker in expected["toolResults"][1]["guidanceMarkers"].strings() {
-        assert!(result.contains(&marker), "{marker} in {result}");
-    }
+    check_start(&result, &task, "10s");
     let blocks = last_texts(&bodies[3]);
-    let told: Vec<Value> = blocks.iter().map(|text| notification(text)).collect();
+    let mut told: Vec<Value> = blocks.iter().map(|text| notification(text)).collect();
+    // Check the actual output path before replacing its run-dependent components.
+    let file = &mut told.last_mut().unwrap()["output-file"];
+    let relative = Path::new(file.as_str().unwrap())
+        .strip_prefix(case.probe.temp.join("ryuzi"))
+        .unwrap();
+    let parts: Vec<_> = relative.iter().map(|p| p.to_str().unwrap()).collect();
+    assert_eq!(parts.len(), 4);
+    assert!(regex::Regex::new("^[0-9a-f]{16}$")
+        .unwrap()
+        .is_match(parts[0]));
+    assert!(regex::Regex::new("^[0-9a-f-]{36}$")
+        .unwrap()
+        .is_match(parts[1]));
+    *file = json!(format!(
+        r"{{temp}}\claude\{{hex16}}\{{sessionId}}\{}\{}",
+        parts[2], parts[3]
+    ));
     let recorded: Vec<Value> = expected["notifications"]
         .array()
         .iter()
-        .map(|notice| {
-            let mut fields = with_task(&notice["taskNotification"], &task);
-            fields.as_object_mut().unwrap().remove("output-file");
-            fields
-        })
+        .map(|notice| with_task(&notice["taskNotification"], &task))
         .collect();
     assert_eq!(told, recorded);
     assert!(tree(&case.ws).iter().all(|path| path.starts_with(".ryuzi")));
@@ -297,22 +428,25 @@ fn the_shell_shows_a_monitors_lines_as_event_rows_and_its_end() {
 /// reports `timeoutMs` 1000 and `persistent` false (fixtures/background/bg-monitor-tty-120x40.json
 /// is the control with the member left out), the watch expires after 1 s with one notice, whose
 /// row is cut at the screen's edge, and the line its command prints three seconds after it
-/// started is never delivered. The command also writes a marker file after that line: its
-/// absence shows that the command was stopped at the timeout.
+/// started is never delivered. Gate that write until the acknowledgement so scheduling cannot
+/// race the keeper. The PID must already be gone before the gate opens.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_shell_drops_persistent_and_stops_the_watch_at_its_timeout() {
     let case = Case::new(
         "bg-monitor-persistent-120x40.json",
-        |input| input["command"] = json!("sleep 3; echo MON_LATE; echo late > late.txt; sleep 4"),
+        |input| {
+            input["command"] = json!("sleep 3; until test -f release; do sleep .1; done; echo MON_LATE; echo late > late.txt; sleep 4")
+        },
         &[],
     );
     let capture = case.run(
         "PER_PROBE",
+        End::Timeout,
         vec![
             sleep("held", 5000),
             case.tick("watching and the notification turn", 5),
-            wait_for_within("acked", "● Ack 1.", 20_000),
+            checkpoint(wait_for_within("acked", "● Ack 1.", 20_000)),
             sleep("PER_END", 4000),
         ]
         .into_iter()
@@ -361,6 +495,11 @@ fn the_shell_drops_persistent_and_stops_the_watch_at_its_timeout() {
         .find(|tool| tool["name"] == "Monitor")
         .expect("Monitor is offered once loaded");
     let recorded = &expected["definitions"]["Monitor"];
+    // Command source, delivery, lifetime and stopping are the description's required facts.
+    let description = definition["description"].as_str().unwrap();
+    for fact in ["command", "event", "notification", "timeout_ms", "TaskStop"] {
+        assert!(description.contains(fact), "{fact} in {description}");
+    }
     let properties: Vec<&String> = definition["input_schema"]["properties"]
         .as_object()
         .unwrap()
@@ -383,17 +522,21 @@ fn the_shell_drops_persistent_and_stops_the_watch_at_its_timeout() {
         "{timeout}"
     );
     let result = tool_result(&bodies[2], call);
-    assert!(
-        result.starts_with(&format!("Monitor started (task {task}, ")),
-        "{result}"
-    );
-    for marker in expected["toolResults"][0]["guidanceMarkers"].strings() {
-        assert!(result.contains(&marker), "{marker} in {result}");
-    }
+    check_start(&result, &task, "1s");
     let blocks = last_texts(&bodies[3]);
-    let told: Vec<Value> = blocks.iter().map(|text| notification(text)).collect();
-    let recorded = with_task(&expected["notifications"][0]["taskNotification"], &task);
-    assert_eq!(told, vec![recorded]);
+    assert_eq!(blocks.len(), 1);
+    let mut told = notification(&blocks[0]);
+    let mut recorded = with_task(&expected["notifications"][0]["taskNotification"], &task);
+    // Only the screen uses the recorded sentence. Both notices report expiry, no events,
+    // rearming the watch and widening the filter.
+    for notice in [&mut told, &mut recorded] {
+        let event = notice.as_object_mut().unwrap().remove("event").unwrap();
+        let event = event.as_str().unwrap().to_lowercase();
+        for fact in ["expired", "1s", "no events", "watch", "filter"] {
+            assert!(event.contains(fact), "{fact} in {event}");
+        }
+    }
+    assert_eq!(told, recorded);
 }
 
 /// A PreToolUse hook that puts the ID of the last monitor the transcript names into a TaskStop
@@ -407,13 +550,12 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
 
 /// TaskStop with the ID the Monitor result gave ends a shell's watch as print mode's (ADR 0070,
 /// ADR 0090; not measured: the comparator's queue cannot name the generated ID): its result is
-/// the stop's object as text, the command is stopped, so that the marker file it would write
-/// three seconds after its start never comes, and nothing follows: no event and no expiry
-/// notice, which the watch's 5 s would have sent had the stop missed it.
+/// the stop's object as text. Hold the command at a gate until the stop is acknowledged, even
+/// if the Provider or hook takes several seconds. The stopped process cannot print another line.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn task_stop_ends_a_shells_watch_and_nothing_follows() {
-    let command = "sleep 3; echo late > late.txt; echo LATE; sleep 60";
+    let command = "until test -f release; do sleep .1; done; echo late > late.txt; echo LATE";
     // The recorded queue loads TaskStop too, and its third reply becomes the TaskStop call.
     let search = json!({"query": "select:Monitor,TaskStop"}).to_string();
     let stop = json!({"task_id": "filled by the hook"}).to_string();
@@ -431,8 +573,7 @@ fn task_stop_ends_a_shells_watch_and_nothing_follows() {
         "bg-monitor-tty-120x40.json",
         |input| {
             input["command"] = json!(command);
-            // Short enough that a watch the stop missed ends before the exit.
-            input["timeout_ms"] = json!(5000);
+            input["timeout_ms"] = json!(180_000);
         },
         &replaced,
     );
@@ -444,9 +585,12 @@ fn task_stop_ends_a_shells_watch_and_nothing_follows() {
     case.probe.write_settings(&settings.to_string());
     let capture = case.run(
         "STOP_PROBE",
+        End::TaskStop,
         vec![
+            // Reproduce a Provider that takes longer than the old command's three-second wait.
+            sleep("slow provider", 3500),
             case.tick("the stop, the reply and any later Turn", 4),
-            wait_for_within("stopped", "● Ack 1.", 20_000),
+            checkpoint(wait_for_within("stopped", "● Ack 1.", 20_000)),
             sleep("STOP_END", 6000),
         ]
         .into_iter()
@@ -478,4 +622,50 @@ fn task_stop_ends_a_shells_watch_and_nothing_follows() {
         !case.ws.join("late.txt").exists(),
         "the command outlived TaskStop"
     );
+}
+
+fn held_watch() -> Case {
+    Case::new(
+        "bg-monitor-tty-120x40.json",
+        |input| {
+            input["command"] = json!("sleep 120");
+            input["timeout_ms"] = json!(180_000);
+        },
+        &[],
+    )
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn interrupting_the_launching_turn_stops_its_monitor() {
+    let case = held_watch();
+    let steps = [
+        keys("interrupt", &["Esc"]),
+        checkpoint(wait_for(
+            "interrupted",
+            "Interrupted · What should Ryuzi do instead?",
+        )),
+    ];
+    let capture = case.run(
+        "INTERRUPT_PROBE",
+        End::Interrupt,
+        steps.into_iter().chain(exit_by_ctrl_c_twice()).collect(),
+    );
+    assert_eq!(capture.exit_code(), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ending_the_session_stops_a_running_monitor() {
+    let case = held_watch();
+    let steps = vec![
+        case.tick("reply", 1),
+        wait_for("idle", "● Watching."),
+        keys_apart("quit", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("dialog", "Exit and stop tasks"),
+        keys("confirm", &["Enter"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.run("EXIT_PROBE", End::Session, steps);
+    assert_eq!(capture.exit_code(), 0);
 }

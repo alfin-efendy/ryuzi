@@ -4539,8 +4539,19 @@ mod tests {
         assert!(matches!(report, Report::Ran { shell: None, .. }));
         assert_eq!(result.outcome, Outcome::Ran(None), "no is_error member");
         let started = Instant::now() - Duration::from_millis(ago);
+        let entrypoint = actions.judged().entrypoint;
         let held = actions.tasks.last_mut().unwrap();
-        assert_eq!(result.content, monitor::started(&held.task.id, 10_000.0));
+        match entrypoint {
+            Entrypoint::Print => {
+                assert_eq!(result.content, monitor::started(&held.task.id, 10_000.0))
+            }
+            Entrypoint::Shell => {
+                assert!(result
+                    .content
+                    .starts_with(&format!("Monitor started (task {}, ", held.task.id)));
+                assert!(result.content.contains("10s") && result.content.contains("TaskStop"));
+            }
+        }
         held.shell.started = started;
         held.watch = Some(Arc::new(Mutex::new(monitor::Watch::new(started, timeout))));
         held.task.id.clone()
