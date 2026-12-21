@@ -5,7 +5,7 @@
 //! dialog that follows erases them.
 
 use std::io;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use crossterm::style::{force_color_output, Colored};
 use ratatui::backend::Backend;
@@ -16,7 +16,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
 use super::dialogs::ask_with;
-use super::keybindings::{self, Context};
+use super::keybindings::{self, file::Profile as Bindings, Chords, Context, Resolved};
 use super::keys::{Input, Key};
 use super::powerup;
 use super::shell::{backend, size};
@@ -170,12 +170,15 @@ pub(super) fn run<P: Profile>(
 /// (fixtures/terminal/powerup-120x40.json, c-step-tour and c-step-skip; chunk-dy3yh52n.js L).
 /// Take the tour opens the power-ups list on the main screen until Esc closes it; Skip for now,
 /// or Esc on the offer (the select's cancel, chunk-5evxgd5d.js Ts), goes on at once. `Some` ends
-/// the shell: Ctrl+C twice exits with status 1.
+/// the shell: Ctrl+C twice exits with status 1. Both read the bindings profile, chords included
+/// (list-bindings-120x40.json, offer-select).
 pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     let (width, height) = size()?;
     let header = welcome(width, height);
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let mut keybindings = Bindings::in_profile();
+    let mut chords = Chords::default();
     let mut focus = 0;
     let mut drawn = false;
     let take = loop {
@@ -190,9 +193,14 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
         };
         // Select accepts a numbered choice directly (chunk-mj5w9p1s.js ii). With just
         // two choices either direction toggles focus and a page reaches the end.
-        let action = key.decoded().and_then(|decoded| {
-            keybindings::lookup(keybindings::table(), &[Context::Select], decoded)
-        });
+        let table = bindings(&mut keybindings);
+        let action = match key.decoded().map_or(Resolved::Unbound, |decoded| {
+            chords.press(table, &[Context::Select], decoded, console.last_read)
+        }) {
+            Resolved::Started | Resolved::Cancelled => continue,
+            Resolved::Action { action, .. } => Some(action),
+            Resolved::Unbound => None,
+        };
         match (key, action) {
             (Key::Char('1'), _) => break true,
             (Key::Char('2'), _) | (_, Some("select:cancel")) => break false,
@@ -208,6 +216,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     if take {
         let mut panel = powerup::Panel::new(Instant::now(), Vec::new());
         loop {
+            panel.bind(bindings(&mut keybindings));
             panel.advance(Instant::now());
             let mut rows = vec![String::new()];
             rows.extend(panel.rows(width));
@@ -218,7 +227,18 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
                 Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
                 Some(Key::CtrlC) | None => {}
                 Some(key) => {
-                    if panel.key(key)? {
+                    let table = bindings(&mut keybindings);
+                    let kept = |binding: &keybindings::Binding| panel.keeps(binding);
+                    let resolved = key.decoded().map_or(Resolved::Unbound, |decoded| {
+                        let at = console.last_read;
+                        chords.press_kept(table, panel.contexts(), decoded, at, &kept)
+                    });
+                    let closed = match resolved {
+                        Resolved::Action { action, .. } => panel.act(action)?,
+                        Resolved::Unbound => panel.key(key)?,
+                        Resolved::Started | Resolved::Cancelled => false,
+                    };
+                    if closed {
                         break;
                     }
                 }
@@ -228,6 +248,17 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     }
     terminal.clear()?;
     Ok(None)
+}
+
+/// The profile's bindings, after any change to its file, or the defaults without a profile.
+fn bindings(file: &mut Option<Bindings>) -> &[keybindings::Binding] {
+    match file {
+        Some(file) => {
+            file.refresh(SystemTime::now());
+            file.bindings()
+        }
+        None => keybindings::table(),
+    }
 }
 
 /// The offer's rows: the heading with the number of lessons the list shows (D18), the body in at

@@ -74,6 +74,13 @@ impl Profile {
         profile
     }
 
+    /// The profile's keybindings.json, for a screen the shell shows before its composer or
+    /// beside it: the onboarding offer and the resume picker.
+    pub fn in_profile() -> Option<Self> {
+        crate::adapters::output::profile::data_dir()
+            .map(|dir| Self::open(dir.join("keybindings.json")))
+    }
+
     pub fn bindings(&self) -> &[Binding] {
         self.loaded
             .as_ref()

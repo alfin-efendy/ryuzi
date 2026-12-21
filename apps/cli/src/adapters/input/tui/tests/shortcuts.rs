@@ -1,6 +1,38 @@
 use super::*;
 use serde_json::{from_value, Value};
 
+// The question dialog hides both the selection and its copy notice from conhost.
+#[test]
+fn ctrl_c_clears_the_selection_behind_a_question() {
+    use selection::Cell;
+
+    for automatic in [false, true] {
+        let mut boot = Boot::default();
+        let mut shell = question_shell(&mut boot);
+        shell.conversation.drawn();
+        // Recreate the selection carried into the dialog in terminal_selection.
+        shell.selection.press(
+            Cell { row: 8, column: 8 },
+            Instant::now(),
+            &[],
+            (WIDTH, HEIGHT),
+        );
+        shell.selection.drag(Cell { row: 8, column: 12 });
+        assert!(shell.selection.release());
+        shell.selection.copied = automatic.then(|| "bravo".into());
+
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(!shell.selection.shown());
+        assert!(shell.conversation.modal());
+        if automatic {
+            assert_eq!(
+                shell.composer.notice().as_deref(),
+                Some("copied 5 chars to clipboard")
+            );
+        }
+    }
+}
+
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
         "../../../../../../../tests/fixtures/terminal/shortcuts-panel-120x40.json"

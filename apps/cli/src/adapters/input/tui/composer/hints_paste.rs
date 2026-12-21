@@ -236,6 +236,42 @@ impl Composer {
         in_force(&mut self.keybindings)
     }
 
+    /// As [`Composer::bind`], reading only the bindings `kept` accepts, as a list that passes
+    /// over the actions it does not run (keybindings::Chords::press_kept).
+    pub(in super::super) fn bind_kept(
+        &mut self,
+        focused: &[Context],
+        key: Decoded,
+        at: Instant,
+        kept: &dyn Fn(&keybindings::Binding) -> bool,
+    ) -> Resolved<'_> {
+        self.expire(at);
+        if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
+            self.key_notice = None;
+        }
+        let table = match (&self.bindings, &mut self.keybindings) {
+            (Some(table), _) => table.as_slice(),
+            (None, Some(file)) => {
+                file.refresh(std::time::SystemTime::now());
+                file.bindings()
+            }
+            (None, None) => keybindings::table(),
+        };
+        self.chords.press_kept(table, focused, key, at, kept)
+    }
+
+    /// The bindings a list reads now: the profile's, after any change to its file.
+    pub(in super::super) fn list_table(&mut self) -> &[keybindings::Binding] {
+        match (&self.bindings, &mut self.keybindings) {
+            (Some(table), _) => table.as_slice(),
+            (None, Some(file)) => {
+                file.refresh(std::time::SystemTime::now());
+                file.bindings()
+            }
+            (None, None) => keybindings::table(),
+        }
+    }
+
     /// A paste, a resize or a change of input owner ends a waiting chord.
     pub(in super::super) fn cancel_chord(&mut self) {
         self.chords.cancel();

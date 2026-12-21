@@ -838,12 +838,12 @@ enum AltGr {
 
 impl AltGr {
     fn from_vars(var: impl Fn(&str) -> Option<String>) -> Self {
-        let value = var("RYUZI_ALTGR_AS_TEXT").map(|value| value.trim().to_lowercase());
-        match value.as_deref() {
-            Some("1" | "true" | "yes" | "on") => Self::Force,
-            Some("0" | "false" | "no" | "off") => Self::Off,
-            _ if var("WT_SESSION").is_some_and(|session| !session.is_empty()) => Self::Auto,
-            _ => Self::Off,
+        let value = var("RYUZI_ALTGR_AS_TEXT");
+        match value.and_then(|value| crate::adapters::input::variable::yes_or_no(&value)) {
+            Some(true) => Self::Force,
+            Some(false) => Self::Off,
+            None if var("WT_SESSION").is_some_and(|session| !session.is_empty()) => Self::Auto,
+            None => Self::Off,
         }
     }
 
@@ -1525,6 +1525,27 @@ mod tests {
             keys("\x1b[120;5u\x1b[115;5u"),
             [other(Name::Char('x'), 5), other(Name::Char('s'), 5)]
         );
+    }
+
+    #[test]
+    fn altgr_reads_the_shared_table() {
+        let wt = "0c02f1c0-0000-4000-8000-0000000002f2";
+        for &(value, expected) in crate::adapters::input::variable::CASES {
+            for session in [None, Some(""), Some(wt)] {
+                let mode = AltGr::from_vars(|name| match name {
+                    "RYUZI_ALTGR_AS_TEXT" => value.map(str::to_owned),
+                    "WT_SESSION" => session.map(str::to_owned),
+                    _ => None,
+                });
+                let want = match expected {
+                    Some(true) => AltGr::Force,
+                    Some(false) => AltGr::Off,
+                    None if session == Some(wt) => AltGr::Auto,
+                    None => AltGr::Off,
+                };
+                assert_eq!(mode, want, "{value:?} {session:?}");
+            }
+        }
     }
 
     #[test]

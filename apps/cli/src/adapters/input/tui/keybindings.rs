@@ -665,6 +665,79 @@ fn written(keys: &str, context: Context) -> String {
         .join(" ")
 }
 
+/// The keys a list's hint names for `action` in `context` (chunk-xp3vtj82.js `DXo`): of the
+/// chords `table` binds to it, one the profile added before a default one, then a bare arrow,
+/// another bare named key, a bare character; the first of equals. Written in the reference's
+/// default style (chunk-nxhd1es2.js `TUs`): `ctrl+k ctrl+e`, `Enter`, `Esc`, `↑`.
+pub fn hint_keys(table: &[Binding], action: &str, context: Context) -> Option<String> {
+    hint_chord(table, action, context).map(|chord| written(&chord))
+}
+
+/// The keys a hint names for a pair of moves, such as `select:previous` and `select:next`
+/// (chunk-cnmh8ywp.js `On`): both one key with the same modifiers share them (`↑/↓`,
+/// `ctrl+n/p`), other pairs are joined by a slash, and a move with no key leaves the other.
+pub fn hint_pair(table: &[Binding], pair: [&str; 2], context: Context) -> Option<String> {
+    let chords: Vec<Vec<Stroke>> = pair
+        .iter()
+        .filter_map(|action| hint_chord(table, action, context))
+        .collect();
+    match chords.as_slice() {
+        [chord] => Some(written(chord)),
+        [first, second] => match (first.as_slice(), second.as_slice()) {
+            ([one], [two]) if one.modifiers() == two.modifiers() => Some(format!(
+                "{}{}/{}",
+                one.modifiers()
+                    .iter()
+                    .map(|m| format!("{m}+"))
+                    .collect::<String>(),
+                one.name_written(),
+                two.name_written()
+            )),
+            _ => Some(format!("{}/{}", written(first), written(second))),
+        },
+        _ => None,
+    }
+}
+
+fn hint_chord(table: &[Binding], action: &str, context: Context) -> Option<Vec<Stroke>> {
+    let defaults = self::table();
+    let mut best: Option<(usize, Vec<Stroke>)> = None;
+    for binding in table
+        .iter()
+        .filter(|b| b.context == context && b.action.as_deref() == Some(action))
+    {
+        let chord = binding.chord();
+        let added = !defaults.iter().any(|d| {
+            d.context == context && d.action.as_deref() == Some(action) && d.chord() == chord
+        });
+        let bare = match chord.as_slice() {
+            [only] if only.modifiers().is_empty() => match only.name {
+                Name::Up | Name::Down | Name::Left | Name::Right => 3,
+                Name::Char(_) => 1,
+                _ => 2,
+            },
+            _ => 0,
+        };
+        let score = usize::from(added) * 4 + bare;
+        if best.as_ref().is_none_or(|(top, _)| score > *top) {
+            best = Some((score, chord));
+        }
+    }
+    best.map(|(_, chord)| chord)
+}
+
+fn written(chord: &[Stroke]) -> String {
+    chord
+        .iter()
+        .map(|stroke| {
+            let mut parts: Vec<String> = stroke.modifiers().iter().map(|m| m.to_string()).collect();
+            parts.push(stroke.name_written());
+            parts.join("+")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// One key of a pattern, or a decoded key as the table reads it: Alt and Meta are one modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stroke {
@@ -676,6 +749,44 @@ struct Stroke {
 }
 
 impl Stroke {
+    /// The modifiers as a hint writes them, in the reference's order (chunk-nxhd1es2.js `C`).
+    fn modifiers(&self) -> Vec<&'static str> {
+        [
+            (self.ctrl, "ctrl"),
+            (self.shift, "shift"),
+            (self.meta, "alt"),
+            (self.super_key, "super"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect()
+    }
+
+    /// The key without its modifiers as a hint writes it (chunk-nxhd1es2.js `_`, title case).
+    fn name_written(&self) -> String {
+        match self.name {
+            Name::Char(c) => c.to_string(),
+            Name::Return | Name::Enter => "Enter".into(),
+            Name::Escape => "Esc".into(),
+            Name::Tab => "Tab".into(),
+            Name::Space => "Space".into(),
+            Name::Backspace => "Backspace".into(),
+            Name::Delete => "Delete".into(),
+            Name::Up => "↑".into(),
+            Name::Down => "↓".into(),
+            Name::Left => "←".into(),
+            Name::Right => "→".into(),
+            Name::PageUp => "PageUp".into(),
+            Name::PageDown => "PageDown".into(),
+            Name::Home => "Home".into(),
+            Name::End => "End".into(),
+            Name::Insert => "insert".into(),
+            Name::WheelUp => "wheelup".into(),
+            Name::WheelDown => "wheeldown".into(),
+            Name::F(n) => format!("f{n}"),
+        }
+    }
+
     fn of(key: Decoded) -> Stroke {
         // A newline is Ctrl+J, as the console host sends it.
         let (name, ctrl) = match key.name {
@@ -752,17 +863,24 @@ impl Binding {
 /// The action the focused contexts bind `key` to, from the first context in [`Context::ORDER`]
 /// that binds it. Chords are left to [`Chords`].
 pub fn lookup<'a>(table: &'a [Binding], focused: &[Context], key: Decoded) -> Option<&'a str> {
-    exact(table, focused, &[Stroke::of(key)])?.action.as_deref()
+    exact(table, focused, &[Stroke::of(key)], &|_| true)?
+        .action
+        .as_deref()
 }
 
-fn exact<'a>(table: &'a [Binding], focused: &[Context], typed: &[Stroke]) -> Option<&'a Binding> {
+fn exact<'a>(
+    table: &'a [Binding],
+    focused: &[Context],
+    typed: &[Stroke],
+    kept: &dyn Fn(&Binding) -> bool,
+) -> Option<&'a Binding> {
     Context::ORDER
         .into_iter()
         .filter(|context| focused.contains(context))
         .find_map(|context| {
-            table
-                .iter()
-                .find(|binding| binding.context == context && binding.chord() == typed)
+            table.iter().find(|binding| {
+                binding.context == context && binding.chord() == typed && kept(binding)
+            })
         })
 }
 
@@ -803,6 +921,19 @@ impl Chords {
         key: Decoded,
         at: Instant,
     ) -> Resolved<'a> {
+        self.press_kept(table, focused, key, at, &|_| true)
+    }
+
+    /// As [`Chords::press`], reading only the bindings `kept` accepts: a screen passes over a
+    /// binding to an action it does not run, and the key goes on to the next context.
+    pub fn press_kept<'a>(
+        &mut self,
+        table: &'a [Binding],
+        focused: &[Context],
+        key: Decoded,
+        at: Instant,
+        kept: &dyn Fn(&Binding) -> bool,
+    ) -> Resolved<'a> {
         self.timeout = None;
         let pending = if self.waiting_at(at) {
             self.pending.take()
@@ -821,6 +952,7 @@ impl Chords {
         let longer = table.iter().find(|binding| {
             let chord = binding.chord();
             binding.action.is_some()
+                && kept(binding)
                 && focused.contains(&binding.context)
                 && chord.len() > typed.len()
                 && chord.starts_with(&typed)
@@ -831,7 +963,7 @@ impl Chords {
             self.timeout = Some(shown.join(" "));
             return Resolved::Started;
         }
-        match exact(table, focused, &typed) {
+        match exact(table, focused, &typed, kept) {
             Some(binding) => match binding.action.as_deref() {
                 Some(action) => Resolved::Action {
                     action,
@@ -1607,5 +1739,96 @@ mod tests {
         chords.press(&table, &focused, key("ctrl+x"), start);
         chords.cancel();
         assert_eq!(chords.expire(start + CHORD_TIMEOUT), None);
+    }
+
+    /// The default table with `entries` of `context` in place of the defaults on their keys, as
+    /// a profile merges them.
+    fn profiled(context: Context, entries: &[(&str, Option<&str>)]) -> Vec<Binding> {
+        let mut table = super::table().to_vec();
+        table.retain(|b| b.context != context || !entries.iter().any(|(keys, _)| b.keys == *keys));
+        table.extend(entries.iter().map(|(keys, action)| Binding {
+            context,
+            keys: (*keys).into(),
+            action: action.map(str::to_owned),
+        }));
+        table
+    }
+
+    // chunk-xp3vtj82.js DXo and chunk-nxhd1es2.js TUs, list-bindings-120x40.json: the defaults
+    // are named as the lists always named them.
+    #[test]
+    fn hints_name_the_default_keys() {
+        let table = super::table();
+        let pair = ["select:previous", "select:next"];
+        assert_eq!(
+            hint_pair(table, pair, Context::Select).as_deref(),
+            Some("↑/↓")
+        );
+        assert_eq!(
+            hint_keys(table, "select:accept", Context::Select).as_deref(),
+            Some("Enter")
+        );
+        assert_eq!(
+            hint_keys(table, "select:cancel", Context::Select).as_deref(),
+            Some("Esc")
+        );
+        assert_eq!(
+            hint_keys(table, "confirm:no", Context::Settings).as_deref(),
+            Some("Esc")
+        );
+    }
+
+    // list-bindings-120x40.json, offer-select and powerup-confirm: a key the profile adds wins
+    // over a default one, a pair of one-key moves shares its modifiers, and an unbound move
+    // leaves its partner alone.
+    #[test]
+    fn hints_name_the_profile_keys_first() {
+        let pair = ["select:previous", "select:next"];
+        let select = profiled(
+            Context::Select,
+            &[
+                ("down", None),
+                ("ctrl+n", Some("select:previous")),
+                ("ctrl+p", Some("select:next")),
+                ("ctrl+k ctrl+e", Some("select:accept")),
+            ],
+        );
+        assert_eq!(
+            hint_pair(&select, pair, Context::Select).as_deref(),
+            Some("ctrl+n/p")
+        );
+        assert_eq!(
+            hint_keys(&select, "select:accept", Context::Select).as_deref(),
+            Some("ctrl+k ctrl+e")
+        );
+        let confirm = profiled(
+            Context::Confirmation,
+            &[
+                ("escape", None),
+                ("ctrl+u", Some("confirm:no")),
+                ("ctrl+k ctrl+e", Some("confirm:yes")),
+            ],
+        );
+        assert_eq!(
+            hint_keys(&confirm, "confirm:no", Context::Confirmation).as_deref(),
+            Some("ctrl+u")
+        );
+        assert_eq!(
+            hint_keys(&confirm, "confirm:yes", Context::Confirmation).as_deref(),
+            Some("ctrl+k ctrl+e")
+        );
+        let mixed = profiled(Context::Select, &[("ctrl+n", Some("select:previous"))]);
+        assert_eq!(
+            hint_pair(&mixed, pair, Context::Select).as_deref(),
+            Some("ctrl+n/↓")
+        );
+        let lone = profiled(
+            Context::Select,
+            &[("up", None), ("k", None), ("ctrl+p", None)],
+        );
+        assert_eq!(
+            hint_pair(&lone, pair, Context::Select).as_deref(),
+            Some("↓")
+        );
     }
 }
