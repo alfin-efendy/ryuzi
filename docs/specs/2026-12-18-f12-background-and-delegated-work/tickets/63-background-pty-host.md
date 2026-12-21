@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/63
 type: story
 title: "Host the background Session in a Windows pseudo-console"
-status: ready-for-agent
+status: done
 blocked_by: [16]
 covers: [R39, R40]
 areas: [background-pty-host]
