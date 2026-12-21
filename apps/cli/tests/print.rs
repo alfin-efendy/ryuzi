@@ -6,12 +6,18 @@
 //! against `tools/mock-provider` (ADR 0008).
 
 #[cfg(windows)]
+#[path = "common/agent_gates.rs"]
+mod agent_gates;
+#[cfg(windows)]
 #[path = "print/agents.rs"]
 mod agents;
 #[cfg(windows)]
 #[path = "print/batch_command.rs"]
 mod batch_command;
 mod common;
+#[cfg(windows)]
+#[path = "print/concurrency.rs"]
+mod concurrency;
 #[path = "print/debug.rs"]
 mod debug;
 #[path = "print/hooks.rs"]

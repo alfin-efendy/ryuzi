@@ -59,6 +59,12 @@ fn run(case: &Value) -> ToolRun {
 }
 
 fn run_with(case: &Value, setup: Setup) -> ToolRun {
+    run_routed(case, setup, &[])
+}
+
+/// As [`run_with`], each queued reply opening with the directives `routes` gives at its index,
+/// if any (tools/mock-provider/README.md).
+fn run_routed(case: &Value, setup: Setup, routes: &[&str]) -> ToolRun {
     let argv: Vec<&str> = (case["argv"].as_array().unwrap().iter())
         .map(|arg| arg.as_str().unwrap())
         .collect();
@@ -66,7 +72,7 @@ fn run_with(case: &Value, setup: Setup) -> ToolRun {
     ToolRun::new(&argv, &setup, |_| {
         let scripts = queue.iter().enumerate().map(|(index, reply)| {
             let call = &reply["queuedToolUse"];
-            match call.is_null() {
+            let script = match call.is_null() {
                 true => text_script(&format!("msg_{index}"), reply["text"].as_str().unwrap()),
                 false => tool_use_script(
                     &format!("msg_{index}"),
@@ -74,6 +80,10 @@ fn run_with(case: &Value, setup: Setup) -> ToolRun {
                     call["name"].as_str().unwrap(),
                     &call["input"].to_string(),
                 ),
+            };
+            match routes.get(index) {
+                Some(route) if !route.is_empty() => format!("{route}\n\n{script}"),
+                _ => script,
             }
         });
         scripts.collect()
@@ -439,9 +449,24 @@ fn a_definitions_isolation_and_background_act_as_the_calls() {
     let refusal = last_result(&body(&run, 1));
     assert!(refusal.contains("isolation \"worktree\""), "{refusal}");
     let case_ = case("m-background");
-    let run = self::run(&case_);
+    // The main follow-up and the sub-agent's request go out together, in either order. Each
+    // takes the reply the recording gave it (CHILD_DONE_05 the follow-up, MAIN_DONE_05 the
+    // sub-agent) by what it holds, and the sub-agent's waits until the main Turn has ended, as
+    // recorded: its end is told in a request of its own.
+    const LAUNCHED: &str = "Async agent launched successfully.";
+    let routes = [
+        String::new(),
+        format!("@match {LAUNCHED}"),
+        format!("@unless {LAUNCHED}\n@hold {{gates}}/waiting"),
+    ];
+    let routes: Vec<&str> = routes.iter().map(String::as_str).collect();
+    let run = run_routed(&case_, setup(&case_), &routes[..]);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    let launched = last_result(&body(&run, 1));
+    assert_eq!(run.requests.len(), 4);
+    let follow_up = (1..run.requests.len())
+        .find(|at| run.requests[*at]["bodyUtf8"].str().contains(LAUNCHED))
+        .unwrap();
+    let launched = last_result(&body(&run, follow_up));
     assert!(
         launched.starts_with("Async agent launched successfully."),
         "{launched}"

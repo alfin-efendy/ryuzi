@@ -619,6 +619,8 @@ impl<E: Effects> Actions<E> {
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
+            starter: None,
+            arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
         }

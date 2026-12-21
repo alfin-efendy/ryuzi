@@ -2701,7 +2701,13 @@ impl Shell<'_> {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
                 let prompt = conversation::web_permission_text(&child.prompt, true);
-                let mut rows = vec!["› From main".into()];
+                // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
+                // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
+                // subagent-history-120x40.json; ADR 0004).
+                let mut rows: Vec<String> = match subagent_history() {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                };
                 let pointer = super::glyphs::glyphs().pointer;
                 rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
                 tip = None;
@@ -3187,6 +3193,16 @@ impl Shell<'_> {
         });
         Ok(offered)
     }
+}
+
+/// Whether a sub-agent's view opens with the row that names where its task came from:
+/// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
+fn subagent_history() -> bool {
+    let value = std::env::var("RYUZI_SUBAGENT_HISTORY").unwrap_or_default();
+    !matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
+    )
 }
 
 /// The mode as an announcement names it: the mode row's words without its key hint.

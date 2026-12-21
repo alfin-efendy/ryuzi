@@ -48,6 +48,53 @@ fn delegate(input: Value) -> String {
     tool_use_script("msg_delegate", "toolu_sa_pr_1", "Agent", &input.to_string())
 }
 
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent of the built-in
+/// type.
+const CHILD: &str = "You are a sub-agent:";
+/// What only the main conversation's requests hold: the run's prompt.
+const MAIN: &str = "Run the sub-agent.";
+/// The prompt of [`unset`] and [`input`].
+const ALPHA: &str = "Say the word SUB_ALPHA.";
+/// `script` for a request of the main conversation (tools/mock-provider/README.md, `@match`).
+fn main_reply(script: String) -> String {
+    format!("@match {MAIN}\n\n{script}")
+}
+
+/// The sub-agent's request for `prompt`, held at `gate` until its replay reaches that state.
+fn child_reply(prompt: &str, gate: &str, script: String) -> String {
+    format!("@unless {MAIN}\n@match {prompt}\n@hold {{gates}}/{gate}\n\n{script}")
+}
+
+/// The index of request `n` of the main conversation, or with `child` of the sub-agents: the
+/// order in which a sub-agent's request and the main conversation's arrive is not fixed.
+fn nth(run: &ToolRun, child: bool, n: usize) -> usize {
+    let of = |at: &usize| !run.requests[*at]["bodyUtf8"].str().contains(MAIN) == child;
+    (0..run.requests.len()).filter(of).nth(n).unwrap()
+}
+
+/// The tool_result blocks of the last user message of request `index` that has any: the notice
+/// of a sub-agent's end can follow them as a message of its own.
+fn call_results(run: &ToolRun, index: usize) -> Vec<Value> {
+    let body = body(run, index);
+    let carries = |message: &&Value| {
+        let blocks = message["content"].as_array();
+        message["role"] == "user"
+            && blocks.is_some_and(|blocks| blocks.iter().any(|b| b["type"] == "tool_result"))
+    };
+    let messages = body["messages"].as_array().unwrap();
+    let message = messages.iter().rev().find(carries).expect("tool results");
+    let blocks = message["content"].as_array().unwrap().iter();
+    blocks
+        .filter(|b| b["type"] == "tool_result")
+        .cloned()
+        .collect()
+}
+
+/// An Agent input that launches the sub-agent saying BETA in the background.
+fn beta() -> Value {
+    json!({"description":"Say BETA","prompt":"Say the word BETA."})
+}
+
 fn check_output(run: &ToolRun, expected: &Value) {
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
     let output: Value = serde_json::from_str(run.stdout()).unwrap();
@@ -66,18 +113,17 @@ fn offer() {
     assert_eq!(first["name"], "Agent");
     let description = first["description"].as_str().unwrap();
     assert!(description.starts_with("Starts a sub-agent:"));
-    // When the call returns and where the answer comes: Ryuzi's own words (ADR 0025).
-    assert!(
-        description.contains(
-            " or leave it out for general-purpose. With run_in_background false the call waits, \
-             and its result holds the sub-agent's final answer. Otherwise the call returns at \
-             once and the answer comes later in a notification, after your turn has ended at the \
-             earliest. The user sees neither: say what matters from the answer in your own \
-             reply, and check it before you rely on it. The sub-agent's tool calls fall under \
-             the same permission rules as yours."
-        ),
-        "{description}"
-    );
+    // The foreground call waits. Background launches return immediately, the
+    // answer arrives by notification and may reach this very Turn (in-turn-tool).
+    for fact in [
+        "run_in_background false the call waits",
+        "call returns at once",
+        "notification",
+        "same permission rules",
+    ] {
+        assert!(description.contains(fact), "{description}");
+    }
+    assert!(!description.contains("after your turn"));
     assert!(!description.contains("The call returns when the sub-agent has finished."));
     let schema = &first["input_schema"];
     assert_eq!(schema["type"], "object");
@@ -379,22 +425,21 @@ fn run_in_background_as_a_string_is_an_input_error() {
 /// its summary: Ryuzi's own words (ADR 0025).
 const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
 const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
-/// What a launch's result says after the sub-agent's ID and after its output file.
-const LAUNCHED: [&str; 2] = [
-    "The sub-agent works apart from this conversation. A notification will bring its result when it has ended, after this turn at the earliest. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.",
-    "This file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
-];
-
 /// A run whose main conversation launches one sub-agent with `input`, ends its Turn with
-/// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies.
+/// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies,
+/// the first after the launching Turn has ended.
 fn launched(argv: &[&str], setup: &Setup, input: Value, child: &[String]) -> ToolRun {
     ToolRun::new(argv, setup, |_| {
         let mut scripts = vec![
             delegate(input.clone()),
-            text_script("msg_main", "MAIN_DONE"),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
         ];
-        scripts.extend(child.iter().cloned());
-        scripts.push(text_script("msg_note", "NOTIFIED"));
+        for reply in child {
+            scripts.push(format!(
+                "@unless {MAIN}\n@hold {{gates}}/waiting\n\n{reply}"
+            ));
+        }
+        scripts.push(main_reply(text_script("msg_note", "NOTIFIED")));
         scripts
     })
 }
@@ -403,22 +448,27 @@ fn launched(argv: &[&str], setup: &Setup, input: Value, child: &[String]) -> Too
 /// request `index`, whose five lines are the comparator's opening and key lines with Ryuzi's
 /// guidance.
 fn launch(run: &ToolRun, index: usize, at: usize) -> (String, String) {
-    let result = &run.tool_results(index)[at];
+    let result = &call_results(run, index)[at];
     assert!(result.get("is_error").is_none(), "{result:?}");
-    let lines: Vec<&str> = result["content"].str().lines().collect();
+    let lines: Vec<&str> = result["content"].as_str().unwrap().lines().collect();
     assert_eq!(lines.len(), 5, "{lines:?}");
     assert_eq!(lines[0], "Async agent launched successfully.");
     let id = lines[1].strip_prefix("agentId: a").unwrap();
     assert_eq!(id.len(), 16);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
-    assert_eq!(lines[2], LAUNCHED[0]);
+    // A notification reports the result. Continue without waiting, guessing or
+    // repeating the work. Neither the task id nor its empty file is for the user.
+    for fact in ["notification", "Go on", "guess", "a second time"] {
+        assert!(lines[2].contains(fact), "{}", lines[2]);
+    }
+    assert!(!lines[2].contains("after this turn"));
     let file = lines[3].strip_prefix("output_file: ").unwrap();
     assert!(
         Path::new(file).starts_with(run.dirs.dir("temp").join("ryuzi")),
         "{file}"
     );
     assert!(file.ends_with(&format!("\\tasks\\a{id}.output")), "{file}");
-    assert_eq!(lines[4], LAUNCHED[1]);
+    assert!(lines[4].contains("empty") && lines[4].contains("neither it nor the ID"));
     (format!("a{id}"), file.to_owned())
 }
 
@@ -469,9 +519,10 @@ fn failure_reason(run: &ToolRun, index: usize) -> String {
 
 /// fixtures/background/subagent-run-print.json, run-1: without the run_in_background member the
 /// sub-agent is launched in the background. The call answers at once with the launch, the
-/// sub-agent runs once the Turn has ended, and its notification is the prompt of a Turn of its
-/// own, whose result the run prints. The recording's queue is taken in its order: the
-/// comparator's sub-agent, which runs beside the Turn, sent its request third as Ryuzi's does.
+/// sub-agent runs beside the Turn, and its notification, once the Turn has ended, is the prompt
+/// of a Turn of its own, whose result the run prints. The recording's replies go where the
+/// recording's mock gave them: SUB_ALPHA done to the main conversation, MAIN_DONE to the
+/// sub-agent.
 #[test]
 fn run_1() {
     let fixture = fixture("run");
@@ -483,16 +534,25 @@ fn run_1() {
         ..Setup::default()
     };
     let run = ToolRun::new(ARGS, &setup, |_| {
-        let mut scripts = vec![delegate(call["input"].clone())];
-        for (n, reply) in case["queue"].as_array().unwrap()[1..].iter().enumerate() {
-            let text = reply["text"].as_str().unwrap();
-            scripts.push(text_script(&format!("msg_run_1_{n}"), text));
-        }
-        scripts
+        let replies = case["queue"].as_array().unwrap();
+        let text = |n: usize| {
+            text_script(
+                &format!("msg_run_1_{n}"),
+                replies[n]["text"].as_str().unwrap(),
+            )
+        };
+        vec![
+            delegate(call["input"].clone()),
+            main_reply(text(1)),
+            child_reply(ALPHA, "waiting", text(2)),
+            main_reply(text(3)),
+        ]
     });
     assert_eq!(run.requests.len(), expect["providerRequests"]);
-    let [first, second, child, last] = [0, 1, 2, 3].map(|i| body(&run, i));
-    let launch = launch(&run, 1, 0);
+    let at = [nth(&run, false, 0), nth(&run, false, 1), nth(&run, true, 0)];
+    let [first, second, child] = at.map(|i| body(&run, i));
+    let last = body(&run, 3);
+    let launch = launch(&run, at[1], 0);
     assert_eq!(first["messages"].as_array().unwrap().len(), 2);
     let sent = second["messages"].as_array().unwrap();
     assert_eq!(sent.len(), 4);
@@ -503,7 +563,7 @@ fn run_1() {
         .as_str()
         .unwrap()
         .starts_with("You are a sub-agent:"));
-    assert_eq!(run.offered()[2], OFFERED[1..]);
+    assert_eq!(run.offered()[at[2]], OFFERED[1..]);
     assert_eq!(child["messages"].as_array().unwrap().len(), 2);
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
@@ -564,10 +624,8 @@ fn background() {
     input["run_in_background"] = json!(true);
     let run = launched(ARGS, &Setup::default(), input, &child);
     assert_eq!(run.requests.len(), 4);
-    let launch = launch(&run, 1, 0);
-    assert!(run.requests[2]["bodyUtf8"]
-        .str()
-        .contains("You are a sub-agent:"));
+    let launch = launch(&run, nth(&run, false, 1), 0);
+    nth(&run, true, 0);
     assert_notified(
         &run,
         3,
@@ -593,14 +651,21 @@ fn background() {
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.
-fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
-    let scripts = [
+fn launching_mock(dirs: &FreshDirs) -> (MockProvider, agent_gates::Gates<'_>) {
+    let mut scripts = [
         delegate(unset()),
-        text_script("msg_main", "MAIN_DONE"),
-        text_script("msg_sub", "SUB_ALPHA done"),
-        text_script("msg_note", "NOTIFIED"),
+        format!(
+            "@unless {CHILD}\n@hold {{gates}}/both\n\n{}",
+            text_script("msg_main", "MAIN_DONE")
+        ),
+        format!(
+            "@match {CHILD}\n@hold {{gates}}/waiting\n\n{}",
+            text_script("msg_sub", "SUB_ALPHA done")
+        ),
+        format!("@unless {CHILD}\n\n{}", text_script("msg_note", "NOTIFIED")),
     ];
-    let mut args: Vec<String> = options.iter().map(|option| option.to_string()).collect();
+    let gates = agent_gates::Gates::prepare(dirs.harness(), &mut scripts);
+    let mut args = Vec::new();
     for (n, script) in scripts.iter().enumerate() {
         let file = dirs.harness().join(format!("queue-{n}.sse"));
         fs::write(&file, script).unwrap();
@@ -608,7 +673,7 @@ fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
         args.push(file.to_string_lossy().into_owned());
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    MockProvider::start_with(dirs.harness(), &args)
+    (MockProvider::start_with(dirs.harness(), &args), gates)
 }
 
 /// A Session that launched a sub-agent in the background is reopened with the launch's result
@@ -616,9 +681,9 @@ fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
 #[test]
 fn resume_after_a_launch() {
     let dirs = FreshDirs::new();
-    let mock = launching_mock(&dirs, &[]);
+    let (mock, gates) = launching_mock(&dirs);
     let id = "b60c5a87-f1f9-438c-8fd0-c03fa96964fc";
-    print(&dirs, &mock, &["-p", "First", "--session-id", id]);
+    print_gated(&dirs, &mock, &["-p", "First", "--session-id", id], gates);
     print(&dirs, &mock, &["-p", "Next", "--resume", id]);
     let requests = mock.finish();
     assert_eq!(requests.len(), 5);
@@ -635,61 +700,55 @@ fn resume_after_a_launch() {
     assert_eq!(replay[6]["content"][0]["text"].str(), "NOTIFIED");
 }
 
-/// The sub-agent's first request leaves only when the Turn that launched it has its last reply:
-/// with each of the mock's events held 60 ms, that reply's last event but one is written
-/// before the sub-agent's request arrives.
+/// The sub-agent starts at its call, beside the Turn that launched it (ADR 0091): with the
+/// follow-up held until both requests arrive, its request arrives before the main conversation's follow-up
+/// has its last event.
 #[test]
-fn a_launched_sub_agent_starts_when_its_turn_has_ended() {
+fn a_launched_sub_agent_starts_at_its_call() {
     let dirs = FreshDirs::new();
-    let mock = launching_mock(&dirs, &["--tick-ms", "60"]);
-    let output = Json::parse(&print(&dirs, &mock, ARGS));
+    let (mock, gates) = launching_mock(&dirs);
+    let output = Json::parse(&print_gated(&dirs, &mock, ARGS, gates));
     assert_eq!(output["result"].str(), "NOTIFIED");
     let log = mock.finish_log();
-    let of = |kind: &str, seq: i64| {
-        let found = log.iter().enumerate().filter(move |(_, record)| {
-            record["type"].str() == kind && record["seq"].integer() == seq
-        });
-        found.map(|(at, _)| at).collect::<Vec<_>>()
-    };
-    let events = of("event", 2);
+    let requests: Vec<(usize, &Json)> = (log.iter().enumerate())
+        .filter(|(_, record)| record["type"].str() == "request")
+        .collect();
+    let follow_up = requests[1..]
+        .iter()
+        .find(|(_, r)| !r["bodyUtf8"].str().contains(CHILD));
+    let child = requests
+        .iter()
+        .find(|(_, r)| r["bodyUtf8"].str().contains(CHILD));
+    let (follow_up, child) = (follow_up.unwrap(), child.unwrap());
+    let seq = follow_up.1["seq"].integer();
+    let events: Vec<usize> = (log.iter().enumerate())
+        .filter(|(_, r)| r["type"].str() == "event" && r["seq"].integer() == seq)
+        .map(|(at, _)| at)
+        .collect();
     assert!(events.len() > 2, "{events:?}");
-    let [request] = of("request", 3)[..] else {
-        panic!("one third request");
-    };
-    assert!(log[request]["bodyUtf8"]
-        .str()
-        .contains("You are a sub-agent:"));
-    assert!(events[events.len() - 2] < request, "{events:?} {request}");
+    assert!(child.0 < *events.last().unwrap(), "{events:?} {}", child.0);
 }
 
 /// A sub-agent whose request the Provider refuses with a status Ryuzi does not retry has
 /// failed: its notification gives the reason in the place of a result, and the run goes on.
 #[test]
 fn a_failed_background_sub_agent_notifies_with_its_reason() {
-    let dirs = FreshDirs::new();
-    let queue = dirs.harness().join("delegate.sse");
-    fs::write(&queue, delegate(unset())).unwrap();
-    let mock = MockProvider::start_with(
-        dirs.harness(),
-        &[
-            "--queue-events",
-            queue.to_str().unwrap(),
-            "--respond",
-            "reply",
-            "--respond",
-            "reply:MAIN_DONE",
-            "--respond",
-            "status:400",
-            "--respond",
-            "reply:NOTIFIED",
-        ],
-    );
-    let output = Json::parse(&print(&dirs, &mock, ARGS));
-    let requests = mock.finish();
+    let run = ToolRun::new(ARGS, &Setup::default(), |_| {
+        vec![
+            delegate(unset()),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
+            format!("@match {CHILD}\n@hold {{gates}}/waiting\n@status 400\n"),
+            main_reply(text_script("msg_note", "NOTIFIED")),
+        ]
+    });
+    assert_eq!(run.code(), Some(0));
+    let output = Json::parse(run.stdout());
+    let requests = run.requests;
     assert_eq!(requests.len(), 4);
-    assert!(requests[2]["bodyUtf8"]
-        .str()
-        .contains("You are a sub-agent:"));
+    let children = requests
+        .iter()
+        .filter(|r| r["bodyUtf8"].str().contains(CHILD));
+    assert_eq!(children.count(), 1);
     let last = Json::parse(requests[3]["bodyUtf8"].str());
     let prompt = last["messages"].array().last().unwrap()["content"][0]["text"].str();
     let (told, rest) = prompt.split_once(" failed: ").expect("a failure");
@@ -709,41 +768,45 @@ fn a_failed_background_sub_agent_notifies_with_its_reason() {
     );
 }
 
-/// Two sub-agents launched by one reply run one after the other, in the order of their calls,
-/// once the Turn has ended, and each one's notification starts a Turn of its own.
+/// Two sub-agents launched by one reply run at the same time, each from its call, beside the
+/// Turn (fixtures/background/print-concurrency-print.json, two-held): both requests go out
+/// before either sub-agent ends. Each one's end that comes alone starts a Turn of its own.
 #[test]
 fn two_launches() {
     let script = pair(
         delegate(unset()),
-        tool_use_script("msg_other", "second", "Agent", &unset().to_string()),
+        tool_use_script("msg_other", "second", "Agent", &beta().to_string()),
     );
     let run = ToolRun::new(ARGS, &Setup::default(), |_| {
         vec![
             script.clone(),
-            text_script("msg_main", "MAIN_DONE"),
-            text_script("msg_a", "alpha"),
-            text_script("msg_b", "beta"),
-            text_script("msg_note_a", "NOTIFIED_A"),
-            text_script("msg_note_b", "NOTIFIED_B"),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
+            child_reply(ALPHA, "both-waiting", text_script("msg_a", "alpha")),
+            child_reply(
+                "Say the word BETA.",
+                "second-turn",
+                text_script("msg_b", "beta"),
+            ),
+            main_reply(text_script("msg_note_a", "NOTIFIED_A")),
+            main_reply(text_script("msg_note_b", "NOTIFIED_B")),
         ]
     });
     assert_eq!(run.requests.len(), 6);
-    let [first, second] = [0, 1].map(|at| launch(&run, 1, at));
+    let [first, second] = [0, 1].map(|at| launch(&run, nth(&run, false, 1), at));
     assert_ne!(first.0, second.0);
-    for index in [2, 3] {
-        assert!(run.requests[index]["bodyUtf8"]
-            .str()
-            .contains("You are a sub-agent:"));
-    }
-    let described = "Say SUB_ALPHA";
+    let children = [nth(&run, true, 0), nth(&run, true, 1)];
+    assert!(
+        children.iter().all(|at| *at < 4),
+        "both out before either ended: {children:?}"
+    );
     assert_notified(
         &run,
         4,
         &first,
-        ("toolu_sa_pr_1", described),
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
         Ok(("alpha", 0)),
     );
-    assert_notified(&run, 5, &second, ("second", described), Ok(("beta", 0)));
+    assert_notified(&run, 5, &second, ("second", "Say BETA"), Ok(("beta", 0)));
     // The second notification Turn follows the first one's reply.
     let last = body(&run, 5);
     let messages = last["messages"].as_array().unwrap();
@@ -760,13 +823,14 @@ fn two_launches() {
     assert_eq!(output["modelUsage"][MODEL]["inputTokens"], 72);
 }
 
-/// A notification Turn that calls a tool does not take up the end of the other sub-agent with
-/// its next request: that end still starts a Turn of its own, the third of the run.
+/// A notification Turn that calls a tool takes up the end of the other sub-agent, which ended
+/// meanwhile, with its next request: that end starts no Turn of its own
+/// (fixtures/background/print-concurrency-print.json, in-turn-tool).
 #[test]
-fn a_notification_turn_with_a_tool_call_leaves_the_next_sub_agents_end_its_own_turn() {
+fn a_notification_turn_with_a_tool_call_carries_another_sub_agents_end() {
     let script = pair(
         delegate(unset()),
-        tool_use_script("msg_other", "second", "Agent", &unset().to_string()),
+        tool_use_script("msg_other", "second", "Agent", &beta().to_string()),
     );
     let setup = Setup {
         files: vec![("ws/file.txt", "hidden data")],
@@ -774,88 +838,83 @@ fn a_notification_turn_with_a_tool_call_leaves_the_next_sub_agents_end_its_own_t
     };
     let read = json!({"file_path":"file.txt"}).to_string();
     let run = ToolRun::new(ARGS, &setup, |_| {
+        let read = tool_use_script("msg_read", "read_call", "Read", &read);
         vec![
             script.clone(),
-            text_script("msg_main", "MAIN_DONE"),
-            text_script("msg_a", "alpha"),
-            text_script("msg_b", "beta"),
-            tool_use_script("msg_read", "read_call", "Read", &read),
-            text_script("msg_note_a", "NOTIFIED_A"),
-            text_script("msg_note_b", "NOTIFIED_B"),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
+            child_reply(ALPHA, "both-waiting", text_script("msg_a", "alpha")),
+            child_reply(
+                "Say the word BETA.",
+                "read-request",
+                text_script("msg_b", "beta"),
+            ),
+            format!("@unless {CHILD}\n@hold {{gates}}/two-ends\n\n{read}"),
+            main_reply(text_script("msg_note_a", "NOTIFIED_A")),
         ]
     });
-    assert_eq!(run.requests.len(), 7);
-    let [first, second] = [0, 1].map(|at| launch(&run, 1, at));
-    let described = "Say SUB_ALPHA";
+    assert_eq!(run.requests.len(), 6);
+    let [first, second] = [0, 1].map(|at| launch(&run, nth(&run, false, 1), at));
     assert_notified(
         &run,
         4,
         &first,
-        ("toolu_sa_pr_1", described),
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
         Ok(("alpha", 0)),
     );
-    // The first notification Turn's second request carries the Read result and nothing of the
-    // second sub-agent.
-    assert!(run.tool_results(5)[0]["content"]
-        .str()
-        .contains("hidden data"));
+    // The first notification Turn's second request carries the Read result, then the second
+    // sub-agent's notice.
+    let read = call_results(&run, 5);
+    assert!(read[0]["content"].as_str().unwrap().contains("hidden data"));
     let within = run.requests[5]["bodyUtf8"].str();
-    assert!(!within.contains(&format!("<task-id>{}</task-id>", second.0)));
-    assert!(!within.contains("<result>beta</result>"));
-    assert_notified(&run, 6, &second, ("second", described), Ok(("beta", 0)));
-    let last = body(&run, 6);
-    let messages = last["messages"].as_array().unwrap();
-    assert_eq!(
-        messages[messages.len() - 2]["content"][0]["text"],
-        "NOTIFIED_A"
-    );
+    assert!(within.contains(&format!("<task-id>{}</task-id>", second.0)));
+    assert!(within.contains("<result>beta</result>"));
     check_output(
         &run,
-        &json!({"result":"NOTIFIED_B","num_turns":1,"result_index":2}),
+        &json!({"result":"NOTIFIED_A","num_turns":2,"result_index":1}),
     );
     assert_eq!(stats(&run)["completed"], 2);
 }
 
-/// A call that waits beside a launch in one reply: the foreground sub-agent runs within its
-/// call and hands back, and its own Turn loop leaves the launched one queued, which runs once
-/// the main conversation's Turn has its last reply.
+/// A call that waits beside a launch in one reply: the launched sub-agent starts at its call and
+/// ends while the foreground one runs within its call, and the Turn's next request carries its
+/// notice after the hand-back: no Turn of its own follows.
 #[test]
-fn a_foreground_sub_agent_leaves_a_launched_one_queued() {
+fn a_foreground_sub_agent_runs_beside_a_launched_one() {
+    let mut waiting = beta();
+    waiting["run_in_background"] = json!(false);
     let script = pair(
         delegate(unset()),
-        tool_use_script("msg_other", "second", "Agent", &input().to_string()),
+        tool_use_script("msg_other", "second", "Agent", &waiting.to_string()),
     );
     let run = ToolRun::new(ARGS, &Setup::default(), |_| {
         vec![
             script.clone(),
-            text_script("msg_b", "beta"),
-            text_script("msg_main", "MAIN_DONE"),
-            text_script("msg_a", "alpha"),
-            text_script("msg_note", "NOTIFIED"),
+            format!(
+                "@unless {MAIN}\n@match {ALPHA}\n\n{}",
+                text_script("msg_a", "alpha")
+            ),
+            child_reply(
+                "Say the word BETA.",
+                "one-end",
+                text_script("msg_b", "beta"),
+            ),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
         ]
     });
-    assert_eq!(run.requests.len(), 5);
-    for index in [1, 3] {
-        assert!(run.requests[index]["bodyUtf8"]
-            .str()
-            .contains("You are a sub-agent:"));
-    }
-    let launch = launch(&run, 2, 0);
-    let results = run.tool_results(2);
+    assert_eq!(run.requests.len(), 4);
+    let main = nth(&run, false, 1);
+    assert_eq!(main, 3);
+    let (id, _) = launch(&run, main, 0);
+    let results = call_results(&run, main);
     assert_eq!(results.len(), 2);
-    assert_eq!(results[1]["tool_use_id"].str(), "second");
-    assert!(results[1]["content"].str().contains("\n  beta\n"));
-    // The launched sub-agent's request follows the Turn's last reply, and holds nothing of it.
-    let main = body(&run, 2);
-    assert_eq!(main["messages"].as_array().unwrap().len(), 4);
-    assert!(!run.requests[3]["bodyUtf8"].str().contains("MAIN_DONE"));
-    assert_notified(
-        &run,
-        4,
-        &launch,
-        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
-        Ok(("alpha", 0)),
-    );
+    assert_eq!(results[1]["tool_use_id"], "second");
+    assert!(results[1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("\n  beta\n"));
+    let sent = run.requests[main]["bodyUtf8"].str();
+    assert!(sent.contains(&format!("<task-id>{id}</task-id>")));
+    assert!(sent.contains("<result>alpha</result>"));
     let stats = stats(&run);
     assert_eq!(stats["spawned"], 2);
     assert_eq!(
@@ -864,7 +923,7 @@ fn a_foreground_sub_agent_leaves_a_launched_one_queued() {
     );
     assert_eq!(stats["started_in_background"], 1);
     assert_eq!(stats["completed"], 2);
-    check_output(&run, &json!({"result":"NOTIFIED","result_index":1}));
+    check_output(&run, &json!({"result":"MAIN_DONE","result_index":0}));
 }
 
 /// A call the background sub-agent needs approval for is denied, as nobody answers, and counts
@@ -884,8 +943,8 @@ fn a_background_sub_agents_call_that_needs_approval_is_denied() {
     input["description"] = json!("d <x> & \"q\"");
     let run = launched(ARGS, &setup, input, &child);
     assert_eq!(run.requests.len(), 5);
-    let launch = launch(&run, 1, 0);
-    assert!(run.tool_results(3)[0]["is_error"].bool());
+    let launch = launch(&run, nth(&run, false, 1), 0);
+    assert!(run.tool_results(nth(&run, true, 1))[0]["is_error"].bool());
     assert!(!run.dirs.workspace.join("probe-dir-7").exists());
     // The summary and the final message are written with entities, as the comparator writes
     // them.
@@ -907,7 +966,7 @@ fn a_background_sub_agent_that_reaches_max_turns_has_failed() {
     let argv = [ARGS, &["--max-turns", "2"]].concat();
     let run = launched(&argv, &Setup::default(), unset(), &child);
     assert_eq!(run.requests.len(), 5);
-    let launch = launch(&run, 1, 0);
+    let launch = launch(&run, nth(&run, false, 1), 0);
     assert_eq!(failure_reason(&run, 4), "Error: Reached max turns (2)");
     assert_notified(
         &run,
@@ -933,7 +992,7 @@ fn a_background_sub_agent_launches_none() {
     let run = launched(ARGS, &Setup::default(), unset(), &child);
     assert_eq!(run.requests.len(), 5);
     assert_eq!(
-        run.tool_results(3)[0]["content"].str(),
+        run.tool_results(nth(&run, true, 1))[0]["content"].str(),
         "<tool_use_error>Error: No such tool available: Agent</tool_use_error>"
     );
     let stats = stats(&run);
@@ -941,13 +1000,18 @@ fn a_background_sub_agent_launches_none() {
     assert_eq!(stats["started_in_background"], 1);
 }
 
-/// A sub-agent launched in a Turn that ends with an error result is not run: the run stops at
-/// --max-turns with the launch's result recorded and no request of the sub-agent's.
+/// A Turn that ends with an error result after a launch is not waited for: the run stops at
+/// --max-turns with the launch's result recorded, its sub-agent, which started at the call,
+/// told of nowhere (not measured).
 #[test]
-fn a_turn_that_reaches_max_turns_runs_no_launched_sub_agent() {
+fn a_turn_that_reaches_max_turns_leaves_its_launched_sub_agent() {
     let argv = [ARGS, &["--max-turns", "1"]].concat();
     let run = ToolRun::new(&argv, &Setup::default(), |_| vec![delegate(unset())]);
-    assert_eq!(run.requests.len(), 1);
+    let main = run
+        .requests
+        .iter()
+        .filter(|r| !r["bodyUtf8"].str().contains(CHILD));
+    assert_eq!(main.count(), 1);
     let output: Value = serde_json::from_str(run.stdout()).unwrap();
     assert_eq!(output["subtype"], "error_max_turns");
     assert_eq!(output["subagent_stats"]["started_in_background"], 1);
@@ -1065,6 +1129,20 @@ fn two_calls() {
 }
 
 fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
+    print_gated(
+        dirs,
+        mock,
+        args,
+        agent_gates::Gates::prepare(dirs.harness(), &mut []),
+    )
+}
+
+fn print_gated(
+    dirs: &FreshDirs,
+    mock: &MockProvider,
+    args: &[&str],
+    gates: agent_gates::Gates<'_>,
+) -> String {
     let mut command = dirs.command(args);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
@@ -1072,7 +1150,7 @@ fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
         .env("ANTHROPIC_MODEL", MODEL)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .envs(dirs.git_guard());
-    let output = feed(&mut command);
+    let output = gates.run(&mut command, feed);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }
@@ -1953,8 +2031,8 @@ fn background_file_agent() {
     let child = [text_script("msg_sub", "PROBE_OK done")];
     let run = launched(ARGS, &files(&[PROBE]), args, &child);
     assert_eq!(run.requests.len(), 4);
-    let launch = launch(&run, 1, 0);
-    let child = body(&run, 2);
+    let launch = launch(&run, nth(&run, false, 1), 0);
+    let child = body(&run, nth(&run, true, 0));
     assert_eq!(tools_of(&child), ["Read"]);
     assert_eq!(
         child["system"][2]["text"],

@@ -59,6 +59,7 @@ pub mod worktree;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -127,11 +128,31 @@ pub struct Actions<E: Effects> {
     /// The ends taken up outside the interactive shell that [`Actions::ended_now`] has not given
     /// yet, wherever they were taken up, in the order they ended.
     untold: Vec<Notification>,
+    /// What starts the background sub-agents an Agent call just launched, when a client starts
+    /// them at the call (print mode), with what it starts them with: it takes them from the
+    /// queue ([`Actions::next_agent`]).
+    starter: Option<(StartAgents<E>, Box<dyn std::any::Any + Send>)>,
+    /// The ends of background sub-agents that ended on their own threads, for these Actions to
+    /// take up between their own steps ([`Actions::take_up_ends`]), in the order they came.
+    arrivals: (Sender<Arrived>, Receiver<Arrived>),
     /// The worktree EnterWorktree put the Session in, until ExitWorktree takes it out.
     worktree: Option<crate::domain::worktree::Session>,
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+}
+
+/// Starts the background sub-agents queued in the Actions it is given, with what it was set with
+/// ([`Actions::start_agents_with`]).
+pub type StartAgents<E> = fn(&mut Actions<E>, &mut (dyn std::any::Any + Send));
+
+/// A background sub-agent's end as it reaches the main conversation's Actions from its own
+/// thread: its ID, its notification unless it was stopped, and what follows once the Actions
+/// took it up.
+pub struct Arrived {
+    pub id: String,
+    pub end: Option<Notification>,
+    pub then: Box<dyn FnOnce() + Send>,
 }
 
 /// Whether the tool `name` runs a command in the shell, and is offered only where one is.
@@ -1397,14 +1418,19 @@ mod tests {
         assert_eq!(stats.completed, 0);
     }
 
-    /// The end of a sub-agent launched in the background is not carried by a request of a Turn
-    /// that runs, the Turn of another notification among them: it waits for a Turn of its own,
-    /// behind which a command's end that came meanwhile is still carried.
+    /// The end of a sub-agent launched in the background that arrived from its own thread is
+    /// taken up between the main conversation's steps as a command's end is: told once
+    /// ([`Actions::ended_now`]) and carried by the running Turn's next request
+    /// ([`Actions::ended_within_turn`]), never again by a Turn of its own
+    /// (fixtures/background/print-concurrency-print.json, in-turn-tool).
     #[test]
-    fn a_launched_sub_agents_end_waits_for_a_turn_of_its_own() {
+    fn a_launched_sub_agents_end_is_carried_by_the_next_request_of_a_running_turn() {
         let mut memory = Memory::default();
+        let mut other = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.enable_agents(&Default::default(), Vec::new(), None);
+        // The client starts the launch itself, below, as print mode's starter does on a thread.
+        actions.start_agents_with(|_, _| {}, Box::new(()));
         let mut replies = vec![
             reply(vec![Content::Text("Done.".into())], "end_turn"),
             reply(vec![Content::ToolUse(launch("a1"))], "tool_use"),
@@ -1414,7 +1440,7 @@ mod tests {
             &[Message::User("Go.".into())],
             &mut |request| match request {
                 TurnRequest::Conversation(..) => Ok(replies.pop().unwrap()),
-                _ => Ok(reply(vec![Content::Text("Found.".into())], "end_turn")),
+                _ => panic!("no sub-agent request within the Turn"),
             },
             &mut |_, _| Answer::No,
             &mut |_| {},
@@ -1422,157 +1448,88 @@ mod tests {
             &mut |_, _| Ok(()),
         )
         .unwrap();
-        assert!(actions.awaits_agent_turn());
-        start_background(&mut actions, 1);
-        actions
-            .effects
-            .ended
-            .extend(actions.effects.running.drain(..));
-        assert_eq!(actions.ended_now().len(), 1);
-        let within = actions.ended_within_turn();
-        let [command] = within.as_slice() else {
-            panic!("{within:?}");
+        assert!(!actions.awaits_agent_turn());
+        let (mut worker, cancel) = actions.next_agent(|| &mut other).expect("the launch");
+        let id = actions.began("a1").expect("running").task.id;
+        let end = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| Ok(reply(vec![Content::Text("Found.".into())], "end_turn")),
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::No,
+            &mut |_, _, _| None,
+        );
+        drop(worker);
+        let arrival = actions.arrival();
+        arrival
+            .send(Arrived {
+                id: id.clone(),
+                end,
+                then: Box::new(|| {}),
+            })
+            .unwrap();
+        let told = actions.ended_now();
+        let [told] = told.as_slice() else {
+            panic!("{told:?}");
         };
-        assert!(command.ended.launched.is_none());
-        assert!(actions.awaits_agent_turn());
-        assert_eq!(actions.ended_within_turn(), []);
-        let told = notifications(&mut actions);
-        assert_eq!(told.len(), 1);
-        assert_eq!(told[0].ended.call, "a1");
-        assert!(!actions.running());
+        assert_eq!(
+            (told.ended.call.as_str(), told.summary.as_str()),
+            ("a1", "Agent \"Look\" finished")
+        );
+        assert_eq!(actions.ended_now(), []);
+        let within = actions.ended_within_turn();
+        assert_eq!(within.len(), 1);
+        assert!(within[0].notice.contains("<result>Found.</result>"));
+        assert!(!actions.awaits_agent_turn() && !actions.running());
+        assert_eq!(notifications(&mut actions), []);
+        assert_eq!(actions.agents.stats.completed, 1);
     }
 
-    /// The sub-agents a Turn launched in the background run when its last reply has come, in
-    /// the order they were launched, and each one's end is a notification of its own. A Turn
-    /// that stopped runs none, and the next Turn starts without them.
+    /// A client that starts each background sub-agent at its call ([`Actions::start_agents_with`])
+    /// gets it at the call that launched it, in the order of the calls, while the Turn runs: no
+    /// launch waits for the Turn to end.
     #[test]
-    fn launched_sub_agents_run_once_their_turn_has_ended_unless_it_stopped() {
-        let write = call(
-            "w",
-            "Write",
-            r#"{"file_path":"note.txt","content":"replacement"}"#,
-        );
-        for stops in [false, true] {
-            let mut memory = Memory::default();
-            let mut actions = answering(Policy::default(), &mut memory);
-            actions.enable_agents(&Default::default(), Vec::new(), None);
-            let mut calls = vec![
-                Content::ToolUse(launch("a1")),
-                Content::ToolUse(launch("a2")),
-            ];
-            if stops {
-                calls.push(Content::ToolUse(write.clone()));
+    fn each_launch_is_started_at_its_call() {
+        fn take(actions: &mut Actions<&mut Memory>, with: &mut (dyn std::any::Any + Send)) {
+            let started = with.downcast_mut::<Vec<String>>().unwrap();
+            while let Some(queued) = actions.agents.queued.pop_front() {
+                started.push(queued.call().to_owned());
             }
-            let mut replies = vec![
-                reply(vec![Content::Text("Done.".into())], "end_turn"),
-                reply(vec![Content::Text("Next.".into())], "end_turn"),
-                reply(calls, "tool_use"),
-            ];
-            let sent = std::cell::RefCell::new(Vec::new());
-            let steps = std::cell::RefCell::new(Vec::new());
-            let mut send = |request: TurnRequest<'_>| match request {
+        }
+        let mut memory = Memory::default();
+        let mut actions = answering(Policy::default(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.start_agents_with(take, Box::new(Vec::<String>::new()));
+        let calls = vec![
+            Content::ToolUse(launch("a1")),
+            Content::ToolUse(launch("a2")),
+        ];
+        let mut replies = vec![
+            reply(vec![Content::Text("Next.".into())], "end_turn"),
+            reply(calls, "tool_use"),
+        ];
+        let sent = std::cell::Cell::new(0);
+        super::run_turn(
+            &mut actions,
+            &[Message::User("Go.".into())],
+            &mut |request| match request {
                 TurnRequest::Conversation(..) => {
-                    sent.borrow_mut().push("main".to_owned());
+                    sent.set(sent.get() + 1);
                     Ok(replies.pop().unwrap())
                 }
-                TurnRequest::Isolated(request, Some(_), true) => {
-                    assert_eq!(request.messages, [Message::User("Look.".into())]);
-                    let n = sent.borrow().len();
-                    sent.borrow_mut().push(format!("sub-agent {n}"));
-                    Ok(reply(
-                        vec![Content::Text(format!("Found {n}."))],
-                        "end_turn",
-                    ))
-                }
-                _ => panic!("no other request"),
-            };
-            let mut observe = |step: Step<'_>| match step {
-                Step::Began(began) => steps.borrow_mut().push(format!("began {}", began.call)),
-                Step::Answered(call, ..) => {
-                    steps.borrow_mut().push(format!("answered {}", call.id))
-                }
-                Step::Ended(ended) => {
-                    (steps.borrow_mut()).push(format!("ended {}", ended.ended.call))
-                }
-                _ => {}
-            };
-            let turn = super::run_turn(
-                &mut actions,
-                &[Message::User("Go.".into())],
-                &mut send,
-                &mut |_, _| Answer::No,
-                &mut observe,
-                &Cancel::default(),
-                &mut |_, _| Ok(()),
-            )
-            .unwrap();
-            assert_eq!(turn.stopped, stops);
-            assert_eq!(actions.agents.stats.launched, 2);
-            if stops {
-                assert_eq!(*sent.borrow(), ["main"]);
-                assert_eq!(notifications(&mut actions), []);
-                super::run_turn(
-                    &mut actions,
-                    &[Message::User("Again.".into())],
-                    &mut send,
-                    &mut |_, _| Answer::No,
-                    &mut observe,
-                    &Cancel::default(),
-                    &mut |_, _| Ok(()),
-                )
-                .unwrap();
-                assert_eq!(*sent.borrow(), ["main", "main"]);
-                assert!(actions.agents.queued.is_empty());
-                assert!(!actions.running());
-                assert_eq!(actions.agents.stats.completed, 0);
-                continue;
-            }
-            assert_eq!(turn.reply.text, "Next.");
-            assert_eq!(
-                *sent.borrow(),
-                ["main", "main", "sub-agent 2", "sub-agent 3"]
-            );
-            assert_eq!(
-                *steps.borrow(),
-                [
-                    "began a1",
-                    "answered a1",
-                    "began a2",
-                    "answered a2",
-                    "ended a1",
-                    "ended a2"
-                ]
-            );
-            assert!(actions.agents.queued.is_empty());
-            assert!(actions.running() && actions.awaits_agent_turn());
-            let told = notifications(&mut actions);
-            assert!(!actions.running() && !actions.awaits_agent_turn());
-            assert_eq!(told.len(), 2);
-            for (n, told) in told.iter().enumerate() {
-                assert_eq!((told.told, told.code, told.agent), (Told::Ended, 0, false));
-                assert_eq!(told.summary, "Agent \"Look\" finished");
-                assert_eq!(told.prompt, bash::notification(&told.notice));
-                assert_eq!(told.ended.call, format!("a{}", n + 1));
-                let end = told.ended.launched.as_ref().unwrap().end.clone();
-                let report = end.unwrap().unwrap();
-                assert_eq!(report.text, format!("Found {}.", n + 2));
-                assert_eq!((report.tokens, report.tool_uses), (17, 0));
-                assert!(told.notice.contains(&format!(
-                    "<task-id>{}</task-id>\n<tool-use-id>a{}</tool-use-id>",
-                    told.ended.task.id,
-                    n + 1
-                )));
-                assert!(told
-                    .notice
-                    .contains(&format!("<result>Found {}.</result>", n + 2)));
-            }
-            let still: Vec<_> = (told[0].ended.running.iter())
-                .map(|task| task.id.as_str())
-                .collect();
-            assert_eq!(still, [told[1].ended.task.id.as_str()]);
-            assert!(told[1].ended.running.is_empty());
-            assert_eq!(actions.agents.stats.completed, 2);
-        }
+                _ => panic!("no sub-agent request within the Turn"),
+            },
+            &mut |_, _| Answer::No,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(sent.get(), 2);
+        let (_, with) = actions.starter.take().unwrap();
+        let started = with.downcast::<Vec<String>>().unwrap();
+        assert_eq!(*started, ["a1", "a2"]);
+        assert!(actions.agents.queued.is_empty());
+        assert_eq!(actions.agents.stats.launched, 2);
     }
 
     #[test]
@@ -4502,13 +4459,13 @@ mod tests {
                     assert!(turn.messages.contains(&within));
                     assert!(recorded.contains(&within));
                     assert!(!actions.running());
-                    assert_eq!(actions.notification(None), None);
+                    assert_eq!(actions.notification(), None);
                 }
                 true => {
                     assert_eq!(result_of(sent[2].last().unwrap()), "t2");
                     assert!(!recorded.contains(&within));
                     assert!(actions.running());
-                    let later = actions.notification(None).unwrap();
+                    let later = actions.notification().unwrap();
                     assert_eq!(later.notice, notice);
                     assert_eq!(later.prompt, bash::notification(&notice));
                 }
@@ -4576,7 +4533,7 @@ mod tests {
     }
 
     pub(super) fn notifications(actions: &mut Actions<&mut Memory>) -> Vec<Notification> {
-        std::iter::from_fn(|| actions.notification(None)).collect()
+        std::iter::from_fn(|| actions.notification()).collect()
     }
 
     /// Monitor is a deferred tool of print mode's main conversation
@@ -4989,7 +4946,7 @@ mod tests {
             assert!(last.ended.running.is_empty());
             assert_eq!(actions.effects.stops, ["b1"]);
             assert!(!actions.running());
-            assert_eq!(actions.notification(None), None);
+            assert_eq!(actions.notification(), None);
         }
         // A command that ended before the stop reached it ends by itself.
         let mut memory = Memory::default();
@@ -5064,7 +5021,7 @@ mod tests {
         );
         assert_eq!(actions.effects.stops, ["b1"]);
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// The notice of the event `text` of the monitor `b1`, described as `m`.
@@ -5116,7 +5073,7 @@ mod tests {
         assert!(last.ended.running.is_empty());
         assert_eq!(actions.effects.stops, ["b1"]);
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
 
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -5473,7 +5430,7 @@ mod tests {
         assert_eq!(actions.effects.stops, ["b1", "b2"]);
         assert!(!actions.running());
         // A stopped command sends no notification, and a second stop finds no task.
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
         let again = task_stop(r#"{"task_id":"b1"}"#);
         assert_eq!(
             actions.check(&again),
@@ -5696,7 +5653,7 @@ mod tests {
         assert!(notice.contains("<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>"));
         assert!(notice.contains("Background command \"BK_QUICK\" completed (exit code 0)"));
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// A background command that ends after the last event of the reply that holds a TaskStop
@@ -5834,7 +5791,7 @@ mod tests {
         assert!(actions.running());
         actions.leave_session();
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// r-home-unset has a Windows profile but no explicit HOME for Bash.

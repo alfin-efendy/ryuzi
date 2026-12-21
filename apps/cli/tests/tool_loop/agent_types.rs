@@ -62,6 +62,36 @@ fn variables(case: &Value) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// What only a notification's request holds.
+const TOLD: &str = "<task-notification>";
+/// What only an Explore sub-agent's requests hold: its instructions' first sentence.
+const EXPLORE_REQUEST: &str = "You search a codebase for another conversation";
+/// What only a fork's request holds: its directive's frame.
+const FORK_REQUEST: &str = "You are a fork of the conversation above";
+
+/// The queue of a case whose first call launches one sub-agent in the background, whose
+/// requests alone hold `child`: the call, then `main` for the main conversation's follow-up,
+/// `sub` for the sub-agent, held until the main Turn has ended, and `told` for the request that
+/// tells its end. The sub-agent's request and the follow-up are sent together, in either order,
+/// so each reply goes to its request by what the request holds (tools/mock-provider/README.md,
+/// `@match`, `@unless`, `@hold`), and the hold forces the recorded order: the follow-up carries
+/// no notice, a request of its own does.
+fn launched(case: &Value, child: &str, [main, sub, told]: [String; 3]) -> Vec<String> {
+    vec![
+        call(case, 0),
+        format!("@unless {child}\n@unless {TOLD}\n\n{main}"),
+        format!("@match {child}\n@hold {{gates}}/waiting\n\n{sub}"),
+        format!("@match {TOLD}\n\n{told}"),
+    ]
+}
+
+/// The index of the sub-agent's request (`of_child`) or of the main follow-up of a [`launched`]
+/// run, which arrive in either order.
+fn launched_at(run: &ToolRun, child: &str, of_child: bool) -> usize {
+    let holds = |at: &usize| run.requests[*at]["bodyUtf8"].str().contains(child) == of_child;
+    (1..3).find(holds).unwrap()
+}
+
 /// Runs a case's argv and variables against the mock, whose queue `scripts` gives.
 fn run(case: &Value, setup: Setup, scripts: Vec<String>) -> ToolRun {
     let setup = Setup {
@@ -454,23 +484,26 @@ fn each_built_in_type_runs_with_its_recorded_offer() {
 fn a_built_in_type_launches_in_the_background_as_general_purpose() {
     let recorded_case = case("explore-bg");
     let launch = &recorded(&recorded_case, 2)["toolResults"][0]["launch"];
-    let run = run(
+    // Recorded: TEXT_A answers the main follow-up, TEXT_B the sub-agent, TEXT_C the
+    // notification's own request.
+    let scripts = launched(
         &recorded_case,
-        Setup::default(),
-        vec![
-            call(&recorded_case, 0),
+        EXPLORE_REQUEST,
+        [
             text_script("msg_a", "TEXT_A"),
             text_script("msg_b", "TEXT_B"),
             text_script("msg_c", "TEXT_C"),
         ],
     );
-    let (text, error) = result_text(&run, 1);
+    let run = run(&recorded_case, Setup::default(), scripts);
+    assert_eq!(run.requests.len(), 4);
+    let (text, error) = result_text(&run, launched_at(&run, EXPLORE_REQUEST, false));
     assert!(!error);
     let mut lines = text.lines();
     assert_eq!(lines.next().unwrap(), launch["firstSentence"]);
     assert!(lines.next().unwrap().starts_with("agentId: a"));
     assert!(text.contains("\noutput_file: "));
-    let child = body(&run, 2);
+    let child = body(&run, launched_at(&run, EXPLORE_REQUEST, true));
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
         "Say EXPLORE_OK."
@@ -729,21 +762,23 @@ fn check_fork(recorded_case: &Value, first: &Value, child: &Value, seq: usize) {
 }
 
 /// AC5, the variable set: run_in_background leaves the offer, every call launches in the
-/// background, and the fork, run after the Turn, carries the conversation up to its call.
+/// background, and the fork, started at its call, carries the conversation up to its call.
 #[test]
 fn with_the_fork_variable_set_every_sub_agent_runs_in_the_background() {
     for name in ["fork-set", "fork-set-bg"] {
         let recorded_case = case(name);
-        let run = run(
+        // Recorded: the fork's request comes second and its end is told in a request of its
+        // own, after the main follow-up.
+        let scripts = launched(
             &recorded_case,
-            Setup::default(),
-            vec![
-                call(&recorded_case, 0),
+            FORK_REQUEST,
+            [
                 text_script("msg_main", "MAIN_DONE"),
                 text_script("msg_sub", "FORK_OK done"),
                 text_script("msg_told", "TOLD"),
             ],
         );
+        let run = run(&recorded_case, Setup::default(), scripts);
         assert_eq!(run.requests.len(), 4, "{name}");
         let first = body(&run, 0);
         let agent = &first["tools"][0];
@@ -761,10 +796,16 @@ fn with_the_fork_variable_set_every_sub_agent_runs_in_the_background() {
         assert_eq!(recorded_agent["offersRunInBackgroundFalse"], false);
         assert!(!description.contains("run_in_background false"));
         let launch = &recorded(&recorded_case, 3)["toolResults"][0]["launch"];
-        let (text, error) = result_text(&run, 1);
+        let (text, error) = result_text(&run, launched_at(&run, FORK_REQUEST, false));
         assert!(!error);
         assert_eq!(text.lines().next().unwrap(), launch["firstSentence"]);
-        check_fork(&recorded_case, &first, &body(&run, 2), 2);
+        let fork = body(&run, launched_at(&run, FORK_REQUEST, true));
+        check_fork(&recorded_case, &first, &fork, 2);
+        let told = body(&run, 3)["messages"].to_string();
+        assert!(
+            told.contains(TOLD) && told.contains("FORK_OK done"),
+            "{name}"
+        );
         let recorded_stats = &recorded_case["expect"]["stdoutJson"]["subagent_stats"];
         let stats = stats(&run);
         for key in ["spawned", "requested", "started_in_background", "by_type"] {
