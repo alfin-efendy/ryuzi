@@ -2038,6 +2038,7 @@ impl Shell<'_> {
             }
         }
         let draft = self.composer.draft();
+        self.spelling.set_active(!self.composer.shell_mode());
         self.spelling.follow(
             &draft.text(),
             draft.cursor(),
