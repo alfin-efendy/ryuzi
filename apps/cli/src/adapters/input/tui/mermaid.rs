@@ -7,20 +7,9 @@
 //! A fence whose drawing declines stays as it was, for the ordinary renderer: an unknown kind, a
 //! statement it cannot read, a drawing too wide or too tall and every limit below.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn on by the kinds of tickets 91 and 93")
-)]
 mod canvas;
 mod flow;
 mod sequence;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "labels and hidden identifiers for tickets 91 and 93"
-    )
-)]
 mod text;
 
 use std::borrow::Cow;

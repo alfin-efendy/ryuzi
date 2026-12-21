@@ -1,9 +1,9 @@
 //! Mermaid fences on the reply paths (R82, R83 and R86; ticket 90): the fullscreen frame, the
 //! classic renderer and a reply's rows show what [`mermaid::shown`] makes of a reply at the
-//! screen's columns, the screen-reader mode reads the original and the Session keeps it. The
-//! kinds decline until tickets 91 and 93 draw them, so the drawings here are the ones the
-//! reference drew (fixtures/terminal/mermaid-fences-120x40.json, `seed-*` and `more-*`), supplied
-//! through [`mermaid::controlled`].
+//! screen's columns, the screen-reader mode reads the original and the Session keeps it. Most
+//! drawings here are the ones the reference drew (fixtures/terminal/mermaid-fences-120x40.json,
+//! `seed-*` and `more-*`), supplied through [`mermaid::controlled`]; since ticket 93 Ryuzi's own
+//! flowchart draws the simple ones too (`the_flowchart_draws_the_recorded_simple_paths`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -224,6 +224,12 @@ fn assert_fullscreen(launch: &str, case: &str, plain: bool) {
                 // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80.
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
+            } else if (launch, case, offset) == ("seed-full-120", "fit", 4) && cell == "fg=#999999"
+            {
+                // Blank cells of the recorded row where conhost kept the grey of an earlier
+                // frame (R4); the frame leaves them default.
+                assert_eq!(buf[(x, y)].symbol(), " ");
+                assert_eq!(actual, "");
             } else {
                 assert_eq!(actual, *cell, "{launch} {case} row {offset} column {x}");
             }
@@ -343,6 +349,24 @@ fn the_classic_renderer_prints_the_recorded_list_pair_and_mixed() {
             assert_classic(launch, "mixed");
         }
     });
+}
+
+/// AC1 of ticket 93: Ryuzi's own flowchart, with no drawing supplied, draws `flow`, `list` and
+/// `fit` (`seed-*`) and `twice`, `edge` and `over` (`more-*`) as recorded, in both renderers at
+/// both sizes: the `list` drawing from column 2, the label of 80 Zs at 120 only, `edge` at
+/// exactly the columns less two and `over`, one cell wider, as source.
+#[test]
+fn the_flowchart_draws_the_recorded_simple_paths() {
+    for columns in [120, 80] {
+        for case in ["flow", "list", "fit"] {
+            assert_fullscreen(&format!("seed-full-{columns}"), case, false);
+            assert_classic(&format!("seed-classic-{columns}"), case);
+        }
+        for case in ["twice", "edge", "over"] {
+            assert_fullscreen(&format!("more-full-{columns}"), case, false);
+            assert_classic(&format!("more-classic-{columns}"), case);
+        }
+    }
 }
 
 /// AC1 of ticket 90 and 89's source cases, with the kinds as they are: the unsupported, malformed

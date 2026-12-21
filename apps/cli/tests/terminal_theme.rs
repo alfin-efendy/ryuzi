@@ -2785,7 +2785,23 @@ fn mermaid_mixed_at_the_markdown_boundary_80() {
 /// clipped), with their wrapping, each cell's foreground, background and attributes including
 /// spaces, and the composer row as it was before the first prompt.
 fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &str) {
-    let replay = mermaid_replay(launch, case);
+    assert_mermaid_replay(
+        capture,
+        launch,
+        case,
+        &mermaid_replay(launch, case),
+        composer,
+    );
+}
+
+/// [`assert_mermaid_reply`] against `replay`, the recorded reply of `case` in `launch`.
+fn assert_mermaid_replay(
+    capture: &Capture,
+    launch: &str,
+    case: &str,
+    replay: &MermaidReplay,
+    composer: &str,
+) {
     let screen = capture.screen(case);
     let shown = || screen["rows"].strings().join("\n");
     assert_eq!(
@@ -2818,7 +2834,7 @@ fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &
             shown()
         );
         for (column, (drawn, wanted)) in every_cell(screen, index).iter().zip(cells).enumerate() {
-            if !mermaid_cell_matches(&replay, offset, column, drawn) {
+            if !mermaid_cell_matches(replay, offset, column, drawn) {
                 differences.push(format!(
                     "{context} column {column}: recorded {wanted:?}, drawn {drawn:?}"
                 ));
@@ -2858,6 +2874,11 @@ fn assert_original_replies(requests: &[Json], launch: &str, cases: &[&str]) {
         .iter()
         .map(|case| mermaid_replay(launch, case))
         .collect();
+    assert_replies_carried(requests, launch, &replays);
+}
+
+/// [`assert_original_replies`] for the replies of `replays`, in order, launched as `launch`.
+fn assert_replies_carried(requests: &[Json], launch: &str, replays: &[MermaidReplay]) {
     let prompts: Vec<&str> = replays
         .iter()
         .map(|replay| replay.prompt.as_str())
@@ -2969,18 +2990,100 @@ fn mermaid_reader_keeps_source_80() {
     mermaid_reader_arm(80);
 }
 
-/// Ticket 89, AC1 (R82, D28): the `stock` control, a fresh profile in fullscreen at 120x40,
-/// shows the drawable `flow` fence as source through the ordinary reply renderer. Since ticket 90
-/// a reply passes the Mermaid rewrite, whose flowchart still declines, so the screen shows the
-/// source. Once ticket 93 draws `flow`, this screen shows the drawing (`seed-full-120`), and the
-/// source baseline stays at the ordinary Markdown boundary:
+/// The simple paths ticket 93 draws, each with the recorded launch it is compared against:
+/// `flow`, `list` and `fit` of the seeded matrix, `twice`, `edge` and `over` of the `more` set.
+/// The order matters on conhost at 80x24 in fullscreen: blank cells in column 1 can keep the white
+/// of an earlier reply's bullet, or the header's colour, that Ryuzi's frame never rewrites (R4).
+/// After `edge` the rows of `twice` land where no such colour was left; first, fourth or last
+/// they did not: one blank cell orange, or one or two white.
+fn mermaid_path_cases(renderer: &str, columns: usize) -> [(String, &'static str); 6] {
+    let seeded = format!("seed-{renderer}-{columns}");
+    let more = format!("more-{renderer}-{columns}");
+    [
+        (more.clone(), "edge"),
+        (more.clone(), "twice"),
+        (more, "over"),
+        (seeded.clone(), "flow"),
+        (seeded.clone(), "list"),
+        (seeded, "fit"),
+    ]
+}
+
+/// The blank cells of `seed-full-120` `fit` that the reference left grey (`fg=#999999`) from an
+/// earlier frame: row 4 (the row of the labels), the spaces at columns 84, 90 and 92 and the row's
+/// end from 94. Ryuzi writes every cell whose style changes, so it draws them default; no other
+/// recording of this fence at 120 columns in fullscreen exists. Ticket 93 reports the difference
+/// (R86) and pins it here: the recorded cells are exactly these, and the replay expects them
+/// default.
+fn mermaid_fit_without_kept_grey(mut replay: MermaidReplay) -> MermaidReplay {
+    let kept: Vec<usize> = (0..replay.columns)
+        .filter(|&column| replay.cells[4][column] == "fg=#999999")
+        .collect();
+    let expected: Vec<usize> = [84, 90, 92].into_iter().chain(94..120).collect();
+    assert_eq!(kept, expected, "seed-full-120 fit: the grey cells");
+    for &column in &kept {
+        assert_eq!(
+            replay.rows[4].chars().nth(column).unwrap_or(' '),
+            ' ',
+            "seed-full-120 fit: a grey cell holds text"
+        );
+        replay.cells[4][column] = String::new();
+    }
+    replay
+}
+
+/// Ticket 93, AC1 (R84, R83, R86, D28): Ryuzi's own flowchart draws the simple paths of `renderer`
+/// at `columns` as the reference drew them with its switch on, in one launch: `flow` and the
+/// one-node and right-to-left fences of `twice` as boxes and arrows, `list` from column 2 under
+/// its item, the label of 80 Zs of `fit` at 120 only, `edge` at exactly the columns less two and
+/// `over`, one cell wider, as source; every cell with its style, the composer unchanged, and each
+/// next request carrying the original reply. A fresh profile of the reference (`default-*`,
+/// `stock`) shows these fences as source; Ryuzi draws them in every Session (D28), and that source
+/// baseline stays at the ordinary Markdown boundary:
 /// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
+fn mermaid_paths_arm(renderer: &str, columns: usize) {
+    let cases = mermaid_path_cases(renderer, columns);
+    let replays: Vec<MermaidReplay> = cases
+        .iter()
+        .map(|(launch, case)| {
+            let replay = mermaid_replay(launch, case);
+            match (launch.as_str(), *case) {
+                ("seed-full-120", "fit") => mermaid_fit_without_kept_grey(replay),
+                _ => replay,
+            }
+        })
+        .collect();
+    let names = cases.each_ref().map(|(_, case)| *case);
+    let launch = &cases[0].0;
+    let (capture, requests, composer) = mermaid_launch_replies(launch, &names, &replays);
+    for ((launch, case), replay) in cases.iter().zip(&replays) {
+        assert_mermaid_replay(&capture, launch, case, replay, &composer);
+    }
+    assert_replies_carried(&requests, launch, &replays);
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn mermaid_stock_control_shows_source() {
-    let (capture, requests, composer) = mermaid_launch("stock", &["flow"]);
-    assert_mermaid_reply(&capture, "stock", "flow", &composer);
-    assert_original_replies(&requests, "stock", &["flow"]);
+fn mermaid_paths_fullscreen_120() {
+    mermaid_paths_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_paths_fullscreen_80() {
+    mermaid_paths_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_paths_classic_120() {
+    mermaid_paths_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_paths_classic_80() {
+    mermaid_paths_arm("classic", 80);
 }
 
 /// The Mermaid reader pairs each launch's block keys with its named inputs in order, resolves
