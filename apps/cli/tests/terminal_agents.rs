@@ -5,10 +5,10 @@
 //! f12-background-and-delegated-work/21's), and of agent-view-dispatch-120x40.json, one prompt
 //! dispatched from the view in a profile of its own.
 //!
-//! A dispatch test stops the one Session it started with `stop` (removal from the view is ticket
-//! 23's) and waits for the profile's service to exit by itself. The harness's job holds the view;
-//! the service and its workers, which leave that job, are ended by the profile's records when a
-//! test fails.
+//! A dispatch test stops its one Session with `stop` while the view shows it (removal from the
+//! view is ticket 23's) and waits for the profile's service to exit by itself before the view
+//! exits: the harness's kill-on-close job, which holds the view, would also end a service the view
+//! started. The service and its workers are ended by the profile's records when a test fails.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -94,12 +94,6 @@ fn assert_rows(capture: &Capture, label: &str, want: &[String]) {
     }
 }
 
-/// The recorded row of the Session named by its label `ok` in the recording, named `name`, its
-/// name column as wide as the longer name (agents-filters-120x40.json).
-fn named(text: &str, name: &str) -> String {
-    text.replacen(&format!(" {:<12}  ", "ok"), &format!(" {name:<12}  "), 1)
-}
-
 /// A temporary profile and Workspace `~\ws` for one launch series, the Workspace trusted, and the
 /// mock Provider answering the first request for the main Model with `reply`.
 struct Case {
@@ -168,9 +162,9 @@ impl Case {
 
     /// At the checkpoint after a dispatch of `prompt` (AS4): `agents --json` lists the one
     /// Session in the view's Workspace under the prompt, its job's Workspace is the view's, its
-    /// first request carries the prompt and the Workspace and its journal the prompt. Then the
-    /// Session is stopped, and the profile's service, which the view started, exits by itself.
-    fn check_and_stop(&self, prompt: &str) {
+    /// first request carries the prompt and the Workspace and its journal the prompt. The
+    /// Session's short id.
+    fn check(&self, prompt: &str) -> String {
         let (status, listed) = self.piped(&["agents", "--json"]);
         assert_eq!(status, 0, "{listed}");
         let listed: Value = serde_json::from_str(&listed).unwrap();
@@ -194,13 +188,31 @@ impl Case {
         );
         let journal = journal(&self.probe.profile, &session).expect("the Session's journal");
         assert!(journal.contains(prompt));
+        short
+    }
+
+    /// The Session `short` the view dispatched is listed; `stop` ends it, and the profile's
+    /// service, which the view started, exits by itself.
+    fn stop(&self, short: &str) {
+        let (status, listed) = self.piped(&["agents", "--json"]);
+        assert_eq!(status, 0, "{listed}");
+        assert!(listed.contains(&format!("\"id\": \"{short}\"")), "{listed}");
         let lock = self.read("daemon.lock").expect("the service's lock");
         let service = (
             lock["pid"].as_u64().unwrap() as u32,
             lock["procStartFt"].as_u64(),
         );
-        let (status, stopped) = self.piped(&["stop", &short]);
-        assert_eq!((status, stopped), (0, format!("stopped {short}\n")));
+        let alive = process::started(service.0) == service.1;
+        let output = self
+            .probe
+            .run_piped_with(&["stop", short], &self.ws, &self.extra());
+        let stopped = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(
+            (output.status.code(), stopped),
+            (Some(0), format!("stopped {short}\n")),
+            "service alive before stop: {alive}; stderr: {stderr}"
+        );
         let deadline = Instant::now() + Duration::from_secs(30);
         while process::started(service.0) == service.1 && service.1.is_some() {
             assert!(
@@ -271,10 +283,11 @@ fn journal(profile: &Path, session: &str) -> Option<String> {
 /// AC2 against agent-view-dispatch-120x40.json `dispatch-ctrlc`: the empty view; the typed
 /// prompt hides the empty sections; Enter dispatches it as a Session in the view's Workspace whose
 /// row is selected under Working with the prompt as its name and detail (AS4 at the checkpoint);
-/// once it is stopped it waits under Completed; the first Ctrl+C names no Session that keeps
-/// running, and the second exits with status 0. Differences: the row keeps the prompt as its name
-/// and detail (no label request, ticket 21), and the Session is stopped with `stop` (removal,
-/// ticket 23).
+/// stopped with `stop` (removal from the view is ticket 23's, so the recorded `stop-choice`,
+/// `remove-choice` and `after-remove` steps are not compared), it waits under Completed as the
+/// recorded `stopped` step shows; the first Ctrl+C names no Session that keeps running, and the
+/// second exits with status 0. The row keeps the prompt as its name (the label request is ticket
+/// 21's).
 #[test]
 #[ignore = "needs the pseudo-console harness"]
 fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
@@ -299,11 +312,11 @@ fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
     let mut checked = false;
     let capture = case.launch(&[], &steps, |record| {
         if record["label"].str() == "dispatched" {
-            case.check_and_stop(prompt);
+            case.stop(&case.check(prompt));
             checked = true;
         }
     });
-    assert!(checked);
+    assert!(checked, "the checkpoint's checks ran");
     assert_eq!(capture.exit_code(), 0);
     assert_rows(&capture, "empty-view", &screen_of(&screens, "empty-view"));
     assert_rows(&capture, "composer", &screen_of(&screens, "composer"));
@@ -311,7 +324,7 @@ fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
     assert_rows(&capture, "dispatched", &screen_of(&screens, "dispatched"));
     assert!(aged(&row(dispatched, 6)).1.is_some_and(|age| age < 60));
     let mut stopped = screen_of(&screens, "stopped");
-    stopped[6] = named(&stopped[6], prompt);
+    stopped[6] = stopped[6].replacen(&format!(" {:<12}  ", "ok"), &format!(" {prompt}  "), 1);
     assert_rows(&capture, "stopped", &stopped);
     let exit = screen_of(&screens, "exit-1");
     assert_eq!(row(capture.screen("exit-1"), 39), exit[39]);
@@ -320,7 +333,8 @@ fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
 
 /// AC2 against agent-view-dispatch-120x40.json `dispatch-escape`: Escape on a draft names the
 /// second, which clears it and brings the empty view back; the typed prompt is dispatched as above
-/// (AS4 at the checkpoint); Escape with an empty composer exits with status 0.
+/// (AS4 at the checkpoint) and stopped as above; Escape with an empty composer exits with status
+/// 0.
 #[test]
 #[ignore = "needs the pseudo-console harness"]
 fn escape_clears_a_draft_and_exits_from_an_empty_composer() {
@@ -350,11 +364,11 @@ fn escape_clears_a_draft_and_exits_from_an_empty_composer() {
     let mut checked = false;
     let capture = case.launch(&[], &steps, |record| {
         if record["label"].str() == "dispatched" {
-            case.check_and_stop(prompt);
+            case.stop(&case.check(prompt));
             checked = true;
         }
     });
-    assert!(checked);
+    assert!(checked, "the checkpoint's checks ran");
     assert_eq!(capture.exit_code(), 0);
     assert_rows(&capture, "empty-view", &screen_of(&screens, "empty-view"));
     assert_rows(&capture, "draft", &screen_of(&screens, "draft"));
