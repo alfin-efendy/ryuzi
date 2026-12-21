@@ -62,7 +62,7 @@ fn routed(matches: &[&str], unless: &[&str], hold: Option<&Path>, script: String
 /// The recording's queue, each entry routed to its conversation: the main conversation's Agent
 /// call, Read, held text and notification reply; the sub-agent's Read and held text; and the
 /// summary's label, which no other request takes.
-fn queue(dirs: &FreshDirs, gate: &Path) -> Vec<String> {
+fn queue(dirs: &FreshDirs, gate: &Path, case: &str) -> Vec<String> {
     let path = dirs.workspace.join("note.txt");
     let read = json!({"file_path": path.to_string_lossy()}).to_string();
     let read = tool_use_script("msg_read06", "toolu_read06", "Read", &read);
@@ -70,13 +70,21 @@ fn queue(dirs: &FreshDirs, gate: &Path) -> Vec<String> {
         "subagent_type": "general-purpose", "run_in_background": true});
     let agent = tool_use_script("msg_agent06", "toolu_agent06", "Agent", &agent.to_string());
     let done = text_script("msg_done06", "DONE-SIX");
+    let summary = match case {
+        "tool-reply" => {
+            let input = json!({"file_path": dirs.workspace.join("other.txt")});
+            tool_use_script("msg_tool06", "toolu_read06s", "Read", &input.to_string())
+        }
+        "two-lines" => text_script("msg_label06", &format!("{LABEL}\nand more")),
+        _ => text_script("msg_label06", LABEL),
+    };
     vec![
         routed(&[], &[CHILD], None, agent),
         routed(&[], &[CHILD], None, read.clone()),
         routed(&[CHILD], &[GUIDE], None, read),
         routed(&[], &[CHILD], Some(gate), done.clone()),
         routed(&[CHILD], &[GUIDE], Some(gate), done),
-        routed(&[GUIDE], &[], None, text_script("msg_label06", LABEL)),
+        routed(&[GUIDE], &[], None, summary),
         routed(
             &[],
             &[CHILD],
@@ -117,14 +125,14 @@ fn until(dirs: &FreshDirs, what: &str, ready: impl Fn(&[Value]) -> bool) {
 }
 
 /// Runs the recording's case with the variables `vars`: once both held replies wait at the gate,
-/// it waits for a summary request when `summary`, else until well past the first look, then
-/// opens the gate.
-fn run(vars: &[(&str, &str)], summary: bool) -> Ran {
+/// it waits for the label, the unusable reply or the end of the first look's window.
+fn run(vars: &[(&str, &str)], case: &str) -> Ran {
     let dirs = workspace(json!({"allow": ["Read"]}));
     fs::write(dirs.workspace.join("note.txt"), "NOTE-SIX\n").unwrap();
+    fs::write(dirs.workspace.join("other.txt"), "OTHER-SIX\n").unwrap();
     let gate = dirs.harness().join("release.gate");
     let mut args = Vec::new();
-    for (n, script) in queue(&dirs, &gate).iter().enumerate() {
+    for (n, script) in queue(&dirs, &gate, case).iter().enumerate() {
         let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
         fs::write(&file, script).unwrap();
         args.push("--queue-events".to_owned());
@@ -152,12 +160,33 @@ fn run(vars: &[(&str, &str)], summary: bool) -> Ran {
         until(&dirs, "two held replies", |log| {
             log.iter().filter(|r| r["type"] == "held").count() == 2
         });
-        if summary {
+        if case == "enabled" {
             until(&dirs, "a summary request", |log| {
                 log.iter().any(|r| holds(r, GUIDE))
             });
+            // In enabled the label precedes both held replies. A summary request alone
+            // does not show that the reader got the label while the Task was running.
+            let started = Instant::now();
+            loop {
+                let written = fs::read_to_string(dirs.harness().join("stdout.txt")).unwrap();
+                let mut records = written
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+                if records.any(|r| r["subtype"] == "task_progress" && r["summary"] == LABEL) {
+                    break;
+                }
+                assert!(started.elapsed() < LOOK, "no label before the held replies");
+                thread::sleep(Duration::from_millis(20));
+            }
+        } else if matches!(case, "tool-reply" | "two-lines") {
+            until(&dirs, "the summary reply", |log| {
+                log.iter().any(|r| r["type"] == "response" && r["seq"] == 6)
+            });
         } else {
-            thread::sleep(PAST_LOOK.saturating_sub(seen.elapsed()));
+            while seen.elapsed() < PAST_LOOK {
+                assert!(!log(&dirs).iter().any(|r| holds(r, GUIDE)));
+                thread::sleep(Duration::from_millis(100));
+            }
         }
     }));
     opened();
@@ -264,7 +293,7 @@ fn agrees(progress: &[&Value], expect: &Value) {
 #[test]
 fn without_the_switch_no_summary_is_asked_for() {
     let expect = recorded("unset");
-    let ran = run(&[], false);
+    let ran = run(&[], "unset");
     assert_eq!(ran.summaries().len(), 0);
     assert_eq!(json!(ran.requests().len()), expect["providerRequests"]);
     assert_eq!(ran.task_records(), recorded_task_records(&expect));
@@ -280,7 +309,7 @@ fn without_the_switch_no_summary_is_asked_for() {
 #[test]
 fn the_disable_switch_wins_over_the_switch() {
     let expect = recorded("disabled");
-    let ran = run(&[ON, OFF], false);
+    let ran = run(&[ON, OFF], "disabled");
     assert_eq!(ran.summaries().len(), 0);
     assert_eq!(json!(ran.requests().len()), expect["providerRequests"]);
     assert_eq!(ran.task_records(), recorded_task_records(&expect));
@@ -295,7 +324,7 @@ fn the_disable_switch_wins_over_the_switch() {
 #[test]
 fn with_the_switch_a_held_sub_agent_gets_a_label_at_its_first_look() {
     let expect = recorded("enabled");
-    let ran = run(&[ON], true);
+    let ran = run(&[ON], "enabled");
     let requests = ran.requests();
     assert_eq!(json!(requests.len()), expect["providerRequests"]);
     let [summary] = ran.summaries()[..] else {
@@ -319,7 +348,14 @@ fn with_the_switch_a_held_sub_agent_gets_a_label_at_its_first_look() {
     let first_at = first["tMs"].as_u64().unwrap();
     assert!(at <= first_at + 32_000, "{at} {first_at}");
     let (summary, held) = (body(summary), body(held));
-    for member in ["model", "system", "tools", "max_tokens"] {
+    for member in [
+        "model",
+        "system",
+        "tools",
+        "max_tokens",
+        "thinking",
+        "output_config",
+    ] {
         assert_eq!(summary[member], held[member], "{member}");
     }
     assert_eq!(summary["model"], MODEL);
@@ -340,6 +376,23 @@ fn with_the_switch_a_held_sub_agent_gets_a_label_at_its_first_look() {
         .iter()
         .find(|r| r["conversation"] == "summary")
         .unwrap();
+    assert_eq!(summary["max_tokens"], recorded["maxTokens"]);
+    assert_eq!(summary["model"], recorded["model"]);
+    // The recorded summary marks the preceding assistant block, leaving the
+    // Read result and the new label guidance outside the reusable prefix.
+    let messages = summary["messages"].as_array().unwrap();
+    let last = messages.last().unwrap()["content"].as_array().unwrap();
+    let marked = last
+        .iter()
+        .any(|block| block.get("cache_control").is_some());
+    assert_eq!(
+        marked,
+        expect["summaryRequests"][0]["cacheMarkerOnNewContent"]
+    );
+    assert_eq!(
+        messages[messages.len() - 2]["content"][0]["cache_control"]["type"],
+        "ephemeral"
+    );
     let kinds: Vec<&Value> = (recorded["lastUserMessage"]["blocks"]
         .as_array()
         .unwrap()
@@ -349,11 +402,55 @@ fn with_the_switch_a_held_sub_agent_gets_a_label_at_its_first_look() {
     assert_eq!(kinds, [&json!("tool_result"), &json!("text")]);
     assert_eq!(ran.task_records(), recorded_task_records(&expect));
     agrees(&ran.progress(), &expect);
+    let started = ran
+        .records
+        .iter()
+        .find(|r| r["subtype"] == "task_started")
+        .unwrap();
+    for progress in ran.progress() {
+        for key in ["task_id", "run_id", "session_id", "tool_use_id"] {
+            assert!(started[key].is_string());
+            assert_eq!(progress[key], started[key]);
+        }
+    }
+    let usage = &ran.progress()[1]["usage"];
+    for key in ["tool_uses", "total_tokens"] {
+        assert_eq!(usage[key], expect["taskProgress"][1]["usage"][key]);
+    }
+    assert!(usage["duration_ms"].as_u64().unwrap() >= LOOK.as_millis() as u64);
     let results = expect["results"].as_array().unwrap();
     assert_eq!(
         ran.run_input(),
         &results.last().unwrap()["modelUsageInputTokens"]
     );
+}
+
+/// AC3, AC4. No label or follow-up. In tool-reply only message_start counts
+/// towards usage because the tool block ends the summary request at once.
+fn rejected(case: &str) {
+    let expect = recorded(case);
+    let ran = run(&[ON], case);
+    assert_eq!(ran.summaries().len(), 1);
+    assert_eq!(json!(ran.requests().len()), expect["providerRequests"]);
+    assert_eq!(ran.task_records(), recorded_task_records(&expect));
+    agrees(&ran.progress(), &expect);
+    let last = expect["results"].as_array().unwrap().last().unwrap();
+    assert_eq!(ran.run_input(), &last["modelUsageInputTokens"]);
+    let result = ran.records.iter().rfind(|r| r["type"] == "result").unwrap();
+    assert_eq!(
+        result["modelUsage"][MODEL]["outputTokens"],
+        last["modelUsageOutputTokens"]
+    );
+}
+
+#[test]
+fn a_tool_call_stops_the_summary_at_the_start_of_the_call() {
+    rejected("tool-reply");
+}
+
+#[test]
+fn a_two_line_reply_is_counted_without_a_label() {
+    rejected("two-lines");
 }
 
 /// `value` without its cache markers.

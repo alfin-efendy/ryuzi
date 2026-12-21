@@ -262,7 +262,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
-            let summarizing = summaries.map(|s| s.start(outgoing.clone(), session.clone()));
+            let summarizing =
+                summaries.map(|s| s.start(outgoing.clone(), session.clone(), cancel.clone()));
             let end = worker.run_agent(
                 &cancel,
                 &mut |request, agent, interrupt| {
@@ -278,20 +279,20 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         .as_ref()
                         .zip(own)
                         .map(|(s, own)| (&s.watch, own));
-                    if let Some((watch, _)) = watch {
-                        lock(watch).sending(&request);
+                    if let Some((watch, own)) = watch {
+                        lock(watch).sending(own, &request);
                     }
                     let reply = watched(timeout, interrupt, |interrupt, event| {
                         let mut event = |streamed| {
-                            if let Some((watch, own)) = watch {
-                                lock(watch).responding(own, Instant::now());
+                            if let Some((watch, _)) = watch {
+                                lock(watch).responding(Instant::now());
                             }
                             event(streamed)
                         };
                         outgoing.isolated(request, agent, &mut event, interrupt)
                     });
-                    if let Some((watch, own)) = watch {
-                        lock(watch).replied(&reply, own, Instant::now());
+                    if let Some((watch, _)) = watch {
+                        lock(watch).replied(&reply, Instant::now());
                     }
                     let replied = match &reply {
                         Ok(reply) => {
@@ -330,14 +331,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         })
                 },
             );
-            let labels = match summarizing {
-                Some(running) => {
-                    let (spent, labels) = running.end();
-                    usage = std::mem::take(&mut usage) + spent;
-                    labels
-                }
-                None => Vec::new(),
-            };
+            if let Some(running) = summarizing {
+                usage = std::mem::take(&mut usage) + running.end();
+            }
             if let Some(kept) = &mut transcript {
                 kept.ended(cancel.is_cancelled());
             }
@@ -345,13 +341,6 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let mut end = end;
             if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
                 launched.usage = usage.clone();
-                // Each label among the tool uses, at the time it came.
-                for label in labels {
-                    let at = launched
-                        .progress
-                        .partition_point(|told| told.duration_ms <= label.duration_ms);
-                    launched.progress.insert(at, label);
-                }
             }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.
@@ -426,19 +415,19 @@ struct Summarizing {
 
 /// The progress summaries of a running background sub-agent, on a thread of their own: what
 /// they watch, what tells them the sub-agent ended, and the thread, which gives back the usage of
-/// their requests and the task_progress records of their labels.
+/// their requests.
 struct Summarized {
     watch: Watched,
-    ended: Arc<AtomicBool>,
     stop: Interrupt,
     alive: Sender<()>,
-    thread: thread::JoinHandle<(Usage, Vec<Progress>)>,
+    thread: thread::JoinHandle<Usage>,
 }
 
 /// The time of a sub-agent's looks: waits end at once when the sub-agent ended.
 struct Ticking {
     alive: Receiver<()>,
-    ended: Arc<AtomicBool>,
+    stop: Interrupt,
+    cancel: Cancel,
 }
 
 impl Clock for Ticking {
@@ -455,7 +444,7 @@ impl Clock for Ticking {
     }
 
     fn ended(&self) -> bool {
-        self.ended.load(Ordering::SeqCst)
+        self.stop.is_set() || self.cancel.is_cancelled()
     }
 }
 
@@ -473,43 +462,65 @@ impl Summarizing {
 
     /// Starts the looks at the sub-agent: each summary request goes out on `outgoing`, as the
     /// sub-agent's own requests do, and is counted in the Session's running total.
-    fn start(self, outgoing: Arc<Outgoing>, session: Arc<SessionState>) -> Summarized {
+    fn start(
+        self,
+        outgoing: Arc<Outgoing>,
+        session: Arc<SessionState>,
+        cancel: Cancel,
+    ) -> Summarized {
         let watch = Watched::default();
-        let ended = Arc::new(AtomicBool::new(false));
         let stop = Interrupt::default();
         let (alive, waiting) = mpsc::channel();
         let mut clock = Ticking {
             alive: waiting,
-            ended: ended.clone(),
+            stop: stop.clone(),
+            cancel,
         };
         let (watched, interrupt) = (watch.clone(), stop.clone());
         let thread = thread::spawn(move || {
             let mut spent = Usage::default();
-            let mut labels = Vec::new();
             summarize(
                 &self.summaries,
                 &watched,
                 &mut clock,
                 &mut |request, agent| {
-                    let reply = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
-                    if let Ok(reply) = &reply {
+                    // A tool call ends just this summary at the start of the block. Only
+                    // the usage already reported counts (agent-progress-print, tool-reply).
+                    let attempt = Interrupt::default();
+                    let stop = attempt.clone();
+                    interrupt.on_set(Box::new(move || stop.set()));
+                    let mut called = None;
+                    let mut event = |event| {
+                        if let Streamed::Streamed(part) = event {
+                            if let Some(start) = part.tool_start {
+                                called = Some(start);
+                                attempt.set();
+                            }
+                        }
+                    };
+                    let reply = outgoing.isolated(request, Some(agent), &mut event, &attempt);
+                    interrupt.clear_close();
+                    let completed = reply.as_ref().ok().map(|r| (&r.model, &r.usage));
+                    if let Some((model, usage)) =
+                        called.as_deref().map(|(m, u)| (m, u)).or(completed)
+                    {
                         let mut spending = spend(&session.spending);
                         spending.limit = None;
-                        let _ = spending.charge(outgoing.answering(), &reply.model, &reply.usage);
-                        spent = std::mem::take(&mut spent) + reply.usage.clone();
+                        let _ = spending.charge(outgoing.answering(), model, usage);
+                        spent = std::mem::take(&mut spent) + usage.clone();
                     }
                     reply
                 },
                 &mut |label| {
                     let (task, call, kind) = (&self.task, &self.call, &self.kind);
-                    labels.push(Progress::summary(task, call, kind, self.started, label));
+                    self.summaries
+                        .tell(Progress::summary(task, call, kind, self.started, label));
                 },
             );
-            (spent, labels)
+            spent
         });
         Summarized {
             watch,
-            ended,
             stop,
             alive,
             thread,
@@ -519,9 +530,8 @@ impl Summarizing {
 
 impl Summarized {
     /// The sub-agent ended: stops the looks and a summary request in flight, and gives back
-    /// what their requests spent and the records of their labels.
-    fn end(self) -> (Usage, Vec<Progress>) {
-        self.ended.store(true, Ordering::SeqCst);
+    /// what their requests spent.
+    fn end(self) -> Usage {
         self.stop.set();
         drop(self.alive);
         self.thread.join().unwrap_or_default()

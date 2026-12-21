@@ -42,13 +42,13 @@ fn agent() -> AgentTurn {
 /// the reply to the Read's result, sent at `start` too.
 fn after_one_round(start: Instant) -> Watch {
     let mut watch = Watch::default();
-    watch.sending(&request(vec![prompt()]));
+    watch.sending(&agent(), &request(vec![prompt()]));
     let replied = Ok(reply(
         vec![Content::ToolUse(call("r1", "Read", "{}"))],
         "tool_use",
     ));
-    watch.replied(&replied, &agent(), start);
-    watch.sending(&request(vec![prompt(), read("r1"), result("r1")]));
+    watch.replied(&replied, start);
+    watch.sending(&agent(), &request(vec![prompt(), read("r1"), result("r1")]));
     watch
 }
 
@@ -56,17 +56,17 @@ fn after_one_round(start: Instant) -> Watch {
 fn two_messages_are_too_few_and_three_are_described() {
     let start = Instant::now();
     let mut watch = Watch::default();
-    watch.sending(&request(vec![prompt()]));
+    watch.sending(&agent(), &request(vec![prompt()]));
     let replied = Ok(reply(
         vec![Content::ToolUse(call("r1", "Read", "{}"))],
         "tool_use",
     ));
-    watch.replied(&replied, &agent(), start);
+    watch.replied(&replied, start);
     let mut looks = Looks::default();
     // The prompt and the reply whose call runs: two messages.
     assert_eq!(looks.look(&watch, start + EVERY, false), Look::TooFew);
     assert_eq!(looks.wait(), EVERY);
-    watch.sending(&request(vec![prompt(), read("r1"), result("r1")]));
+    watch.sending(&agent(), &request(vec![prompt(), read("r1"), result("r1")]));
     let three = vec![prompt(), read("r1"), result("r1")];
     assert_eq!(
         looks.look(&watch, start + 2 * EVERY, false),
@@ -82,7 +82,7 @@ fn a_call_without_its_result_is_counted_but_not_described() {
         vec![Content::ToolUse(call("r2", "Read", "{}"))],
         "tool_use",
     ));
-    watch.replied(&replied, &agent(), start);
+    watch.replied(&replied, start);
     let mut looks = Looks::default();
     let three = vec![prompt(), read("r1"), result("r1")];
     assert_eq!(watch.transcript.len(), 4);
@@ -109,9 +109,9 @@ fn an_unchanged_conversation_is_not_described_again_and_new_activity_is() {
         vec![Content::ToolUse(call("r2", "Read", "{}"))],
         "tool_use",
     ));
-    watch.replied(&replied, &agent(), start + 2 * EVERY);
+    watch.replied(&replied, start + 2 * EVERY);
     let five = vec![prompt(), read("r1"), result("r1"), read("r2"), result("r2")];
-    watch.sending(&request(five.clone()));
+    watch.sending(&agent(), &request(five.clone()));
     assert_eq!(
         looks.look(&watch, start + 3 * EVERY, false),
         Look::Describe(five)
@@ -168,11 +168,11 @@ fn a_fork_waiting_for_its_first_response_holds_until_the_response_begins() {
     // A fork's conversation has three messages before its first request is answered.
     let start = Instant::now();
     let mut watch = Watch::default();
-    watch.sending(&request(vec![prompt(), read("r0"), result("r0")]));
+    watch.sending(&agent(), &request(vec![prompt(), read("r0"), result("r0")]));
     let mut looks = Looks::default();
     assert_eq!(looks.look(&watch, start + EVERY, false), Look::Held);
     assert_eq!(looks.look(&watch, start + EVERY + STEP, false), Look::Held);
-    watch.responding(&agent(), start + EVERY + STEP);
+    watch.responding(start + EVERY + STEP);
     let three = vec![prompt(), read("r0"), result("r0")];
     assert_eq!(
         looks.look(&watch, start + EVERY + 2 * STEP, false),
@@ -204,14 +204,17 @@ fn the_summary_request_is_the_conversation_with_the_guidance_after_its_results()
         vec![Content::ToolUse(call("r2", "Read", "{}"))],
         "tool_use",
     ));
-    watch.replied(&replied, &agent(), start + EVERY);
-    watch.sending(&request(vec![
-        prompt(),
-        read("r1"),
-        result("r1"),
-        read("r2"),
-        result("r2"),
-    ]));
+    watch.replied(&replied, start + EVERY);
+    watch.sending(
+        &agent(),
+        &request(vec![
+            prompt(),
+            read("r1"),
+            result("r1"),
+            read("r2"),
+            result("r2"),
+        ]),
+    );
     let Look::Describe(context) = looks.look(&watch, start + 2 * EVERY, false) else {
         panic!("described");
     };
@@ -353,7 +356,49 @@ impl Clock for Fake {
 fn on() -> Summaries {
     Summaries {
         live: Arc::new(|_| None),
+        reader: Arc::default(),
+        task: Arc::default(),
     }
+}
+
+#[test]
+fn a_label_cannot_overtake_the_final_tool_records_at_shutdown() {
+    // The worker has taken its remaining tool uses for the notification.
+    // A label already past the clock check must not reach stdout after that.
+    let worker = on();
+    let (sent, received) = std::sync::mpsc::channel();
+    worker.observe(move |p| sent.send(p.clone()).unwrap());
+    let at = Instant::now();
+    let label = Label {
+        text: LABEL.into(),
+        at,
+        tool_uses: 0,
+        tokens: 0,
+    };
+    assert!(worker.finish().is_empty());
+    worker.tell(Progress::summary("a", "call", "general-purpose", at, label));
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn a_nested_worker_reports_to_the_same_reader_with_its_own_task_id() {
+    let main = on();
+    let (sent, received) = std::sync::mpsc::channel();
+    main.observe(move |progress| sent.send(progress.clone()).unwrap());
+    let outer = main.for_worker();
+    let inner = outer.for_worker();
+    let at = Instant::now();
+    let label = Label {
+        text: LABEL.into(),
+        at,
+        tool_uses: 1,
+        tokens: 17,
+    };
+    let progress = Progress::summary("inner", "call", "general-purpose", at, label);
+    inner.tell(progress.clone());
+    assert_eq!(received.try_recv(), Ok(progress));
+    assert_eq!(inner.summary().as_deref(), Some(LABEL));
+    assert_eq!(outer.summary(), None);
 }
 
 #[test]
@@ -382,6 +427,45 @@ fn a_look_every_30_seconds_sends_one_request_and_tells_its_label() {
     assert_eq!(label.text, LABEL);
     assert_eq!(label.tool_uses, 1);
     assert_eq!(label.tokens, 17);
+}
+
+#[test]
+fn a_fork_still_awaiting_its_first_response_is_described_at_the_hold_limit() {
+    // The fork inherits a tool round, but has not called any tools itself.
+    let mut clock = Fake::new(151);
+    let at = clock.now() + EVERY + LONGEST_HOLD;
+    let mut watch = Watch::default();
+    watch.sending(&agent(), &request(vec![prompt(), read("r0"), result("r0")]));
+    let mut told = Vec::new();
+    summarize(
+        &on(),
+        &Mutex::new(watch),
+        &mut clock,
+        &mut |_, _| Ok(reply(vec![Content::Text(LABEL.into())], "end_turn")),
+        &mut |label| told.push((label.at, label.tool_uses, label.tokens)),
+    );
+    assert_eq!(told, [(at, 0, 0)]);
+}
+
+#[test]
+fn a_label_counts_activity_up_to_its_arrival() {
+    let mut clock = Fake::new(1);
+    let now = clock.now() + EVERY;
+    let watch = Mutex::new(after_one_round(clock.now()));
+    let mut told = Vec::new();
+    summarize(
+        &on(),
+        &watch,
+        &mut clock,
+        &mut |_, _| {
+            let mut next = reply(vec![Content::ToolUse(call("r2", "Read", "{}"))], "tool_use");
+            next.usage.input_tokens += 10;
+            watch.lock().unwrap().replied(&Ok(next), now);
+            Ok(reply(vec![Content::Text(LABEL.into())], "end_turn"))
+        },
+        &mut |label| told.push((label.tool_uses, label.tokens)),
+    );
+    assert_eq!(told, [(2, 27)]);
 }
 
 #[test]

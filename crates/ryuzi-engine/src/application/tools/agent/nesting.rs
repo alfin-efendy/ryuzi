@@ -125,7 +125,7 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
-            summaries: self.summaries.clone(),
+            summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }
     }

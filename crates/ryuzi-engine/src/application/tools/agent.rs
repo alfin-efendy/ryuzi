@@ -606,8 +606,12 @@ impl<E: Effects> Actions<E> {
             .agents
             .ancestors
             .push((queued.child.turn.id.clone(), cancel.clone()));
+        let mut task = queued.task(None, Vec::new());
+        if let Some(launched) = &mut task.launched {
+            launched.summaries = worker.agents.summaries();
+        }
         self.agents.active.push(Active {
-            task: queued.task(None, Vec::new()),
+            task,
             ancestors: self.agents.ancestors.clone(),
             cancel: Some(cancel.clone()),
         });
@@ -657,6 +661,7 @@ impl<E: Effects> Actions<E> {
     ) -> Option<Notification> {
         let mut denials = Vec::new();
         let mut progress = Vec::new();
+        let summaries = self.agents.summaries();
         run_launched(
             self,
             &mut |request| match request {
@@ -668,7 +673,10 @@ impl<E: Effects> Actions<E> {
             before,
             &mut |step, _| {
                 if let Step::Progress(step) = step {
-                    progress.push(step.clone());
+                    match &summaries {
+                        Some(on) => on.tell(step.clone()),
+                        None => progress.push(step.clone()),
+                    }
                 }
             },
             ask,
@@ -678,7 +686,7 @@ impl<E: Effects> Actions<E> {
         // run_launched appends the agent's own notification last, unless it was stopped.
         let mut end = self.taken.pop_back_if(|end| end.ended.launched.is_some())?;
         if let Some(launched) = &mut end.ended.launched {
-            launched.progress = progress;
+            launched.progress = summaries.map_or(progress, |on| on.finish());
             launched.denials = denials;
             // What its own calls launched; its own end is counted where it is taken up.
             let mut stats = std::mem::take(&mut self.agents.stats);
@@ -743,6 +751,8 @@ pub struct Launched {
     /// Once it ended on a thread of its own: the tool uses its replies asked for, in order, as
     /// print mode's task_progress records tell them ([`Progress`]).
     pub progress: Vec<Progress>,
+    /// The running Task's current progress summary when enabled.
+    pub summaries: Option<Summaries>,
     /// Once it ended on a thread of its own: the calls it was denied.
     pub denials: Vec<ToolUse>,
     /// Once it ended on a thread of its own: the usage of every reply it got.
@@ -871,6 +881,7 @@ impl Child {
                 prompt: self.prompt.clone(),
                 end,
                 progress: Vec::new(),
+                summaries: None,
                 denials: Vec::new(),
                 usage: Usage::default(),
                 model: self.turn.model().map(str::to_owned),

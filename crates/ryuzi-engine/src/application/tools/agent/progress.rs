@@ -8,10 +8,11 @@
 //! The comparator's other mode, a summary from notes on another Model, is the one print mode does
 //! not take (chunk-4zpg8dzx.js, `jd`: with the switch set no served mode is read).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::super::{Message, Reply, ToolSpec, TurnError};
+use super::Progress;
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::context::Context;
@@ -38,7 +39,28 @@ const OFF: &str = "RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES";
 #[derive(Clone)]
 pub struct Summaries {
     live: Variables,
+    reader: Arc<OnceLock<Reader>>,
+    task: Arc<Mutex<Updates>>,
 }
+
+// All workers share the Session's reader, including those launched by another worker.
+// Each worker shares its own progress with its running Task.
+type Reader = Box<dyn Fn(&Progress) + Send + Sync>;
+
+#[derive(Default)]
+struct Updates {
+    pending: Vec<Progress>,
+    summary: Option<String>,
+    ended: bool,
+}
+
+impl PartialEq for Summaries {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.task, &other.task)
+    }
+}
+
+impl Eq for Summaries {}
 
 /// The process variables, read when a look needs them.
 type Variables = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -59,7 +81,55 @@ impl Summaries {
     ) -> Option<Self> {
         (truthy(setup(ON)) && !truthy(setup(OFF))).then(|| Summaries {
             live: Arc::new(live),
+            reader: Arc::default(),
+            task: Arc::default(),
         })
+    }
+
+    pub(super) fn for_worker(&self) -> Self {
+        Self {
+            task: Arc::default(),
+            ..self.clone()
+        }
+    }
+
+    pub fn observe(&self, reader: impl Fn(&Progress) + Send + Sync + 'static) {
+        self.reader.get_or_init(|| Box::new(reader));
+    }
+
+    pub fn summary(&self) -> Option<String> {
+        self.task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .summary
+            .clone()
+    }
+
+    // Keep ADR 0091's tool records for the end unless a label needs to follow them now.
+    pub(in crate::application) fn tell(&self, progress: Progress) {
+        let mut task = self.task.lock().unwrap_or_else(PoisonError::into_inner);
+        if task.ended {
+            return;
+        }
+        if progress.summary.is_none() {
+            task.pending.push(progress);
+            return;
+        }
+        task.summary.clone_from(&progress.summary);
+        if let Some(reader) = self.reader.get() {
+            let pending = std::mem::take(&mut task.pending);
+            drop(task);
+            for tool in pending {
+                reader(&tool);
+            }
+            reader(&progress);
+        }
+    }
+
+    pub(super) fn finish(&self) -> Vec<Progress> {
+        let mut task = self.task.lock().unwrap_or_else(PoisonError::into_inner);
+        task.ended = true;
+        std::mem::take(&mut task.pending)
     }
 
     fn disabled(&self) -> bool {
@@ -89,13 +159,13 @@ pub struct Watch {
     agent: Option<AgentTurn>,
     requests: Requests,
     tokens: u64,
+    tool_uses: usize,
 }
 
-/// The sub-agent's own requests: how many began, how many got a response, whether one waits for
+/// The sub-agent's own requests: how many got a response, whether one waits for
 /// its response, and when the last response began (chunk-4zpg8dzx.js, `je`).
 #[derive(Debug, Default, Clone, Copy)]
 struct Requests {
-    begun: usize,
     responses: usize,
     awaiting: bool,
     last_response: Option<Instant>,
@@ -106,19 +176,16 @@ pub type Watched = Arc<Mutex<Watch>>;
 
 impl Watch {
     /// The sub-agent sends `request`, a request of its own conversation.
-    pub fn sending(&mut self, request: &Request) {
+    pub fn sending(&mut self, agent: &AgentTurn, request: &Request) {
+        self.agent.get_or_insert_with(|| agent.clone());
         self.transcript.clone_from(&request.messages);
         self.tools.clone_from(&request.tools);
         self.context = request.context.clone();
-        self.requests.begun += 1;
         self.requests.awaiting = true;
     }
 
-    /// The response to its request began at `now`, sent with `agent`.
-    pub fn responding(&mut self, agent: &AgentTurn, now: Instant) {
-        if self.agent.is_none() {
-            self.agent = Some(agent.clone());
-        }
+    /// The response to its request began at `now`.
+    pub fn responding(&mut self, now: Instant) {
         if self.requests.awaiting {
             self.requests.awaiting = false;
             self.requests.responses += 1;
@@ -127,10 +194,16 @@ impl Watch {
     }
 
     /// Its request got `reply` at `now`, or failed.
-    pub fn replied(&mut self, reply: &Result<Reply, TurnError>, agent: &AgentTurn, now: Instant) {
+    pub fn replied(&mut self, reply: &Result<Reply, TurnError>, now: Instant) {
         match reply {
             Ok(reply) => {
-                self.responding(agent, now);
+                self.responding(now);
+                // A fork inherits its parent's messages, but only its own calls count.
+                self.tool_uses += reply
+                    .content
+                    .iter()
+                    .filter(|b| matches!(b, Content::ToolUse(_)))
+                    .count();
                 if !reply.content.is_empty() {
                     let blocks = Message::AssistantBlocks(reply.content.clone());
                     self.transcript.push(blocks);
@@ -241,11 +314,15 @@ impl Looks {
             Some(Message::UserBlocks(blocks)) => blocks.push(Content::Text(prompt)),
             _ => messages.push(Message::User(prompt)),
         }
+        // As for a compaction summary, leave the instruction outside the reusable
+        // prefix (agent-progress-print, summaryRequests.cacheMarkerOnNewContent).
+        let mut context = watch.context.clone();
+        Arc::make_mut(&mut context).compacting = true;
         Request {
             model: String::new(),
             messages,
             tools: watch.tools.clone(),
-            context: watch.context.clone(),
+            context,
         }
     }
 
@@ -278,19 +355,6 @@ fn answered(transcript: &[Message]) -> Vec<Message> {
         _ => false,
     };
     transcript.iter().filter(|m| !open(m)).cloned().collect()
-}
-
-/// The sub-agent's tool uses in `transcript`.
-fn tool_uses(transcript: &[Message]) -> usize {
-    transcript
-        .iter()
-        .filter_map(|message| match message {
-            Message::AssistantBlocks(blocks) => Some(blocks),
-            _ => None,
-        })
-        .flatten()
-        .filter(|block| matches!(block, Content::ToolUse(_)))
-        .count()
 }
 
 /// What the summary request asks for, after the sub-agent's conversation, in Ryuzi's words
@@ -391,7 +455,7 @@ pub fn summarize(
     while clock.wait(looks.wait()) {
         let now = clock.now();
         let disabled = summaries.disabled();
-        let (request, agent, context, tool_uses, tokens) = {
+        let (request, agent, context) = {
             let watch = watch.lock().unwrap_or_else(PoisonError::into_inner);
             let Look::Describe(context) = looks.look(&watch, now, disabled) else {
                 continue;
@@ -399,9 +463,8 @@ pub fn summarize(
             let Some(agent) = watch.agent.clone() else {
                 continue;
             };
-            let uses = tool_uses(&watch.transcript);
             let request = looks.request(&watch, context.clone());
-            (request, agent, context, uses, watch.tokens)
+            (request, agent, context)
         };
         let reply = send(request, &agent);
         if clock.ended() {
@@ -410,6 +473,10 @@ pub fn summarize(
         if let Some(text) = reply.ok().as_ref().and_then(label_of) {
             looks.accepted(&text, context);
             let at = clock.now();
+            let (tool_uses, tokens) = {
+                let current = watch.lock().unwrap_or_else(PoisonError::into_inner);
+                (current.tool_uses, current.tokens)
+            };
             told(Label {
                 text,
                 at,

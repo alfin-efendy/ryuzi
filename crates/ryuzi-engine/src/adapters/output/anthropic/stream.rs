@@ -271,7 +271,14 @@ impl Stream {
         ) = event["type"].as_str()
         {
             let after = now.saturating_duration_since(self.sent);
-            report(Event::Streamed(Box::new(Streamed { event, after })));
+            let tool_start = (event["type"] == "content_block_start"
+                && event["content_block"]["type"] == "tool_use")
+                .then(|| Box::new((self.model.clone(), self.usage.clone())));
+            report(Event::Streamed(Box::new(Streamed {
+                event,
+                after,
+                tool_start,
+            })));
         }
         Ok(applied)
     }
