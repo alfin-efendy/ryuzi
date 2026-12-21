@@ -21,7 +21,12 @@ pub fn start_record(
     }
     match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
-        _ => bash::background_record(&task.id, &task.file, &began.shell.command),
+        _ => match &began.shell.moved_at_timeout {
+            Some((output, ms)) => {
+                bash::moved_record(&task.id, &task.file, &began.shell.command, output, *ms)
+            }
+            None => bash::background_record(&task.id, &task.file, &began.shell.command),
+        },
     }
 }
 
@@ -74,6 +79,8 @@ pub(super) enum Start {
     Asked,
     Moved,
     Monitor(f64, monitor::Shared),
+    /// Print mode moved a command that reached this timeout, after it printed this.
+    TimedOut(Duration, String),
 }
 
 /// A background command that started, that a TaskStop call ended or that ended by itself: its
@@ -97,6 +104,9 @@ pub struct RunningShell {
     pub description: String,
     pub command: String,
     pub started: Instant,
+    /// For a command print mode moved at its timeout: what it printed until then, without
+    /// trailing white space, and that timeout in milliseconds.
+    pub moved_at_timeout: Option<(String, u64)>,
 }
 
 impl<E: Effects> Actions<E> {

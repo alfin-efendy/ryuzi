@@ -158,6 +158,14 @@ fn unexpected_parameter(call: &ToolUse) -> Option<String> {
         .cloned()
 }
 
+/// `run_in_background` when a Bash call names it while RYUZI_DISABLE_BACKGROUND_TASKS has taken
+/// it out of Bash's offer: the call is refused as one with an unexpected parameter
+/// (fixtures/background/bg-switch-disable-print.json, disable).
+fn unoffered_background(call: &ToolUse, judged: &Judgement) -> Option<String> {
+    let named = call.name == "Bash" && call.input.contains_key("run_in_background");
+    (named && judged.no_background).then(|| "run_in_background".to_owned())
+}
+
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
 /// notebook_path and new_source must be strings, cell_id a string when given, cell_type 'code' or
 /// 'markdown', edit_mode 'replace', 'insert' or 'delete', and no other member is taken
@@ -740,7 +748,9 @@ impl<E: Effects> Actions<E> {
         // No recording pins an unexpected parameter against Grep's other input errors; it is
         // refused with them, before any permission decision (fixtures/context/
         // grep-context-and-aliases-print.json, grep-alias-pairs).
-        if let Some(parameter) = unexpected_parameter(call) {
+        if let Some(parameter) =
+            unexpected_parameter(call).or_else(|| unoffered_background(call, &judged))
+        {
             return refused(format!(
                 "InputValidationError: {name} failed due to the following issue:\nAn \
                  unexpected parameter `{parameter}` was provided"
@@ -904,10 +914,12 @@ impl<E: Effects> Actions<E> {
             if command.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\n')) {
                 return refused(BASH_CONTROL_ERROR.into());
             }
-            // A long first sleep is refused unless it runs in the background
-            // (fixtures/authorization/bash-process-control-print.json).
+            // Only suggest a background call when it is available (bash-process-control-print.json,
+            // chunk-apeq4vjx.js Q9i guarded by !vy()).
             let background = call.input.get("run_in_background") == Some(&Value::Bool(true));
-            if let Some(text) = bash::blocked(command).filter(|_| !background) {
+            if let Some(text) =
+                bash::blocked(command).filter(|_| !background && !judged.no_background)
+            {
                 return refused(text);
             }
         }
