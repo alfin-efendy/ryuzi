@@ -138,6 +138,28 @@ fn replay(name: &str) {
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     let mut shas = prepare(&dirs, name, case);
+    let run = launch(&dirs, name, case, &recorded);
+    if name == "exit-remove-commit"
+        && !git(
+            &dirs,
+            &dirs.workspace,
+            &["branch", "--list", "worktree-c12wt"],
+        )
+        .is_empty()
+    {
+        let wip = git(&dirs, &dirs.workspace, &["rev-parse", "worktree-c12wt"]);
+        shas.insert("wip".into(), wip.trim().to_owned());
+    }
+    check(&dirs, name, case, &run, &shas);
+    let root = dirs.harness().to_owned();
+    drop(dirs);
+    assert!(
+        !root.try_exists().unwrap(),
+        "{name}: test repository left behind"
+    );
+}
+
+fn launch(dirs: &FreshDirs, name: &str, case: &Value, recorded: &Value) -> Run {
     let ws = dirs.workspace.to_string_lossy().into_owned();
 
     let mut mock_args = Vec::new();
@@ -176,7 +198,7 @@ fn replay(name: &str) {
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .env("PATH", path_with_git())
-        .envs(git_environment(&dirs))
+        .envs(git_environment(dirs))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -203,24 +225,7 @@ fn replay(name: &str) {
         pid,
     };
     assert_eq!(dirs.ssh_log(), "", "git tried ssh");
-    if name == "exit-remove-commit"
-        && !git(
-            &dirs,
-            &dirs.workspace,
-            &["branch", "--list", "worktree-c12wt"],
-        )
-        .is_empty()
-    {
-        let wip = git(&dirs, &dirs.workspace, &["rev-parse", "worktree-c12wt"]);
-        shas.insert("wip".into(), wip.trim().to_owned());
-    }
-    check(&dirs, name, case, &run, &shas);
-    let root = dirs.harness().to_owned();
-    drop(dirs);
-    assert!(
-        !root.try_exists().unwrap(),
-        "{name}: test repository left behind"
-    );
+    run
 }
 
 /// The run's paths, commits, process id and generated name written as the recording's
@@ -667,8 +672,33 @@ fn check_requests(name: &str, case: &Value, run: &Run, names: &Names) {
         "{name}: no {line:?} in the first request"
     );
     // The search loads both: from the next request on they are ordinary definitions (ADR 0058).
+    let select = &case["queueEvents"][0]["queuedToolUse"];
+    let reply = answer(name, &run.records, select["id"].as_str().unwrap());
+    let text = content(&reply["message"]["content"][0]);
+    let functions = text
+        .strip_prefix("<functions>\n")
+        .unwrap()
+        .strip_suffix("\n</functions>")
+        .unwrap();
+    let hits: Vec<Value> = functions
+        .lines()
+        .map(|line| {
+            let json = line
+                .strip_prefix("<function>")
+                .unwrap()
+                .strip_suffix("</function>")
+                .unwrap();
+            serde_json::from_str(json).unwrap()
+        })
+        .collect();
+    assert_eq!(
+        hits.iter()
+            .map(|hit| hit["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        TOOLS
+    );
     for body in &run.bodies[1..] {
-        for tool in TOOLS {
+        for (tool, hit) in TOOLS.into_iter().zip(&hits) {
             let definition = body["tools"]
                 .as_array()
                 .unwrap()
@@ -676,6 +706,11 @@ fn check_requests(name: &str, case: &Value, run: &Run, names: &Names) {
                 .find(|t| t["name"] == tool)
                 .unwrap_or_else(|| panic!("{name}: {tool} not loaded"));
             assert!(definition.get("defer_loading").is_none());
+            assert_eq!(
+                shape(&definition["input_schema"]),
+                shape(&hit["parameters"]),
+                "{name}: {tool}"
+            );
         }
     }
     let recorded_updates: Vec<String> = requests
@@ -1046,4 +1081,341 @@ fn worktree_tools_exit_remove_discard() {
 #[test]
 fn worktree_tools_exit_remove_commit() {
     replay("exit-remove-commit");
+}
+
+/// Additional ownership and working directory checks in the same disposable repositories.
+/// The offer case supplies the select call and the final reply.
+fn exercise(dirs: &FreshDirs, args: &[&str], calls: &[(&str, Value)]) -> Run {
+    fs::write(state_file(dirs), trust_record(dirs)).unwrap();
+    let recorded = recording();
+    let mut case = recorded["cases"]["offer"].clone();
+    case["argv"]
+        .as_array_mut()
+        .unwrap()
+        .extend(args.iter().map(|arg| json!(arg)));
+    let events = case["queueEvents"].as_array_mut().unwrap();
+    let end = events.pop().unwrap();
+    for (i, (name, input)) in calls.iter().enumerate() {
+        events.push(
+            json!({"queuedToolUse":{"id":format!("toolu_check_{i}"),"name":name,"input":input}}),
+        );
+    }
+    events.push(end);
+    let run = launch(dirs, "ownership", &case, &recorded);
+    assert_eq!(run.status, Some(0), "{}", run.stderr);
+    run
+}
+
+fn result(run: &Run, n: usize) -> &Value {
+    &answer("ownership", &run.records, &format!("toolu_check_{n}"))["message"]["content"][0]
+}
+
+#[test]
+fn worktree_tools_names_cannot_address_another_folder() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let names = [
+        "..",
+        "a/../b",
+        "/root",
+        r"a\b",
+        "D:/folder",
+        r"\\server\share",
+    ];
+    let calls: Vec<_> = names
+        .iter()
+        .map(|name| ("EnterWorktree", json!({"name":name})))
+        .collect();
+    let run = exercise(&dirs, &[], &calls);
+    for (n, name) in names.iter().enumerate() {
+        assert!(
+            content(result(&run, n)).contains("Invalid worktree name"),
+            "{name}"
+        );
+    }
+    assert!(!ws.join(".ryuzi/worktrees").exists());
+    assert_eq!(git(&dirs, ws, &["branch", "--list"]), "* main\n");
+}
+
+#[test]
+fn worktree_tools_existing_branch_keeps_its_commit() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let saved = git(
+        &dirs,
+        ws,
+        &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "saved"],
+    );
+    git(&dirs, ws, &["branch", "worktree-c12wt", saved.trim()]);
+    let run = exercise(
+        &dirs,
+        &[],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            ("ExitWorktree", json!({"action":"remove"})),
+        ],
+    );
+    assert_eq!(
+        git(&dirs, ws, &["branch", "--list"]),
+        "* main\n  worktree-c12wt\n"
+    );
+    assert_eq!(git(&dirs, ws, &["rev-parse", "worktree-c12wt"]), saved);
+    assert_eq!(result(&run, 0)["is_error"], true);
+    assert!(content(result(&run, 1)).contains("No-op:"));
+}
+
+#[test]
+fn worktree_tools_does_not_claim_a_preexisting_empty_folder() {
+    let dirs = FreshDirs::new();
+    repository(&dirs, &[]);
+    let folder = folders_path(&dirs, "c12wt");
+    fs::create_dir_all(&folder).unwrap();
+    let run = exercise(
+        &dirs,
+        &[],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            ("ExitWorktree", json!({"action":"remove"})),
+        ],
+    );
+    assert!(folder.is_dir());
+    assert_eq!(result(&run, 0)["is_error"], true);
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+}
+
+#[test]
+fn worktree_tools_unowned_paths_stay_on_disk() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    prepare(&dirs, "switch-remove", &Value::Null);
+    let outside = dirs.harness().join("outside");
+    git(
+        &dirs,
+        ws,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "outside",
+            &forward(&outside),
+            "HEAD",
+        ],
+    );
+    let alias = folders_path(&dirs, "alias");
+    std::os::windows::fs::symlink_dir(&outside, &alias).unwrap();
+    let list = || git(&dirs, ws, &["worktree", "list", "--porcelain"]);
+    let before = list();
+    let run = exercise(
+        &dirs,
+        &[],
+        &[
+            ("EnterWorktree", json!({"path":ws})),
+            ("EnterWorktree", json!({"path":alias})),
+            ("EnterWorktree", json!({"path":folders_path(&dirs,"OTHER")})),
+            (
+                "ExitWorktree",
+                json!({"action":"remove","discard_changes":true}),
+            ),
+        ],
+    );
+    assert_eq!(list(), before);
+    for i in [0, 1] {
+        assert!(content(result(&run, i)).contains("Enter the worktree at"));
+    }
+    assert!(content(result(&run, 2)).starts_with("Entered worktree at"));
+    assert!(content(result(&run, 3)).contains("not the owner"));
+    for folder in [ws.clone(), outside, folders_path(&dirs, "other")] {
+        let text = fs::read_to_string(folder.join("README.md")).unwrap();
+        assert_eq!(text.lines().collect::<Vec<_>>(), ["probe"]);
+    }
+}
+
+#[test]
+fn worktree_tools_redirected_worktrees_folder_is_not_managed() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let outside = dirs.harness().join("outside");
+    let other = outside.join("other");
+    git(
+        &dirs,
+        ws,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "outside",
+            &forward(&other),
+            "HEAD",
+        ],
+    );
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    std::os::windows::fs::symlink_dir(&outside, ws.join(".ryuzi/worktrees")).unwrap();
+    let run = exercise(
+        &dirs,
+        &[],
+        &[
+            ("EnterWorktree", json!({"path":folders_path(&dirs,"other")})),
+            ("EnterWorktree", json!({"name":"c12wt"})),
+        ],
+    );
+    assert!(content(result(&run, 0)).contains("Enter the worktree at"));
+    assert_eq!(result(&run, 1)["is_error"], true);
+    assert!(!outside.join("c12wt").exists());
+    assert!(other.join("README.md").is_file());
+}
+
+#[test]
+fn worktree_tools_creation_stays_under_the_repository() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let outside = dirs.harness().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    std::os::windows::fs::symlink_dir(&outside, ws.join(".ryuzi")).unwrap();
+    let run = exercise(&dirs, &[], &[("EnterWorktree", json!({"name":"c12wt"}))]);
+    assert!(!outside.join("worktrees").exists());
+    assert_eq!(result(&run, 0)["is_error"], true);
+    assert_eq!(git(&dirs, ws, &["branch", "--list"]), "* main\n");
+}
+
+#[test]
+fn worktree_tools_launch_with_w_already_entered() {
+    let dirs = FreshDirs::new();
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["-w", "launch"],
+        &[
+            ("EnterWorktree", json!({"name":"nested"})),
+            ("ExitWorktree", json!({"action":"remove"})),
+            ("ExitWorktree", json!({"action":"keep"})),
+        ],
+    );
+    assert!(content(result(&run, 0)).contains("Already in a worktree session."));
+    assert!(content(result(&run, 1)).contains("not the owner"));
+    assert_eq!(
+        answer("launch", &run.records, "toolu_check_2")["tool_use_result"]["restoredCwd"],
+        json!(dirs.workspace)
+    );
+    assert!(folders_path(&dirs, "launch").join("README.md").is_file());
+    assert!(!folders_path(&dirs, "launch")
+        .join(".ryuzi/worktrees/nested")
+        .exists());
+}
+
+#[test]
+fn worktree_tools_write_follows_the_current_directory() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["--permission-mode", "acceptEdits"],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            (
+                "Write",
+                json!({"file_path":ws.join("left.txt"),"content":"outside"}),
+            ),
+            (
+                "Write",
+                json!({"file_path":"inside.txt","content":"inside"}),
+            ),
+            ("ExitWorktree", json!({"action":"keep"})),
+            ("Write", json!({"file_path":"back.txt","content":"back"})),
+        ],
+    );
+    assert_eq!(result(&run, 1)["is_error"], true);
+    assert!(!ws.join("left.txt").exists());
+    assert_eq!(
+        fs::read_to_string(folders_path(&dirs, "c12wt").join("inside.txt")).unwrap(),
+        "inside"
+    );
+    assert_eq!(fs::read_to_string(ws.join("back.txt")).unwrap(), "back");
+}
+
+#[test]
+fn worktree_tools_remove_requires_the_sessions_lock() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["--allowedTools", "Bash"],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            (
+                "Bash",
+                json!({"command":"git worktree unlock . && git worktree lock --reason other ."}),
+            ),
+            ("ExitWorktree", json!({"action":"remove"})),
+        ],
+    );
+    assert_ne!(
+        result(&run, 1)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 1))
+    );
+    assert_eq!(result(&run, 2)["is_error"], true);
+    assert!(git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("locked other"));
+    assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
+}
+
+#[test]
+fn worktree_tools_keep_leaves_another_owners_lock() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["--allowedTools", "Bash"],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            (
+                "Bash",
+                json!({"command":"git worktree unlock . && git worktree lock --reason other ."}),
+            ),
+            ("ExitWorktree", json!({"action":"keep"})),
+        ],
+    );
+    assert_ne!(
+        result(&run, 1)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 1))
+    );
+    assert!(git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("locked other"));
+}
+
+#[test]
+fn worktree_tools_remove_checks_the_registered_branch() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["--allowedTools", "Bash"],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            ("Bash", json!({"command":"git branch -m renamed"})),
+            ("ExitWorktree", json!({"action":"remove"})),
+        ],
+    );
+    assert_ne!(
+        result(&run, 1)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 1))
+    );
+    assert_eq!(result(&run, 2)["is_error"], true);
+    assert!(
+        git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("branch refs/heads/renamed")
+    );
+    assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
 }

@@ -875,8 +875,8 @@ impl Effects for Local {
         super::git::worktree::find(working, path)
     }
 
-    fn unlock_worktree(&mut self, repository: &Path, path: &Path) {
-        super::git::worktree::unlock(repository, path);
+    fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
+        super::git::worktree::unlock(session)
     }
 
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
@@ -885,11 +885,10 @@ impl Effects for Local {
 
     fn remove_worktree(
         &mut self,
-        repository: &Path,
-        path: &Path,
-        branch: Option<&str>,
-    ) -> Result<(), String> {
-        super::git::worktree::remove(repository, path, branch)
+        session: &worktree::Session,
+        discard: bool,
+    ) -> Result<(), worktree::RemovalError> {
+        super::git::worktree::remove(session, discard)
     }
 
     fn discard_outputs_on_exit(&mut self) {

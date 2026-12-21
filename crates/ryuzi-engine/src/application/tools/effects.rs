@@ -397,22 +397,24 @@ pub trait Effects {
     fn find_worktree(&self, _working: &Path, _path: &Path) -> Option<worktree::Found> {
         None
     }
-    /// Takes this process's lock off the worktree at `path` of the main checkout `repository`.
-    fn unlock_worktree(&mut self, _repository: &Path, _path: &Path) {}
+    /// Releases the Session's lock if it still holds one.
+    fn unlock_worktree(&mut self, _session: &worktree::Session) -> Result<(), String> {
+        Ok(())
+    }
     /// What removing the worktree at `path` would discard: its uncommitted files and the commits
     /// since `base`. None when that cannot be told.
     fn worktree_changes(&self, _path: &Path, _base: &str) -> Option<worktree::Changes> {
         None
     }
-    /// Removes the worktree at `path` of the main checkout `repository`, with what it holds, and
-    /// its `branch`. Called only for a worktree the Session made ([`worktree::Session::owned`]).
+    /// Removes the Session's own worktree and branch after verifying the registration and lock.
     fn remove_worktree(
         &mut self,
-        _repository: &Path,
-        _path: &Path,
-        _branch: Option<&str>,
-    ) -> Result<(), String> {
-        Err("Worktrees are not available".to_owned())
+        _session: &worktree::Session,
+        _discard: bool,
+    ) -> Result<(), worktree::RemovalError> {
+        Err(worktree::RemovalError::Worktree(
+            "Worktrees are not available".to_owned(),
+        ))
     }
 }
 
@@ -683,19 +685,18 @@ impl Effects for Box<dyn Effects + Send> {
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         (**self).find_worktree(working, path)
     }
-    fn unlock_worktree(&mut self, repository: &Path, path: &Path) {
-        (**self).unlock_worktree(repository, path)
+    fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
+        (**self).unlock_worktree(session)
     }
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
         (**self).worktree_changes(path, base)
     }
     fn remove_worktree(
         &mut self,
-        repository: &Path,
-        path: &Path,
-        branch: Option<&str>,
-    ) -> Result<(), String> {
-        (**self).remove_worktree(repository, path, branch)
+        session: &worktree::Session,
+        discard: bool,
+    ) -> Result<(), worktree::RemovalError> {
+        (**self).remove_worktree(session, discard)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)

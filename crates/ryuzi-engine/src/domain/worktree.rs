@@ -173,7 +173,7 @@ pub fn exit_input(input: &Map<String, Value>) -> Option<Exit> {
     Some(Exit { remove, discard })
 }
 
-/// The worktree a Session is in after EnterWorktree: the working directory it left first, the
+/// The worktree a Session is in after EnterWorktree or -w: the working directory it left first, the
 /// worktree's folder and branch, the main checkout of its repository, and, for a worktree the
 /// Session made itself, the commit it started at. Only a worktree with that commit is the
 /// Session's own: ExitWorktree removes no other.
@@ -183,6 +183,9 @@ pub struct Session {
     pub path: PathBuf,
     pub branch: Option<String>,
     pub repository: PathBuf,
+    /// A lock taken by this process, including at launch with -w.
+    pub lock: Option<String>,
+    /// Only EnterWorktree can give removal rights, and only for a fresh branch and directory.
     pub made_from: Option<String>,
 }
 
@@ -193,14 +196,36 @@ impl Session {
     }
 }
 
-/// A worktree EnterWorktree made: its folder, its branch, the main checkout of its repository
-/// and the commit it started at.
+/// A worktree created with its branch, git lock and starting commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
     pub path: PathBuf,
     pub branch: String,
     pub repository: PathBuf,
     pub base: String,
+    pub lock: String,
+}
+
+impl Made {
+    /// A launch with -w can reuse a branch. Only EnterWorktree makes an owned worktree.
+    pub fn launched(self, original: PathBuf) -> Session {
+        Session {
+            original,
+            path: self.path,
+            branch: Some(self.branch),
+            repository: self.repository,
+            lock: Some(self.lock),
+            made_from: None,
+        }
+    }
+
+    pub(crate) fn entered(self, original: PathBuf) -> Session {
+        let base = self.base.clone();
+        Session {
+            made_from: Some(base),
+            ..self.launched(original)
+        }
+    }
 }
 
 /// Why EnterWorktree made no worktree.
@@ -209,6 +234,14 @@ pub enum Unmade {
     NotARepository,
     /// git's reason, in the comparator's words where it has them.
     Failed(String),
+}
+
+/// A failed worktree removal leaves the Session in place. If only deleting the branch
+/// failed, the directory is already gone and the Session must move back.
+#[derive(Debug)]
+pub enum RemovalError {
+    Worktree(String),
+    Branch(String),
 }
 
 /// A worktree `git worktree list` shows: its folder, its branch, the main checkout of its
@@ -336,6 +369,16 @@ pub fn unconfirmed(changes: Changes, branch: Option<&str>) -> String {
         "{} Ask the user first; then call again with discard_changes: true, or call with \
          action: \"keep\" to keep the worktree.",
         at_stake(changes, branch)
+    )
+}
+
+/// An unreadable status or commit range cannot establish that removal is safe
+/// (chunk-706v46py.js, Bn).
+pub fn unverified(path: &Path) -> String {
+    format!(
+        "Could not verify worktree state at {}. Check the worktree before removing it, or use \
+         action: \"keep\" to leave it on disk.",
+        quoted(&path.display().to_string())
     )
 }
 

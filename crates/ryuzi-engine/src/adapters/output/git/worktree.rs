@@ -3,7 +3,7 @@
 //! the commands by static reading of chunk-nxp9v23a.js): under `.ryuzi/worktrees` of the
 //! repository, on branch `worktree-<folder>` reset to its base, with the `worktree` settings
 //! applied, its base commit recorded and a git lock for the Session's process (ADR 0087). The
-//! same worktree for EnterWorktree, and what ExitWorktree needs of git: the worktrees git lists,
+//! same layout for EnterWorktree, with a fresh branch and folder. ExitWorktree uses the worktrees git lists,
 //! a lock taken off, what removal would discard and the removal itself
 //! (fixtures/background/worktree-tools-print.json).
 
@@ -29,13 +29,36 @@ pub enum Refusal {
 const FETCHED_LATELY: Duration = Duration::from_secs(86_400);
 
 /// Makes the worktree for the Session of process `pid` in the repository that holds `working`,
-/// named `name` or a generated name, and returns its folder.
+/// named `name` or a generated name. Only -w reuses a branch (ADR 0087, taken).
 pub fn create(
     working: &Path,
     name: Option<&str>,
     settings: &Settings,
     pid: u32,
-) -> Result<PathBuf, Refusal> {
+) -> Result<worktree::Made, Refusal> {
+    add(working, name, settings, pid, false)
+}
+
+/// EnterWorktree can later remove what it made. Require a fresh branch and folder.
+pub fn make(
+    working: &Path,
+    name: Option<&str>,
+    settings: &Settings,
+    pid: u32,
+) -> Result<worktree::Made, worktree::Unmade> {
+    add(working, name, settings, pid, true).map_err(|refusal| match refusal {
+        Refusal::NotARepository => worktree::Unmade::NotARepository,
+        Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
+    })
+}
+
+fn add(
+    working: &Path,
+    name: Option<&str>,
+    settings: &Settings,
+    pid: u32,
+    fresh: bool,
+) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
         Some(name) => {
@@ -55,17 +78,28 @@ pub fn create(
         .join("worktrees")
         .join(worktree::folder(&name));
     let base = git.base(settings.base_ref_head)?;
+    let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
+    if fresh {
+        prepare_folder(&git.root, &path).map_err(failure)?;
+    } else {
+        fs::create_dir_all(path.parent().unwrap()).map_err(failure)?;
+    }
     let sparse = !settings.sparse_paths.is_empty();
-    fs::create_dir_all(path.parent().unwrap())
-        .map_err(|error| Refusal::Creating(format!("Failed to create worktree: {error}")))?;
     let branch = worktree::branch(&name);
     let target = path.to_string_lossy().into_owned();
     let commit = format!("{base}^{{commit}}");
-    let mut add = vec!["worktree", "add"];
+    let lock = worktree::lock_reason(&name, pid);
+    let mut add = vec!["worktree", "add", "--lock", "--reason", &lock];
     if sparse {
         add.push("--no-checkout");
     }
-    add.extend(["--no-track", "-B", &branch, &target, &commit]);
+    add.extend([
+        "--no-track",
+        if fresh { "-b" } else { "-B" },
+        &branch,
+        &target,
+        &commit,
+    ]);
     git.run(&git.root, &add)
         .map_err(|error| Refusal::Creating(format!("Failed to create worktree: {error}")))?;
     if sparse {
@@ -75,122 +109,173 @@ pub fn create(
     if let Ok(file) = git.run(&path, &["rev-parse", "--git-path", worktree::BASE_FILE]) {
         let _ = fs::write(path.join(file.trim()), &base);
     }
-    let reason = worktree::lock_reason(&name, pid);
-    let _ = git.run(
-        &git.root,
-        &["worktree", "lock", "--reason", &reason, &target],
-    );
-    Ok(path)
-}
-
-/// Makes the worktree EnterWorktree asks for, as [`create`] makes `-w`'s, and names what it
-/// made: its folder, branch, the main checkout and the commit it started at.
-pub fn make(
-    working: &Path,
-    name: Option<&str>,
-    settings: &Settings,
-    pid: u32,
-) -> Result<worktree::Made, worktree::Unmade> {
-    let path = create(working, name, settings, pid).map_err(|refusal| match refusal {
-        Refusal::NotARepository => worktree::Unmade::NotARepository,
-        Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
-    })?;
-    let git =
-        Git::here(&path).ok_or_else(|| worktree::Unmade::Failed("git was not found".into()))?;
-    let folder = path.file_name().unwrap_or_default().to_string_lossy();
-    let base = git
-        .run(&path, &["rev-parse", "HEAD"])
-        .map(|sha| sha.trim().to_owned())
-        .unwrap_or_default();
     Ok(worktree::Made {
-        branch: format!("worktree-{folder}"),
+        branch,
         repository: git.root,
         path,
         base,
+        lock,
     })
+}
+
+/// Check each parent before creating anything below it. Git accepts an existing empty
+/// destination, but that directory would not be the Session's to remove.
+fn prepare_folder(root: &Path, path: &Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let mut parent = root.to_owned();
+    let mut expected = fs::canonicalize(root)?;
+    for part in [".ryuzi", "worktrees"] {
+        parent.push(part);
+        expected.push(part);
+        match fs::create_dir(&parent) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if fs::canonicalize(&parent)? != expected {
+            return Err(Error::other("the worktree directory leads elsewhere"));
+        }
+    }
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(Error::new(
+            ErrorKind::AlreadyExists,
+            "the worktree folder already exists",
+        )),
+    }
 }
 
 /// The worktree at `path`, resolved from `working`, as `git worktree list` of the repository that
 /// holds `working` shows it; None when it shows none there.
 pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
     let git = Git::here(working)?;
-    let wanted = working.join(path);
-    let listed = git
-        .run(&git.root, &["worktree", "list", "--porcelain"])
-        .ok()?;
-    let managed = git.root.join(".ryuzi").join("worktrees");
-    listed.split("\n\n").find_map(|entry| {
-        let mut lines = entry.lines();
-        let folder = PathBuf::from(lines.next()?.strip_prefix("worktree ")?);
-        let folder = PathBuf::from(folder.to_string_lossy().replace('/', MAIN_SEPARATOR_STR));
-        if !same(&folder, &wanted) {
-            return None;
-        }
-        let branch = lines
-            .find_map(|line| line.strip_prefix("branch refs/heads/"))
-            .map(str::to_owned);
-        Some(worktree::Found {
-            managed: folder.parent().is_some_and(|parent| same(parent, &managed)),
-            path: folder,
-            branch,
-            repository: git.root.clone(),
-        })
+    let listed = git.registered(&working.join(path)).ok()??;
+    Some(worktree::Found {
+        managed: listed.managed,
+        path: listed.path,
+        branch: listed.branch,
+        repository: git.root,
     })
 }
 
-/// Whether two paths name the same folder, by their real paths, or as written when one is
-/// missing; letters compared without case on Windows.
-fn same(a: &Path, b: &Path) -> bool {
-    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let text = |p: PathBuf| {
-        let text = p.to_string_lossy().trim_end_matches(['\\', '/']).to_owned();
-        if cfg!(windows) {
-            text.to_lowercase()
-        } else {
-            text
-        }
-    };
-    text(real(a)) == text(real(b))
+/// The live registration, including the lock. Only a real child of the repository's
+/// worktree directory can be managed, even if the directory itself was redirected.
+struct Registration {
+    path: PathBuf,
+    branch: Option<String>,
+    head: String,
+    lock: Option<String>,
+    managed: bool,
 }
 
-/// Takes the Session's git lock off the worktree at `path` of the main checkout `repository`.
-pub fn unlock(repository: &Path, path: &Path) {
-    if let Some(git) = Git::at(repository) {
-        let _ = git.run(repository, &["worktree", "unlock", &path.to_string_lossy()]);
+impl Git {
+    fn registered(&self, path: &Path) -> Result<Option<Registration>, String> {
+        let wanted = fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let root = fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
+        let managed = root.join(".ryuzi/worktrees");
+        let listed = self.run(&self.root, &["worktree", "list", "--porcelain", "-z"])?;
+        // Git lists the main checkout first. It is never a target for these tools.
+        Ok(listed.split("\0\0").skip(1).find_map(|entry| {
+            let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
+            let path = PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR));
+            if fs::canonicalize(&path).ok()? != wanted {
+                return None;
+            }
+            Some(Registration {
+                managed: wanted == managed.join(path.file_name()?),
+                path,
+                branch: field("branch refs/heads/").map(str::to_owned),
+                head: field("HEAD ")?.to_owned(),
+                lock: field("locked ").map(str::to_owned),
+            })
+        }))
     }
+
+    /// A path or a branch name alone is not proof of ownership.
+    fn held(&self, session: &worktree::Session) -> Result<Option<Registration>, String> {
+        let Some(lock) = &session.lock else {
+            return Ok(None);
+        };
+        let listed = self.registered(&session.path)?;
+        Ok(listed.filter(|entry| {
+            entry.managed && entry.path == session.path && entry.lock.as_ref() == Some(lock)
+        }))
+    }
+
+    fn unlock(&self, path: &Path) -> Result<(), String> {
+        self.run(&self.root, &["worktree", "unlock", &path.to_string_lossy()])?;
+        Ok(())
+    }
+}
+
+/// Keeping or switching away never releases another owner's lock.
+pub fn unlock(session: &worktree::Session) -> Result<(), String> {
+    if session.lock.is_none() {
+        return Ok(());
+    }
+    let git = Git::at(&session.repository).ok_or("git was not found on PATH")?;
+    if git.held(session)?.is_some() {
+        git.unlock(&session.path)?;
+    }
+    Ok(())
 }
 
 /// What removing the worktree at `path` would discard: the files `git status` lists and the
 /// commits since `base`. None when git cannot tell.
 pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
+    if base.is_empty() {
+        return None;
+    }
     let git = Git::here(path)?;
     let status = git.run(path, &["status", "--porcelain"]).ok()?;
     let range = format!("{base}..HEAD");
-    let commits = match base.is_empty() {
-        true => 0,
-        false => git
-            .run(path, &["rev-list", "--count", &range])
-            .ok()?
-            .trim()
-            .parse()
-            .ok()?,
-    };
+    let commits = git
+        .run(path, &["rev-list", "--count", &range])
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
     Some(worktree::Changes {
         files: status.lines().filter(|line| !line.is_empty()).count(),
         commits,
     })
 }
 
-/// Removes the worktree the Session made at `path` of the main checkout `repository`, with
-/// whatever it holds, and then its branch.
-pub fn remove(repository: &Path, path: &Path, branch: Option<&str>) -> Result<(), String> {
-    let git = Git::at(repository).ok_or("git was not found on PATH")?;
-    let target = path.to_string_lossy();
-    let _ = git.run(repository, &["worktree", "unlock", &target]);
-    git.run(repository, &["worktree", "remove", "--force", &target])?;
-    if let Some(branch) = branch {
-        let _ = git.run(repository, &["branch", "-D", branch]);
+/// Check the lock, directory and branch together before unlocking. Git rechecks cleanliness
+/// unless discarding was approved. Delete the branch only at the commit we checked.
+pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree::RemovalError> {
+    use worktree::RemovalError::{Branch, Worktree};
+    let repository = &session.repository;
+    let git = Git::at(repository).ok_or_else(|| Worktree("git was not found on PATH".into()))?;
+    let refused = || Worktree(worktree::not_owner(&session.path, &session.original));
+    let base = session.made_from.as_deref().ok_or_else(refused)?;
+    let branch = session.branch.as_deref().ok_or_else(refused)?;
+    let entry = git.held(session).map_err(Worktree)?.ok_or_else(refused)?;
+    if entry.branch.as_deref() != Some(branch) {
+        return Err(refused());
     }
+    if !discard && entry.head != base {
+        return Err(Worktree(worktree::unverified(&session.path)));
+    }
+    let target = session.path.to_string_lossy();
+    let mut args = vec!["worktree", "remove"];
+    if discard {
+        args.push("--force");
+    }
+    args.push(&target);
+    git.unlock(&session.path).map_err(Worktree)?;
+    git.run(repository, &args).map_err(Worktree)?;
+    let reference = format!("refs/heads/{branch}");
+    git.run(
+        repository,
+        &["update-ref", "--no-deref", "-d", &reference, &entry.head],
+    )
+    .map_err(|error| {
+        Branch(format!(
+            "Removed the worktree but could not delete branch {branch}: {error}"
+        ))
+    })?;
     Ok(())
 }
 

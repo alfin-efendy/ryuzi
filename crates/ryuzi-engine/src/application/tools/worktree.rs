@@ -77,6 +77,11 @@ pub fn denial_reason(name: &str, question: &str) -> Option<(&'static str, String
 }
 
 impl<E: Effects> Actions<E> {
+    /// Print mode entered this worktree at launch, before the Workspace opened.
+    pub fn started_in_worktree(&mut self, session: worktree::Session) {
+        self.worktree = Some(session);
+    }
+
     /// The decision for a worktree call before any effect: its input checks and the refusals of
     /// its state first, then a question or the grant it runs under. A rule that names the tool
     /// asks or allows, bypassPermissions allows, and otherwise the tool's own check does, which
@@ -145,8 +150,9 @@ impl<E: Effects> Actions<E> {
         }
         if input.remove {
             let base = entered.made_from.as_deref().unwrap_or_default();
-            let changes = self.effects.worktree_changes(&entered.path, base);
-            let changes = changes.unwrap_or_default();
+            let Some(changes) = self.effects.worktree_changes(&entered.path, base) else {
+                return refused(&worktree::unverified(&entered.path));
+            };
             if changes.any() {
                 let branch = entered.branch.as_deref();
                 if !input.discard {
@@ -182,7 +188,8 @@ impl<E: Effects> Actions<E> {
                 Ok(Enter::Existing(path)) => {
                     let path = self.judged().places.resolve(Path::new(&path));
                     match self.effects.find_worktree(&root, &path) {
-                        Some(found) => self.enter(call, grant, &root, found),
+                        Some(found) if found.managed => self.enter(call, grant, &root, found),
+                        Some(_) => failed(worktree::question(&path)),
                         None => failed(format!("No worktree at {}", path.display())),
                     }
                 }
@@ -194,13 +201,7 @@ impl<E: Effects> Actions<E> {
                             "message": text,
                         });
                         self.move_to(&made.path, &root, true);
-                        self.worktree = Some(worktree::Session {
-                            original: root,
-                            path: made.path,
-                            branch: Some(made.branch),
-                            repository: made.repository,
-                            made_from: Some(made.base),
-                        });
+                        self.worktree = Some(made.entered(root));
                         (ToolResult::ran(&call.id, text, None), report(record))
                     }
                     Err(worktree::Unmade::NotARepository) => {
@@ -220,9 +221,8 @@ impl<E: Effects> Actions<E> {
         let original = entered.original.display().to_string();
         let path = entered.path.display().to_string();
         if !input.remove {
-            if entered.owned() {
-                self.effects
-                    .unlock_worktree(&entered.repository, &entered.path);
+            if let Err(error) = self.effects.unlock_worktree(&entered) {
+                return failed(error);
             }
             let text = worktree::kept(&entered.path, branch, &entered.original);
             let record = json!({
@@ -237,18 +237,20 @@ impl<E: Effects> Actions<E> {
             return failed(worktree::not_owner(&entered.path, &entered.original));
         }
         let base = entered.made_from.as_deref().unwrap_or_default();
-        let discarded = self
-            .effects
-            .worktree_changes(&entered.path, base)
-            .unwrap_or_default();
-        if discarded.any() && !input.discard {
+        let Some(discarded) = self.effects.worktree_changes(&entered.path, base) else {
+            return failed(worktree::unverified(&entered.path));
+        };
+        let discard = input.discard && self.judged().policy.mode == Mode::BypassPermissions;
+        if discarded.any() && !discard {
             return failed(worktree::unconfirmed(discarded, branch));
         }
-        if let Err(error) = self
-            .effects
-            .remove_worktree(&entered.repository, &entered.path, branch)
-        {
-            return failed(error);
+        match self.effects.remove_worktree(&entered, discard) {
+            Ok(()) => {}
+            Err(worktree::RemovalError::Worktree(error)) => return failed(error),
+            Err(worktree::RemovalError::Branch(error)) => {
+                self.move_out(&entered);
+                return failed(error);
+            }
         }
         let text = worktree::removed(&entered.path, discarded, &entered.original);
         let record = json!({
@@ -270,10 +272,18 @@ impl<E: Effects> Actions<E> {
         root: &Path,
         found: worktree::Found,
     ) -> (ToolResult, Report) {
-        let left = self.worktree.take();
-        if let Some(left) = left.as_ref().filter(|left| left.owned()) {
-            self.effects.unlock_worktree(&left.repository, &left.path);
+        if let Some(left) = &self.worktree {
+            if let Err(error) = self.effects.unlock_worktree(left) {
+                return (
+                    ToolResult::ran(&call.id, &error, Some(true)),
+                    Report::Worktree {
+                        grant,
+                        record: json!(format!("Error: {error}")),
+                    },
+                );
+            }
         }
+        let left = self.worktree.take();
         let text = worktree::entered(&found.path, found.branch.as_deref());
         let record = json!({
             "worktreePath": found.path, "worktreeBranch": found.branch, "message": text,
@@ -284,6 +294,7 @@ impl<E: Effects> Actions<E> {
             path: found.path,
             branch: found.branch,
             repository: found.repository,
+            lock: None,
             made_from: None,
         });
         (
@@ -317,5 +328,42 @@ impl<E: Effects> Actions<E> {
     /// The environment update the last worktree call asks the next request to carry, once.
     pub(super) fn take_moved(&mut self) -> Option<String> {
         self.moved.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{call, places, Memory};
+    use super::*;
+
+    /// Memory cannot inspect a Git worktree. An unknown status is not a clean checkout.
+    #[test]
+    fn exit_worktree_requires_a_verified_status() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let original = actions.cwd();
+        let path = original.join(".ryuzi/worktrees/test");
+        actions.set_root(&path);
+        actions.worktree = Some(worktree::Session {
+            repository: original.clone(),
+            original,
+            path: path.clone(),
+            branch: Some("worktree-test".into()),
+            lock: Some("lock".into()),
+            made_from: Some("base".into()),
+        });
+        let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
+        let check = actions.check(&remove);
+        assert!(
+            matches!(&check, Check::Refuse(result, Report::Refused)
+            if result.content.contains("Could not verify worktree state")),
+            "{check:?}"
+        );
+        let (result, _) = actions.run_worktree(&remove, Grant::Workspace);
+        assert!(
+            result.content.contains("Could not verify worktree state"),
+            "{result:?}"
+        );
+        assert_eq!(actions.cwd(), path);
     }
 }
