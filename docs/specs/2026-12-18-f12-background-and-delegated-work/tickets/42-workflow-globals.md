@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/42
 type: task
 title: "Workflow scripts coordinate asynchronous calls and progress"
-status: ready-for-agent
+status: done
 blocked_by: [30]
 covers: [R66]
 areas: [workflow-globals]
