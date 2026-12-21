@@ -282,4 +282,6 @@ pub struct Launched {
     pub prefill: Option<String>,
     /// `--ax-screen-reader`.
     pub screen_reader: bool,
+    /// The definitions of `--agents` and the agent the main conversation runs as.
+    pub agents: crate::application::assembly::LaunchAgents,
 }

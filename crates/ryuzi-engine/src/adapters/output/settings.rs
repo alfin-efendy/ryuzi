@@ -1598,6 +1598,22 @@ pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
     })
 }
 
+/// The `agent` setting: the agent the main conversation runs as, from the first of the local,
+/// the project and the user settings file of `workspace` that sets it as a string
+/// (fixtures/background/agent-options-print.json, set-user and set-project).
+pub fn agent_setting(workspace: &Path) -> Option<String> {
+    let project = workspace.join(".ryuzi");
+    [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| Some(settings.get("agent")?.as_str()?.to_owned()))
+}
+
 fn model(settings: &Value) -> Option<String> {
     Some(settings.get("model")?.as_str()?.to_owned())
 }

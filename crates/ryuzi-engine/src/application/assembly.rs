@@ -245,6 +245,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub plugins: &'a Inventory,
     /// The turn limit of a sub-agent.
     pub agent_turns: Option<usize>,
+    /// The agent definitions and the main agent the launch gives.
+    pub agents: LaunchAgents,
     /// Whether the outputs the Session saves are removed when the process exits.
     pub discard_outputs: bool,
     pub skills: Option<Skills>,
@@ -256,6 +258,24 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     /// The journal the client has already opened, as print mode opens it for `-c` and
     /// `--resume`.
     pub journal: Option<Opened>,
+}
+
+/// The agent types `--agents` defines and the agent the main conversation runs as
+/// (fixtures/background/agent-options-print.json).
+#[derive(Debug, Default)]
+pub struct LaunchAgents {
+    /// The definitions, which replace an agent file's agent or a built-in type of their name
+    /// (clash-file, clash-builtin).
+    pub definitions: Vec<Agent>,
+    pub main: Option<MainAgent>,
+}
+
+/// Who names the agent the main conversation runs as: `--agent`, whose unknown name ends the
+/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MainAgent {
+    Option(String),
+    Setting(String),
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -428,6 +448,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         system,
         plugins,
         agent_turns,
+        agents: launch_agents,
         discard_outputs,
         skills,
         environment,
@@ -541,11 +562,23 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let mut user = ports.agents.user();
     user.extend(plugins.agents());
     let agents = agent::merged(user, ports.agents.project(&workspace));
+    // merged keeps the second list's agent of a name both lists have.
+    let agents = agent::merged(agents, launch_agents.definitions);
     // RYUZI_DISABLE_EXPLORE_PLAN_AGENTS, RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS and
     // RYUZI_FORK_SUBAGENT: the comparator's CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS,
     // CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS and CLAUDE_CODE_FORK_SUBAGENT (ADR 0004).
     let switches = super::tools::agent::Switches::from_env(environment);
     actions.enable_agents_with(&context, agents, agent_turns, switches);
+    let mut context = context;
+    match &launch_agents.main {
+        Some(MainAgent::Option(name)) => {
+            (actions.run_as(&mut context, name)).map_err(|message| Failure { message, code: 1 })?
+        }
+        Some(MainAgent::Setting(name)) => {
+            let _ = actions.run_as(&mut context, name);
+        }
+        None => {}
+    }
     let (chat, selection) = provider_access.chat()?;
     let tool_servers = ServerStart {
         start: tool_servers.start,

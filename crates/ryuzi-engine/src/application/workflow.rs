@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+pub mod globals;
 pub mod validation;
 
 /// The script limit (chunk-xs8qwraz.js `qP`), in bytes for a file and UTF-16 code units for text.
@@ -74,6 +75,8 @@ pub enum Returns {
     /// A promise that settles with the host's answer, given during the call or later: it is
     /// fulfilled with the value, or rejected with an `Error` of the message.
     Promise,
+    /// Like `Promise`, but even an immediate answer starts a new stretch after queued jobs.
+    Deferred,
 }
 
 /// The host side of a run: the functions it offers and what each call does. A runner calls it on
@@ -86,6 +89,12 @@ pub trait Host: Send {
     /// JSON cannot hold). Answer through `answer`, during the call or later from any thread; an
     /// answer never given leaves a promise pending until the run is stopped.
     fn call(&mut self, name: &str, arguments: Vec<Value>, answer: Answer);
+
+    /// A script of the host's own, run as a script in the context once the body compiled and
+    /// right before the body runs; it sees the host's functions and may build globals on them.
+    fn prelude(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// How a host function's call ended.
