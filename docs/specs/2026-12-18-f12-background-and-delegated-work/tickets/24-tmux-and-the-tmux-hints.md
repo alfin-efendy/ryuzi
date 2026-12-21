@@ -3,10 +3,10 @@ id: f12-background-and-delegated-work/24
 type: story
 title: "--tmux and the tmux hints"
 status: ready-for-agent
-blocked_by: [16, 22]
+blocked_by: [22]
 covers: [R53, R57]
 areas: [background-tmux]
-size: M
+size: S
 risk: low
 human_gate: review
 runs: isolated
@@ -28,20 +28,25 @@ The open work of R53, R57. Spec: f12-background-and-delegated-work R53, R57. The
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R53, R57 name (existing).
+- The shell notice area (existing).
 - The root help row of `--tmux` (existing).
-- `ledger rows R39, R40 of the family are delivered` (from 16)
 - `Session worktree creation applies the branch, folder, lock and settings of 22` (from 22)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R53, R57 of the family are delivered`
+- Proof of tmux notices and launch handling
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the interactive shell started with `RYUZI_TMUX_SESSION=c12tmux` and `RYUZI_TMUX_PREFIX=C-b`, then the start screen shows the notice `tmux session: c12tmux · detach with C-b d`. Given also `RYUZI_TMUX_PREFIX_CONFLICTS=1`, then it shows `C-b C-b d (press prefix twice - Ryuzi uses C-b)`, where the comparator says `Claude` (ADR 0003). With `RYUZI_TMUX_SESSION` unset, no such notice shows. The comparator's names are the `CLAUDE_CODE_` forms (ADR 0004), and Ryuzi never reads them. Verify: an AS2 test on conhost (ADR 0001) compares the start screen at 120x40 with a new recording of the reference that this ticket adds under `tests/fixtures/background/`, taken with the three comparator variables set in the harness case's `env`.
-- [ ] AC2 Given a `tmux` stub first on the PATH that logs its arguments and exits 0, when `-w c12wt --tmux` runs, then Ryuzi asks the stub for what the recording shows the comparator asks it, apart from the names that ADR 0003, ADR 0004 and the ADR of ticket 22 substitute, and the worktree exists as 22 says. Given `--tmux=classic`, then the same holds for the classic form. Given `--tmux` with no `-w`, then Ryuzi refuses as the recording shows. Given `--tmux` before a subcommand, then stderr is the recorded refusal that says `--tmux` can't be combined with the named subcommand, with Ryuzi's command name in place of `claude`. Verify: an AS1 test (argv, pipes, then bytes, exit status and what the stub logged) against a new recording of the reference that this ticket adds. The recording runs the reference through the harness with the stub first on its PATH, as the wave 9 entry of `research/register.md` ran its `GIT_SSH_COMMAND` stub.
-- [ ] AC3 The ledger rows of R53 and R57 in `ledger.md` read `delivered` with the tests of AC1 and AC2 as their proof and `—` as their ticket. The harness runs on Windows with a minimal PATH and has no tmux server and no iTerm2 (`conditions` of `tests/fixtures/background/bg-launch-piped.json`), so no recording can show a tmux session that exists or iTerm2 panes. R57 therefore reads `partial` with a `gap:` that names the tmux session and the iTerm2 panes. It reads `delivered` only when the recording of AC2 shows that the reference refuses `--tmux` on Windows and Ryuzi's test equals that refusal. `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC1 Record terminal startup with CLAUDE_CODE_TMUX_SESSION unset, then CLAUDE_CODE_TMUX_SESSION=c12tmux and CLAUDE_CODE_TMUX_PREFIX=C-b. Repeat with CLAUDE_CODE_TMUX_PREFIX_CONFLICTS true and false. Match absence, the ordinary detach hint and the doubled prefix hint. Verify: AS2 conhost at 120×40 against tmux-hints-120x40.json and `chunk-95501bc6.js` tmux-session. Substitute Ryuzi in the conflict explanation.
+- [ ] AC2 On a pipe run -w c12wt --tmux, the classic form --tmux=classic, --tmux without -w and --tmux before a subcommand. Compare worktree effects, refusal or stub arguments after ticket 22’s name substitutions. Verify: AS1 against tmux-launch-piped.json and `chunk-ht86dyvc.js` --tmux. Match both output streams, exit status and the stub log.
+- [ ] AC3 Name 24 on R53 and R57. Keep R57 partial for unmeasured tmux and iTerm2 panes unless the recording proves Windows refuses the launch and the refusal matches. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
+
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Use tmux-hints-120x40.json for AC1 and tmux-launch-piped.json for AC2. Seed a tmux.exe or tmux.cmd stub that logs argv and exits successfully. Set PATH through case env with the stub directory first and Git’s cmd folder included. Keep system directories. For real shell or hook execution follow TASK-HEADER.md. Mark the case and extraction command for the authorized outside-sandbox run. Never leave the sandbox yourself.
 
 The family spec's Testing decisions, by the seam of each criterion: AS2 on conhost for the start screen (an interactive view), and AS1 for the command line and the stub's log.
 

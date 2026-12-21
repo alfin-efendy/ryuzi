@@ -3,11 +3,11 @@ id: f12-background-and-delegated-work/20
 type: story
 title: "/background, /stop and /daemon in the shell"
 status: ready-for-agent
-blocked_by: [16, 18]
+blocked_by: [40, 66]
 covers: [R49, R50, R51]
 areas: [background-slash]
 size: M
-risk: low
+risk: high
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -30,29 +30,37 @@ In every message below the reference's `claude` is Ryuzi's `ryuzi` (ADR 0003).
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- `A background Session is a Session whose process the background service starts, owns and restarts` (from 16)
+- `a live background Session with a worker id, terminal output, input, resize and shutdown` (from 63)
+- `--bg --resume <session-id> [prompt]` (from 66)
 - `A launch request from a client to the service` (from 16)
 - `A client can ask the service to attach it to a Session, to resize the Session's pseudo terminal, and to wake a stopped Session from its journal` (from 18)
 - The interactive shell's slash command table and its panels (existing).
+- `background Sessions pass -w through to Session startup and wait for attached approval` (from 40)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R49, R50, R51 of the family are delivered`
+- `/background and /bg hand the Session to the service`
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the interactive shell with one finished Turn (`❯ Say hello.`, `● Hello from the mock.`), when `/background` runs with no prompt, then the shell leaves its screen as the new recording tests/fixtures/background/slash-background-120x40.json shows, the client exits with the status the recording shows, and the same Session (the same Session id and journal) is a background Session: `agents --json` lists it with `kind` `background` and `status` `idle`, and the mock receives no request. Verify: an AS2 test on conhost (ADR 0001) against the recording, and an AS4 read of `agents --json`.
-- [ ] AC2 Given the same with `/bg Second prompt.`, then the Session runs `Second prompt.` as a Turn after it has moved: the mock receives one request whose history is the Session's, followed by that prompt, and the journal of the same Session id holds the reply. Verify: an AS2 test against `slash-background-120x40.json` and an AS4 read of the journal. By ADR 0025 only the history's facts and the prompt are compared, not any prose that Ryuzi's own system prompt adds.
+- [ ] AC1 After one Turn issue /background with no prompt. Compare screen and Client exit after the service takes ownership. Keep the same idle Session and journal without another request. Verify: AS2 conhost against `slash-background-120x40.json`. In Ryuzi also inspect agents --json at AS4.
+- [ ] AC2 Run /bg with a follow-up prompt. Deliver it after handoff with the original history and append the reply to the same journal. Verify: AS2 against `slash-background-120x40.json` and AS4 compare prompt, history facts and journal identity.
 - [ ] AC3 Given `/background` run in a Session that is already a background Session (attached), then the result is what the recording shows (a message, or the client leaving), and no second Session exists. Verify: an AS2 test against the recording.
-- [ ] AC4 Given the background service cannot be started, when `/background` runs, then the Session stays in the terminal, the screen shows an error as the recording shows (in Ryuzi's own words if the reference's text names its service), and no `backgrounded` result appears. Verify: an AS2 test with a launcher that fails.
-- [ ] AC5 Given an attached background Session, when `/stop` runs, then the screen and the client's exit are as the new recording tests/fixtures/background/slash-stop-120x40.json shows; `agents --json` no longer lists the Session and `agents --json --all` lists it as `stopped`; its process tree has ended; its journal and its worktree folder (when it has one) are kept. Verify: an AS2 test on conhost against the recording, and an AS4 test of the journal and the folder.
+- [ ] AC4 Inject a failed launcher. Keep the Session and writer in the terminal. Show one plain error row explaining that the service could not start in Ryuzi’s own words. Never claim backgrounded. Verify: local AS2 fault test and journal lock. The harness cannot force this failure. Mark it not measured.
+- [ ] AC5 Run /stop while attached. Match screen and exit, end the worker tree and retain the journal and any owned worktree. Verify: AS2 conhost against `slash-stop-120x40.json`. In Ryuzi compare the active list and stopped entry under --all at AS4. Use the existing worktree example `bg-worktree-permission.json` expected.stopWaiting for retention.
 - [ ] AC6 Given the interactive shell that is not a background Session, when `/stop` runs, then the screen shows what the recording shows (an error row or the command's absence), and nothing is stopped. Verify: an AS2 test against the recording.
 - [ ] AC7 Given the service runs with one Session, when `/daemon` runs, then the screen shows the panel of the new recording tests/fixtures/background/slash-daemon-120x40.json: the service's state and the Sessions it owns, with the rows and keys the recording shows. Verify: an AS2 test against the recording.
 - [ ] AC8 Given no service runs, then `/daemon` shows the panel the recording shows for that case. Verify: an AS2 test against the recording.
 - [ ] AC9 Given the panel, when its actions that need no change outside the temporary profile are used (the ones the recording could run), then the service's state changes as the recording shows. Verify: an AS2 test and an AS4 read of the profile.
-- [ ] AC10 The ledger rows of R49 and R50 name their new proof and are `delivered`. The row of R51 names its proof and carries the state the root rules give: it is `partial` when a panel action had to be left out (see Scope) and names it as a gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`, and `make docs-index` leaves `index.md` unchanged afterwards.
+- [ ] AC10 Update R49 and R50 with 20 and retain gaps for missing F02 actions or F03 alias discovery. Keep R51 partial for installation and inaccessible actions. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 
-AC1 to AC3 and AC5 to AC9: an AS2 test on conhost (ADR 0001), which compares the screen, with an AS4 read of the profile where the criterion names one. The test sets `RYUZI_CONFIG_DIR` to a temporary folder and ends only the processes it recorded by id. By ADR 0025 the prose the Provider receives is not compared here.
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Use a temporary profile and Workspace at AS4 or AS5. Check one writer per Session, no effects outside owned paths and no surviving workers. End each Session the test started. Stop only owned processes whose ids the test recorded. The detached service can outlive a launch job.
+
+For AC1 to AC3 and AC5 to AC9 use an AS2 test on conhost (ADR 0001), which compares the screen, with an AS4 read of the profile where the criterion names one. The test sets `RYUZI_CONFIG_DIR` to a temporary folder and ends only the processes it recorded by id. By ADR 0025 the prose the Provider receives is not compared here.
 
 Guards, true today and kept: the three names appear in the slash command list.
 
@@ -65,11 +73,11 @@ Guards, true today and kept: the three names appear in the slash command list.
 
 Owns: background-slash, and the state and proof of the ledger rows of R49, R50 and R51.
 Touches shared: the shell's slash command table (three entries, which exist as names).
-Out of scope: cloud routines (F14). `/daemon`'s actions that install the service persistently or change the machine (the `ask` value of `daemonColdStart`, an installed service): they are not run in the recording and the ledger row of R51 names them as a gap, until the owner answers the question reported with this review.
+Out of scope: cloud routines (F14). `/daemon`'s actions that install the service persistently or change the machine (the `ask` value of `daemonColdStart`, an installed service): they are not run in the recording and the ledger row of R51 names them as a gap.
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: none yet; the ticket records the reference first, through the harness of `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md`: tty `launches` with `argv`, `env` and `input` steps; `attach <short>` in `argv` for the case inside a background Session.
+- Use a separate terminal case per slash command, including a held Turn for the busy case. Use terminal launches with args and steps. Start the foreground Session with a known --session-id. After handoff use attach and stop with its known prefix in later terminal launches. Finish every case by stopping its Sessions and checking service exit. Inspect JSON separately in Ryuzi tests.
 - Source: `chunk-2r1tn8qs.js` (`/background`: `argumentHint` `[prompt]`, immediate when the argument is empty), `chunk-t1ea5qt1.js` (`/stop`), `chunk-dq0qkezy.js` (`/daemon`: "Manage background services and routines", needs the terminal UI).
 - The items of these rows are listed in `research/surface.md` of the family folder.
 

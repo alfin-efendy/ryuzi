@@ -44,12 +44,12 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R39 | measured | `tests/fixtures/background/bg-launch-piped.json; tests/fixtures/background/bg-start-1-print.json` gap: Ryuzi has no background Sessions; the parser knows the words only | f12-background-and-delegated-work/16 |
 | R40 | measured | `tests/fixtures/background/bg-launch-piped.json` gap: no background service | f12-background-and-delegated-work/16 |
 | R41 | measured | `tests/fixtures/background/agents-list-piped.json` gap: `agents` and its options are not built | f12-background-and-delegated-work/17 |
-| R42 | unmeasured | gap: no recording of the agent view or its dispatch options | f12-background-and-delegated-work/19 |
-| R43 | measured | `tests/fixtures/background/logs-piped.json` gap: `logs` is not built | f12-background-and-delegated-work/17 |
+| R42 | unmeasured | gap: no recording of the agent view or its dispatch options | f12-background-and-delegated-work/67 |
+| R43 | measured | `tests/fixtures/background/logs-piped.json` gap: `logs` is not built | f12-background-and-delegated-work/65 |
 | R44 | measured | `tests/fixtures/background/attach-120x40.json` gap: `attach` is not built | f12-background-and-delegated-work/18 |
 | R45 | measured | `tests/fixtures/background/stop-and-kill.json` gap: `stop` and `kill` are not built | f12-background-and-delegated-work/17 |
 | R46 | measured | `tests/fixtures/background/rm-piped.json; tests/fixtures/background/bg-worktree-permission.json` gap: `rm` and its options are not built | f12-background-and-delegated-work/23 |
-| R47 | measured | `tests/fixtures/background/bg-resume.json` gap: `--bg --resume` is not built | f12-background-and-delegated-work/18 |
+| R47 | measured | `tests/fixtures/background/bg-resume.json` gap: `--bg --resume` is not built | f12-background-and-delegated-work/66 |
 | R48 | unmeasured | gap: no recording of `respawn` | f12-background-and-delegated-work/19 |
 | R49 | unmeasured | gap: no recording of `/background`; Ryuzi lists the name only | f12-background-and-delegated-work/20 |
 | R50 | unmeasured | gap: no recording of `/stop` in a background Session | f12-background-and-delegated-work/20 |
