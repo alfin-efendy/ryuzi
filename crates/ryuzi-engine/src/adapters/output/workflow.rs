@@ -124,6 +124,10 @@ impl Runner for QuickJs {
             })
         })
     }
+
+    fn check(&self, body: &str) -> Result<(), crate::application::workflow::Diagnostic> {
+        check::compile_only(self.bounds, body)
+    }
 }
 
 /// One run on the calling thread.
@@ -588,5 +592,6 @@ fn settle<'js>(
     }
 }
 
+mod check;
 #[cfg(test)]
 mod tests;

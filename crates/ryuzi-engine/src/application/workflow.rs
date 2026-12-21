@@ -16,6 +16,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+pub mod validation;
+
 /// The largest script the Workflow tool accepts, in bytes (chunk-xs8qwraz.js `qP`). A runner
 /// refuses a longer body before it starts anything.
 pub const SCRIPT_BYTES: usize = 524_288;
@@ -207,9 +209,22 @@ pub enum Bound {
     Memory,
 }
 
+/// Why the engine would not start a body: its own message, such as `SyntaxError: …`, and the
+/// byte offset in the body it points at, when it points at one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub message: String,
+    pub at: Option<usize>,
+}
+
 /// The port: runs a body in a context of its own.
 pub trait Runner {
     /// Runs `script` until its body settles, a bound ends it or `stop` is set, and holds the
     /// calling thread until then.
     fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome;
+
+    /// Compiles `body` as [`Runner::run`] compiles it before it starts, and runs none of it:
+    /// `Ok` when a run would start the body, else the engine's diagnostic. It does not bound the
+    /// body's length; the caller does.
+    fn check(&self, body: &str) -> Result<(), Diagnostic>;
 }
