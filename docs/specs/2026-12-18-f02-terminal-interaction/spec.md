@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
-approved_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fifth ticket pass from the owner's smoke test of 2026-12-21, requirements R80 to R82, decision D27, tickets 86 to 89, 2026-12-21)"
+approved_digest: "sha256:f98b855b2238beb51829ad1898336df91803d67dbb4e66ec12504c05eefddae3"
 language: id
 published: []
 tickets: ""
