@@ -20,6 +20,7 @@ const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 const BUFFER: u32 = 64 * 1024;
 const ERROR_PIPE_BUSY: i32 = 231;
 const ERROR_PIPE_CONNECTED: i32 = 535;
+const ERROR_NO_DATA: i32 = 232;
 const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
 /// The longest line either end reads.
 const LONGEST: usize = 1 << 20;
@@ -69,11 +70,25 @@ impl Listener {
     /// The next client's connection. Another instance waits before this one is handed out, so a
     /// client finds the pipe busy at worst, never missing.
     pub fn accept(&mut self) -> io::Result<Connection> {
+        self.next(false)
+    }
+
+    /// [`Listener::accept`], also for a client that wrote and closed its end before its
+    /// instance was reached: what it wrote is still there to read.
+    pub fn accept_written(&mut self) -> io::Result<Connection> {
+        self.next(true)
+    }
+
+    fn next(&mut self, written: bool) -> io::Result<Connection> {
         loop {
             // SAFETY: the instance is open; without an OVERLAPPED the call waits for a client.
             let connected =
                 unsafe { ConnectNamedPipe(self.waiting.as_raw_handle(), ptr::null_mut()) } != 0
-                    || io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED);
+                    || match io::Error::last_os_error().raw_os_error() {
+                        Some(ERROR_PIPE_CONNECTED) => true,
+                        Some(ERROR_NO_DATA) => written,
+                        _ => false,
+                    };
             let next = instance(&self.name, 0)?;
             let pipe = std::mem::replace(&mut self.waiting, next);
             // A client that left before it was connected leaves nothing to answer.

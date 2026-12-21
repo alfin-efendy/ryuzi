@@ -874,6 +874,20 @@ fn a_registration_write_failure_does_not_transfer_the_session() {
         let mock = probe.mock();
         let first = probe.bg(&["--bg", "Say hello."], &mock);
         assert!(first.status.success(), "{}", first.stderr);
+        // The first Session publishes its inbox's key as it starts (bg-launch-piped.json
+        // `afterWorkerStarts`, ticket 71); the second launch is compared with the profile after.
+        wait_for(
+            Duration::from_secs(60),
+            "the first Session's inbox key",
+            || {
+                let entries = probe.entries();
+                let key =
+                    |entry: &String| entry.starts_with("sessions/") && entry.ends_with(".key");
+                (entries.iter().any(key)
+                    && !entries.iter().any(|entry| entry.contains(".key.tmp.")))
+                .then_some(())
+            },
+        );
         let before = probe.entries();
         let roster = probe.read("daemon/roster.json");
         let status = probe.read("daemon.status.json");

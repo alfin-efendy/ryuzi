@@ -481,7 +481,9 @@ fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), String
 
 /// Hands each connection to a thread of its own until the inbox stops.
 fn accept(mut listener: Listener, shared: &Arc<Shared>) {
-    while let Ok(connection) = listener.accept() {
+    // A sender writes and closes at once (chunk-cappy2yf.js `Ae`): its lines are read also
+    // when it is gone before its connection is reached.
+    while let Ok(connection) = listener.accept_written() {
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
@@ -711,6 +713,35 @@ mod tests {
         asked.update(false, "asked");
         thread::sleep(Duration::from_millis(1200));
         assert!(asker.take_notices().is_empty(), "told twice");
+    }
+
+    /// Writers that close their side as soon as they have written, as the reference's sender
+    /// does (chunk-cappy2yf.js `Ae`), many at once: none of their messages is lost, also when a
+    /// writer is gone before the inbox reaches its connection.
+    #[test]
+    fn writers_that_close_at_once_lose_no_message() {
+        let scratch = Scratch::new("inbox-burst");
+        let sessions = scratch.0.join("sessions");
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        inbox.update(false, "s");
+        let message = json!({"type": "user", "message": {"content": "x"}});
+        let line = format!("{}{message}\n", peer::auth_line(inbox.child_token()));
+        let writers: Vec<_> = (0..8)
+            .map(|_| {
+                let (path, line) = (inbox.path().to_owned(), line.clone());
+                thread::spawn(move || (0..6).for_each(|_| write_line(&path, &line)))
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let mut delivered = 0;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while delivered < 48 && Instant::now() < deadline {
+            delivered += inbox.take_deliveries().len();
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(delivered, 48);
     }
 
     /// AC3: the child's token proves the child, the peer's the peer; only the peer's is
