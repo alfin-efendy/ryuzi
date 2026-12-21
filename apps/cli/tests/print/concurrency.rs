@@ -733,10 +733,16 @@ fn two_ends_waiting_together_start_one_turn() {
         .unwrap()
         .clone();
     assert_eq!(blocks.len(), 2, "{blocks:?}");
-    for (block, call) in blocks.iter().zip(["toolu_f39_a", "toolu_f39_b"]) {
-        let mark = format!("<tool-use-id>{call}</tool-use-id>");
-        assert!(block["text"].as_str().unwrap().contains(&mark), "{block}");
-    }
+    // The two ends came together, in an order the release does not fix: compared as a set.
+    let mut told: Vec<&str> = (blocks.iter())
+        .map(|block| {
+            let text = block["text"].as_str().unwrap();
+            let (_, call) = text.split_once("<tool-use-id>").unwrap();
+            call.split('<').next().unwrap()
+        })
+        .collect();
+    told.sort_unstable();
+    assert_eq!(told, ["toolu_f39_a", "toolu_f39_b"]);
 }
 
 /// Two user records piped together on stream-json input.
