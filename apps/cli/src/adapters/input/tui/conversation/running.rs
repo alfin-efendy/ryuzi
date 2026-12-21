@@ -11,6 +11,8 @@ pub(super) enum Stop {
 /// and reads the reply. Replacement waits for the original prompt's record, through the handle,
 /// even if the owner thread hasn't started the Turn yet.
 pub(super) struct Running {
+    pub(super) titles: Option<TitleRequests>,
+    pub(super) generated_title: Option<String>,
     pub(super) stopping: Option<Stop>,
     /// A prompt taken from the queue is already shown as submitted.
     pub(super) delivered: bool,

@@ -29,6 +29,7 @@ struct Config {
     events: Option<Vec<String>>,
     queued: Vec<Vec<String>>,
     target_model: Option<String>,
+    target_tools: bool,
     plans: Vec<Plan>,
     /// Whether responses carry a request ID header (`request-id`, or `x-request-id` on the Chat
     /// Completions route).
@@ -155,6 +156,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         events: None,
         queued: Vec::new(),
         target_model: None,
+        target_tools: false,
         plans: Vec::new(),
         request_id: true,
         headers: Vec::new(),
@@ -175,6 +177,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             "--tick-ms" => {
                 config.tick_ms = value()?.parse().map_err(|e| format!("--tick-ms: {e}"))?
             }
+            "--target-tools" => config.target_tools = true,
             "--manual-ticks" => config.manual_ticks = true,
             "--events" => {
                 let path = value()?;
@@ -413,7 +416,8 @@ fn respond(
                 .config
                 .target_model
                 .as_deref()
-                .is_none_or(|target| target == model);
+                .is_none_or(|target| target == model)
+                && (!shared.config.target_tools || json_field_value(&body, "tools").is_some());
             let plan = if targeted {
                 let index = shared.next_plan.fetch_add(1, Ordering::SeqCst) as usize;
                 shared.config.plans.get(index).cloned()
@@ -1674,6 +1678,22 @@ data: {}"
         );
         assert!(child.contains("event: child") && !child.contains("@hold"));
         assert!(shared.queued.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn target_tools_keeps_the_main_plan_for_the_same_model() {
+        let shared = shared_with(&[
+            "--target-tools",
+            "--reply",
+            "side",
+            "--respond",
+            "reply:main",
+        ]);
+        let path = "/v1/chat/completions";
+        let title = answer_at(&shared, 1, path, r#"{"model":"m"}"#);
+        assert!(title.contains("side"));
+        let main = answer_at(&shared, 2, path, r#"{"model":"m","tools":[{}]}"#);
+        assert!(main.contains("main"));
     }
 
     #[test]
