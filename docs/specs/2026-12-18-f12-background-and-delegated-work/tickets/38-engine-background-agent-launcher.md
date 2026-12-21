@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/38
 type: task
 title: "The engine launches background sub-agents for the shell"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R3, R5]
 areas: [agent-launcher]
