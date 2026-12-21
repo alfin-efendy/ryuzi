@@ -22,7 +22,7 @@ pub(super) const COMMAND_FORM: &str = "❯ Commands are in the form /command [ar
 /// A second Ctrl+C, or Ctrl+D on an empty draft, within this time of the first exits.
 pub const EXIT_WINDOW: Duration = Duration::from_millis(800);
 /// A second Esc within this time of the first clears the draft.
-pub(super) const ESC_WINDOW: Duration = Duration::from_millis(800);
+pub(in super::super) const ESC_WINDOW: Duration = Duration::from_millis(800);
 /// The editor hint shows this long after the draft gets its second line.
 pub(super) const EDITOR_HINT: Duration = Duration::from_secs(5);
 /// The effort notice shows this long after its first frame or a picker posts it.

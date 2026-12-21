@@ -14,7 +14,9 @@
 //! grammar registers on its first request and a repeat registers nothing.
 
 use super::grammars;
-use super::runtime::{self, Charged, Tokens};
+#[cfg(test)]
+use super::runtime::Tokens;
+use super::runtime::{self, Charged};
 
 /// Each alias of the reference's alias table with its grammar, in byte order of the aliases.
 const ALIASES: &[(&str, &str)] = &[
@@ -269,6 +271,7 @@ pub(crate) fn resolve(name: &str) -> Option<&'static str> {
 /// Highlights `text` with the grammar `canonical`, registering it and the grammars it depends on
 /// the first time a call asks for them. The scope tree keeps the core's nodes and its leaves
 /// unmerged; a grammar Ryuzi does not carry, such as `1c`, gives the text back plain.
+#[cfg(test)]
 pub(crate) fn highlight(canonical: &str, text: &str) -> Tokens {
     runtime::tokenize(text, canonical, &registrations(canonical))
 }
