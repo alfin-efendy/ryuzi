@@ -2499,7 +2499,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Collect(dialog)) => {
                 dialog.reader.set(true);
-                dialog.reader_lines()
+                Some(dialog.reader_lines())
             }
             _ => None,
         }

@@ -119,7 +119,8 @@ pub(super) struct Dialog {
 #[derive(Default)]
 struct Reading {
     text: String,
-    other: bool,
+    /// While Other is open, the numbers restored by Escape (empty for single choice).
+    other: Option<String>,
     message: Option<String>,
 }
 
@@ -309,14 +310,16 @@ impl Dialog {
     /// Whether question `index` takes the preview layout: a single choice with an option
     /// preview (chunk-7efwbsvy.js, `Hde`).
     fn previewed(&self, index: usize) -> bool {
-        self.items.get(index).is_some_and(|item| {
-            !item.multi_select
-                && item
-                    .previews
-                    .iter()
-                    .flatten()
-                    .any(|text| !matches!(Preview::of(text), Preview::Missing))
-        })
+        // Hde skips the preview layout and _F omits its annotations in screen-reader mode.
+        !self.reader.get()
+            && self.items.get(index).is_some_and(|item| {
+                !item.multi_select
+                    && item
+                        .previews
+                        .iter()
+                        .flatten()
+                        .any(|text| !matches!(Preview::of(text), Preview::Missing))
+            })
     }
 
     /// What the dialog adds to the answers of the questions in the preview layout: the chosen
@@ -427,6 +430,12 @@ impl Dialog {
         if pasted.is_empty() {
             return;
         }
+        if self.reader.get() {
+            if self.reading.other.is_some() {
+                self.reading.text.push_str(&pasted);
+            }
+            return;
+        }
         // A page in the preview layout has no Other row: only its open notes field takes text.
         if self.previewed(self.page) {
             let state = &mut self.states[self.page];
@@ -497,7 +506,7 @@ impl Dialog {
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        if self.reader.get() && self.drawn && self.reads_flat() {
+        if self.reader.get() && self.drawn {
             return self.reader_key(key, transcript);
         }
         // chunk-7efwbsvy.js, `Pde`: Esc in the notes field closes it.
@@ -724,27 +733,23 @@ impl Dialog {
         false
     }
 
-    /// Whether the open page is read as flat lines in the screen-reader mode: a single choice
-    /// without previews, or the review. The comparator was not recorded on multi-select pages or
-    /// the preview layout, which keep their decorated rows.
-    fn reads_flat(&self) -> bool {
-        self.on_review() || !self.items[self.page].multi_select && !self.previewed(self.page)
-    }
-
     /// The flat lines of the open page in the screen-reader mode, and the caret's column on the
-    /// last of them, or none for a page that keeps its decorated rows: the questions' headers
+    /// last of them: the questions' headers
     /// with the answered ones marked, the question quoted, each choice with its number and
     /// description, Other and "Chat about this", any message, then the answer line with what was
     /// typed; the review reads each answer and asks y or n (chunk-7efwbsvy.js, `Hde`'s heading;
     /// chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
-    pub fn reader_lines(&self) -> Option<(Vec<String>, usize)> {
-        if !self.reads_flat() {
-            return None;
-        }
+    pub fn reader_lines(&self) -> (Vec<String>, usize) {
         let headers: Vec<String> = (self.items.iter().enumerate())
             .map(|(index, item)| {
                 let header = match item.header.is_empty() {
                     true => format!("Q{}", index + 1),
+                    false
+                        if item.header.contains(',')
+                            || item.header.to_ascii_lowercase().contains("answered") =>
+                    {
+                        serde_json::to_string(&shown(&item.header)).unwrap()
+                    }
                     false => shown(&item.header).into_owned(),
                 };
                 match self.answered(index) {
@@ -788,13 +793,26 @@ impl Dialog {
             }
             let count = item.options.len();
             lines.push(format!("{}. Other", count + 1));
-            lines.push(format!("{}. Chat about this", count + 2));
+            if !item.multi_select {
+                lines.push(format!("{}. Chat about this", count + 2));
+            }
             match self.reading.other {
-                true => format!(
+                Some(_) => format!(
                     "Enter text for option {} (Other), or Escape for the list: ",
                     count + 1
                 ),
-                false => format!(
+                None if item.multi_select => {
+                    let action = if self.page + 1 == self.items.len() {
+                        "Submit"
+                    } else {
+                        "Next"
+                    };
+                    format!(
+                        "Select with numbers [1-{}] (comma- or space-separated for several). Then Enter to {action} or Escape to cancel: ",
+                        count + 1
+                    )
+                }
+                None => format!(
                     "Select with numbers [1-{}]. Then Enter to submit or Escape to cancel: ",
                     count + 2
                 ),
@@ -807,7 +825,7 @@ impl Dialog {
                 .trim_end()
                 .to_owned(),
         );
-        Some((lines, caret))
+        (lines, caret)
     }
 
     /// A key on a page read as flat lines. On the choices digits gather on the answer line until
@@ -829,7 +847,7 @@ impl Dialog {
                         _ => reading.message = Some("Answer y or n.".into()),
                     }
                 }
-                Key::Backspace => {
+                Key::Backspace | Key::Delete => {
                     reading.text.pop();
                 }
                 Key::Char(c) => {
@@ -841,26 +859,26 @@ impl Dialog {
             return false;
         }
         let count = self.items[self.page].options.len();
+        let multi = self.items[self.page].multi_select;
         let total = count + 2;
         match key {
-            Key::Esc | Key::CtrlC if reading.other => {
-                reading.other = false;
-                reading.text.clear();
-                self.states[self.page].other.clear();
+            Key::Esc | Key::CtrlC if reading.other.is_some() => {
+                reading.text = reading.other.take().unwrap();
             }
             Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
-            Key::Backspace => {
+            Key::Backspace | Key::Delete => {
                 reading.text.pop();
             }
-            Key::Char(c) if reading.other => reading.text.push(c),
-            Key::Char(c) if c.is_ascii_digit() => {
+            Key::Char(c) if reading.other.is_some() => reading.text.push(c),
+            Key::Char(c) if c.is_ascii_digit() || multi && matches!(c, ',' | ' ') => {
                 reading.message = None;
                 reading.text.push(c);
             }
-            Key::Enter if reading.other && reading.text.is_empty() => {
+            Key::Enter if reading.other.is_some() && reading.text.is_empty() => {
                 reading.message = Some("Enter some text, or Escape for the list.".into());
             }
-            Key::Enter if reading.other => {
+            Key::Enter if multi => return self.reader_multi(count, transcript),
+            Key::Enter if reading.other.is_some() => {
                 self.states[self.page].other = std::mem::take(&mut reading.text);
                 return self.choose(count, transcript);
             }
@@ -872,7 +890,7 @@ impl Dialog {
                         return self.choose(number - 1, transcript);
                     }
                     Ok(number) if number == count + 1 => {
-                        reading.other = true;
+                        reading.other = Some(String::new());
                         self.states[self.page].other.clear();
                     }
                     Ok(number) if number == total => {
@@ -888,6 +906,44 @@ impl Dialog {
             _ => {}
         }
         false
+    }
+
+    /// YHs (chunk-yvcsrpsf.js) keeps the first occurrence of each number, then
+    /// appends Other's text. Escape in Other restores the uncommitted list.
+    fn reader_multi(&mut self, count: usize, transcript: &mut Vec<Entry>) -> bool {
+        let reading = &mut self.reading;
+        let text = std::mem::take(&mut reading.text);
+        let numbers = reading.other.as_deref().unwrap_or(&text).trim();
+        let mut selected = Vec::new();
+        let mut other = false;
+        for token in numbers.split([',', ' ']).filter(|s| !s.is_empty()) {
+            match token.parse::<usize>() {
+                Ok(n) if n == count + 1 => other = true,
+                Ok(n) if (1..=count).contains(&n) => {
+                    if !selected.contains(&(n - 1)) {
+                        selected.push(n - 1);
+                    }
+                }
+                _ => {
+                    reading.message = Some(format!(
+                        "\"{token}\" isn't an option. Enter numbers between 1 and {}, comma- or space-separated.",
+                        count + 1
+                    ));
+                    return false;
+                }
+            }
+        }
+        if other && reading.other.is_none() {
+            reading.other = Some(numbers.to_owned());
+            return false;
+        }
+        let state = &mut self.states[self.page];
+        state.selected = selected;
+        state.other_selected = other;
+        if other {
+            state.other = text;
+        }
+        self.advance(transcript)
     }
 
     fn choose(&mut self, option: usize, transcript: &mut Vec<Entry>) -> bool {
@@ -1352,7 +1408,7 @@ mod tests {
 
     /// The flat lines' last line, the answer line, and the caret's column on it.
     fn answer_line(dialog: &Dialog) -> (String, usize) {
-        let (lines, caret) = dialog.reader_lines().unwrap();
+        let (lines, caret) = dialog.reader_lines();
         (lines.last().unwrap().clone(), caret)
     }
 
@@ -1371,7 +1427,7 @@ mod tests {
         assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
         dialog.drawn = true;
         assert_eq!(
-            dialog.reader_lines().unwrap().0,
+            dialog.reader_lines().0,
             [
                 "Question: Color",
                 "> Which color?",
@@ -1391,18 +1447,18 @@ mod tests {
         for stray in [Key::Enter, Key::Char('a'), Key::Enter, Key::Down] {
             assert!(!key(&mut dialog, stray));
         }
-        assert_eq!(dialog.reader_lines().unwrap().0.len(), 7);
+        assert_eq!(dialog.reader_lines().0.len(), 7);
         for refused in ["9", "0", "12"] {
             for digit in refused.chars() {
                 assert!(!key(&mut dialog, Key::Char(digit)));
             }
             assert_eq!(
-                dialog.reader_lines().unwrap().0.len(),
+                dialog.reader_lines().0.len(),
                 7,
                 "a digit takes the message away"
             );
             assert!(!key(&mut dialog, Key::Enter));
-            let (lines, caret) = dialog.reader_lines().unwrap();
+            let (lines, caret) = dialog.reader_lines();
             assert_eq!(
                 lines[6..],
                 [
@@ -1435,7 +1491,7 @@ mod tests {
         key(&mut dialog, Key::Enter);
         assert_eq!(answer_line(&dialog), (input.to_owned(), 57));
         key(&mut dialog, Key::Enter);
-        let lines = dialog.reader_lines().unwrap().0;
+        let lines = dialog.reader_lines().0;
         assert_eq!(lines[6], "Enter some text, or Escape for the list.");
         for c in "ab".chars() {
             key(&mut dialog, Key::Char(c));
@@ -1443,7 +1499,7 @@ mod tests {
         key(&mut dialog, Key::Backspace);
         assert_eq!(answer_line(&dialog), (format!("{input} a"), 58));
         assert!(!key(&mut dialog, Key::Esc), "Escape returns to the list");
-        let (lines, caret) = dialog.reader_lines().unwrap();
+        let (lines, caret) = dialog.reader_lines();
         assert_eq!(
             lines[6..],
             ["Enter some text, or Escape for the list.", SELECT]
@@ -1479,7 +1535,7 @@ mod tests {
         // The next page takes keys once it is drawn.
         assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
         dialog.drawn = true;
-        let (lines, caret) = dialog.reader_lines().unwrap();
+        let (lines, caret) = dialog.reader_lines();
         assert_eq!(
             lines[..2],
             ["Questions: Color (answered), Size", "> Which size?"]
@@ -1489,7 +1545,7 @@ mod tests {
         dialog.key(Key::Enter, (120, 40), &mut transcript);
         dialog.drawn = true;
         assert_eq!(
-            dialog.reader_lines().unwrap(),
+            dialog.reader_lines(),
             (
                 [
                     "Questions: Color (answered), Size (answered)",
@@ -1509,10 +1565,10 @@ mod tests {
         );
         dialog.key(Key::Char('1'), (120, 40), &mut transcript);
         assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
-        let lines = dialog.reader_lines().unwrap().0;
+        let lines = dialog.reader_lines().0;
         assert_eq!(lines[8..], ["Answer y or n.", "Enter y/n:"]);
         dialog.key(Key::Char('y'), (120, 40), &mut transcript);
-        assert_eq!(dialog.reader_lines().unwrap().0[8..], ["Enter y/n: y"]);
+        assert_eq!(dialog.reader_lines().0[8..], ["Enter y/n: y"]);
         assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
         assert_eq!(
             rx.recv().unwrap(),
@@ -1534,8 +1590,112 @@ mod tests {
         assert_eq!(rx.recv().unwrap(), Answer::No);
     }
 
-    /// Without the screen-reader mode a digit still chooses at once; multi-select pages keep
-    /// their decorated rows in that mode.
+    #[test]
+    fn reader_quotes_headers_that_could_be_mistaken_for_status_or_another_page() {
+        let mut items = sample_items();
+        items[0].header = "A, B".into();
+        items[1].header = "Answered?".into();
+        let (dialog, _) = read_dialog(items);
+        assert_eq!(
+            dialog.reader_lines().0[0],
+            r#"Questions: "A, B", "Answered?", Size"#
+        );
+    }
+
+    #[test]
+    fn reader_delete_erases_a_digit_and_other_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        for key in [Key::Char('1'), Key::Delete] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert_eq!(answer_line(&dialog).0, SELECT);
+        for key in [
+            Key::Char('3'),
+            Key::Enter,
+            Key::Char('x'),
+            Key::Char('1'),
+            Key::Delete,
+        ] {
+            dialog.key(key, (120, 40), &mut transcript);
+        }
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["x".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_other_accepts_pasted_digits_as_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        dialog.key(Key::Char('3'), (120, 40), &mut transcript);
+        dialog.key(Key::Enter, (120, 40), &mut transcript);
+        dialog.paste("21");
+        assert!(answer_line(&dialog).0.ends_with(": 21"));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["21".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_buffers_choices_with_previews_and_sends_no_hidden_annotation() {
+        let (mut dialog, rx) = preview_dialog("## Red".into());
+        dialog.reader.set(true);
+        let mut transcript = Vec::new();
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        assert_eq!(dialog.reader_lines().0.pop(), Some(format!("{SELECT} 1")));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+    }
+
+    #[test]
+    fn reader_multi_select_buffers_numbers_and_restores_them_on_escape_from_other() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(1)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let mut press = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        for c in "2,1 2,4".chars() {
+            assert!(!press(&mut dialog, Key::Char(c)));
+        }
+        let prompt = "Select with numbers [1-4] (comma- or space-separated for several). Then Enter to Submit or Escape to cancel:";
+        assert_eq!(
+            dialog.reader_lines().0.pop(),
+            Some(format!("{prompt} 2,1 2,4"))
+        );
+        assert!(!press(&mut dialog, Key::Enter));
+        assert!(answer_line(&dialog)
+            .0
+            .starts_with("Enter text for option 4 (Other)"));
+        assert!(!press(&mut dialog, Key::Esc));
+        assert_eq!(answer_line(&dialog).0, format!("{prompt} 2,1 2,4"));
+        for key in [Key::Enter, Key::Char('9'), Key::Enter] {
+            assert!(!press(&mut dialog, key));
+        }
+        dialog.drawn = true;
+        assert_eq!(answer_line(&dialog).0, "Enter y/n:");
+        for key in [Key::Char('n'), Key::Delete, Key::Char('y')] {
+            press(&mut dialog, key);
+        }
+        assert!(press(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::Selected(vec![(
+                "Which parts?".into(),
+                vec!["B".into(), "A".into(), "9".into()]
+            )])
+        );
+    }
+
+    /// Without the screen-reader mode a digit still chooses at once.
     #[test]
     fn the_decorated_dialog_still_answers_on_a_digit() {
         let (tx, rx) = mpsc::channel();
@@ -1546,8 +1706,6 @@ mod tests {
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
         );
-        let (dialog, _rx) = read_dialog(vec![sample_items().remove(1)]);
-        assert_eq!(dialog.reader_lines(), None);
     }
 
     #[test]

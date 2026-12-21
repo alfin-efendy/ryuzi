@@ -295,7 +295,8 @@ fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
     let mut lines = vec![format!("{} {}", label(failed), call(title))];
     let output: Vec<String> = match result {
         [only] if only == NO_OUTPUT => Vec::new(),
-        _ => result.iter().filter_map(|row| flat(row)).collect(),
+        // expanded_result holds the command's own lines, without any UI markers.
+        _ => result.to_vec(),
     };
     match output.is_empty() && !failed {
         true => lines.push("Done".into()),
@@ -997,6 +998,14 @@ mod tests {
         );
         let typed = writer.render(owned(&["a", "$\u{a0} x"]), Some((1, 4)), (120, 40), later);
         assert_eq!(typed.text, "\x1b[2G\u{a0} x\x1b[5G");
+    }
+
+    #[test]
+    fn bash_output_is_content_even_when_it_looks_like_a_marker() {
+        assert_eq!(
+            call_lines("● Bash(printf '*')", &["*".into()], false),
+            ["tool: Bash (printf '*')", "*"]
+        );
     }
 
     fn member(kind: Kind, path: Option<&str>, failed: bool) -> Folded {
