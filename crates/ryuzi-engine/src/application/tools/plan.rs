@@ -1070,7 +1070,15 @@ mod exit_plan_tests {
         // The test disk has no shell, so Bash is absent.
         assert_eq!(
             actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
-            ["Edit", "Glob", "Grep", "ListAgents", "Read", "ToolSearch", "Write"]
+            [
+                "Edit",
+                "Glob",
+                "Grep",
+                "ListAgents",
+                "Read",
+                "ToolSearch",
+                "Write"
+            ]
         );
         // Pin the print definitions independently of the interactive inventory.
         let expected = [
