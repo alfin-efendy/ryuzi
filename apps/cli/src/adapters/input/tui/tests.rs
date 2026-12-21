@@ -86,6 +86,7 @@ mod skill_tool;
 mod slash_recordings;
 mod status;
 mod subagent_recordings;
+mod vim_turn_keys;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

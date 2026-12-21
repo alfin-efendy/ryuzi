@@ -46,6 +46,23 @@ fn main() -> ExitCode {
         }
         invocation => invocation,
     };
+    // Both Clients must enter the worktree before opening the Workspace. A piped launch
+    // without a print request cannot start the shell and must leave the repository alone.
+    let worktree = match &invocation {
+        Ok(Invocation::Interactive { worktree, .. }) => {
+            if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+                return cli::unsupported();
+            }
+            worktree.as_ref()
+        }
+        Ok(Invocation::Print(options)) => options.worktree.as_ref(),
+        _ => None,
+    };
+    if let Some(name) = worktree {
+        if let Err(code) = enter_worktree(name.as_deref()) {
+            return code;
+        }
+    }
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -77,6 +94,7 @@ fn main() -> ExitCode {
             strict_mcp_config,
             spinner_settings,
             prefill,
+            worktree: _,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -874,13 +892,9 @@ pub(crate) fn workspace_trusted() -> bool {
         .is_some_and(|state| root.trusts(&workspace, |folder| state.accepted(folder)))
 }
 
-/// The current directory as a Workspace to open in the shell. `None` when stdin or stdout is not
-/// a terminal, or when the global state file cannot be read as a JSON object. A profile without
-/// one onboards first.
+/// The current directory as a Workspace to open in the shell. A profile without a global
+/// state file onboards first.
 fn open_workspace() -> Option<Opening<GlobalState>> {
-    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
-        return None;
-    }
     let workspace = env::current_dir().ok()?;
     let settings = settings::project_settings(&workspace);
     let home = profile::home_dir();
@@ -891,6 +905,31 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
         root,
         &settings,
     ))
+}
+
+/// `-w, --worktree [name]`: makes the Session's git worktree with the `worktree` settings and
+/// makes it the current directory, or refuses with exit status 1 in the comparator's words
+/// (fixtures/background/worktree-print.json, nogit and backslash; ADR 0087).
+fn enter_worktree(name: Option<&str>) -> Result<(), ExitCode> {
+    let workspace = env::current_dir().unwrap_or_default();
+    let settings = settings::worktree_settings(&workspace);
+    match git::worktree::create(&workspace, name, &settings, std::process::id()) {
+        Ok(path) => env::set_current_dir(&path)
+            .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
+        Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
+            &format!(
+                "Error: Can only use --worktree in a git repository, but {} is not a git \
+                 repository. Configure a WorktreeCreate hook to use --worktree with other VCS \
+                 systems.",
+                workspace.display()
+            ),
+            1,
+        )),
+        Err(git::worktree::Refusal::Creating(detail)) => Err(cli::refuse(
+            &format!("Error creating worktree: {detail}"),
+            1,
+        )),
+    }
 }
 
 /// The global state file, as print mode's notices name it.

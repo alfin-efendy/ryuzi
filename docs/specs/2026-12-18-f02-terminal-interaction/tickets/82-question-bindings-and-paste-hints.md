@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/82
 type: story
 title: "Use the bindings profile for question answers and paste hints"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R58]
 areas: [input/question-profiles]

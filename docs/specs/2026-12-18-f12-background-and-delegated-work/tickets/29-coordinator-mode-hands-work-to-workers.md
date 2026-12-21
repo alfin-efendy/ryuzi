@@ -7,7 +7,7 @@ blocked_by: [04, 09]
 covers: [R65]
 areas: [agent-coordinator]
 size: M
-risk: low
+risk: high
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -28,27 +28,33 @@ The open work of R65. Spec: f12-background-and-delegated-work R65. The comparato
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R65 name (existing).
-- `ledger rows R12, R24 of the family are delivered` (from 04)
-- `ledger rows R18, R19 of the family are delivered` (from 09)
+- `sub-agent Model and effort resolution from call, definition and environment` (from 04)
+- `local sub-agent lookup and SendMessage validation in both Clients` (from 09)
+- `the engine launcher accepts a child request, permission channel and cancellation handle and returns the child id and a completion with usage and outcome` (from 38)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R65 of the family are delivered`
+- Evidence and gaps for R65
 
 ## Acceptance criteria
 
-- [ ] AC1 Given print mode and `RYUZI_COORDINATOR_MODE=1`, then the main request offers the tools that the new recording shows for coordinator mode, with the recorded names, input keys and key types, and its system prompt carries the facts the recording's prompt carries. The test names those facts beside it (which tools the prompt tells the Model to use, how a worker is launched, how a worker's result comes back, when the coordinator itself acts) and checks each one. It does not compare any sentence (ADR 0025, ADR 0079). Given the variable unset, then the main request is the ordinary one. Given an interactive Session started with the variable set, then the Session is not in coordinator mode, because the comparator switches the mode on only for a non-interactive Session or a remote one (chunk-pm44h3fg.js). Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference that this ticket adds under `tests/fixtures/background/`. The recording runs the reference through the harness in print mode and in an interactive terminal, with the comparator's variable set in the case's `env`.
+- [ ] AC1 Compare the baseline with RYUZI_COORDINATOR_MODE=1 in print and in a separate terminal run. Check tool names, order, schemas and guidance on launching workers, receiving results and acting directly. Expect ordinary local interactive mode under `chunk-pm44h3fg.js` qd and `chunk-1fxgzmkf.js` nl and Wn. Verify: AS3 first requests, plus AS2 terminal control. Stop and report if the offline gate keeps print mode off.
 - [ ] AC2 Given coordinator mode and an Agent call that launches a worker, then the worker runs as a background sub-agent, its result reaches the coordinator as a task notification, and the coordinator's later request carries it, as the recording shows. Given `RYUZI_COORDINATOR_FORCE_WORKER_INHERIT_MODEL=1`, then the worker runs on the coordinator's Model whatever its Agent call or its agent type names, and without it the worker's Model follows the order of R12 that ticket 04 delivers. Verify: an AS3 test with the mock Provider against the same new recording, comparing the `model` of the worker's request in both cases.
 - [ ] AC3 Given `RYUZI_COORDINATOR_EXTRA_TOOLS` set to a comma-separated list of tool names, then the main request offers those tools in addition, as the recording shows. Given `RYUZI_COORDINATOR_SKILL_GUIDANCE` set, then the system prompt carries the facts of that guidance that the recording shows, compared as AC1 compares the prompt. Verify: an AS3 test with the mock Provider against the same new recording.
 - [ ] AC4 Given each of `RYUZI_BASE_REF`, `RYUZI_BASE_REFS`, `RYUZI_REPO_CHECKOUTS` and `RYUZI_STAGE_FILE_ROOT` set, then Ryuzi shows the effect that the recording shows for that variable in coordinator mode, and none where the recording shows none. Verify: an AS3 test with the mock Provider against the same new recording, one case per variable.
-- [ ] AC5 The ledger row of R65 in `ledger.md` reads `delivered` with the tests of AC1 to AC4 as its proof and `—` as its ticket, or `partial` with a `gap:` that names each variable whose effect no recording shows (root spec, ledger states and D37). `make docs-index` was run and the changed `index.md` is committed. Verify: read the row, then `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC5 Name 29 on R65. Keep it partial for unseen variables, missing F01 records, F04 Model mapping or F10 contributions. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
+
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Record coordinator-print.json and coordinator-120x40.json separately. Compare unset and enabled first. If the offline gate keeps coordinator mode off, stop after AC1 and report the gate without simulating access. Use synthetic local paths for AC4. Compare requests, tools and file effects.
 
 The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records.
 
 ## Edge cases to pin
 
-- A worker runs as a background sub-agent. Ryuzi runs one conversation at a time (ADR 0072), so the test compares the requests of each conversation and the results, not their interleaving.
+- Use the concurrent launcher under D13. Compare each participant’s requests, Task transitions, tool results and notification facts. Use held replies to prove overlap and causal order. Avoid a fixed order between independent requests. Use a controlled Ryuzi Provider for races the mock queue cannot target and mark these source cases not measured.
 
 ## Scope
 

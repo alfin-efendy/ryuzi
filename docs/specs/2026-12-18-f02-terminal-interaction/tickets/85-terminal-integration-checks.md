@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/85
 type: task
 title: "Share the detailed clock and check terminal integration after the merges"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R23, R57, R22]
 areas: [terminal/integration-checks]
