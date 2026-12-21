@@ -21,7 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, S
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
 };
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
@@ -840,6 +840,37 @@ fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
     None
 }
 
+/// Keep the directory handle until settlement. The OS cannot reuse its identity in the
+/// meantime. Never follow a replacement junction or link when comparing the two entries.
+fn checkout_directory(path: &Path) -> Option<fs::File> {
+    let mut options = plan_options();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        options.custom_flags(0x0200_0000 | 0x0020_0000);
+    }
+    let file = options.read(true).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    (meta.is_dir() && !redirected(&meta)).then_some(file)
+}
+
+fn same_directory(original: &fs::File, current: &fs::File) -> bool {
+    #[cfg(windows)]
+    {
+        transient::identity(original)
+            .is_some_and(|id| id.1 != [0; 16] && transient::identity(current) == Some(id))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |file: &fs::File| file.metadata().map(|meta| (meta.dev(), meta.ino())).ok();
+        id(original).is_some_and(|old| id(current) == Some(old))
+    }
+    #[cfg(not(any(windows, unix)))]
+    false
+}
+
 fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
     !is_link && path == plain
 }
@@ -895,9 +926,20 @@ impl Effects for Local {
         &mut self,
         working: &Path,
         name: &str,
-    ) -> Result<worktree::Made, worktree::Unmade> {
+    ) -> Result<agent::Checkout, worktree::Unmade> {
         let settings = super::settings::worktree_settings(working);
-        super::git::worktree::make_for_agent(working, name, &settings, std::process::id())
+        let made =
+            super::git::worktree::make_for_agent(working, name, &settings, std::process::id())?;
+        let directory = checkout_directory(&made.path);
+        Ok(agent::Checkout {
+            session: made.entered(working.to_path_buf()),
+            verify: Box::new(move |session| {
+                directory
+                    .zip(checkout_directory(&session.path))
+                    .is_some_and(|(old, current)| same_directory(&old, &current))
+                    && super::git::worktree::still_registered(session)
+            }),
+        })
     }
 
     fn git_status(&self, dir: &Path) -> Option<crate::domain::context::GitStatus> {

@@ -398,6 +398,8 @@ pub struct Runner {
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
     pub(super) live: Option<SharedJudgement>,
+    /// A worker follows the Session's policy, but works in its own checkout.
+    pub(super) worktree_root: Option<PathBuf>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -1196,6 +1198,13 @@ fn isolation<E: Effects>(
     }
 }
 
+/// The checkout this call created. The adapter keeps the original directory open until the
+/// check, so a replacement cannot inherit removal rights by reusing its path and Git metadata.
+pub struct Checkout {
+    pub session: worktree::Session,
+    pub verify: Box<dyn FnOnce(&worktree::Session) -> bool>,
+}
+
 /// Makes the worktree `agent-<agentId>` for `child` when it runs isolated, from the working
 /// directory of the conversation that started it, and moves the child there alone: the primary
 /// working directory of its judgement and of its context, with the worktree's guidance and git
@@ -1205,19 +1214,23 @@ fn isolation<E: Effects>(
 fn isolate<E: Effects>(
     actions: &mut Actions<E>,
     child: &mut Child,
-) -> Result<Option<worktree::Session>, String> {
+) -> Result<Option<Checkout>, String> {
     if !child.isolated {
         return Ok(None);
     }
     let from = actions.cwd();
     let name = worktree::agent_name(&child.turn.id);
-    let made = (actions.effects)
+    let checkout = (actions.effects)
         .make_agent_worktree(&from, &name)
         .map_err(|unmade| match unmade {
             worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
             worktree::Unmade::Failed(detail) => detail,
         })?;
+    let made = &checkout.session;
     let git = actions.effects.git_status(&made.path);
+    if actions.agents.live.is_some() {
+        actions.agents.worktree_root = Some(made.path.clone());
+    }
     {
         let mut judged = judged(&child.judgement);
         match judged.places.working.first_mut() {
@@ -1228,28 +1241,64 @@ fn isolate<E: Effects>(
     let context = (*child.context).clone();
     let lines = worktree::IN_WORKTREE_LINES;
     child.context = Arc::new(context.in_worktree(&made.path, lines, git.as_ref()));
-    Ok(Some(made.entered(from)))
+    Ok(Some(checkout))
 }
 
 /// What becomes of the worktree `made` for a sub-agent once it has ended
 /// (subagent-worktree-print.json, fg-noop and fg-write): removed with its branch only when git
 /// shows that the sub-agent changed nothing (no file in `git status`, no commit since the starting
 /// commit) and the removal finds the registration, the folder, the lock and the branch as made;
-/// otherwise both stay, unlocked, and their folder and branch are given back.
+/// otherwise release only our lock and name the checkout if it still exists.
 fn settle<E: Effects>(
     actions: &mut Actions<E>,
-    made: Option<worktree::Session>,
+    checkout: Option<Checkout>,
+    ended: &mut Result<Ended, TurnError>,
 ) -> Option<(PathBuf, String)> {
-    let made = made?;
+    let Checkout {
+        session: made,
+        verify,
+    } = checkout?;
+    let mut warn = |detail: String| {
+        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text)) =
+            ended
+        {
+            text.push_str(&format!("\nWorktree cleanup: {detail}"));
+        }
+    };
     let base = made.made_from.as_deref().unwrap_or_default();
-    let changes = actions.effects.worktree_changes(&made.path, base);
-    if changes.is_some_and(|changes| !changes.any())
-        && actions.effects.remove_worktree(&made, false).is_ok()
+    let verified = verify(&made);
+    if !verified {
+        warn(format!(
+            "could not verify the original checkout at {} on branch {}.",
+            made.path.display(),
+            made.branch.as_deref().unwrap_or_default()
+        ));
+    } else if actions
+        .effects
+        .worktree_changes(&made.path, base)
+        .is_some_and(|changes| !changes.any())
     {
-        return None;
+        match actions.effects.remove_worktree(&made, false) {
+            Ok(()) => return None,
+            Err(worktree::RemovalError::Branch(detail)) => {
+                warn(detail);
+                return None;
+            }
+            Err(worktree::RemovalError::Worktree(detail)) => {
+                warn(format!(
+                    "could not remove {}: {detail}",
+                    made.path.display()
+                ));
+            }
+        }
     }
-    let _ = actions.effects.unlock_worktree(&made);
-    Some((made.path, made.branch.unwrap_or_default()))
+    if let Err(detail) = actions.effects.unlock_worktree(&made) {
+        warn(format!(
+            "could not unlock {}: {detail}",
+            made.path.display()
+        ));
+    }
+    verified.then(|| (made.path, made.branch.unwrap_or_default()))
 }
 
 /// Keep the live shell policy, mode and places under the same lock the UI edits.
@@ -1570,7 +1619,7 @@ pub(super) fn run_with_questions<E: Effects>(
     if let Some(started) = &delegated {
         observe(Step::Delegated(started), Meta::Ordinary);
     }
-    let ended = drive(
+    let mut ended = drive(
         actions,
         &child,
         &call.id,
@@ -1583,7 +1632,7 @@ pub(super) fn run_with_questions<E: Effects>(
         &mut |_, _| Ok(()),
         observe,
     );
-    let kept = settle(actions, made);
+    let kept = settle(actions, made, &mut ended);
     let ended = ended?;
     let end = match &ended {
         Ended::Stopped => None,
@@ -1672,7 +1721,7 @@ pub(super) fn run_launched<E: Effects>(
     while let Some(mut queued) = actions.agents.queued.pop_front() {
         let (ended, kept) = match isolate(actions, &mut queued.child) {
             Ok(made) => {
-                let ended = drive(
+                let mut ended = drive(
                     actions,
                     &queued.child,
                     &queued.call,
@@ -1685,7 +1734,8 @@ pub(super) fn run_launched<E: Effects>(
                     record,
                     observe,
                 );
-                (ended, settle(actions, made))
+                let kept = settle(actions, made, &mut ended);
+                (ended, kept)
             }
             Err(reason) => {
                 actions.agents.stats.failed += 1;
@@ -2111,7 +2161,11 @@ mod tests {
         let kept = {
             let places = super::super::tests::places();
             let mut actions = Actions::new(Default::default(), places, &mut port);
-            settle(&mut actions, Some(made()))
+            let checkout = Checkout {
+                session: made(),
+                verify: Box::new(|_| true),
+            };
+            settle(&mut actions, Some(checkout), &mut Ok(Ended::Stopped))
         };
         (kept, port)
     }

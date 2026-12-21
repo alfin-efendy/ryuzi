@@ -20,6 +20,11 @@ use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 
+#[path = "subagent_worktree/lifetime.rs"]
+mod lifetime;
+#[path = "subagent_worktree/settlement.rs"]
+mod settlement;
+
 fn recording() -> Value {
     serde_json::from_str(include_str!(
         "../../../../tests/fixtures/background/subagent-worktree-print.json"

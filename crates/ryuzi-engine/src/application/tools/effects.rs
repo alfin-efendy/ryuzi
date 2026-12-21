@@ -424,7 +424,7 @@ pub trait Effects {
         &mut self,
         _working: &Path,
         _name: &str,
-    ) -> Result<worktree::Made, worktree::Unmade> {
+    ) -> Result<super::agent::Checkout, worktree::Unmade> {
         Err(worktree::Unmade::NotARepository)
     }
     /// What git says about the repository that holds `dir`, for a sub-agent's git reminder.
@@ -717,7 +717,7 @@ impl Effects for Box<dyn Effects + Send> {
         &mut self,
         working: &Path,
         name: &str,
-    ) -> Result<worktree::Made, worktree::Unmade> {
+    ) -> Result<super::agent::Checkout, worktree::Unmade> {
         (**self).make_agent_worktree(working, name)
     }
     fn git_status(&self, dir: &Path) -> Option<GitStatus> {

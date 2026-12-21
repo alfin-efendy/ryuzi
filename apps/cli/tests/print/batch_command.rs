@@ -197,7 +197,9 @@ fn batch_expands_in_a_repository() {
         "\n\nmigrate from react to vue\n\n",
         "EnterPlanMode",
         "ExitPlanMode",
-        "5 to 30 units",
+        "Research and plan",
+        "5 to 30 units that do not depend on one another",
+        "call the Agent tool once for each unit",
         "isolation \"worktree\" and run_in_background true",
         "pull request with `gh pr create`",
         "`PR: <url>`",
@@ -205,7 +207,8 @@ fn batch_expands_in_a_repository() {
         assert!(text.contains(fact), "{fact:?} in {text:?}");
     }
     let plan = text.find("EnterPlanMode").unwrap();
-    assert!(plan < text.find("isolation \"worktree\"").unwrap());
+    let approval = text.find("ExitPlanMode").unwrap();
+    assert!(plan < approval && approval < text.find("isolation \"worktree\"").unwrap());
 }
 
 /// AC3: outside a git repository `/batch <instruction>` carries a short refusal. Facts: /batch
@@ -214,7 +217,12 @@ fn batch_expands_in_a_repository() {
 fn batch_refuses_outside_a_repository() {
     let (case, run) = replay("batch-nogit");
     let text = tagged(&case, &run);
-    for fact in ["/batch", "worktree", "not in a git repository"] {
+    for fact in [
+        "/batch",
+        "worktree",
+        "none can be made",
+        "not in a git repository",
+    ] {
         assert!(text.contains(fact), "{fact:?} in {text:?}");
     }
     assert!(!text.contains("EnterPlanMode"), "{text}");

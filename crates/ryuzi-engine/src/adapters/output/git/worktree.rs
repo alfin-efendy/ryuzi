@@ -256,6 +256,22 @@ impl Git {
     }
 }
 
+/// Can we still name the original checkout and branch in an Agent result? A missing branch
+/// can still have a symbolic HEAD in the registration, so check the checkout's HEAD too.
+pub(in crate::adapters::output) fn still_registered(session: &worktree::Session) -> bool {
+    let Some(git) = Git::at(&session.repository) else {
+        return false;
+    };
+    let Ok(Some(entry)) = git.registered(&session.path) else {
+        return false;
+    };
+    entry.managed
+        && entry.branch == session.branch
+        && git
+            .run(&session.path, &["rev-parse", "--verify", "HEAD"])
+            .is_ok_and(|head| head.trim() == entry.head)
+}
+
 /// Keeping or switching away never releases another owner's lock. The Session's lock names its
 /// worktree and process, and is released where git lists it, also when the folder is gone.
 pub fn unlock(session: &worktree::Session) -> Result<(), String> {
@@ -279,7 +295,10 @@ pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
         return None;
     }
     let git = Git::here(path)?;
-    let status = git.run(path, &["status", "--porcelain"]).ok()?;
+    // A user's display preference must never hide work from an automatic removal.
+    let status = git
+        .run(path, &["status", "--porcelain", "--untracked-files=normal"])
+        .ok()?;
     let range = format!("{base}..HEAD");
     let commits = git
         .run(path, &["rev-list", "--count", &range])

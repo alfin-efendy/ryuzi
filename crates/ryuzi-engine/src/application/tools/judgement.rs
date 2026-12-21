@@ -742,6 +742,12 @@ impl<E: Effects> Actions<E> {
             let session = judged(live);
             child.policy.clone_from(&session.policy);
             child.places.clone_from(&session.places);
+            if let Some(root) = &self.agents.worktree_root {
+                match child.places.working.first_mut() {
+                    Some(place) => place.clone_from(root),
+                    None => child.places.working.push(root.clone()),
+                }
+            }
             child.mode_revision = session.mode_revision;
             child.root_granted = session.root_granted;
             child.plan.clone_from(&session.plan);
