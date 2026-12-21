@@ -4,15 +4,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::{
-    AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Progress, Reference, Resolution,
-    Timer, Wall,
+    AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Lineup, Progress, Reference,
+    Resolution, Timer, Wall,
 };
 use crate::adapters::output::workflow::QuickJs;
 use crate::application::workflow::{
@@ -336,6 +336,8 @@ struct Run {
     clock: Manual,
     stop: Stop,
     worker: Option<JoinHandle<()>>,
+    /// The run's `workflow()` calls, counted by what still holds them.
+    lineup: Weak<Lineup>,
 }
 
 impl Run {
@@ -357,6 +359,7 @@ impl Run {
             Arc::new(clock.clone()),
             total,
         );
+        let lineup = globals.lineup();
         let script = Script {
             body: body.into(),
             args: None,
@@ -373,7 +376,21 @@ impl Run {
             clock,
             stop,
             worker: Some(worker),
+            lineup,
         }
+    }
+
+    /// How many holders the run's `workflow()` calls have left: a stored script, a waiting or
+    /// running child, a lookup still out, or the run's host itself.
+    fn left(&self) -> usize {
+        self.lineup.strong_count()
+    }
+
+    /// How many children of the run execute and how many wait for a place.
+    fn line(&self) -> (usize, usize) {
+        let lineup = self.lineup.upgrade().expect("the run has not ended");
+        let line = lineup.line.lock().unwrap();
+        (line.running, line.waiting.len())
     }
 
     /// How the run ended; it has returned once this does.
@@ -1728,4 +1745,566 @@ fn a_memory_end_stops_the_child_and_releases_every_timer() {
     assert_eq!(recorder.seen(), seen);
     assert_eq!(recorder.spent_reads.load(Ordering::SeqCst), 0);
     assert_eq!(run.clock.asked(), [ms(10), ms(10)]);
+}
+
+// How many child workflows run at once (the orchestrator's ruling of 2026-12-21 on ticket 42):
+// 16 run, further calls wait in the order of the calls, 1000 calls at most are outstanding, and
+// every end of the parent ends the waiting calls too.
+
+/// A child that writes its argument as it starts, then returns its agent's answer.
+const QUEUED: &str = "log(`start ${args}`); return await agent(`child ${args}`);";
+
+fn prompts(numbers: impl IntoIterator<Item = usize>) -> Vec<String> {
+    numbers.into_iter().map(|n| format!("child {n}")).collect()
+}
+
+fn until_all_run(recorder: &Recorder, prompts: &[String]) {
+    let prompts: Vec<&str> = prompts.iter().map(String::as_str).collect();
+    recorder.until_running(&prompts);
+}
+
+/// The arguments of the `QUEUED` children that started, in the order they started.
+fn starts(recorder: &Recorder) -> Vec<String> {
+    recorder
+        .logs()
+        .into_iter()
+        .filter_map(|line| line.strip_prefix("[queued] start ").map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn sixteen_children_run_at_once_and_the_others_start_in_call_order() {
+    let recorder = Recorder::new().child(named("queued"), "queued", QUEUED);
+    let mut run = Run::start(
+        &recorder,
+        "const calls = [];
+         for (let n = 0; n < 19; n++) calls.push(workflow('queued', n));
+         await agent('all called');
+         log('all called');
+         return await Promise.all(calls);",
+    );
+    until_all_run(&recorder, &prompts(0..16));
+    recorder.answer("all called").value(None);
+    // Every call reached the host before this line: 16 children run and 3 wait.
+    recorder.until_logged("all called");
+    assert_eq!(run.line(), (16, 3));
+    let mut first = starts(&recorder);
+    first.sort_by_key(|n| n.parse::<usize>().unwrap());
+    assert_eq!(first, (0..16).map(|n| n.to_string()).collect::<Vec<_>>());
+    recorder.answer("child 3").value(Some(json!(3)));
+    recorder.until_running(&["child 16"]);
+    assert_eq!(starts(&recorder)[16..], ["16"]);
+    recorder.answer("child 0").value(Some(json!(0)));
+    recorder.until_running(&["child 17"]);
+    assert_eq!(starts(&recorder)[16..], ["16", "17"]);
+    for n in (1..18).filter(|n| *n != 3) {
+        recorder.answer(&format!("child {n}")).value(Some(json!(n)));
+    }
+    recorder.answer("child 18").value(Some(json!(18)));
+    assert_eq!(run.returned(), json!((0..19).collect::<Vec<_>>()));
+    assert_eq!(starts(&recorder)[16..], ["16", "17", "18"]);
+    assert_eq!(run.left(), 0);
+}
+
+#[test]
+fn a_thousand_child_calls_are_outstanding_at_most_and_the_next_is_refused() {
+    let recorder = Recorder::new().child(named("queued"), "queued", QUEUED);
+    let mut run = Run::start(
+        &recorder,
+        "for (let n = 0; n < 1000; n++) workflow('queued', n);
+         workflow('queued', 1000).then(
+           () => log('accepted'),
+           (error) => log(`refused: ${error instanceof Error} ${error.message}`),
+         );
+         await agent('refused');
+         return 'returned';",
+    );
+    until_all_run(&recorder, &prompts(0..16));
+    recorder.answer("refused").value(None);
+    assert_eq!(run.returned(), json!("returned"));
+    let refusals: Vec<_> = recorder
+        .logs()
+        .into_iter()
+        .filter(|line| line.starts_with("refused: ") || line == "accepted")
+        .collect();
+    // Compared by its facts: an Error the script catches, naming workflow() and the limit.
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(
+        refusals[0].starts_with("refused: true ")
+            && refusals[0].contains("workflow()")
+            && refusals[0].contains("1000"),
+        "{refusals:?}"
+    );
+    // The parent's return dropped the 984 waiting calls and ended the 16 running children.
+    assert_eq!(starts(&recorder).len(), 16);
+    assert_eq!(run.left(), 0);
+    let seen = recorder.seen();
+    for prompt in prompts(0..16) {
+        recorder.answer(&prompt).value(None);
+    }
+    assert_eq!(recorder.seen(), seen);
+}
+
+#[test]
+fn every_end_of_the_parent_drops_its_waiting_children_and_ends_its_running_ones() {
+    const CHILD: &str =
+        "setTimeout(() => log('child timer'), 10); return await agent(`child ${args}`);";
+    for (end, how) in [
+        (Outcome::Stopped, "await new Promise(() => {});"),
+        (
+            Outcome::Exhausted(Bound::Time),
+            "budget.spent(); while (true) {}",
+        ),
+        (
+            Outcome::Exhausted(Bound::Memory),
+            "try { new ArrayBuffer(40 * 1024 * 1024); } catch {} await new Promise(() => {});",
+        ),
+    ] {
+        let recorder = Arc::new(Recorder {
+            time_per_read: TEST.stretch,
+            ..Recorder::default()
+        })
+        .child(named("queued"), "queued", CHILD);
+        // The first call's lookup stays with the application; 16 children run and one waits.
+        let (hold, lookup) = mpsc::channel();
+        *recorder.held_lookup.lock().unwrap() = Some(hold);
+        let mut run = Run::start(
+            &recorder,
+            &format!(
+                "for (let n = 0; n < 18; n++) workflow('queued', n);
+                 await agent('all called');
+                 log('all called');
+                 {how}"
+            ),
+        );
+        let held = lookup.recv_timeout(WATCHDOG).unwrap();
+        until_all_run(&recorder, &prompts(1..17));
+        assert_eq!(run.clock.pending(), 16, "{how}");
+        recorder.answer("all called").value(None);
+        recorder.until_logged("all called");
+        assert_eq!(run.line(), (16, 1), "{how}");
+        if end == Outcome::Stopped {
+            run.stop.stop();
+        }
+        assert_eq!(run.outcome(), end);
+        // No child runs and no timer waits. Only the lookup the application holds keeps a place.
+        assert_eq!(run.clock.pending(), 0, "{how}");
+        assert_eq!(run.left(), 1, "{how}");
+        let seen = recorder.seen();
+        for prompt in prompts(1..17) {
+            recorder.answer(&prompt).value(None);
+        }
+        held.complete(Ok(ChildScript {
+            name: "queued".into(),
+            body: CHILD.into(),
+        }));
+        run.clock.advance(ms(10));
+        assert_eq!(recorder.seen(), seen, "{how}");
+        assert_eq!(run.left(), 0, "{how}");
+        let started = seen
+            .iter()
+            .filter(|seen| matches!(seen, Seen::Progress(Progress::ChildStarted { .. })))
+            .count();
+        assert_eq!(started, 16, "{how}");
+    }
+}
+
+// Scripts written to break the globals. Each global still ends in a value or in an error the
+// script can catch, within the run's bounds, and the application sees only what the host checked.
+
+#[test]
+fn values_nested_far_beyond_any_real_one_are_refused_or_written_as_their_type() {
+    let recorder = Recorder::echoing()
+        .child(named("copy"), "copy", "return args;")
+        .child(
+            named("deep"),
+            "deep",
+            "let deep = []; for (let n = 0; n < 100000; n++) deep = [deep]; return deep;",
+        )
+        .child(
+            named("past"),
+            "past",
+            "let past = 0; for (let n = 0; n < 200; n++) past = [past]; return past;",
+        );
+    let results = attempts(
+        &recorder,
+        "(() => {
+           let deep = [];
+           for (let n = 0; n < 100000; n++) deep = [deep];
+           // Past the 128 levels the host reads, but well within the script's stack.
+           let past = 0;
+           for (let n = 0; n < 200; n++) past = { past };
+           return {
+             agent: () => agent('deep', { deep }),
+             workflow: () => workflow('copy', deep),
+             returned: () => workflow('deep'),
+             pastAgent: () => agent('past', past),
+             pastWorkflow: () => workflow('copy', past),
+             pastReturned: () => workflow('past'),
+             console: () => { console.log(deep, 'next'); return 'written'; },
+             log: () => { log(deep); return 'written'; },
+             slot: () => parallel([() => { throw deep; }, () => 'kept']),
+             after: () => agent('after'),
+           };
+         })()",
+    );
+    for refused in [
+        "agent",
+        "workflow",
+        "returned",
+        "pastAgent",
+        "pastWorkflow",
+        "pastReturned",
+    ] {
+        assert!(results[refused].is_string(), "{refused}: {results:?}");
+    }
+    assert_eq!(results["console"], json!(["ran", "written"]));
+    assert_eq!(results["log"], json!(["ran", "written"]));
+    assert_eq!(results["slot"], json!(["ran", [null, "kept"]]));
+    assert_eq!(results["after"], json!(["ran", "after"]));
+    assert_eq!(recorder.agents(), [call("after", None, None)]);
+    assert_eq!(recorder.logs(), ["[object] next", "[object]"]);
+    let reported: Vec<_> = recorder
+        .seen()
+        .into_iter()
+        .filter(|seen| matches!(seen, Seen::Progress(Progress::SlotFailed { .. })))
+        .collect();
+    assert_eq!(
+        reported,
+        [Seen::Progress(Progress::SlotFailed {
+            helper: Helper::Parallel,
+            index: 0,
+            error: "[object]".into()
+        })]
+    );
+}
+
+#[test]
+fn a_cyclic_value_is_refused_where_it_crosses_and_written_as_its_type() {
+    let recorder = Recorder::echoing()
+        .child(named("copy"), "copy", "return args;")
+        .child(
+            Reference::ScriptPath("input.js".into()),
+            "path",
+            "return 'by path';",
+        );
+    let results = attempts(
+        &recorder,
+        "(() => {
+           const cyclic = { name: 'loop' };
+           cyclic.self = cyclic;
+           const list = [1];
+           list.push(list);
+           const shared = { x: 1 };
+           return {
+             agent: () => agent('cyclic', cyclic),
+             workflow: () => workflow('copy', { list }),
+             reference: () => workflow({ scriptPath: 'input.js', cyclic }),
+             shared: () => agent('shared', { a: shared, b: [shared, shared] }),
+             console: () => { console.log(cyclic, list, 'next'); return 'written'; },
+             slot: () => parallel([() => { throw cyclic; }]),
+           };
+         })()",
+    );
+    for refused in ["agent", "workflow"] {
+        assert!(results[refused].is_string(), "{refused}: {results:?}");
+    }
+    assert_eq!(results["reference"], json!(["ran", "by path"]));
+    assert_eq!(results["shared"], json!(["ran", "shared"]));
+    assert_eq!(results["console"], json!(["ran", "written"]));
+    assert_eq!(results["slot"], json!(["ran", [null]]));
+    assert_eq!(
+        recorder.agents(),
+        [call(
+            "shared",
+            Some(json!({"a": {"x": 1}, "b": [{"x": 1}, {"x": 1}]})),
+            None
+        )]
+    );
+    assert_eq!(recorder.logs(), ["[object] [object] next"]);
+}
+
+#[test]
+fn values_that_change_between_reads_are_read_once() {
+    let recorder = Recorder::echoing();
+    let value = returned(
+        &recorder,
+        "const reads = { length: 0, items: 0, phase: 0, valueOf: 0, keys: 0 };
+         // A list whose length and items answer differently on each read.
+         const shifting = new Proxy([() => 'a', () => 'b'], {
+           get(target, key) {
+             if (key === 'length') return ++reads.length <= 2 ? 2 : 5000;
+             if (key === '0' || key === '1') return ++reads.items <= 2 ? target[key] : 'swapped';
+             return target[key];
+           },
+         });
+         // A list whose length is an object that grows after it was first read as a number.
+         const growing = new Proxy([1, 2], {
+           get(target, key) {
+             if (key !== 'length') return target[key];
+             let read = 0;
+             return { valueOf: () => (reads.valueOf++, ++read === 1 ? 2 : 1e9) };
+           },
+         });
+         // Options whose keys and a getter change between reads.
+         const changing = new Proxy({}, {
+           ownKeys: () => (++reads.keys === 1 ? ['phase'] : ['phase', 'extra']),
+           getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+           get: (target, key) => (key === 'phase' ? `read ${++reads.phase}` : 'extra'),
+         });
+         const values = await parallel(shifting);
+         const piped = await pipeline(shifting, (value) => value);
+         console.log(growing);
+         await agent('options', { list: growing, changing });
+         let helper;
+         try { await parallel(growing); helper = 'ran'; } catch (error) { helper = error instanceof Error; }
+         return { values, piped, helper, reads };",
+    );
+    assert_eq!(
+        value,
+        json!({
+            "values": ["a", "b"],
+            "piped": ["swapped", "swapped"],
+            "helper": true,
+            "reads": {"length": 2, "items": 4, "phase": 1, "valueOf": 2, "keys": 1},
+        })
+    );
+    assert_eq!(recorder.logs(), ["[1,2]"]);
+    assert_eq!(
+        recorder.agents(),
+        [call(
+            "options",
+            Some(json!({"list": [1, 2], "changing": {"phase": "read 1"}})),
+            None
+        )]
+    );
+}
+
+#[test]
+fn thenables_settle_their_slot_once_and_one_that_never_settles_holds_only_its_helper() {
+    let recorder = Recorder::echoing();
+    let mut run = Run::start(
+        &recorder,
+        "const twice = { then(resolve) { resolve('first'); resolve('second'); } };
+         const late = { then(resolve, reject) { resolve('kept'); reject(new Error('late')); throw new Error('later'); } };
+         const broken = { get then() { throw new Error('no then'); } };
+         const values = await parallel([() => twice, () => late, () => broken, () => agent('real')]);
+         const piped = await pipeline([twice, broken], (value) => ({
+           then(resolve) { resolve(`${value} piped`); resolve('again'); },
+         }));
+         const held = parallel([() => ({ then() {} }), () => agent('slot')]);
+         held.then(() => log('settled'));
+         await agent('after');
+         log(JSON.stringify([values, piped]));
+         await held;",
+    );
+    let line = r#"[["first","kept",null,"real"],["first piped",null]]"#;
+    recorder.until_logged(line);
+    run.stop.stop();
+    assert_eq!(run.outcome(), Outcome::Stopped);
+    assert_eq!(recorder.logs(), [line]);
+    let reported: Vec<_> = recorder
+        .seen()
+        .into_iter()
+        .filter_map(|seen| match seen {
+            Seen::Progress(failed @ Progress::SlotFailed { .. }) => Some(failed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [
+            Progress::SlotFailed {
+                helper: Helper::Parallel,
+                index: 2,
+                error: "no then".into()
+            },
+            Progress::SlotFailed {
+                helper: Helper::Pipeline,
+                index: 1,
+                error: "no then".into()
+            }
+        ]
+    );
+    assert_eq!(run.left(), 0);
+}
+
+#[test]
+fn callbacks_that_throw_hostile_values_end_only_their_own_slot_or_timer() {
+    let recorder = Recorder::new();
+    let mut run = Run::start(
+        &recorder,
+        "const hostile = {
+           get message() { throw new Error('message getter'); },
+           toString() { throw new Error('toString'); },
+         };
+         const revoked = Proxy.revocable({}, {});
+         revoked.revoke();
+         const values = await parallel([
+           () => { throw hostile; },
+           () => { throw revoked.proxy; },
+           () => { throw Symbol('thrown'); },
+           async () => { throw new Error('async'); },
+         ]);
+         const piped = await pipeline([1], () => { throw hostile; });
+         setTimeout(() => { throw hostile; }, 0);
+         setTimeout(() => { throw revoked.proxy; }, 0);
+         const waited = new Promise((resolve) => setTimeout(resolve, 0));
+         console.log(hostile, revoked.proxy, 'next');
+         log('set');
+         await waited;
+         return [values, piped];",
+    );
+    recorder.until_logged("set");
+    run.clock.advance(ms(0));
+    assert_eq!(run.returned(), json!([[null, null, null, null], [null]]));
+    assert_eq!(recorder.logs(), ["{} [object] next", "set"]);
+    let failed = |helper, index, error: &str| Progress::SlotFailed {
+        helper,
+        index,
+        error: error.into(),
+    };
+    let reported: Vec<_> = recorder
+        .seen()
+        .into_iter()
+        .filter_map(|seen| match seen {
+            Seen::Progress(failed @ Progress::SlotFailed { .. }) => Some(failed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [
+            failed(Helper::Parallel, 0, "[object]"),
+            failed(Helper::Parallel, 1, "[object]"),
+            failed(Helper::Parallel, 2, "Symbol(thrown)"),
+            failed(Helper::Parallel, 3, "async"),
+            failed(Helper::Pipeline, 0, "[object]"),
+        ]
+    );
+    assert_eq!(run.clock.pending(), 0);
+}
+
+#[test]
+fn built_ins_replaced_after_the_prelude_ran_do_not_change_the_globals() {
+    let recorder = Recorder::echoing()
+        .child(named("empty"), "empty", "return;")
+        .child(named("fails"), "fails", "throw new TypeError('no input');");
+    let mut run = Run::start(
+        &recorder,
+        "Promise.prototype.then = function () { throw new Error('then replaced'); };
+         Object.prototype.returned = 'forged';
+         Object.prototype.get = function () { return 'forged'; };
+         Array.isArray = () => false;
+         JSON.stringify = () => 'forged';
+         Object.keys = () => [];
+         WeakMap.prototype.get = function () { throw new Error('weak map'); };
+         Math.min = () => -1;
+         String = () => 'forged';
+         const results = {};
+         const attempt = async (name, run) => {
+           try { results[name] = await run(); }
+           catch (error) { results[name] = `${error.name}: ${error.message}`; }
+         };
+         await attempt('agent', () => agent('agent', { keep: [1] }));
+         await attempt('parallel', () => parallel([() => 'a', () => agent('b')]));
+         await attempt('pipeline', () => pipeline([1, 2], (n) => n * 10));
+         await attempt('empty', async () => [await workflow('empty')]);
+         await attempt('fails', () => workflow('fails'));
+         console.log({ x: [1] }, 7);
+         const fired = new Promise((resolve) => setTimeout(() => resolve('fired'), 5));
+         log('timer set');
+         await attempt('timer', () => fired);
+         return results;",
+    );
+    recorder.until_logged("timer set");
+    run.clock.advance(ms(5));
+    assert_eq!(
+        run.returned(),
+        json!({
+            "agent": "agent",
+            "parallel": ["a", "b"],
+            "pipeline": [10, 20],
+            "empty": [null],
+            "fails": "TypeError: no input",
+            "timer": "fired",
+        })
+    );
+    assert_eq!(recorder.logs(), [r#"{"x":[1]} 7"#, "timer set"]);
+    assert_eq!(run.clock.asked(), [ms(5)]);
+    assert_eq!(
+        recorder.agents(),
+        [
+            call("agent", Some(json!({"keep": [1]})), None),
+            call("b", None, None)
+        ]
+    );
+}
+
+#[test]
+fn wide_values_cross_whole_and_a_copy_past_the_memory_bound_ends_the_run() {
+    let recorder = Recorder::echoing();
+    let value = returned(
+        &recorder,
+        "const wide = {};
+         for (let n = 0; n < 50000; n++) wide['k' + n] = n;
+         await agent('wide', wide);
+         console.log(wide);
+         return 'crossed';",
+    );
+    assert_eq!(value, json!("crossed"));
+    let options = recorder.agents()[0].options.clone().unwrap();
+    assert_eq!(options.as_object().unwrap().len(), 50000);
+    assert_eq!(options["k49999"], json!(49999));
+    let logs = recorder.logs();
+    assert!(logs[0].starts_with(r#"{"k0":0,"k1":1,"#) && logs[0].ends_with(r#""k49999":49999}"#));
+
+    // A value of 41 objects whose text doubles at each level: its copy is small, its JSON is not.
+    let recorder = Recorder::new();
+    let mut run = Run::start(
+        &recorder,
+        "setTimeout(() => log('timer'), 10);
+         let bomb = { leaf: 'x'.repeat(64) };
+         for (let n = 0; n < 40; n++) bomb = { a: bomb, b: bomb };
+         console.log(bomb);
+         log('after');",
+    );
+    assert_eq!(run.outcome(), Outcome::Exhausted(Bound::Memory));
+    assert_eq!(recorder.logs(), Vec::<String>::new());
+    assert_eq!(run.clock.pending(), 0);
+}
+
+#[test]
+fn an_index_setter_on_the_array_prototype_makes_every_global_fail_where_the_script_can_catch() {
+    // The runner hands a host call its arguments as a list, and the engine's JSON copy keeps its
+    // own list: such a setter refuses both, so no global reaches the host while it is set.
+    let recorder = Recorder::echoing();
+    let mut run = Run::start(
+        &recorder,
+        "Object.defineProperty(Array.prototype, '0', {
+           configurable: true,
+           set() { throw new Error('index setter'); },
+         });
+         const results = {};
+         const attempts = {
+           agent: () => agent('refused'),
+           parallel: () => parallel([() => 1]),
+           log: () => log('refused'),
+           console: () => console.log('refused'),
+           spent: () => budget.spent(),
+           timer: () => setTimeout(() => {}, 0),
+         };
+         for (const name of ['agent', 'parallel', 'log', 'console', 'spent', 'timer']) {
+           try { results[name] = ['ran', await attempts[name]()]; }
+           catch (error) { results[name] = error instanceof Error; }
+         }
+         delete Array.prototype[0];
+         return results;",
+    );
+    assert_eq!(
+        run.returned(),
+        json!({"agent": true, "parallel": true, "log": true, "console": true, "spent": true, "timer": true})
+    );
+    assert_eq!(recorder.seen(), []);
+    assert_eq!(run.clock.asked(), Vec::<Duration>::new());
 }

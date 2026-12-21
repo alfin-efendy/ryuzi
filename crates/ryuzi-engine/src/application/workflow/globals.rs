@@ -7,14 +7,18 @@
 //!
 //! `parallel()` and `pipeline()` run in the script: they start every slot at once, and a failed
 //! slot holds `null` and is reported. `workflow()` runs the child workflow the application
-//! resolves in a run of its own, on a thread of its own, with the same callbacks, clock and
-//! budget; the child gets no `workflow()`, so workflows nest one level deep, as in the
-//! reference. A timer is the [`Clock`]'s. When a run ends, its host is dropped: its timers are
-//! released, and its child runs are stopped and waited for, so nothing of the run reaches the
-//! callbacks once the runner returned. The agents the application started are its own to end.
+//! resolves in a run of its own, with the same callbacks, clock and budget; the child gets no
+//! `workflow()`, so workflows nest one level deep, as in the reference. At most
+//! [`RUNNING_CHILDREN`] children of a run execute at once, each on a thread of the run; a further
+//! call waits for one of them, in the order of the calls, and at most [`OUTSTANDING_CHILDREN`]
+//! calls are outstanding. A timer is the [`Clock`]'s. When a run ends, its host is dropped: its
+//! timers are released, its waiting children dropped, and its running children stopped and waited
+//! for, so nothing of the run reaches the callbacks once the runner returned. The agents the
+//! application started are its own to end.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -36,6 +40,16 @@ const ITEMS: u64 = 4096;
 /// No more answers can be outstanding than the per-run agent call cap (chunk-8srvyna2.js
 /// `$oa`). The launcher separately counts all accepted calls, even ones already answered.
 const PENDING_AGENTS: usize = 1000;
+
+/// At most this many child workflows of a run execute at once; a further `workflow()` call waits
+/// until one of them ended (the orchestrator's ruling of 2026-12-21 on ticket 42; the upper end
+/// of the family's range for workflow agents, D16).
+const RUNNING_CHILDREN: usize = 16;
+
+/// At most this many `workflow()` calls of a run are outstanding at once: resolving, waiting or
+/// running. The number is the reference's for agents in a run (chunk-8srvyna2.js `$oa`); the
+/// reference sets none for children.
+const OUTSTANDING_CHILDREN: usize = 1000;
 
 /// What the globals of a run ask of the application. The Workflow tool answers them; a run's
 /// calls come from the thread the run is on, a child workflow's from the thread of its own run.
@@ -90,8 +104,10 @@ pub struct ChildScript {
 /// A one-shot answer to a child lookup. The body stays on the host. Only its key goes back
 /// to the prelude, so the parent can copy the arguments after the lookup (As in the reference).
 pub struct Resolution {
-    scripts: Weak<Mutex<HashMap<u64, ChildScript>>>,
+    scripts: Weak<Mutex<HashMap<u64, (ChildScript, Place)>>>,
     answer: Answer,
+    /// The call's place among the run's outstanding `workflow()` calls.
+    place: Place,
 }
 
 impl Resolution {
@@ -102,7 +118,7 @@ impl Resolution {
         match result {
             Ok(script) => {
                 let id = self.answer.id;
-                lock(&scripts).insert(id, script);
+                lock(&scripts).insert(id, (script, self.place));
                 self.answer.value(Some(json!(id)));
             }
             Err(message) => self.answer.error(message),
@@ -260,10 +276,66 @@ pub struct Globals {
     child: Option<Child>,
     /// The script's timers that wait, by the script's id.
     timers: HashMap<u64, Timer>,
-    /// A resolved child awaiting the parent's copy of its arguments, by lookup call number.
-    scripts: Arc<Mutex<HashMap<u64, ChildScript>>>,
-    /// The runs of `workflow()` calls: a stop and the thread each runs on.
-    children: Vec<(Stop, JoinHandle<()>)>,
+    /// A resolved child awaiting the parent's copy of its arguments, by lookup call number, with
+    /// its place.
+    scripts: Arc<Mutex<HashMap<u64, (ChildScript, Place)>>>,
+    /// The run's `workflow()` calls: their places, the children that wait and those that run.
+    lineup: Arc<Lineup>,
+    /// The threads that run children, at most [`RUNNING_CHILDREN`] at once.
+    threads: Vec<JoinHandle<()>>,
+}
+
+/// The `workflow()` calls of a run.
+#[derive(Default)]
+struct Lineup {
+    /// How many calls hold a [`Place`].
+    outstanding: AtomicUsize,
+    line: Mutex<Line>,
+    /// Ends every child of the run.
+    stop: Stop,
+}
+
+#[derive(Default)]
+struct Line {
+    /// How many threads run children.
+    running: usize,
+    /// The children that wait for a thread, in the order of their calls.
+    waiting: VecDeque<Queued>,
+    /// The run ended: no child starts any more.
+    closed: bool,
+}
+
+/// A resolved child with its arguments, waiting for a thread.
+struct Queued {
+    script: ChildScript,
+    args: Option<Value>,
+    answer: Answer,
+    place: Place,
+}
+
+/// One outstanding `workflow()` call. It goes with the call from the lookup to the stored script,
+/// the line and the thread that runs the child; dropping it frees the place.
+struct Place(Arc<Lineup>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.outstanding.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Lineup {
+    /// A place for one more call, or none while [`OUTSTANDING_CHILDREN`] calls hold one.
+    fn place(self: &Arc<Self>) -> Option<Place> {
+        let mut out = self.outstanding.load(Ordering::SeqCst);
+        while out < OUTSTANDING_CHILDREN {
+            let (to, seen) = (Ordering::SeqCst, Ordering::SeqCst);
+            match self.outstanding.compare_exchange(out, out + 1, to, seen) {
+                Ok(_) => return Some(Place(self.clone())),
+                Err(now) => out = now,
+            }
+        }
+        None
+    }
 }
 
 /// What a run shares with its child workflows.
@@ -313,8 +385,15 @@ impl Globals {
             child,
             timers: HashMap::new(),
             scripts: Arc::default(),
-            children: Vec::new(),
+            lineup: Arc::default(),
+            threads: Vec::new(),
         }
+    }
+
+    /// What the run's `workflow()` calls hold, for a test to count.
+    #[cfg(test)]
+    fn lineup(&self) -> Weak<Lineup> {
+        Arc::downgrade(&self.lineup)
     }
 
     /// The prelude starts: a child workflow takes its label (chunk-dy1shxyf.js `Ii`).
@@ -424,44 +503,60 @@ impl Globals {
             (None, Some(Value::String(path))) => Reference::ScriptPath(path.clone()),
             _ => return answer.error(format!("not a workflow reference: {reference}")),
         };
+        let Some(place) = self.lineup.place() else {
+            return answer.error(format!(
+                "workflow() already has {OUTSTANDING_CHILDREN} calls outstanding"
+            ));
+        };
         self.shared.callbacks.child(
             &reference,
             Resolution {
                 scripts: Arc::downgrade(&self.scripts),
                 answer,
+                place,
             },
         );
     }
 
-    /// `workflow(nameOrRef, args)`: the child runs on a thread of its own, which answers.
+    /// `workflow(nameOrRef, args)`: the child waits in line for a thread of the run, which
+    /// answers once the child ended.
     fn workflow(&mut self, id: Value, mut carried: Value, answer: Answer) {
-        let Some(script) = id.as_u64().and_then(|id| lock(&self.scripts).remove(&id)) else {
+        let Some((script, place)) = id.as_u64().and_then(|id| lock(&self.scripts).remove(&id))
+        else {
             return answer.error("workflow() needs a resolved child");
         };
         if let Err(message) = check_lists("workflow", &carried) {
             return answer.error(message);
         }
         let args = carried.get_mut("args").map(Value::take);
-        self.children.retain(|(_, run)| !run.is_finished());
-        let stop = Stop::default();
-        let shared = self.shared.clone();
-        let (give, take) = mpsc::channel::<Answer>();
-        let run = {
-            let stop = stop.clone();
-            thread::Builder::new()
-                .name("workflow child".into())
-                .spawn(move || {
-                    if let Ok(answer) = take.recv() {
-                        run_child(&shared, script, args, answer, &stop);
-                    }
-                })
-        };
-        match run {
-            Ok(run) => {
-                let _ = give.send(answer);
-                self.children.push((stop, run));
+        self.threads.retain(|thread| !thread.is_finished());
+        let mut line = lock(&self.lineup.line);
+        line.waiting.push_back(Queued {
+            script,
+            args,
+            answer,
+            place,
+        });
+        if line.running == RUNNING_CHILDREN {
+            return;
+        }
+        let (shared, lineup) = (self.shared.clone(), self.lineup.clone());
+        let thread = thread::Builder::new()
+            .name("workflow child".into())
+            .spawn(move || serve(&shared, &lineup));
+        match thread {
+            Ok(thread) => {
+                line.running += 1;
+                self.threads.push(thread);
             }
-            Err(error) => answer.error(format!("the child workflow could not start: {error}")),
+            Err(error) => {
+                let waiting = line.waiting.pop_back();
+                drop(line);
+                if let Some(waiting) = waiting {
+                    let message = format!("the child workflow could not start: {error}");
+                    waiting.answer.error(message);
+                }
+            }
         }
     }
 }
@@ -548,29 +643,61 @@ impl Host for Globals {
 }
 
 impl Drop for Globals {
-    /// The run ended: its child runs stop, and the run's host waits for them; its timers are
-    /// released with it.
+    /// The run ended: its waiting children are dropped without starting, its running children
+    /// stop, and the run's host waits for their threads; its timers are released with it.
     fn drop(&mut self) {
-        for (stop, _) in &self.children {
-            stop.stop();
-        }
-        for (_, run) in self.children.drain(..) {
-            let _ = run.join();
+        let waiting = {
+            let mut line = lock(&self.lineup.line);
+            line.closed = true;
+            std::mem::take(&mut line.waiting)
+        };
+        self.lineup.stop.stop();
+        drop(waiting);
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
         }
     }
 }
 
-/// Runs a resolved child workflow, then answers the `workflow()` call with what it
-/// returned or threw. A stopped child answers nothing and reports nothing: its parent ended.
+/// A thread of a run's children: it runs the first child that waits, then the next, until none
+/// waits or the run ended. A call's place is freed before its answer, so a parent that calls
+/// again on that answer finds it free.
+fn serve(shared: &Arc<Shared>, lineup: &Lineup) {
+    loop {
+        let next = {
+            let mut line = lock(&lineup.line);
+            match line.waiting.pop_front() {
+                Some(next) if !line.closed => next,
+                _ => {
+                    line.running -= 1;
+                    return;
+                }
+            }
+        };
+        let Queued {
+            script,
+            args,
+            answer,
+            place,
+        } = next;
+        let ended = run_child(shared, script, args, &lineup.stop);
+        drop(place);
+        if let Some(ended) = ended {
+            answer.value(Some(ended));
+        }
+    }
+}
+
+/// Runs a resolved child workflow and gives the answer to its `workflow()` call: what it
+/// returned or threw. A stopped child gives nothing and reports nothing: its parent ended.
 fn run_child(
     shared: &Arc<Shared>,
     script: ChildScript,
     args: Option<Value>,
-    answer: Answer,
     stop: &Stop,
-) {
+) -> Option<Value> {
     if stop.is_stopped() {
-        return;
+        return None;
     }
     let label = Arc::new(Mutex::new(None));
     let child = Child {
@@ -584,7 +711,7 @@ fn run_child(
     };
     let outcome = shared.runner.run(&run, Box::new(host), stop);
     if stop.is_stopped() {
-        return;
+        return None;
     }
     let name = script.name;
     let label = lock(&label).take();
@@ -595,10 +722,10 @@ fn run_child(
                     .callbacks
                     .progress(Progress::ChildDone { label, name });
             }
-            return answer.value(Some(match value {
+            return Some(match value {
                 Some(value) => json!({ "returned": value }),
                 None => json!({}),
-            }));
+            });
         }
         Outcome::Threw { error, stack } => thrown(error, stack.is_some()),
         Outcome::Refused(Refusal::Syntax(error)) => (
@@ -634,9 +761,7 @@ fn run_child(
             .callbacks
             .progress(Progress::ChildFailed { label, name, error });
     }
-    answer.value(Some(
-        json!({ "threw": { "name": kind, "message": message } }),
-    ));
+    Some(json!({ "threw": { "name": kind, "message": message } }))
 }
 
 /// The name and the message of what a child threw: an error's own, or `Error` and the text of

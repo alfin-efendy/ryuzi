@@ -11,7 +11,7 @@
   const toText = String;
   const { isArray } = Array;
   const { stringify } = JSON;
-  const { assign, create, defineProperty, freeze, keys, setPrototypeOf } = Object;
+  const { assign, create, defineProperty, freeze, hasOwn, keys, setPrototypeOf } = Object;
   const Seen = WeakMap;
   const get = Function.prototype.call.bind(Seen.prototype.get);
   const put = Function.prototype.call.bind(Seen.prototype.set);
@@ -90,8 +90,10 @@
     return values;
   };
 
+  // A promise returned from an async function is resolved through its `then`, which the body
+  // may have replaced; awaiting the host's promise first does not read it.
   globalThis.agent = async function agent(prompt, opts) {
-    return host.agent(text(prompt), plainly(opts, new Seen(), 'agent'));
+    return await host.agent(text(prompt), plainly(opts, new Seen(), 'agent'));
   };
 
   globalThis.parallel = async function parallel(thunks) {
@@ -111,7 +113,7 @@
         );
       }
     }
-    return together('parallel', thunked.length, (index) => {
+    return await together('parallel', thunked.length, (index) => {
       const thunk = thunked[index];
       return thunk();
     });
@@ -134,7 +136,7 @@
         );
       }
     }
-    return together('pipeline', itemized.length, async (index) => {
+    return await together('pipeline', itemized.length, async (index) => {
       const item = itemized[index];
       let value = await item;
       for (let step = 0; step < staged.length; step++) {
@@ -181,10 +183,12 @@
             throw error;
           }
           const end = await pending;
-          if (end.threw !== undefined) {
+          // The answer's own members only: the body may have added others to Object.prototype.
+          if (hasOwn(end, 'threw')) {
             const error = new Failure(end.threw.message);
             if (end.threw.name !== error.name) {
               defineProperty(error, 'name', {
+                __proto__: null,
                 value: end.threw.name,
                 writable: true,
                 configurable: true,
@@ -192,7 +196,7 @@
             }
             throw error;
           }
-          return end.returned;
+          return hasOwn(end, 'returned') ? end.returned : undefined;
         };
 
   globalThis.log = function log(message) {
@@ -215,7 +219,8 @@
     const copy = list ? setPrototypeOf([], null) : create(null);
     put(seen, value, copy);
     const names = list ? undefined : keys(value);
-    const length = list ? value.length : names.length;
+    // A list's length is read and made a number once: a proxy may answer each read otherwise.
+    const length = list ? +value.length : names.length;
     if (list && length > ITEMS) {
       if (caller) host.count(caller, length);
       throw tooLong;
@@ -308,9 +313,11 @@
     const wanted =
       typeof delay === 'number' ? delay : typeof delay === 'string' ? +delay || 0 : 0;
     const id = ++last;
+    // A timer the host did not take throws here, before the script holds its id.
+    const set = host.timer(id, wanted >= 0 ? min(wanted, LONGEST) : 1);
     timers[id] = callback;
     (async () => {
-      await host.timer(id, wanted >= 0 ? min(wanted, LONGEST) : 1);
+      await set;
       if (!(id in timers)) {
         return;
       }
