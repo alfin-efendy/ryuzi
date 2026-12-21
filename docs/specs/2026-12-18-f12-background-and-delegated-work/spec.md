@@ -118,6 +118,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R76** | The variables the reference passes between its own processes for background Sessions, teammates and relaunches (the `CLAUDE_BG_*` handoff names, `CLAUDE_JOB_DIR`, `CLAUDE_CODE_SESSION_KIND` and the others in the surface list), `--parent-session-id` (analytics only) and the `taskOutputMaxChars` setting (no effect). | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R77** | The SendFile tool, which sends files to another Session on the same machine; this build enables it only under `S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on. | chunk-9183rhzk.js: "function fKt(){return Yl()&&S("tengu_send_file",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 | **R78** | `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. | chunk-q28p4etq.js: "name:"batch",menuDescription:"Plan a large change; background agents each open a PR",description:"Rese" | in |
+| **R79** | With workflows and bundled skills enabled, the user runs `/deep-research <question>` by name. The command asks for Workflow with `name` set to `deep-research` and the question in `args`. The Model cannot invoke the command on its own by default. The workflow searches the web, checks claims and returns a cited report. | chunk-5zsab5k8.js: "disableModelInvocation:i,offeredToTenants:!0", "e="deep-research"" and chunk-g2z69syr.js: "kind:"workflow"" | in |
 
 Acceptance examples:
 
@@ -214,6 +215,9 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D12 | `/fork` stays with F06, which names forking in its subjects and comes first in family order | F06; F12 | F06 | agent's call |
 | D13 | Both Clients use one engine launcher. Background sub-agents run alongside the main conversation and one another. Supersede ADR 0072 when print mode changes (2026-12-21) | shared launcher or serial queue | shared launcher | the orchestrator's ruling under the owner's delegation |
 | D14 | Offer command Monitor and persistent watches in the shell. Keep ws refused and R30 partial under ADR 0070 (2026-12-21) | command only or both sources | command only | the orchestrator's ruling under the owner's delegation |
+| D15 | Run workflow scripts unchanged in a separate bounded QuickJS context behind an application port. Keep the highlighter separate (ADRs 0074 and 0085) (2026-12-21) | reuse QuickJS or add another runtime | reuse QuickJS | the orchestrator's ruling under the owner's delegation |
+| D16 | Run workflow agents together through the shared launcher. One gate per run makes excess calls wait. Use the reference processor formula and RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS override (2026-12-21) | concurrent or serial | concurrent | the orchestrator's ruling under the owner's delegation |
+| D17 | Ship deep-research with original prompts and the reference stages. Resolve custom workflows before plugin workflows and plugins before built-ins. At default settings only the user invokes the bundled command (2026-12-21) | ship the bundled workflow or omit it | ship it | the orchestrator's ruling under the owner's delegation |
 
 ## Left to the builder
 
