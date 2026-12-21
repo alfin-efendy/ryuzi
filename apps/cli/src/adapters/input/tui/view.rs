@@ -16,6 +16,7 @@ use super::grouped;
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
+use super::mermaid;
 use super::selection::{self, Cell};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
@@ -1243,17 +1244,18 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
 /// prose in at most `max_prose` cells of it, the smaller of the two (chunk-jqy333nh.js,
 /// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
-/// the others.
+/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]).
 fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
     let column = width.saturating_sub(2);
-    bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
+    let text = mermaid::shown(text, Some(width));
+    bulleted(markdown::marked(&text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
 /// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
 /// frame draws, the bullet, a dim language name and highlighted code in `colours`, each style
 /// written with SGR (fixtures/terminal/mermaid-fences-120x40.json: `seed-classic-*` and
-/// `default-classic-*` draw the rows and cells of `seed-full-*`). Without colours the rows are
-/// plain text.
+/// `default-classic-*` draw the rows and cells of `seed-full-*`), its Mermaid fences drawn at
+/// `width` columns as the frame draws them. Without colours the rows are plain text.
 pub(super) fn classic_reply_rows(
     text: &str,
     width: usize,
@@ -1266,7 +1268,8 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let (rows, marks) = markdown::marked_with(text, column, prose, false, code);
+    let text = mermaid::shown(text, Some(width));
+    let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
     };
@@ -1995,12 +1998,14 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in; with hidden
-                    // characters shown, each as its marker in inverse video.
+                    // A reply's rows with the marks of their cells, two cells in, its Mermaid
+                    // drawings in place; with hidden characters shown, each as its marker in
+                    // inverse video.
+                    let shown = mermaid::shown(text, Some(width));
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let revealed = reveal.then(|| hidden::reveal(text));
-                    let text = revealed.as_deref().unwrap_or(text);
+                    let revealed = reveal.then(|| hidden::reveal(&shown));
+                    let text = revealed.as_deref().unwrap_or(&shown);
                     let code = markdown::Code {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,

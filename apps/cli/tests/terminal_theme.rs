@@ -2939,9 +2939,11 @@ fn mermaid_reader_keeps_source_80() {
 }
 
 /// Ticket 89, AC1 (R82, D28): the `stock` control, a fresh profile in fullscreen at 120x40,
-/// shows the drawable `flow` fence as source through the ordinary reply renderer. Ryuzi draws no
-/// Mermaid yet; once drawing lands (ticket 90) this stays the source baseline at the ordinary
-/// Markdown boundary.
+/// shows the drawable `flow` fence as source through the ordinary reply renderer. Since ticket 90
+/// a reply passes the Mermaid rewrite, whose flowchart still declines, so the screen shows the
+/// source. Once ticket 93 draws `flow`, this screen shows the drawing (`seed-full-120`), and the
+/// source baseline stays at the ordinary Markdown boundary:
+/// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_stock_control_shows_source() {

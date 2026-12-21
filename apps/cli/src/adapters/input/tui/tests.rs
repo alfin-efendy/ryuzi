@@ -71,6 +71,7 @@ mod lifecycle_hooks;
 mod mcp_recordings;
 mod mention_recordings;
 mod menu_recordings;
+mod mermaid;
 mod model_picker;
 mod panel;
 mod permission_recordings;
