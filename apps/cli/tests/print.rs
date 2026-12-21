@@ -35,11 +35,11 @@ mod reader_gone;
 mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
-#[path = "print/workflow.rs"]
-mod workflow;
 #[cfg(windows)]
 #[path = "print/subagent_worktree.rs"]
 mod subagent_worktree;
+#[path = "print/workflow.rs"]
+mod workflow;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
