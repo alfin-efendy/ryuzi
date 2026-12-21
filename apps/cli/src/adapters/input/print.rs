@@ -40,7 +40,7 @@ use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
-use crate::domain::action::ToolUse;
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
@@ -347,7 +347,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.start_turn(
             session,
             outgoing,
-            (prompt, true),
+            (&Message::User(prompt.to_owned()), true),
             attached.to_vec(),
             &mut |actions, key_source| {
                 if !initialized {
@@ -369,6 +369,17 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.session.chat.submit_with(prompt, &mentioned)
     }
 
+    /// Submits the notifications `told` through the chat's dispatch check, as the prompt of one
+    /// Turn: one notification's prompt, or the prompts of the background sub-agents' ends waiting
+    /// together, each a block of one message (fixtures/background/print-concurrency-print.json,
+    /// two-held, request 5).
+    fn submit_told(&mut self, told: &[Notification]) -> Result<Outgoing, Denied> {
+        let prompt = told_prompt(told);
+        self.session
+            .chat
+            .submit_message(prompt, &Mentioned::default())
+    }
+
     /// Submits the Turn of the checked request `outgoing` through the Session's handle, as the
     /// prompt `prompt` after the files its mentions `attached`: a user's prompt, whose prompt
     /// hooks ran (`user`), runs the Stop hooks; a notification's runs neither. The Turn runs with
@@ -380,7 +391,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         &mut self,
         session: &mut Held<'_>,
         outgoing: Outgoing,
-        (prompt, user): (&str, bool),
+        (prompt, user): (&Message, bool),
         attached: Vec<Attachment>,
         ready: &mut Ready<'_, E>,
     ) -> Result<Pending, ExitCode> {
@@ -407,10 +418,13 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
-            prompt: user.then(|| prompt.to_owned()),
+            prompt: match prompt {
+                Message::User(text) if user => Some(text.clone()),
+                _ => None,
+            },
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
-            recorded: Message::User(prompt.to_owned()),
+            recorded: prompt.clone(),
             mode,
             attached,
             hooks,
@@ -919,14 +933,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             |outcome| matches!(outcome, Ok(End::Completed(_))),
             Actions::running,
             &mut stopped,
-            &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
+            &mut |(run, session), outgoing, told, _| {
+                let prompt = told_prompt(told);
                 let mut init = |actions: &Actions<E>, key_source: &str| {
-                    records.ended(notification);
+                    for notification in told {
+                        records.ended(notification);
+                    }
                     records.init(actions, key_source);
                 };
+                let prompt = (&prompt, false);
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), told.last()))
             },
         );
         for task in &stopped {
@@ -948,6 +965,14 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     );
     let mut notices = Notices::new(started);
     let outcome = print_turn(&mut run, pending, (&mut notices, console));
+    if let Ok(Printed {
+        end: End::Budget(limit),
+        ..
+    }) = &outcome
+    {
+        let mut actions = run.actions();
+        stop_for_budget(&mut actions, &run.session.turns, *limit);
+    }
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
     // running ([`notification_turns`]): each one's end sends its notification as the next prompt,
@@ -966,14 +991,14 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
         Actions::running,
         &mut Vec::new(),
-        &mut |(run, session), outgoing, notification, previous| {
-            let prompt = (notification.prompt.as_str(), false);
+        &mut |(run, session), outgoing, notifications, previous| {
+            let prompt = (&told_prompt(notifications), false);
             let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
-            told = notification.told;
+            told = notifications.last().expect("a notification").told;
             Ok(print_turn(run, pending, (&mut notices, console)))
         },
     );
@@ -983,7 +1008,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     };
     match outcome {
         Ok(turn) => {
-            let spent = turn.spent();
+            let spent = turn.spent() + turn.stats.usage.clone();
             let cost = run
                 .session
                 .turns
@@ -1086,6 +1111,24 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     }
 }
 
+/// Stops the background sub-agents still running once a Turn reached the budget `limit`, with
+/// the reference's notice on stderr, which names the run's total in cents (chunk-jweyq8hm.js,
+/// `F_`; fixtures/background/print-concurrency-print.json, budget-within): their tasks.
+fn stop_for_budget<E: Effects>(
+    actions: &mut Actions<E>,
+    prices: &dyn Priced,
+    limit: Usd,
+) -> Vec<Background> {
+    let stopped = actions.stop_agents();
+    if !stopped.is_empty() {
+        let total: f64 = prices.total().to_string().parse().unwrap_or_default();
+        cli::report(format_args!(
+            "Budget limit reached (${total:.2} of ${limit}); stopping background agents."
+        ));
+    }
+    stopped
+}
+
 /// Reads a submitted Turn, `pending`, in text and json output: a retry's wait is noticed on a
 /// console that `notices` tells.
 fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
@@ -1105,10 +1148,11 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 /// What a notification Turn runs with: the configured Model and the Session.
 type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
-/// Runs a notification Turn with what it runs with, its checked request, the end that started it
-/// and the last Turn's outcome, and gives its own, or the exit code of a prompt not recorded.
+/// Runs a notification Turn with what it runs with, its checked request, the ends that started
+/// it, the last of which names its origin, and the last Turn's outcome, and gives its own, or the
+/// exit code of a prompt not recorded.
 type NotificationTurn<'a, P, E, T> =
-    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> Result<T, ExitCode> + 'a;
+    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &[Notification], T) -> Result<T, ExitCode> + 'a;
 
 /// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
 /// Actions the Turn takes next and the source of the key it is sent with.
@@ -1195,13 +1239,31 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             }
             break;
         };
+        // Background sub-agents' ends already waiting behind it go with it, in one Turn.
+        let mut told = vec![notification];
+        if told[0].ended.launched.is_some() {
+            told.extend(actions.agent_ends_waiting());
+        }
         drop(actions);
         let outgoing = run
-            .submit(&notification.prompt, Vec::new())
+            .submit_told(&told)
             .map_err(|denied| refused(&denied, output))?;
-        outcome = turn((&mut *run, &mut *session), outgoing, &notification, outcome)?;
+        outcome = turn((&mut *run, &mut *session), outgoing, &told, outcome)?;
     }
     Ok(outcome)
+}
+
+/// The prompt of a Turn the notifications `told` start: one notification's prompt, or the
+/// prompts of several, each a block of one message.
+fn told_prompt(told: &[Notification]) -> Message {
+    match told {
+        [one] => Message::User(one.prompt.clone()),
+        many => Message::UserBlocks(
+            many.iter()
+                .map(|told| Content::Text(told.prompt.clone()))
+                .collect(),
+        ),
+    }
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -1395,12 +1457,13 @@ fn failure_usage() -> String {
 /// come alone, until stdin ends ([`records::Input`]); each Turn's request carries the Session's
 /// exchanges before it. A line that is not JSON ends the run before any Turn, or at once once one
 /// ran; no record at all ends it without output. The files a record's mentions name are attached before it as
-/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). A sub-agent a
-/// Turn launched in the background has ended when that Turn has: its notification is the prompt
-/// of a Turn of its own right after it, before the next Turn of user records and before the run
-/// ends, and the launching Turn's result is held until then, as with a prompt argument
-/// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent; with
-/// stream-json input not measured). Background commands are not waited for here, as before.
+/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). The user
+/// records already waiting when a Turn ends come first; then the ends of the sub-agents launched
+/// in the background that ended by then start their notification Turns, before the next record
+/// read; and once stdin has ended, the run waits for the sub-agents still running and runs their
+/// notification Turns before it ends, as with a prompt argument
+/// (fixtures/background/print-concurrency-print.json, input-held and input-early). Background
+/// commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     (prompts, mut input): Prompts,
@@ -1450,36 +1513,98 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Err(code) => return code,
         };
         let outcome = records.turn(&mut run, pending, started, None);
-        let mut stopped = Vec::new();
-        let outcome = notification_turns(
-            (&mut run, &mut *session),
-            options.output,
-            outcome,
-            |outcome| matches!(outcome, Ok(End::Completed(_))),
-            Actions::awaits_agent_turn,
-            &mut stopped,
-            &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>, key_source: &str| {
-                    records.ended(notification);
-                    records.init(actions, key_source);
-                };
-                let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
-            },
-        );
-        for task in &stopped {
-            records.stopped(task);
-        }
-        // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&run.session.turns, &run.actions().agents.stats);
-        if let Ok(Err(code)) | Err(code) = outcome {
-            return code;
-        }
         index += 1;
+        // A record already waiting was read before any end the Turn left behind.
+        if matches!(outcome, Ok(End::Completed(_))) {
+            if let Some(waiting) = input.waiting() {
+                next = Some(waiting);
+                continue;
+            }
+        }
+        let output = options.output;
+        // A result held while a sub-agent runs stays held once stdin has ended
+        // (chunk-f1eyh2mj.js, `ZOl`: inputClosed).
+        let release = !input.closed();
+        let told = told_turns(
+            &mut run,
+            session,
+            &mut records,
+            output,
+            outcome,
+            (release, false),
+        );
+        let outcome = match told {
+            Ok(end) => Ok(end),
+            Err(code) => return code,
+        };
         next = input.next();
+        if next.is_none() {
+            // Once stdin has ended, the sub-agents still running are waited for.
+            let told = told_turns(
+                &mut run,
+                session,
+                &mut records,
+                output,
+                outcome,
+                (true, true),
+            );
+            if let Err(code) = told {
+                return code;
+            }
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
+/// the background sub-agents' ends already taken up start; once stdin has ended (`last`), also
+/// those of the sub-agents still running, waited for. A result still held when the wait ends is
+/// written then, when `release` says so or for the `last` wait. Gives the last Turn's outcome,
+/// or the exit code that ends the run.
+fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
+    run: &mut Configured<P, E>,
+    session: &mut Held<'_>,
+    records: &mut Records,
+    output: OutputFormat,
+    outcome: Result<End, ExitCode>,
+    (release, last): (bool, bool),
+) -> Result<End, ExitCode> {
+    let awaited: fn(&Actions<E>) -> bool = match last {
+        true => |actions| actions.awaits_agent_turn() || actions.agents.active().next().is_some(),
+        false => Actions::awaits_agent_turn,
+    };
+    let mut stopped = Vec::new();
+    let outcome = notification_turns(
+        (&mut *run, session),
+        output,
+        outcome,
+        |outcome| matches!(outcome, Ok(End::Completed(_))),
+        awaited,
+        &mut stopped,
+        &mut |(run, session), outgoing, told, _| {
+            let prompt = told_prompt(told);
+            let mut init = |actions: &Actions<E>, key_source: &str| {
+                for notification in told {
+                    records.ended(notification);
+                }
+                records.init(actions, key_source);
+            };
+            let prompt = (&prompt, false);
+            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
+            Ok(records.turn(run, pending, Instant::now(), told.last()))
+        },
+    );
+    for task in &stopped {
+        records.stopped(task);
+    }
+    // A result still held when the wait ends, whatever ended it, is written now.
+    if release {
+        records.release(&run.session.turns, &run.actions().agents.stats);
+    }
+    match outcome {
+        Ok(Ok(end)) => Ok(end),
+        Ok(Err(code)) | Err(code) => Err(code),
+    }
 }
 
 /// The user's `modelPricing` table, which only the user's settings file holds, after the
@@ -2007,11 +2132,13 @@ fn result(
     session: &str,
 ) -> String {
     let reply = &turn.reply;
+    // The run's usage counts the background sub-agents' replies (ADR 0088).
+    let spent = turn.spent() + turn.stats.usage.clone();
     let result = Turn {
         stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
-        model_usage: model_usage(&reply.model, provider, &turn.spent(), cost),
+        model_usage: model_usage(&reply.model, provider, &spent, cost),
         total: cost.unwrap_or_default(),
         index: 0,
         started,
@@ -2035,7 +2162,7 @@ fn notification_result(
     (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
-    let total = earlier.clone() + turn.spent();
+    let total = earlier.clone() + turn.spent() + turn.stats.usage.clone();
     let cost = prices.cost(provider, &reply.model, &total);
     let result = Turn {
         stats: turn.stats.clone(),

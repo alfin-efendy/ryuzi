@@ -1,0 +1,898 @@
+//! Print mode runs a background sub-agent beside the main conversation from its Agent call on
+//! (fixtures/background/print-concurrency-print.json), with the packaged binary against the mock
+//! Provider (seam AS3). The mock routes each queued reply to the main conversation or to a
+//! sub-agent by the sub-agent's instructions, and holds a reply until the test releases it
+//! (`@match`, `@unless` and `@hold`, tools/mock-provider/README.md), so that each case forces the
+//! order its recording case measured.
+
+use super::{forward, state_file, trust_record, FreshDirs, DUMMY_KEY};
+use crate::common::mock::{text_script, tool_use_script, MockProvider};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const MODEL: &str = "claude-opus-5-5";
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
+const CHILD: &str = "You are a sub-agent:";
+/// The longest a case waits for what it holds a reply for: a request, a response, a marker.
+const BOUND: Duration = Duration::from_secs(60);
+/// How long a released sub-agent's end takes at most to reach the main conversation once its
+/// reply was written: its thread ends and hands its end over.
+const HANDOVER: Duration = Duration::from_millis(1500);
+
+/// The recording this file replays.
+fn recording() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/print-concurrency-print.json"
+    ))
+    .unwrap()
+}
+
+/// `script` for the request its `rules` accept (`@match TEXT`, `@unless TEXT`, `@hold PATH`).
+fn routed(rules: &[String], script: String) -> String {
+    format!("{}\n\n{script}", rules.join("\n"))
+}
+
+fn main_only() -> String {
+    format!("@unless {CHILD}")
+}
+
+fn child_only(word: &str) -> Vec<String> {
+    vec![
+        format!("@match {CHILD}"),
+        format!("@match Say the word {word}."),
+    ]
+}
+
+fn hold(gate: &Path) -> String {
+    format!("@hold {}", gate.display())
+}
+
+/// The Agent call that launches the sub-agent saying `word`, without run_in_background.
+fn agent_input(word: &str) -> Value {
+    json!({"description": format!("Say {word}"), "prompt": format!("Say the word {word}.")})
+}
+
+fn agent(id: &str, word: &str) -> String {
+    tool_use_script("msg_f39_agent", id, "Agent", &agent_input(word).to_string())
+}
+
+/// One reply with an Agent call for each word, in order.
+fn agents(words: &[(&str, &str)]) -> String {
+    let mut events = vec![json!({"type":"message_start","message":{"id":"msg_f39_two",
+        "type":"message","role":"assistant","model":"{{model}}","content":[],"stop_reason":null,
+        "stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}})];
+    for (index, (id, word)) in words.iter().enumerate() {
+        events.extend([
+            json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use",
+                "id":id,"name":"Agent","input":{}}}),
+            json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta",
+                "partial_json":agent_input(word).to_string()}}),
+            json!({"type":"content_block_stop","index":index}),
+        ]);
+    }
+    events.extend([
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},
+            "usage":{"output_tokens":5}}),
+        json!({"type":"message_stop"}),
+    ]);
+    let sse = |event: &Value| {
+        let text = event.to_string().replace("\"{{model}}\"", "\"{{model}}\"");
+        format!(
+            "event: {}\ndata: {text}\n\n",
+            event["type"].as_str().unwrap()
+        )
+    };
+    events.iter().map(sse).collect()
+}
+
+fn text(id: &str, words: &str) -> String {
+    text_script(id, words)
+}
+
+/// A case's folders, mock and gates: the replies of `queue`, in order, each for the first
+/// request its rules accept.
+struct Case {
+    dirs: FreshDirs,
+    mock: MockProvider,
+}
+
+impl Case {
+    fn new(dirs: FreshDirs, queue: &[String]) -> Case {
+        let mut args = Vec::new();
+        for (n, script) in queue.iter().enumerate() {
+            let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
+            fs::write(&file, script).unwrap();
+            args.push("--queue-events".to_owned());
+            args.push(file.to_string_lossy().into_owned());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(dirs.harness(), &args);
+        Case { dirs, mock }
+    }
+
+    fn gate(dirs: &FreshDirs, name: &str) -> PathBuf {
+        dirs.harness().join(format!("{name}.gate"))
+    }
+
+    fn open(&self, name: &str) {
+        fs::write(Case::gate(&self.dirs, name), "").unwrap();
+    }
+
+    /// The mock's log records so far.
+    fn log(&self) -> Vec<Value> {
+        let log = fs::read_to_string(self.dirs.harness().join("mock.jsonl")).unwrap_or_default();
+        log.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+
+    /// The sequence number of each request whose body holds every one of `marks`, in arrival
+    /// order.
+    fn requests(&self, marks: &[&str]) -> Vec<u64> {
+        let log = self.log();
+        let holds = |record: &&Value| {
+            let body = record["bodyUtf8"].as_str().unwrap_or_default();
+            record["type"] == "request" && marks.iter().all(|mark| body.contains(mark))
+        };
+        log.iter()
+            .filter(holds)
+            .map(|r| r["seq"].as_u64().unwrap())
+            .collect()
+    }
+
+    /// The time in ms of the mock's record of `kind` for request `seq`.
+    fn at(&self, kind: &str, seq: u64) -> Option<u64> {
+        let log = self.log();
+        let found = log.iter().find(|r| r["type"] == kind && r["seq"] == seq);
+        found.map(|record| record["tMs"].as_u64().unwrap())
+    }
+
+    /// Waits until `ready` holds, at most [`BOUND`]; `what` names it when it never does.
+    fn until(&self, what: &str, ready: impl Fn(&Case) -> bool) {
+        let started = Instant::now();
+        while !ready(self) {
+            assert!(started.elapsed() < BOUND, "never: {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits until a request of the main conversation is held, then opens the gate `child`: the
+    /// sub-agent's reply comes once the follow-up of its launch is out.
+    fn release_child_after_follow_up(&self) {
+        self.until("the follow-up held", |case| {
+            let log = case.log();
+            let main = case.requests(&[]);
+            let children = case.requests(&[CHILD]);
+            let held = |seq: &u64| log.iter().any(|r| r["type"] == "held" && r["seq"] == *seq);
+            main.iter().any(|seq| !children.contains(seq) && held(seq))
+        });
+        self.open("child");
+    }
+
+    /// Waits until a sub-agent saying `word` has sent a request and the mock wrote its reply.
+    fn child_answered(&self, word: &str) -> u64 {
+        let mark = format!("Say the word {word}.");
+        self.until(&format!("the {word} sub-agent's reply"), |case| {
+            let seq = case.requests(&[CHILD, &mark]).first().copied();
+            seq.is_some_and(|seq| case.at("response", seq).is_some())
+        });
+        self.requests(&[CHILD, &mark])[0]
+    }
+
+    /// The run of `argv` with `stdin`, under the user settings `settings`.
+    fn run(&self, argv: &[&str], stdin: &str, settings: Option<Value>) -> Running {
+        fs::write(state_file(&self.dirs), trust_record(&self.dirs)).unwrap();
+        if let Some(settings) = settings {
+            let file = self.dirs.dir("config").join("settings.json");
+            fs::write(file, settings.to_string()).unwrap();
+        }
+        let mut command = self.dirs.command(argv);
+        command
+            .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", self.mock.base_url())
+            .envs(self.dirs.git_guard());
+        Running::start(command, stdin, self.dirs.harness())
+    }
+}
+
+/// The packaged binary running: its process and the readers of its streams. Dropped before it
+/// ended, it opens every gate of its case and ends the process.
+struct Running {
+    child: Option<Child>,
+    out: Option<JoinHandle<Vec<u8>>>,
+    err: Option<JoinHandle<Vec<u8>>>,
+    harness: PathBuf,
+}
+
+/// What a run wrote and how it ended.
+struct Ran {
+    records: Vec<Value>,
+    stderr: String,
+    code: Option<i32>,
+}
+
+impl Running {
+    fn start(mut command: Command, stdin: &str, harness: &Path) -> Running {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("launch the packaged binary");
+        let mut pipe = child.stdin.take().unwrap();
+        let _ = pipe.write_all(stdin.as_bytes());
+        drop(pipe);
+        let read = |mut stream: Box<dyn Read + Send>| {
+            thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = stream.read_to_end(&mut bytes);
+                bytes
+            })
+        };
+        let out = read(Box::new(child.stdout.take().unwrap()));
+        let err = read(Box::new(child.stderr.take().unwrap()));
+        Running {
+            child: Some(child),
+            out: Some(out),
+            err: Some(err),
+            harness: harness.to_owned(),
+        }
+    }
+
+    /// Waits for the run's end, at most [`BOUND`].
+    fn finish(mut self) -> Ran {
+        let mut child = self.child.take().unwrap();
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if started.elapsed() > BOUND {
+                let _ = child.kill();
+                panic!("the run did not end");
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let stdout = self.out.take().unwrap().join().unwrap();
+        let stderr = self.err.take().unwrap().join().unwrap();
+        let stdout = String::from_utf8(stdout).unwrap();
+        let records = stdout
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        Ran {
+            records,
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+            code: status.code(),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if let Ok(gates) = fs::read_dir(&self.harness) {
+                for gate in gates.flatten() {
+                    let path = gate.path();
+                    if path.extension().is_some_and(|ext| ext == "sse") {
+                        let opened = path.with_extension("gate");
+                        let _ = fs::write(opened, "");
+                    }
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Ran {
+    fn succeeded(&self) {
+        assert_eq!(self.stderr, "");
+        assert_eq!(self.code, Some(0));
+    }
+
+    /// Each record's type and subtype.
+    fn kinds(&self) -> Vec<String> {
+        let kind = |record: &Value| {
+            let kind = record["type"].as_str().unwrap();
+            match record["subtype"].as_str() {
+                Some(subtype) => format!("{kind}/{subtype}"),
+                None => kind.to_owned(),
+            }
+        };
+        self.records.iter().map(kind).collect()
+    }
+
+    fn results(&self) -> Vec<&Value> {
+        let results = self.records.iter().filter(|r| r["type"] == "result");
+        results.collect()
+    }
+
+    /// The text of each assistant record, in order.
+    fn said(&self) -> Vec<String> {
+        let assistant = self.records.iter().filter(|r| r["type"] == "assistant");
+        assistant
+            .map(|r| {
+                r["message"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .collect()
+    }
+}
+
+/// The bodies of the requests a case's mock logged, in arrival order.
+fn bodies(case: Case) -> Vec<Value> {
+    let requests = case.mock.finish();
+    let bodies = requests.iter();
+    bodies
+        .map(|request| serde_json::from_str(request["bodyUtf8"].str()).unwrap())
+        .collect()
+}
+
+/// Whether request `body` is a sub-agent's.
+fn is_child(body: &Value) -> bool {
+    body.to_string().contains(CHILD)
+}
+
+/// The text of the last message of request `body`, its blocks joined.
+fn last_text(body: &Value) -> String {
+    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
+    match &last["content"] {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .map(|block| {
+                (block["text"].as_str())
+                    .or(block["content"].as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// How many requests carry the notification of the task of tool call `call`, and the index of
+/// the first.
+fn notified(bodies: &[Value], call: &str) -> (usize, Option<usize>) {
+    let mark = format!("<tool-use-id>{call}</tool-use-id>");
+    let carrying: Vec<usize> = (bodies.iter().enumerate())
+        .filter(|(_, body)| !is_child(body) && last_text(body).contains(&mark))
+        .map(|(n, _)| n)
+        .collect();
+    (carrying.len(), carrying.first().copied())
+}
+
+const PROMPT: [&str; 7] = [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    MODEL,
+    "--output-format",
+    "stream-json",
+    "--verbose",
+];
+
+/// The records a recording case lists for stdout, without the sub-agent's own records, which
+/// Ryuzi does not write (f01's) and the hook records (f10's).
+fn recorded_kinds(case: &str) -> Vec<String> {
+    let recorded = recording();
+    let case = (recorded["cases"].as_array().unwrap())
+        .iter()
+        .find(|c| c["name"] == case)
+        .unwrap_or_else(|| panic!("case {case}"))
+        .clone();
+    let kinds = case["expect"]["stdoutRecords"].as_array().unwrap();
+    kinds
+        .iter()
+        .map(|kind| kind.as_str().unwrap().to_owned())
+        .filter(|kind| !kind.ends_with("(sub-agent)") && !kind.starts_with("system/hook_"))
+        .collect()
+}
+
+/// AC1, the sub-agent ending while the main conversation's follow-up is out
+/// (print-concurrency-print.json, in-turn-text): its requests go out beside the follow-up, its
+/// end is told while the Turn runs, before the follow-up's reply, and starts a Turn of its own
+/// once the Turn ended; the Turn's result is written at once, counting the sub-agent's usage.
+#[test]
+fn a_sub_agent_ending_within_its_turn_is_told_there_and_in_a_turn_of_its_own() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(
+            &[main_only(), hold(&main_gate)],
+            text("msg_f39_main", "MAIN-DONE"),
+        ),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+        routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PROMPT, "", None);
+    case.release_child_after_follow_up();
+    case.child_answered("ALPHA");
+    thread::sleep(HANDOVER);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    assert_eq!(ran.kinds(), recorded_kinds("in-turn-text"));
+    assert_eq!(ran.said(), ["", "MAIN-DONE", "NOTIFIED"]);
+    let [first, second] = ran.results()[..] else {
+        panic!("two results");
+    };
+    assert_eq!(
+        (&first["result"], &first["num_turns"]),
+        (&json!("MAIN-DONE"), &json!(2))
+    );
+    assert_eq!(
+        first["usage"]["input_tokens"], 24,
+        "the Turn's own requests"
+    );
+    assert_eq!(
+        first["modelUsage"][MODEL]["inputTokens"], 36,
+        "with the sub-agent's"
+    );
+    let stats = &first["subagent_stats"];
+    assert_eq!(stats["started_in_background"], 1);
+    assert_eq!(
+        (&stats["completed"], &stats["failed"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(second["result"], "NOTIFIED");
+    assert_eq!(second["origin"]["kind"], "task-notification");
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 4);
+    let kinds: Vec<bool> = bodies.iter().map(is_child).collect();
+    assert_eq!(kinds.iter().filter(|child| **child).count(), 1);
+    assert!(!kinds[0] && !kinds[3]);
+    assert_eq!(
+        notified(&bodies, "toolu_f39_a"),
+        (1, Some(3)),
+        "told once, in its own Turn"
+    );
+}
+
+/// AC1, the sub-agent's end taken up within its Turn while a request of that Turn is still to
+/// go (print-concurrency-print.json, in-turn-tool): that request carries its notification after
+/// the call's result, it is told only there, and no Turn of its own follows.
+#[test]
+fn a_sub_agent_ending_before_a_later_request_of_its_turn_is_told_by_that_request() {
+    let dirs = FreshDirs::new();
+    fs::write(dirs.workspace.join("note.txt"), "NOTE-THIRTY-NINE\n").unwrap();
+    let main_gate = Case::gate(&dirs, "main");
+    let child_gate = Case::gate(&dirs, "child");
+    let read = json!({"file_path": "note.txt"}).to_string();
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(
+            &[main_only(), hold(&main_gate)],
+            tool_use_script("msg_f39_read", "toolu_f39_read", "Read", &read),
+        ),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+        routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PROMPT, "", None);
+    case.release_child_after_follow_up();
+    case.child_answered("ALPHA");
+    thread::sleep(HANDOVER);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    assert_eq!(ran.kinds(), recorded_kinds("in-turn-tool"));
+    let [result] = ran.results()[..] else {
+        panic!("one result");
+    };
+    assert_eq!(
+        (&result["result"], &result["num_turns"]),
+        (&json!("MAIN-DONE"), &json!(3))
+    );
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 4);
+    assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(3)));
+    let messages = bodies[3]["messages"].as_array().unwrap();
+    let [.., result, notice] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(result["content"][0]["tool_use_id"], "toolu_f39_read");
+    // Ryuzi sends a system notice as a system message, as the recording's request 4 does.
+    assert!(
+        notice.to_string().contains("<task-notification>"),
+        "{notice}"
+    );
+}
+
+/// User settings with a Stop hook that appends a line to `marker` each time it runs; with
+/// `block`, its first run blocks with KEEP-GOING (exit 2) and writes the line only later.
+fn stop_hook(case: &Case, marker: &Path, block: bool) -> Value {
+    let flag = forward(&case.dirs.harness().join("stop-once.flag"));
+    let blocks = format!(
+        "if [ ! -f '{flag}' ]; then echo seen > '{flag}'; echo KEEP-GOING >&2; exit 2; fi\n"
+    );
+    let first = if block { blocks.as_str() } else { "" };
+    let body = format!("{first}echo stopped >> '{}'\n", forward(marker));
+    let script = case.dirs.harness().join("stop.sh");
+    fs::write(&script, body).unwrap();
+    let command = format!("bash '{}'", forward(&script));
+    json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":command}]}]}})
+}
+
+/// How many times the Stop hook of [`stop_hook`] wrote its line.
+fn stops(marker: &Path) -> usize {
+    fs::read_to_string(marker).map_or(0, |text| text.lines().count())
+}
+
+/// The kinds of `ran`'s records without the hooks' records, which print mode does not write
+/// (f10's).
+fn kinds_but_hooks(ran: &Ran) -> Vec<String> {
+    let kinds = ran.kinds();
+    kinds
+        .into_iter()
+        .filter(|kind| !kind.starts_with("system/hook_") && kind != "system/notification")
+        .collect()
+}
+
+/// The reply `words` of the sub-agent saying `word`, held until the gate `gate` opens.
+fn held_child(word: &str, gate: &Path, id: &str, words: &str) -> String {
+    let mut rules = child_only(word);
+    rules.push(hold(gate));
+    routed(&rules, text(id, words))
+}
+
+/// AC1 and AC3, the sub-agent ending after its Turn (print-concurrency-print.json, after-short
+/// and after-long, stop-mark): the Turn's Stop hook runs while the sub-agent's reply is still
+/// held, the Turn's result is held until the notification Turn's reply, and its duration_ms is
+/// the Turn's own time, whatever the hold.
+#[test]
+fn a_sub_agent_running_when_its_turn_ends_holds_the_result_but_not_its_time() {
+    for hold_ms in [500, 3000] {
+        let dirs = FreshDirs::new();
+        let child_gate = Case::gate(&dirs, "child");
+        let queue = [
+            agent("toolu_f39_a", "ALPHA"),
+            routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+            held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+            routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+        ];
+        let case = Case::new(dirs, &queue);
+        let marker = case.dirs.harness().join("stops.txt");
+        let running = case.run(&PROMPT, "", Some(stop_hook(&case, &marker, false)));
+        case.until("the launching Turn's Stop hook", |_| stops(&marker) == 1);
+        let child = case.requests(&[CHILD]);
+        assert_eq!(child.len(), 1);
+        assert!(case.at("response", child[0]).is_none(), "held at Stop");
+        thread::sleep(Duration::from_millis(hold_ms));
+        case.open("child");
+        let ran = running.finish();
+        ran.succeeded();
+        assert_eq!(kinds_but_hooks(&ran), recorded_kinds("after-short"));
+        assert_eq!(
+            stops(&marker),
+            1,
+            "a notification Turn runs no Stop hook here (f10's)"
+        );
+        let [first, second] = ran.results()[..] else {
+            panic!("two results");
+        };
+        let at = |result: &Value| (result["result"].clone(), result["result_index"].clone());
+        assert_eq!(at(first), (json!("MAIN-DONE"), json!(0)));
+        assert_eq!(at(second), (json!("NOTIFIED"), json!(1)));
+        assert_eq!(first["subagent_stats"]["started_in_background"], 1);
+        assert_eq!(first["modelUsage"][MODEL]["inputTokens"], 48);
+        // The recording: 269 ms with a 2 s hold, 213 ms with an 8 s hold.
+        let duration = first["duration_ms"].as_u64().unwrap();
+        assert!(
+            hold_ms < 3000 || duration < hold_ms,
+            "{duration} ms, held {hold_ms} ms"
+        );
+        let bodies = bodies(case);
+        assert_eq!(bodies.len(), 4);
+        assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(3)));
+    }
+}
+
+/// AC3, a Stop hook that blocks once (print-concurrency-print.json, stop-block): the request the
+/// block asks for goes out while the sub-agent's reply is held, before its end; the Turn ends
+/// with the second Stop run, and the sub-agent's end starts the Turn after it.
+#[test]
+fn a_blocking_stop_hook_sends_its_request_before_a_held_sub_agent_ends() {
+    let dirs = FreshDirs::new();
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+        routed(&[main_only()], text("msg_f39_again", "AFTER-BLOCK")),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+        routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let marker = case.dirs.harness().join("stops.txt");
+    let running = case.run(&PROMPT, "", Some(stop_hook(&case, &marker, true)));
+    case.until("the second Stop run", |_| stops(&marker) == 1);
+    let blocked = case.requests(&["KEEP-GOING"]);
+    assert_eq!(blocked.len(), 1, "the block's request went out");
+    assert!(case.at("response", blocked[0]).is_some());
+    let child = case.requests(&[CHILD]);
+    assert!(
+        case.at("response", child[0]).is_none(),
+        "the sub-agent still held"
+    );
+    thread::sleep(Duration::from_millis(500));
+    case.open("child");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(results, [json!("AFTER-BLOCK"), json!("NOTIFIED")]);
+    assert_eq!(ran.results()[0]["num_turns"], 3);
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5);
+    assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(4)));
+}
+
+/// AC2, two sub-agents launched by one reply (print-concurrency-print.json, two-held): the
+/// second's request goes out while the first's reply is held, the arrival of the second
+/// releases the first, and each end is told once. Requests are compared as a set: the order in
+/// which concurrent requests arrive is not fixed.
+#[test]
+fn two_sub_agents_of_one_reply_run_at_the_same_time() {
+    let dirs = FreshDirs::new();
+    let alpha_gate = Case::gate(&dirs, "alpha");
+    let queue = [
+        agents(&[("toolu_f39_a", "ALPHA"), ("toolu_f39_b", "BRAVO")]),
+        routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+        held_child("ALPHA", &alpha_gate, "msg_f39_alpha", "ALPHA-DONE"),
+        routed(&child_only("BRAVO"), text("msg_f39_bravo", "BRAVO-DONE")),
+        routed(&[main_only()], text("msg_f39_note1", "NOTIFIED-1")),
+        routed(&[main_only()], text("msg_f39_note2", "NOTIFIED-2")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PROMPT, "", None);
+    // A run that serialized the sub-agents never sends BRAVO's request while ALPHA's is held.
+    case.until("BRAVO's request while ALPHA's reply is held", |case| {
+        let alpha = case.requests(&[CHILD, "Say the word ALPHA."]);
+        let bravo = case.requests(&[CHILD, "Say the word BRAVO."]);
+        !alpha.is_empty() && !bravo.is_empty() && case.at("held", alpha[0]).is_some()
+    });
+    case.open("alpha");
+    let ran = running.finish();
+    ran.succeeded();
+    let alpha = case.requests(&[CHILD, "Say the word ALPHA."])[0];
+    let bravo = case.requests(&[CHILD, "Say the word BRAVO."])[0];
+    assert!(case.at("request", bravo).unwrap() < case.at("released", alpha).unwrap());
+    assert!(case.at("request", alpha).unwrap() < case.at("response", bravo).unwrap());
+    let kinds = ran.kinds();
+    let told = kinds.iter().filter(|k| *k == "system/task_notification");
+    assert_eq!(told.count(), 2);
+    let results = ran.results();
+    let stats = &results.last().unwrap()["subagent_stats"];
+    assert_eq!(stats["started_in_background"], 2);
+    assert_eq!(stats["completed"], 2);
+    let bodies = bodies(case);
+    assert!(!is_child(&bodies[0]));
+    assert_eq!(bodies.iter().filter(|body| is_child(body)).count(), 2);
+    for call in ["toolu_f39_a", "toolu_f39_b"] {
+        assert_eq!(notified(&bodies, call).0, 1, "{call} told once");
+    }
+}
+
+/// AC2, two sub-agents ending while the follow-up is out (print-concurrency-print.json,
+/// two-children): both ends wait together when the Turn ends, and one request carries both
+/// notifications, each a block of one message; the Turn's result is written at once.
+#[test]
+fn two_ends_waiting_together_start_one_turn() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agents(&[("toolu_f39_a", "ALPHA"), ("toolu_f39_b", "BRAVO")]),
+        routed(
+            &[main_only(), hold(&main_gate)],
+            text("msg_f39_main", "MAIN-DONE"),
+        ),
+        held_child("ALPHA", &child_gate, "msg_f39_alpha", "ALPHA-DONE"),
+        held_child("BRAVO", &child_gate, "msg_f39_bravo", "BRAVO-DONE"),
+        routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PROMPT, "", None);
+    case.release_child_after_follow_up();
+    case.child_answered("ALPHA");
+    case.child_answered("BRAVO");
+    thread::sleep(HANDOVER);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(results, [json!("MAIN-DONE"), json!("NOTIFIED")]);
+    let kinds = ran.kinds();
+    let first = kinds.iter().position(|k| k == "result/success").unwrap();
+    let second_init = kinds.iter().rposition(|k| k == "system/init").unwrap();
+    assert!(
+        first < second_init,
+        "the Turn's result is not held: {kinds:?}"
+    );
+    // After each end, the tasks still running: the other sub-agent, then none.
+    let changed = (ran.records.iter()).filter(|r| r["subtype"] == "background_tasks_changed");
+    let left: Vec<usize> = changed
+        .map(|r| r["tasks"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(left, [1, 2, 1, 0], "launches, then ends");
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5);
+    let messages = bodies[4]["messages"].as_array().unwrap();
+    let blocks = messages.last().unwrap()["content"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(blocks.len(), 2, "{blocks:?}");
+    for (block, call) in blocks.iter().zip(["toolu_f39_a", "toolu_f39_b"]) {
+        let mark = format!("<tool-use-id>{call}</tool-use-id>");
+        assert!(block["text"].as_str().unwrap().contains(&mark), "{block}");
+    }
+}
+
+/// Two user records piped together on stream-json input.
+fn piped() -> String {
+    let record = |prompt: &str| {
+        let record = json!({"type": "user", "message": {"role": "user", "content": prompt}});
+        format!("{record}\n")
+    };
+    record("Run the sub-agent.") + &record("Then this.")
+}
+
+const PIPED: [&str; 8] = [
+    "-p",
+    "--model",
+    MODEL,
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+];
+
+/// AC4, two records piped together and the sub-agent held past the launching Turn
+/// (print-concurrency-print.json, input-held): the queued record is answered before the
+/// notification, the run waits for the sub-agent once stdin has ended, and the results held
+/// while it ran are written before the notification Turn's. The recording joins the queued
+/// record into the launching Turn's next request (f01's mid-turn input, which Ryuzi's print mode
+/// does not have): Ryuzi answers it in the Turn after, which keeps the order of the queued work
+/// and the notification.
+#[test]
+fn a_queued_record_comes_before_a_held_sub_agents_notification() {
+    let dirs = FreshDirs::new();
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+        routed(&[main_only()], text("msg_f39_queued", "QUEUED-DONE")),
+        routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PIPED, &piped(), None);
+    case.until("the queued record's reply", |case| {
+        let queued = case.requests(&["Then this."]);
+        let answered = queued
+            .iter()
+            .filter(|seq| case.at("response", **seq).is_some());
+        answered.count() > 0
+    });
+    thread::sleep(Duration::from_millis(500));
+    case.open("child");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(
+        results,
+        [json!("MAIN-DONE"), json!("QUEUED-DONE"), json!("NOTIFIED")]
+    );
+    let kinds = ran.kinds();
+    let at: Vec<_> = (kinds.iter().enumerate())
+        .filter(|(_, kind)| *kind == "result/success")
+        .map(|(n, _)| n)
+        .collect();
+    let end = kinds.len();
+    assert_eq!(
+        at,
+        [end - 3, end - 2, end - 1],
+        "held to the end: {kinds:?}"
+    );
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5);
+    assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(4)));
+    assert!(last_text(&bodies[3]).contains("Then this."));
+}
+
+/// AC4, the sub-agent ending within the launching Turn while a record waits
+/// (print-concurrency-print.json, input-early): the Turn's result is written at once, the queued
+/// record is answered first and the notification Turn follows.
+#[test]
+fn a_queued_record_comes_before_a_notification_waiting_with_it() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(
+            &[main_only(), hold(&main_gate)],
+            text("msg_f39_main", "MAIN-DONE"),
+        ),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+        routed(&[main_only()], text("msg_f39_queued", "QUEUED-DONE")),
+        routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let running = case.run(&PIPED, &piped(), None);
+    case.release_child_after_follow_up();
+    case.child_answered("ALPHA");
+    thread::sleep(HANDOVER);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let kinds = ran.kinds();
+    let first = kinds.iter().position(|k| k == "result/success").unwrap();
+    assert_eq!(kinds[first - 1], "assistant", "written at once: {kinds:?}");
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(
+        results,
+        [json!("MAIN-DONE"), json!("QUEUED-DONE"), json!("NOTIFIED")]
+    );
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5);
+    assert!(last_text(&bodies[3]).contains("Then this."));
+    assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(4)));
+}
+
+/// A sub-agent's spending counts against --max-budget-usd: a follow-up whose reply reaches the
+/// budget while the sub-agent runs stops it, with the reference's line on stderr and its stop's
+/// task records before the Turn's error result (print-concurrency-print.json, budget-within).
+#[test]
+fn a_turn_reaching_the_budget_stops_the_sub_agents_still_running() {
+    let dirs = FreshDirs::new();
+    let child_gate = Case::gate(&dirs, "child");
+    let queue = [
+        agent("toolu_f39_a", "ALPHA"),
+        routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+        held_child("ALPHA", &child_gate, "msg_f39_child", "CHILD-DONE"),
+    ];
+    let case = Case::new(dirs, &queue);
+    let pricing = json!({"modelPricing":{"anthropic::claude-opus-5-5":
+        {"inputUsdPerMillion":4,"outputUsdPerMillion":20}}});
+    let mut argv = PROMPT.to_vec();
+    argv.extend(["--max-budget-usd", "0.0002"]);
+    let ran = case.run(&argv, "", Some(pricing)).finish();
+    let recorded = recording();
+    let cases = recorded["cases"].as_array().unwrap();
+    let within = cases.iter().find(|c| c["name"] == "budget-within").unwrap();
+    assert_eq!(ran.stderr, within["expect"]["stderrUtf8"].as_str().unwrap());
+    assert_eq!(ran.code, Some(1));
+    assert_eq!(ran.kinds(), recorded_kinds("budget-within"));
+    let record = |subtype: &str| {
+        ran.records
+            .iter()
+            .find(|r| r["subtype"] == subtype)
+            .unwrap()
+    };
+    assert_eq!(record("task_updated")["patch"]["status"], "killed");
+    let stopped = record("task_notification");
+    assert_eq!(stopped["status"], "stopped");
+    assert_eq!(stopped["summary"], "Say ALPHA");
+    let [result] = ran.results()[..] else {
+        panic!("one result");
+    };
+    assert_eq!(result["subtype"], "error_max_budget_usd");
+    let bodies = bodies(case);
+    assert_eq!(bodies.iter().filter(|body| !is_child(body)).count(), 2);
+}

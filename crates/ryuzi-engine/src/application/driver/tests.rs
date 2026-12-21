@@ -1298,9 +1298,10 @@ fn a_free_sub_agents_follow_up_is_not_refused() {
     assert_eq!(provider.requests().len(), 3);
 }
 
-/// a_background_sub_agent_is_told_with_the_comparators_records_in_their_order: a sub-agent the
-/// Turn launches in the background spends apart from the Turn: 24 input tokens in the Turn's
-/// usage, 12 apart.
+/// a_sub_agent_ending_within_its_turn_is_told_there_and_in_a_turn_of_its_own: a sub-agent the
+/// Turn launches in the background runs from its call on, beside the Turn (ADR 0088), and spends
+/// apart from it: 24 input tokens in the Turn's usage, its own 12 charged to the Session's total
+/// and counted with its end once the main conversation took it up.
 #[test]
 fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
     let launch = call(
@@ -1308,15 +1309,14 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
         "Agent",
         serde_json::json!({"description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA."}),
     );
-    let provider = priced_provider(vec![
-        vec![launch],
-        vec![text("MAIN_SAYS")],
-        vec![text("CHILD_SAYS")],
-    ]);
+    let provider = priced_provider(vec![vec![launch], vec![text("SAID")], vec![text("SAID")]]);
     let mut chat = signed_in(&provider);
     let mut handle = Handle::new(environment());
     handle.price_with(prices(false));
-    let actions = print_actions(&Ran::default());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone());
     let (seen, result, spent, _) = limited(
         &mut handle,
         &mut chat,
@@ -1325,14 +1325,21 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
         Options::default(),
     );
     let turn = result.unwrap().expect("a Turn with Actions");
-    assert_eq!(turn.reply.text, "MAIN_SAYS", "{seen:?}");
+    assert_eq!(turn.reply.text, "SAID", "{seen:?}");
     assert_eq!(turn.reply.usage.input_tokens, 24);
-    assert_eq!(spent.apart.input_tokens, 12);
+    assert_eq!(spent.apart.input_tokens, 0);
     assert_eq!(spent.isolated.input_tokens, 0);
+    let started = std::time::Instant::now();
+    while actions.lock().unwrap().agents.stats.completed == 0 {
+        assert!(started.elapsed() < WAIT, "the sub-agent's end");
+        actions.lock().unwrap().take_up_ends();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(provider.requests().len(), 3);
     assert_eq!(handle.total(), usd("0.000444"));
     let stats = &actions.lock().unwrap().agents.stats;
     assert_eq!((stats.launched, stats.completed, stats.failed), (1, 1, 0));
+    assert_eq!(stats.usage.input_tokens, 12);
 }
 
 /// print_budget_stops_before_tool_results_and_updates_the_remaining_amount: the second request

@@ -9,6 +9,9 @@
 #[path = "print/agents.rs"]
 mod agents;
 mod common;
+#[cfg(windows)]
+#[path = "print/concurrency.rs"]
+mod concurrency;
 #[path = "print/debug.rs"]
 mod debug;
 #[path = "print/hooks.rs"]

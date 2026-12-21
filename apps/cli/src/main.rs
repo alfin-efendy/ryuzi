@@ -427,6 +427,9 @@ fn main() -> ExitCode {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
             (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
+            // own (ADR 0088).
+            (assembled.turns).start_agents_at_launch(|| Local::new(|name| env::var(name).ok(), true));
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.
             let mut assembled = Some(assembled);

@@ -1,5 +1,6 @@
 //! A sub-agent reuses the Turn loop, with its own messages and tool discovery: in the foreground
 //! within its Agent call, or in the background once the Turn that launched it has ended.
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
@@ -95,6 +96,9 @@ pub struct Stats {
     /// The launches of each type, in the order of the types' first launches
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
+    /// The usage of the replies of the sub-agents that ran on threads of their own and whose
+    /// ends were taken up ([`Launched::usage`]).
+    pub usage: Usage,
 }
 
 #[derive(Default)]
@@ -105,7 +109,7 @@ pub struct Runner {
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
-    /// order: each runs once that Turn has ended ([`run_launched`]).
+    /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
     pub(super) live: Option<SharedJudgement>,
@@ -149,6 +153,61 @@ impl Runner {
 }
 
 impl<E: Effects> Actions<E> {
+    /// Starts each background sub-agent with `start`, given `with`, at the Agent call that
+    /// launches it, beside the Turn that runs (print mode), in place of handing it over once the
+    /// Turn has ended.
+    pub fn start_agents_with(&mut self, start: super::StartAgents<E>, with: Box<dyn Any + Send>) {
+        self.starter = Some((start, with));
+    }
+
+    /// Whether the background sub-agents start at their calls ([`Actions::start_agents_with`]).
+    pub fn starts_agents(&self) -> bool {
+        self.starter.is_some()
+    }
+
+    /// Starts the background sub-agents queued now, when a starter is set.
+    pub(super) fn start_agents(&mut self) {
+        if let Some((start, mut with)) = self.starter.take() {
+            start(self, &mut *with);
+            self.starter = Some((start, with));
+        }
+    }
+
+    /// Where a background sub-agent's thread sends its end, for these Actions to take up.
+    pub fn arrival(&self) -> std::sync::mpsc::Sender<super::Arrived> {
+        self.arrivals.0.clone()
+    }
+
+    /// Takes up the ends of the background sub-agents that arrived from their threads, in the
+    /// order they came ([`Actions::finish_agent`]).
+    pub(super) fn take_arrivals(&mut self) {
+        while let Ok(arrived) = self.arrivals.1.try_recv() {
+            self.take_arrival(arrived);
+        }
+    }
+
+    /// Waits up to `wait` for a background sub-agent's end to arrive, and takes it up.
+    pub(super) fn wait_arrival(&mut self, wait: std::time::Duration) {
+        if let Ok(arrived) = self.arrivals.1.recv_timeout(wait) {
+            self.take_arrival(arrived);
+        }
+    }
+
+    /// Takes up the end that `arrived`: its notification names the background tasks still
+    /// running after it here, not in the sub-agent's own Actions
+    /// (fixtures/background/print-concurrency-print.json, two-children).
+    fn take_arrival(&mut self, arrived: super::Arrived) {
+        let queued = self.taken.len();
+        self.finish_agent(&arrived.id, arrived.end);
+        if self.taken.len() > queued {
+            let running = self.running_tasks();
+            if let Some(end) = self.taken.back_mut() {
+                end.ended.running = running;
+            }
+        }
+        (arrived.then)();
+    }
+
     pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
         let queued = self.agents.queued.pop_front()?;
         let mut worker = Self::new(Default::default(), self.places(), effects());
@@ -180,11 +239,18 @@ impl<E: Effects> Actions<E> {
                     Some(Err(_)) => stats.failed += 1,
                     None => {}
                 }
+                if let Some(launched) = &end.ended.launched {
+                    stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
+                }
                 self.taken.push_back(end);
             }
         }
     }
 
+    /// Runs the background sub-agent these worker Actions hold ([`Actions::next_agent`]) to its
+    /// end on `send`, until `cancel` stops it: its notification, unless it was stopped, with the
+    /// tool uses its replies asked for under print mode's entrypoint and the calls it was
+    /// denied ([`Launched::progress`], [`Launched::denials`]).
     pub fn run_agent(
         &mut self,
         cancel: &Cancel,
@@ -197,6 +263,8 @@ impl<E: Effects> Actions<E> {
         ask: &mut Ask<'_>,
         before: &mut super::BeforeTool<'_>,
     ) -> Option<Notification> {
+        let mut denials = Vec::new();
+        let mut progress = Vec::new();
         run_launched(
             self,
             &mut |request| match request {
@@ -204,15 +272,24 @@ impl<E: Effects> Actions<E> {
                 _ => unreachable!("isolated agent"),
             },
             cancel,
-            &mut Vec::new(),
+            &mut denials,
             before,
-            &mut |_, _| {},
+            &mut |step, _| {
+                if let Step::Progress(step) = step {
+                    progress.push(step.clone());
+                }
+            },
             ask,
             record,
         );
         // TaskStop may already have taken up the end of a command the worker started.
         // run_launched appends the agent's own notification last, unless it was stopped.
-        self.taken.pop_back_if(|end| end.ended.launched.is_some())
+        let mut end = self.taken.pop_back_if(|end| end.ended.launched.is_some())?;
+        if let Some(launched) = &mut end.ended.launched {
+            launched.progress = progress;
+            launched.denials = denials;
+        }
+        Some(end)
     }
 }
 
@@ -250,6 +327,13 @@ pub struct Launched {
     pub built_in: bool,
     pub prompt: String,
     pub end: Option<Result<Final, String>>,
+    /// Once it ended on a thread of its own: the tool uses its replies asked for, in order, as
+    /// print mode's task_progress records tell them ([`Progress`]).
+    pub progress: Vec<Progress>,
+    /// Once it ended on a thread of its own: the calls it was denied.
+    pub denials: Vec<ToolUse>,
+    /// Once it ended on a thread of its own: the usage of every reply it got.
+    pub usage: Usage,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -266,7 +350,7 @@ pub struct Final {
 /// (fixtures/background/task-records-print.json): the sub-agent's task and the Agent call that
 /// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
 /// uses so far, this one included, the milliseconds since its call started it, and the call.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
     pub task: String,
     pub call: String,
@@ -300,6 +384,12 @@ enum Ended {
 }
 
 impl Queued {
+    /// The ID of the Agent call that launched it.
+    #[cfg(test)]
+    pub(super) fn call(&self) -> &str {
+        &self.call
+    }
+
     /// The sub-agent as a background task among `running`, whose end `end` tells when it ended.
     fn task(&self, end: Option<Result<Final, String>>, running: Vec<RunningShell>) -> Background {
         let mut task = self
@@ -338,6 +428,9 @@ impl Child {
                 built_in: self.built_in,
                 prompt: self.prompt.clone(),
                 end,
+                progress: Vec::new(),
+                denials: Vec::new(),
+                usage: Usage::default(),
             }),
             owner: None,
         }
@@ -623,8 +716,14 @@ impl Runner {
     /// The background sub-agent the Agent call `call` launched, which has not run yet, as a task
     /// among `running`.
     pub(super) fn began(&self, call: &str, running: Vec<RunningShell>) -> Option<Background> {
-        let queued = self.queued.iter().find(|queued| queued.call == call)?;
-        Some(queued.task(None, running))
+        if let Some(queued) = self.queued.iter().find(|queued| queued.call == call) {
+            return Some(queued.task(None, running));
+        }
+        // Print mode starts it at its call ([`Actions::start_agents`]).
+        let active = self.active.iter().find(|active| active.task.call == call)?;
+        let mut task = active.task.clone();
+        task.running = running;
+        Some(task)
     }
 }
 
@@ -922,8 +1021,9 @@ fn drive<E: Effects>(
 }
 
 /// Launches `child` in the background for the Agent `call`: creates its empty output file among
-/// the Session's background output and queues it to run once the Turn has ended
-/// ([`run_launched`]). The call's result, or why nothing was launched, which counts as failed.
+/// the Session's background output and queues it, for a client that starts it at the call
+/// ([`Actions::start_agents`]) or once the Turn has ended (the shell). The call's result, or why
+/// nothing was launched, which counts as failed.
 fn launch<E: Effects>(
     actions: &mut Actions<E>,
     call: &ToolUse,
@@ -945,6 +1045,7 @@ fn launch<E: Effects>(
         child,
         file,
     });
+    actions.start_agents();
     Ok(text)
 }
 
@@ -1091,14 +1192,13 @@ fn delegated<E: Effects>(
     Some(child.task(&call.id, description, file, None))
 }
 
-/// Runs the sub-agents the main conversation's Turn launched in the background, once its last
-/// reply is recorded: each to its end, in launch order, with the Turn's own `send`, `cancel` and
-/// `before`, its denied calls joining the Turn's `denials`. Each one's end is told to `observe`
-/// and its notification queued for the wait after the Turn ([`Actions::notification`]), where it
-/// is the prompt of a Turn of its own. A sub-agent that an interrupt or a refused call stopped
-/// is dropped without a notification, and so are those behind it.
+/// Runs the background sub-agent queued in a worker's Actions ([`Actions::run_agent`]) to its
+/// end, with the worker's `send`, `cancel` and `before`, its denied calls joining `denials`. Its
+/// end is told to `observe` and its notification queued in the worker's Actions, for the main
+/// conversation to take up. A sub-agent that an interrupt or a refused call stopped is dropped
+/// without a notification.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run_launched<E: Effects>(
+fn run_launched<E: Effects>(
     actions: &mut Actions<E>,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,

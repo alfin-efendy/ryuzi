@@ -761,6 +761,36 @@ impl Outgoing {
         }
     }
 
+    /// What a background sub-agent launched now sends on, beside the Turn and after it: the
+    /// Provider, account and Model that answer the Turn now, under the Turn's ID, with no Combo
+    /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
+    /// None before a Combo's first answer.
+    pub fn launching(&self) -> Option<Outgoing> {
+        let (provider, credential, model) = match &self.attempts {
+            Some(attempts) => attempts.responding()?,
+            None => (
+                self.provider.clone(),
+                self.credential.clone(),
+                self.request.model.clone(),
+            ),
+        };
+        Some(Outgoing {
+            context_anchor: ContextAnchor::default(),
+            turn: self.turn.clone(),
+            inventory: None,
+            attempts: None,
+            provider,
+            credential,
+            anthropic_fetch_model: self.anthropic_fetch_model.clone(),
+            request: Request {
+                model,
+                messages: Vec::new(),
+                tools: Vec::new(),
+                context: Arc::default(),
+            },
+        })
+    }
+
     /// A tool may continue only on the exact account and Model that requested it.
     /// Never retry across Combo destinations or apply a helper Model override here.
     pub fn isolated(
