@@ -2181,7 +2181,8 @@ mod tests {
     #[test]
     fn isolation_follows_the_repository_and_the_client() {
         let call = |isolation: &str| {
-            let input = serde_json::json!({"description": "d", "prompt": "p", "isolation": isolation});
+            let input =
+                serde_json::json!({"description": "d", "prompt": "p", "isolation": isolation});
             ToolUse {
                 id: "call".into(),
                 name: "Agent".into(),
