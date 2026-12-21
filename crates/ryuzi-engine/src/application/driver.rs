@@ -2445,12 +2445,17 @@ impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;
-        launcher::shutdown(&self.owner.session);
+        let joined = launcher::shutdown(&self.owner.session);
         // Print workers have now sent their last arrivals. Don't wait on a Turn that
         // still owns Actions when its Client goes away.
         if let Some(actions) = &self.actions {
             if let Ok(mut actions) = actions.try_lock() {
                 actions.discard_agents();
+            }
+        }
+        if let Err(panic) = joined {
+            if !std::thread::panicking() {
+                std::panic::resume_unwind(panic);
             }
         }
     }

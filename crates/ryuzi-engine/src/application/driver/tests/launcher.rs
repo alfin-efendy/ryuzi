@@ -129,6 +129,83 @@ fn closing_the_shell_joins_its_held_sub_agent() {
     assert!(!actions.lock().unwrap().running());
 }
 
+#[test]
+fn closing_the_shell_joins_a_worker_while_the_main_turn_holds_actions() {
+    let provider = Arc::new(Loopback::default());
+    let _held = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((_, done, _), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let gate = provider.conversations.lock().unwrap()["Say C."].clone();
+    until(|| gate.try_lock().is_err());
+
+    // A Turn keeps this lock even while waiting for a reply from the Provider.
+    let turn = actions.lock().unwrap();
+    let (closed, closing) = mpsc::channel();
+    let exit = thread::spawn(move || {
+        drop(handle);
+        closed.send(()).unwrap();
+    });
+    let joined = closing.recv_timeout(WAIT);
+    drop(turn);
+    exit.join().unwrap();
+    joined.expect("shell shutdown waited for the main Turn to release Actions");
+    assert!(gate.try_lock().is_ok());
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    let mut actions = actions.lock().unwrap();
+    assert!(actions.notification().is_none());
+    assert!(!actions.running());
+}
+
+#[test]
+fn closing_the_shell_joins_the_other_worker_before_propagating_a_panic() {
+    let first = Arc::new(Loopback::default());
+    let second = Arc::new(Loopback::default());
+    let replies = first.conversation("Say C.");
+    let _held = second.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    handle.actions = Some(actions.clone());
+    actions
+        .lock()
+        .unwrap()
+        .set_subagent_limits(tools::agent::Limits {
+            concurrent: 2,
+            ..Default::default()
+        });
+    let ((_, failed, _), _) = launch_one(&first, &mut handle, &actions, &ran);
+    let ((_, done, _), _) = launch_one(&second, &mut handle, &actions, &ran);
+    let gate = second.conversations.lock().unwrap()["Say C."].clone();
+    until(|| first.sent("Say C.") == 1 && gate.try_lock().is_err());
+
+    // Disconnect the first Provider's reply channel. Its worker unwinds while
+    // the other worker still holds its request and its place.
+    drop(replies);
+    assert_eq!(
+        failed.recv_timeout(WAIT).unwrap_err(),
+        RecvTimeoutError::Disconnected
+    );
+    {
+        let mut actions = actions.lock().unwrap();
+        actions.queue_subtask("Reuse", &[], "model").unwrap();
+        assert!(actions.queue_subtask("Third", &[], "model").is_err());
+    }
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(handle)));
+    assert!(closed.is_err());
+    assert!(
+        !actions.lock().unwrap().running(),
+        "shutdown left tasks active"
+    );
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    assert!(gate.try_lock().is_ok());
+    let mut actions = actions.lock().unwrap();
+    actions.queue_subtask("First", &[], "model").unwrap();
+    actions.queue_subtask("Second", &[], "model").unwrap();
+    assert!(actions.queue_subtask("Third", &[], "model").is_err());
+}
+
 /// The outer agent's Agent tool runs a foreground sub-agent. Hold its request until
 /// another, later background request has actually stalled.
 #[test]

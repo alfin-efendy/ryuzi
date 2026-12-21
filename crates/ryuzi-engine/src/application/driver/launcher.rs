@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -50,6 +50,7 @@ pub trait Transcript: Send {
 pub struct ChildRequest<E: Effects> {
     pub task: Background,
     worker: Actions<E>,
+    parent_arrival: Sender<Arrived>,
     hooks: Option<TurnHooks>,
     transcript: Option<Box<dyn Transcript>>,
     nesting: Option<Nesting<E>>,
@@ -94,6 +95,7 @@ impl<E: Effects> ChildRequest<E> {
         let child = Self {
             task,
             worker,
+            parent_arrival: parent.arrival(),
             hooks: None,
             transcript: None,
             nesting: None,
@@ -218,6 +220,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let ChildRequest {
             task,
             mut worker,
+            parent_arrival,
             hooks,
             mut transcript,
             nesting,
@@ -327,12 +330,27 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             match parent {
                 Parent::Locked(parent) => {
                     let end = match parent.upgrade() {
-                        Some(parent) => {
-                            let mut parent = lock(&parent);
+                        Some(parent) => loop {
+                            // A Turn may hold Actions while the shell closes and joins us.
+                            // In that case leave the stop for the next poll instead of
+                            // waiting for a Turn that may itself need the shell.
+                            let mut parent = match parent.try_lock() {
+                                Ok(parent) => parent,
+                                Err(TryLockError::Poisoned(p)) => p.into_inner(),
+                                Err(TryLockError::WouldBlock) => {
+                                    if lock(&session.workers).closed {
+                                        let stopped = Arrived::ended(id, None, Box::new(quiet));
+                                        let _ = parent_arrival.send(stopped);
+                                        break None;
+                                    }
+                                    thread::park_timeout(ANSWER_STEP);
+                                    continue;
+                                }
+                            };
                             let end = end.filter(|_| !cancel.is_cancelled());
                             parent.finish_agent(&id, end.clone());
-                            end
-                        }
+                            break end;
+                        },
                         None => end.filter(|_| !cancel.is_cancelled()),
                     };
                     let outcome = outcome(&end);
@@ -508,7 +526,7 @@ pub(super) struct Workers {
 
 /// Prevent new launches before cancelling all remaining work. No Session or
 /// Actions lock is held while a worker finishes its request and drops its Effects.
-pub(super) fn shutdown(session: &SessionState) {
+pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
     let active = {
         let mut workers = lock(&session.workers);
         workers.closed = true;
@@ -517,11 +535,10 @@ pub(super) fn shutdown(session: &SessionState) {
     for (cancel, _) in &active {
         cancel.stop();
     }
+    // Keep the first panic but always join the remaining workers.
+    let mut result = Ok(());
     for (_, worker) in active {
-        if let Err(panic) = worker.join() {
-            if !thread::panicking() {
-                std::panic::resume_unwind(panic);
-            }
-        }
+        result = result.and(worker.join());
     }
+    result
 }
