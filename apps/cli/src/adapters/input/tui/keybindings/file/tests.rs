@@ -590,3 +590,118 @@ fn brace_keys_do_not_hide_repeated_properties() {
         r#"Duplicate key "ctrl+e" in Chat bindings"#
     );
 }
+
+fn bindings_recording() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../../../tests/fixtures/terminal/question-bindings-120x40.json"
+    ))
+    .unwrap()
+}
+
+/// tests/fixtures/terminal/question-bindings-120x40.json, notices: the empty clipboard's notice
+/// names the last binding of `chat:imagePaste` in Chat that no later binding of the same keys
+/// shadows (chunk-xp3vtj82.js `yan`), the empty string when the profile unbound every one
+/// (c-global, and c-none, where no key can show it), and nothing for an action no binding names
+/// (chunk-qzyq0dqz.js `_w`, whose caller then names `ctrl+v`).
+#[test]
+fn the_paste_notice_names_the_last_binding_left() {
+    use crate::adapters::output::profile::tests::Scratch;
+    let recording = bindings_recording();
+    let dir = Scratch::new("paste-notice");
+    let path = dir.0.join("keybindings.json");
+    for (case, notice) in recording["expected"]["notices"].as_object().unwrap() {
+        let _ = std::fs::remove_file(&path);
+        let profile = &recording["profiles"][notice["profile"].as_str().unwrap_or("")];
+        if !profile.is_null() {
+            std::fs::write(&path, profile.to_string()).unwrap();
+        }
+        let file = Profile::open(path.clone());
+        let shown: Vec<&str> = (notice["keys"].as_array().unwrap().iter())
+            .filter_map(|key| key["notice"].as_str())
+            .map(|row| row.trim_start())
+            .map(|row| &row["no image in clipboard · ".len()..row.len() - " to paste images".len()])
+            .collect();
+        let named = named(file.bindings(), "chat:imagePaste", Context::Chat);
+        match shown.first() {
+            Some(key) => {
+                assert!(shown.iter().all(|other| other == key), "{case}");
+                assert_eq!(named.as_deref(), Some(*key), "{case}");
+            }
+            // c-none: every binding of it is unbound, which only the source shows.
+            None => assert_eq!(named.as_deref(), Some(""), "{case}"),
+        }
+    }
+    assert_eq!(named(table(), "chat:noSuchAction", Context::Chat), None);
+    assert_eq!(named(table(), "chat:imagePaste", Context::Global), None);
+}
+
+/// The notice follows the file as it is edited and deleted while the shell runs (the reader
+/// refreshes it before a key is read; keybindings.json written by an editor).
+#[test]
+fn the_paste_notice_follows_a_live_edit_and_a_deletion() {
+    use crate::adapters::output::profile::tests::Scratch;
+    use std::time::SystemTime;
+    let recording = bindings_recording();
+    let dir = Scratch::new("paste-notice-live");
+    let path = dir.0.join("keybindings.json");
+    let mut file = Profile::open(path.clone());
+    let key = |file: &Profile| named(file.bindings(), "chat:imagePaste", Context::Chat);
+    assert_eq!(key(&file).as_deref(), Some("alt+v"));
+    let later = || SystemTime::now() + Duration::from_secs(5);
+    for (profile, want) in [
+        ("rebound", "ctrl+k ctrl+e"),
+        ("shadow", "alt+v"),
+        ("both", "ctrl+k ctrl+e"),
+        ("none", ""),
+    ] {
+        std::fs::write(&path, recording["profiles"][profile].to_string()).unwrap();
+        file.refresh(later());
+        assert_eq!(key(&file).as_deref(), Some(want), "{profile}");
+    }
+    std::fs::remove_file(&path).unwrap();
+    file.refresh(later());
+    assert_eq!(key(&file).as_deref(), Some("alt+v"));
+}
+
+/// A binding written again in a later block is the later one (chunk-xp3vtj82.js `fn` shadows
+/// the earlier), so it is the last binding a hint names.
+#[test]
+fn a_binding_written_again_is_the_last_one() {
+    let loaded = parse(
+        r#"{"bindings":[
+        {"context":"Chat","bindings":{"ctrl+k ctrl+e":"chat:imagePaste"}},
+        {"context":"Chat","bindings":{"alt+v":"chat:imagePaste"}},
+        {"context":"Chat","bindings":{"ctrl+k ctrl+e":"chat:imagePaste"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(
+        names(&loaded.bindings, "chat:imagePaste", Context::Chat),
+        ["alt+v", "ctrl+k ctrl+e"]
+    );
+}
+
+/// How a hint writes keys (chunk-xp3vtj82.js `vNa`, `en`).
+#[test]
+fn hints_write_keys_as_the_reference_does() {
+    let loaded = parse(
+        r#"{"bindings":[{"context":"Attachments","bindings":{
+        "escape":null,"enter":"attachments:exit","ctrl+shift+up":"attachments:exit",
+        "alt+pagedown":"attachments:exit","space":"attachments:exit","ctrl+x tab":"attachments:exit"}}]}"#,
+        Platform::Windows,
+    );
+    assert_eq!(
+        names(&loaded.bindings, "attachments:exit", Context::Attachments),
+        [
+            "↓",
+            "Enter",
+            "ctrl+shift+↑",
+            "alt+PageDown",
+            "space",
+            "ctrl+x tab"
+        ]
+    );
+    assert_eq!(
+        names(table(), "attachments:remove", Context::Attachments),
+        ["Backspace", "Delete"]
+    );
+}

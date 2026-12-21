@@ -2,8 +2,8 @@
 use super::composer::{editor_name, normalize_paste};
 use super::conversation::web_permission_text;
 use super::glyphs::glyphs;
-use super::keybindings::{self, Context};
-use super::keys::{Decoded, Key};
+use super::keybindings::{self, Binding, Chords, Context, Resolved};
+use super::keys::{Key, Name};
 use super::markdown;
 use super::view::Entry;
 use super::wrap;
@@ -14,6 +14,7 @@ use crate::application::tools::{
 use crate::domain::action::Image;
 use std::cell::Cell;
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 #[derive(Clone, Default)]
 struct State {
@@ -44,11 +45,80 @@ struct State {
     first_paste: Option<usize>,
 }
 
-/// What the image row ends with while an image is selected, as the Attachments hints draw it
-/// (chunk-mj5w9p1s.js `svt`; fixtures/terminal/question-attachments-120x40.json): next and prev
-/// only for two images or more, with no separator between them.
-const BROWSE_HINT: &str = "→ to next← to prev · ";
-const REMOVE_HINT: &str = "Delete to remove · Esc to cancel";
+/// The actions of the option list's Select keys (chunk-mj5w9p1s.js `bt`) that Ryuzi's list has;
+/// the Other input has only `select:cancel`. The first, last and page moves keep their keys'
+/// own routes.
+const SELECT: [&str; 4] = [
+    "select:next",
+    "select:previous",
+    "select:accept",
+    "select:cancel",
+];
+/// The Attachments actions while an image is selected (chunk-mj5w9p1s.js `svt`).
+const ATTACHMENTS: [&str; 4] = [
+    "attachments:next",
+    "attachments:previous",
+    "attachments:remove",
+    "attachments:exit",
+];
+
+/// The route of an action a handler of the dialog takes.
+fn route(action: &str) -> Route {
+    match action {
+        "select:next" => Route::Key(Key::Down),
+        "select:previous" => Route::Key(Key::Up),
+        "select:accept" => Route::Key(Key::Enter),
+        "select:cancel" => Route::Key(Key::Esc),
+        "chat:imagePaste" => Route::Paste,
+        action => ATTACHMENTS
+            .into_iter()
+            .find(|name| *name == action)
+            .map_or(Route::Spent, Route::Attachments),
+    }
+}
+
+/// The names the dialog's hints give its keys, as the bindings profile binds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Names {
+    accept: String,
+    previous: String,
+    next: String,
+    cancel: String,
+    /// next, previous, remove and exit of the Attachments context.
+    attachments: [String; 4],
+}
+
+impl Names {
+    fn of(table: &[Binding]) -> Names {
+        // chunk-mebsga3e.js `Qq`: the default's name while one of the action's keys has it, else
+        // the last key's, else none.
+        let select = |action: &str, default: &str| {
+            let mut names = keybindings::names(table, action, Context::Select);
+            match names.iter().any(|name| name == default) {
+                true => default.to_owned(),
+                false => names.pop().unwrap_or_default(),
+            }
+        };
+        // chunk-4xa5jtnk.js `il`, with the fallbacks `svt` gives.
+        let attachments =
+            [("→", 0), ("←", 1), ("backspace", 2), ("esc", 3)].map(|(fallback, at)| {
+                keybindings::named(table, ATTACHMENTS[at], Context::Attachments)
+                    .unwrap_or_else(|| fallback.to_owned())
+            });
+        Names {
+            accept: select("select:accept", "Enter"),
+            previous: select("select:previous", "↑"),
+            next: select("select:next", "↓"),
+            cancel: select("select:cancel", "Esc"),
+            attachments,
+        }
+    }
+}
+
+/// `name to what`, or nothing for a key with no name (chunk-nxhd1es2.js `tt`).
+fn hint(name: &str, what: &str) -> Option<String> {
+    (!name.is_empty()).then(|| format!("{name} to {what}"))
+}
 /// The chip of image `number`, as the draft shows it.
 fn chip(number: usize) -> String {
     format!("[Image #{number}]")
@@ -89,6 +159,19 @@ impl<'a> Preview<'a> {
     }
 }
 
+/// What a key does in the dialog once the bindings profile has read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The key acts in the dialog as this key.
+    Key(Key),
+    /// The key is spent.
+    Spent,
+    /// The Other input's image paste.
+    Paste,
+    /// An Attachments action on the Other input's images.
+    Attachments(&'static str),
+}
+
 pub(super) struct Dialog {
     items: Vec<Item>,
     states: Vec<State>,
@@ -107,6 +190,10 @@ pub(super) struct Dialog {
     /// The last paste number the dialog gave an image or a transcript chip; the composer's next
     /// paste comes after it (question-attachments-120x40.json, after-composer and after-dialog).
     numbered: usize,
+    /// The chord the Other input's or the options' keys wait on (chunk-b91r404j.js).
+    chords: Chords,
+    /// The names the hints give the keys, as the bindings profile binds them.
+    names: Names,
     reply: Sender<Answer>,
 }
 
@@ -134,6 +221,8 @@ impl Dialog {
             page_changed: false,
             selected_image: None,
             numbered: 0,
+            chords: Chords::default(),
+            names: Names::of(keybindings::table()),
             reply,
         }
     }
@@ -149,31 +238,121 @@ impl Dialog {
             && self.states[self.page].focus == self.items[self.page].options.len()
     }
 
-    /// The action the key table gives `key` in the Other input that takes images
-    /// (chunk-mj5w9p1s.js `svt`; chunk-z0vtgbmd.js, the Attachments and Chat bindings): the image
-    /// paste key of the Chat context; while an image is selected the Attachments context's keys
-    /// but Esc, which the Select context's `select:cancel` takes first on an input option; and,
-    /// with empty text and an image outside the selection, `attachments:remove`.
-    pub fn input_action(&self, key: Decoded) -> Option<&'static str> {
-        if !self.on_image_input() {
-            return None;
+    /// What the bindings `table` make of `key`, read at `at`, on a single-choice page whose
+    /// options or Other input have the focus (chunk-mj5w9p1s.js `bt` and `svt`;
+    /// chunk-b91r404j.js; fixtures/terminal/question-bindings-120x40.json). The options move,
+    /// choose and cancel only by the Select context's keys. The Other input reads its arrows,
+    /// Ctrl+N and Ctrl+P itself and takes Select's cancel key, Chat's image paste key and, with
+    /// images, the Attachments keys, each handler reading the key in its own context, Select's
+    /// first. 'Chat about this' reads Ctrl+P as Up. A key of a chord is spent, and Esc that ends a
+    /// chord also cancels when it is Select's cancel key. `None`: the key goes on as it is.
+    pub fn input_action(&mut self, table: &[Binding], key: Key, at: Instant) -> Option<Route> {
+        let page = self
+            .items
+            .get(self.page)
+            .filter(|item| self.drawn && !item.multi_select && !self.previewed(self.page));
+        let count = page.map_or(0, |item| item.options.len());
+        let focus = self
+            .states
+            .get(self.page)
+            .map_or(usize::MAX, |state| state.focus);
+        if page.is_none() || focus > count {
+            self.chords.cancel();
+            let chat = page.is_some() && focus == count + 1;
+            return (chat && key == Key::CtrlP).then_some(Route::Key(Key::Up));
         }
-        let table = keybindings::table();
-        if keybindings::lookup(table, &[Context::Select], key) == Some("select:cancel") {
-            return None;
-        }
+        let decoded = key.decoded()?;
+        let on_input = focus == count;
+        let selected = self.selected_image.is_some();
         let state = &self.states[self.page];
-        let action = keybindings::lookup(table, &[Context::Attachments], key);
-        if self.selected_image.is_some() && action.is_some() {
-            return action;
+        let (empty, images) = (state.other.is_empty(), !state.images.is_empty());
+        let attachments: &[&str] = match (selected, on_input && empty && images) {
+            (true, _) => &ATTACHMENTS,
+            (false, true) => &["attachments:remove"],
+            (false, false) => &[],
+        };
+        let select: &[&str] = if on_input {
+            &["select:cancel"]
+        } else {
+            &SELECT
+        };
+        let chat: &[&str] = if on_input { &["chat:imagePaste"] } else { &[] };
+        let handlers = [
+            (Context::Select, select),
+            (Context::Attachments, attachments),
+            (Context::Chat, chat),
+        ];
+        let focused: Vec<Context> = (handlers.iter())
+            .filter(|(_, actions)| !actions.is_empty())
+            .map(|(context, _)| *context)
+            .collect();
+        let waiting = self.chords.waiting_at(at);
+        match self.chords.press(table, &focused, decoded, at) {
+            Resolved::Started => return Some(Route::Spent),
+            // Esc ends the chord, and runs the dialog's cancel when that is Esc's binding
+            // (chunk-b91r404j.js, the preemptive Escape handlers; both-chord3, reb-chord).
+            Resolved::Cancelled if waiting => {
+                let cancel = keybindings::lookup(table, &[Context::Select], decoded)
+                    == Some("select:cancel");
+                return Some(match key == Key::Esc && cancel {
+                    true => Route::Key(Key::Esc),
+                    false => Route::Spent,
+                });
+            }
+            Resolved::Action {
+                action,
+                chord: true,
+            } => {
+                let taken = handlers
+                    .iter()
+                    .any(|(_, actions)| actions.contains(&action));
+                return Some(match taken {
+                    true => route(action),
+                    false => Route::Spent,
+                });
+            }
+            _ => {}
         }
-        if action == Some("attachments:remove")
-            && state.other.is_empty()
-            && !state.images.is_empty()
-        {
-            return action;
+        // The dialog's lists take no printable key as a binding (chunk-7efwbsvy.js,
+        // disablePrintableKeybindings): j and k stay letters.
+        let printable = matches!(decoded.name, Name::Char(_) | Name::Space)
+            && !decoded.ctrl
+            && !decoded.meta
+            && !decoded.super_key;
+        for (context, actions) in handlers {
+            if printable && context == Context::Select {
+                continue;
+            }
+            let action = keybindings::lookup(table, &[context], decoded);
+            if let Some(action) = action.filter(|action| actions.contains(action)) {
+                return Some(route(action));
+            }
         }
-        keybindings::lookup(table, &[Context::Chat], key).filter(|a| *a == "chat:imagePaste")
+        match key {
+            // A key the profile took from the options does nothing there; Esc, unless it is
+            // Select's cancel key, does nothing anywhere here.
+            Key::Up | Key::Down | Key::Enter | Key::CtrlN | Key::CtrlP if !on_input => {
+                Some(Route::Spent)
+            }
+            Key::Esc => Some(Route::Spent),
+            // The Other input reads Ctrl+N and Ctrl+P as its arrows, but not while an image is
+            // selected, and Ctrl+N passes its images by (def3, ctrln-input; reb-ctrlu2).
+            Key::CtrlN | Key::CtrlP if selected => Some(Route::Spent),
+            Key::CtrlN if images => {
+                let state = &mut self.states[self.page];
+                state.other_cursor = state.other.len();
+                state.focus += 1;
+                Some(Route::Spent)
+            }
+            Key::CtrlN => Some(Route::Key(Key::Down)),
+            Key::CtrlP => Some(Route::Key(Key::Up)),
+            _ => None,
+        }
+    }
+
+    /// Gives the dialog's hints the keys `table` binds.
+    pub fn set_bindings(&mut self, table: &[Binding]) {
+        self.names = Names::of(table);
     }
 
     /// Adds a pasted image, numbered `number`, to the focused Other input; a selection stays as
@@ -254,12 +433,23 @@ impl Dialog {
             .collect();
         let mut row = format!("{}{}", " ".repeat(IMAGE_ROW_INDENT), chips.join(" "));
         match self.selected_image {
+            // The Attachments hints (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json,
+            // question-bindings-120x40.json): next and prev only for two images or more, with no
+            // separator between them.
             Some(_) => {
+                let [next, previous, remove, exit] = &self.names.attachments;
+                let browse: String = [hint(next, "next"), hint(previous, "prev")]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                let hints: Vec<String> = (state.images.len() > 1 && !browse.is_empty())
+                    .then_some(browse)
+                    .into_iter()
+                    .chain(hint(remove, "remove"))
+                    .chain(hint(exit, "cancel"))
+                    .collect();
                 row.push(' ');
-                if state.images.len() > 1 {
-                    row.push_str(BROWSE_HINT);
-                }
-                row.push_str(REMOVE_HINT);
+                row.push_str(&hints.join(" · "));
             }
             None if state.focus == self.items[self.page].options.len() => {
                 row.push_str(" (↓ to select)");
@@ -267,6 +457,46 @@ impl Dialog {
             None => {}
         }
         Some(row)
+    }
+
+    /// The keys row under a page of options (chunk-7efwbsvy.js; question-bindings-120x40.json):
+    /// on a single choice's options the Select keys are named as the profile binds them; the
+    /// Other input and 'Chat about this' read their own arrows and Enter, and 'Chat about this'
+    /// its own Esc, so those keep the defaults' names, as a multi-select page does.
+    fn footer(&self, count: usize) -> String {
+        let multi = self.items[self.page].multi_select;
+        let focus = self.states[self.page].focus;
+        let names = &self.names;
+        let listed = !multi && focus < count;
+        let pick = |name: &str, default: &'static str| match listed {
+            true => name.to_owned(),
+            false => default.to_owned(),
+        };
+        let navigate = match self.items.len() {
+            1 => {
+                let keys: Vec<String> = [pick(&names.previous, "↑"), pick(&names.next, "↓")]
+                    .into_iter()
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                hint(&keys.join("/"), "navigate")
+            }
+            _ => Some("Tab/Arrow keys to navigate".into()),
+        };
+        let cancel = match multi || focus > count {
+            true => "Esc",
+            false => names.cancel.as_str(),
+        };
+        let edit = (focus >= count).then(|| format!("ctrl+g to edit in {}", editor_name()));
+        [
+            hint(&pick(&names.accept, "Enter"), "select"),
+            navigate,
+            edit,
+            hint(cancel, "cancel"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
     }
 
     /// The images the answer sends: each question's in the order pasted, the questions in the
@@ -1069,16 +1299,7 @@ impl Dialog {
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
             }
             rows.push(String::new());
-            let nav = if self.items.len() == 1 {
-                "↑/↓ to navigate"
-            } else {
-                "Tab/Arrow keys to navigate"
-            };
-            let mut hint = format!("Enter to select · {nav}");
-            if state.focus >= count {
-                hint.push_str(&format!(" · ctrl+g to edit in {}", editor_name()));
-            }
-            rows.push(format!("{hint} · Esc to cancel"));
+            rows.push(self.footer(count));
         }
         let (last_width, prev) = self.min_height.get();
         let min_height = if last_width == width {
@@ -1800,6 +2021,70 @@ mod tests {
             "../../../../../../tests/fixtures/terminal/question-attachments-120x40.json"
         ))
         .unwrap();
+        for name in [
+            "none", "one", "two", "revisit", "revisit2", "keep2", "esc", "tab",
+        ] {
+            replay_recorded(&fixture, name, keybindings::table(), false);
+        }
+    }
+
+    /// Replays question-bindings-120x40.json with each case's keybindings.json read as the shell
+    /// reads it: the Select keys of the options, the Other input's own keys, the paste key and
+    /// its chord, the Attachments keys and the hints all follow the profile, from the first frame.
+    #[test]
+    fn the_dialog_reads_its_keys_and_hints_through_the_profile_as_recorded() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-bindings-120x40.json"
+        ))
+        .unwrap();
+        let dir = Scratch::new("question-bindings");
+        let path = dir.0.join("keybindings.json");
+        for name in [
+            "reb",
+            "reb-esc",
+            "reb-chord",
+            "reb-ctrlu",
+            "reb-ctrlu2",
+            "def3",
+            "both-chord3",
+        ] {
+            let case = &fixture["expected"]["cases"][name];
+            let _ = std::fs::remove_file(&path);
+            if let Some(profile) = case["profile"].as_str() {
+                std::fs::write(&path, fixture["profiles"][profile].to_string()).unwrap();
+            }
+            let file = keybindings::file::Profile::open(path.clone());
+            replay_recorded(&fixture, name, file.bindings(), true);
+        }
+    }
+
+    /// The key a fixture names, as the console reads it.
+    fn recorded_key(name: &str) -> Key {
+        match name {
+            "Down" => Key::Down,
+            "Up" => Key::Up,
+            "Left" => Key::Left,
+            "Right" => Key::Right,
+            "Enter" => Key::Enter,
+            "Escape" => Key::Esc,
+            "Tab" => Key::Tab,
+            "Backspace" => Key::Backspace,
+            "Delete" => Key::Delete,
+            "Alt+v" => Key::Meta('v'),
+            "Ctrl+E" => Key::CtrlE,
+            "Ctrl+K" => Key::CtrlK,
+            "Ctrl+N" => Key::CtrlN,
+            "Ctrl+P" => Key::CtrlP,
+            "Ctrl+U" => Key::CtrlU,
+            "Ctrl+W" => Key::CtrlW,
+            other => panic!("{other}"),
+        }
+    }
+
+    /// Replays case `name` of a recording on a dialog whose keys `table` binds, routed as the
+    /// shell routes them; `first` also compares the dialog's first frame.
+    fn replay_recorded(fixture: &serde_json::Value, name: &str, table: &[Binding], first: bool) {
         let png = |name: &str| Image {
             media_type: "image/png".into(),
             data: fixture["images"][name]["pngBase64"]
@@ -1807,112 +2092,112 @@ mod tests {
                 .unwrap()
                 .into(),
         };
-        for name in [
-            "none", "one", "two", "revisit", "revisit2", "keep2", "esc", "tab",
-        ] {
-            let case = &fixture["expected"]["cases"][name];
-            let questions = &fixture["questions"][case["questions"].as_str().unwrap()];
-            let (tx, rx) = mpsc::channel();
-            let mut dialog = Dialog::new(&attachment_items(questions), tx);
-            dialog.drawn = true;
-            let mut transcript = Vec::new();
-            let (mut reads, mut pastes, mut finished) = (0, 0, false);
-            for step in case["steps"].as_array().unwrap() {
-                let label = step["label"].as_str().unwrap();
-                if label == "q-dialog" || finished {
-                    continue;
-                }
-                for input in step["input"].as_array().unwrap() {
-                    let keys: Vec<Key> = match input["text"].as_str() {
-                        Some(words) => words.chars().map(Key::Char).collect(),
-                        None => vec![match input["keys"][0].as_str().unwrap() {
-                            "Down" => Key::Down,
-                            "Up" => Key::Up,
-                            "Left" => Key::Left,
-                            "Right" => Key::Right,
-                            "Enter" => Key::Enter,
-                            "Escape" => Key::Esc,
-                            "Tab" => Key::Tab,
-                            "Backspace" => Key::Backspace,
-                            "Delete" => Key::Delete,
-                            "Alt+v" => Key::Meta('v'),
-                            other => panic!("{other}"),
-                        }],
-                    };
-                    for key in keys {
-                        match dialog.input_action(key.decoded().unwrap()) {
-                            Some("chat:imagePaste") => {
-                                let image = png(if reads == 0 { "first" } else { "second" });
-                                reads += 1;
-                                pastes += 1;
-                                dialog.paste_image(pastes, image);
-                            }
-                            Some(action) => dialog.attachments(action),
-                            None => finished |= dialog.key(key, (120, 40), &mut transcript),
-                        }
-                        dialog.drawn = true;
-                    }
-                }
-                if finished {
-                    let want: Vec<String> = (step["transcript"].as_array().unwrap().iter())
-                        .map(|row| row.as_str().unwrap().replace("Claude's", "Ryuzi's"))
-                        .map(|row| row.replace('\u{a0}', " "))
-                        .take_while(|row| !row.is_empty())
-                        .collect();
-                    let drawn: Vec<String> = (transcript.last().unwrap().rows(120).iter())
-                        .map(|row| row.replace('\u{a0}', " "))
-                        .collect();
-                    assert_eq!(drawn, want, "{name} {label} transcript");
-                    continue;
-                }
-                let recorded = step["dialog"].as_object().unwrap();
-                let top: usize = recorded.keys().map(|k| k.parse().unwrap()).min().unwrap();
-                let mut want: Vec<String> = (top..top + recorded.len())
-                    .map(|row| recorded[&row.to_string()].as_str().unwrap())
-                    .map(|row| row.replace("Notepad", &editor_name()))
-                    .collect();
-                let mut drawn = dialog.rows(120, None);
-                let lead = drawn.iter().take_while(|row| row.is_empty()).count();
-                drawn.drain(..lead);
-                for rows in [&mut want, &mut drawn] {
-                    while rows.last().is_some_and(String::is_empty) {
-                        rows.pop();
-                    }
-                }
-                assert_eq!(drawn, want, "{name} {label}");
-                let mut cells: Vec<[usize; 3]> = (step["inverse"].as_array().unwrap().iter())
-                    .map(|span| serde_json::from_value(span.clone()).unwrap())
-                    .collect();
-                cells.sort();
-                let mut seen: Vec<[usize; 3]> = Vec::new();
-                if let Some((row, col)) = dialog.cursor(120, false) {
-                    seen.push([top + row - lead, col, col + 1]);
-                }
-                if let Some((row, col, len)) = dialog.chip_inverse(false) {
-                    seen.push([top + row - lead, col, col + len]);
-                }
-                seen.sort();
-                assert_eq!(seen, cells, "{name} {label} inverse");
-            }
-            let sent = &case["request"]["afterDialog"];
-            if sent.is_null() {
-                if finished {
-                    assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
-                }
+        let case = &fixture["expected"]["cases"][name];
+        let questions = &fixture["questions"][case["questions"].as_str().unwrap()];
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&attachment_items(questions), tx);
+        dialog.set_bindings(table);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let (mut reads, mut pastes, mut finished, mut declined) = (0, 0, false, false);
+        // The recording's keys came 600 ms or more apart; a pause is its own.
+        let mut at = Instant::now();
+        for step in case["steps"].as_array().unwrap() {
+            let label = step["label"].as_str().unwrap();
+            if (label == "q-dialog" && !first) || finished {
                 continue;
             }
-            let blocks = sent["blocks"].as_array().unwrap();
-            let answers = answered_pairs(blocks[0]["content"].as_str().unwrap());
-            let images: Vec<Image> = (blocks[1..].iter())
-                .map(|block| block["source"]["data"].as_str().unwrap())
-                .map(|data| png(data.trim_matches(['{', '}'])))
+            for input in step["input"].as_array().unwrap() {
+                if label == "q-dialog" {
+                    break;
+                }
+                if let Some(pause) = input["sleepMs"].as_u64() {
+                    at += std::time::Duration::from_millis(pause);
+                    continue;
+                }
+                let keys: Vec<Key> = match input["text"].as_str() {
+                    Some(words) => words.chars().map(Key::Char).collect(),
+                    None => vec![recorded_key(input["keys"][0].as_str().unwrap())],
+                };
+                for key in keys {
+                    at += std::time::Duration::from_millis(600);
+                    let route = dialog.input_action(table, key, at);
+                    let mut press = |key| dialog.key(key, (120, 40), &mut transcript);
+                    match route {
+                        None => finished |= press(key),
+                        Some(Route::Key(key)) => finished |= press(key),
+                        Some(Route::Spent) => {}
+                        Some(Route::Paste) => {
+                            let image = png(if reads == 0 { "first" } else { "second" });
+                            reads += 1;
+                            pastes += 1;
+                            dialog.paste_image(pastes, image);
+                        }
+                        Some(Route::Attachments(action)) => dialog.attachments(action),
+                    }
+                    dialog.drawn = true;
+                }
+            }
+            if finished {
+                let want: Vec<String> = (step["transcript"].as_array().unwrap().iter())
+                    .map(|row| row.as_str().unwrap().replace("Claude's", "Ryuzi's"))
+                    .map(|row| row.replace('\u{a0}', " "))
+                    .take_while(|row| !row.is_empty())
+                    .collect();
+                declined = want[0].starts_with("● Declined");
+                let drawn: Vec<String> = (transcript.last().unwrap().rows(120).iter())
+                    .map(|row| row.replace('\u{a0}', " "))
+                    .collect();
+                assert_eq!(drawn, want, "{name} {label} transcript");
+                continue;
+            }
+            let recorded = step["dialog"].as_object().unwrap();
+            let top: usize = recorded.keys().map(|k| k.parse().unwrap()).min().unwrap();
+            let mut want: Vec<String> = (top..top + recorded.len())
+                .map(|row| recorded[&row.to_string()].as_str().unwrap())
+                .map(|row| row.replace("Notepad", &editor_name()))
                 .collect();
-            let answer = match images.is_empty() {
-                true => Answer::Selected(answers),
-                false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
-            };
-            assert_eq!(rx.recv().unwrap(), answer, "{name}");
+            let mut drawn = dialog.rows(120, None);
+            let lead = drawn.iter().take_while(|row| row.is_empty()).count();
+            drawn.drain(..lead);
+            for rows in [&mut want, &mut drawn] {
+                while rows.last().is_some_and(String::is_empty) {
+                    rows.pop();
+                }
+            }
+            assert_eq!(drawn, want, "{name} {label}");
+            let mut cells: Vec<[usize; 3]> = (step["inverse"].as_array().unwrap().iter())
+                .map(|span| serde_json::from_value(span.clone()).unwrap())
+                .collect();
+            cells.sort();
+            let mut seen: Vec<[usize; 3]> = Vec::new();
+            if let Some((row, col)) = dialog.cursor(120, false) {
+                seen.push([top + row - lead, col, col + 1]);
+            }
+            if let Some((row, col, len)) = dialog.chip_inverse(false) {
+                seen.push([top + row - lead, col, col + len]);
+            }
+            seen.sort();
+            assert_eq!(seen, cells, "{name} {label} inverse");
         }
+        let sent = &case["request"]["afterDialog"];
+        if sent.is_null() || declined {
+            if finished {
+                assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
+            }
+            return;
+        }
+        let blocks = sent["blocks"].as_array().unwrap();
+        let answers = answered_pairs(blocks[0]["content"].as_str().unwrap());
+        let images: Vec<Image> = (blocks[1..].iter())
+            .map(|block| block["source"]["data"].as_str().unwrap())
+            .map(|data| png(data.trim_matches(['{', '}'])))
+            .collect();
+        let answer = match images.is_empty() {
+            true => Answer::Selected(answers),
+            false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
+        };
+        assert_eq!(rx.recv().unwrap(), answer, "{name}");
     }
 
     #[test]
@@ -1957,6 +2242,107 @@ mod tests {
             .iter()
             .any(|r| r.ends_with("Dark Green")));
         assert_eq!(dialog.cursor(120, false), Some((9, 10)));
+    }
+
+    /// Presses `key` on `dialog` as the shell routes it through `table`.
+    fn press_routed(dialog: &mut Dialog, table: &[Binding], key: Key, at: Instant) -> bool {
+        let mut transcript = Vec::new();
+        let done = match dialog.input_action(table, key, at) {
+            None => dialog.key(key, (120, 40), &mut transcript),
+            Some(Route::Key(key)) => dialog.key(key, (120, 40), &mut transcript),
+            Some(Route::Attachments(action)) => {
+                dialog.attachments(action);
+                false
+            }
+            Some(Route::Paste | Route::Spent) => false,
+        };
+        dialog.drawn = true;
+        done
+    }
+
+    /// A hint whose action has no key left is left out with its separator, and a pair of keys
+    /// keeps the one that is left (chunk-nxhd1es2.js `tt` draws nothing for an empty name;
+    /// chunk-mebsga3e.js `Qq`; chunk-4xa5jtnk.js `il`). No recording shows it.
+    #[test]
+    fn a_hint_without_a_key_is_left_out() {
+        let mut table = keybindings::table().to_vec();
+        for binding in table.iter_mut().filter(|binding| {
+            matches!(
+                binding.action.as_deref(),
+                Some(
+                    "select:cancel" | "select:previous" | "attachments:next" | "attachments:remove"
+                )
+            )
+        }) {
+            binding.action = None;
+        }
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items()[..1], tx);
+        dialog.set_bindings(&table);
+        dialog.drawn = true;
+        let at = Instant::now();
+        let footer = |dialog: &Dialog| dialog.rows(120, None).last().cloned().unwrap();
+        assert_eq!(footer(&dialog), "Enter to select · ↓ to navigate");
+        for _ in 0..2 {
+            press_routed(&mut dialog, &table, Key::Down, at);
+        }
+        assert_eq!(
+            footer(&dialog),
+            format!(
+                "Enter to select · ↑/↓ to navigate · ctrl+g to edit in {}",
+                editor_name()
+            )
+        );
+        let image = Image {
+            media_type: "image/png".into(),
+            data: "AA==".into(),
+        };
+        dialog.paste_image(1, image.clone());
+        dialog.paste_image(2, image);
+        press_routed(&mut dialog, &table, Key::Down, at);
+        let rows = dialog.rows(120, None);
+        assert!(
+            rows.contains(&"     [Image #1] [Image #2] ← to prev · Esc to cancel".to_owned()),
+            "{rows:#?}"
+        );
+        // Esc, bound to nothing in Select, is attachments:exit here.
+        assert!(!press_routed(&mut dialog, &table, Key::Esc, at));
+        assert!(dialog
+            .rows(120, None)
+            .contains(&"     [Image #1] [Image #2] (↓ to select)".to_owned()));
+    }
+
+    /// A completed chord of a context the focused row has no use for is spent: it neither acts
+    /// nor reaches the row (chunk-b91r404j.js, a completed chord with no handler is consumed).
+    #[test]
+    fn a_chord_the_row_has_no_use_for_is_spent() {
+        let mut table = keybindings::table().to_vec();
+        table.push(Binding {
+            context: Context::Chat,
+            keys: "ctrl+k ctrl+e".into(),
+            action: Some("chat:stash".into()),
+        });
+        let (tx, _rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&sample_items()[..1], tx);
+        dialog.set_bindings(&table);
+        dialog.drawn = true;
+        let at = Instant::now();
+        for _ in 0..2 {
+            press_routed(&mut dialog, &table, Key::Down, at);
+        }
+        let before = dialog.rows(120, None);
+        assert_eq!(
+            dialog.input_action(&table, Key::CtrlK, at),
+            Some(Route::Spent)
+        );
+        assert_eq!(
+            dialog.input_action(&table, Key::CtrlE, at),
+            Some(Route::Spent)
+        );
+        assert_eq!(dialog.rows(120, None), before);
+        // On an option the Chat context has no handler, so Ctrl+K starts no chord.
+        press_routed(&mut dialog, &table, Key::Up, at);
+        assert_eq!(dialog.input_action(&table, Key::CtrlK, at), None);
     }
 
     /// A dialog that cannot take an answer yet refuses a removal: the image and the selection

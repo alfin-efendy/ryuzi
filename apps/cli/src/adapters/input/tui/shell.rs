@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::question::Route;
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
@@ -800,19 +801,24 @@ impl Shell<'_> {
             self.interrupt_selection(now);
             return Err(Vec::new());
         }
-        // The question dialog's Other input takes the image paste key and, with images, the
-        // Attachments keys (chunk-mj5w9p1s.js `svt`; question-attachments-120x40.json). The key
-        // reads only an image there: without one it does nothing.
-        if let Some(action) = self.conversation.question_action(decoded) {
-            match action {
-                "chat:imagePaste" => {
+        // The question dialog reads its keys through the bindings profile: the Select keys of
+        // its options and, in the Other input, the image paste key and, with images, the
+        // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
+        // question-bindings-120x40.json). The paste reads only an image there: without one it
+        // does nothing.
+        let table = self.composer.key_table();
+        if let Some(route) = self.conversation.question_action(table, key, read) {
+            match route {
+                Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
+                Route::Paste => {
                     if let clipboard::Clipboard::Image(bytes) = clipboard::read() {
                         let number = self.composer.next_paste();
                         let image = clipboard::image(&bytes);
                         self.conversation.paste_question_image(number, image);
                     }
                 }
-                action => self.conversation.question_attachments(action),
+                Route::Attachments(action) => self.conversation.question_attachments(action),
+                Route::Spent => {}
             }
             return Err(Vec::new());
         }
@@ -1969,6 +1975,7 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
+        self.conversation.question_bindings(&mut self.composer);
         if self.conversation.modal() || console.take_resize() {
             self.composer.cancel_chord();
         }

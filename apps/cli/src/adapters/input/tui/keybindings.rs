@@ -589,13 +589,74 @@ pub fn table() -> &'static [Binding] {
     TABLE.get_or_init(|| defaults(Platform::current()))
 }
 
-/// The keys of the first binding of `action` in `context`, as `table` writes them, as a hint
-/// names the key (chunk-7efwbsvy.js `_w`).
-pub fn shown<'a>(table: &'a [Binding], action: &str, context: Context) -> Option<&'a str> {
+/// The keys of every binding of `action` in `context`, in the table's order, as a hint writes them
+/// (chunk-xp3vtj82.js `Hte`, `NO`). A binding the profile replaced or unbound is gone from the
+/// table, as `Hte` skips a shadowed one.
+pub fn names(table: &[Binding], action: &str, context: Context) -> Vec<String> {
     table
         .iter()
-        .find(|binding| binding.context == context && binding.action.as_deref() == Some(action))
-        .map(|binding| binding.keys.as_str())
+        .filter(|binding| binding.context == context && binding.action.as_deref() == Some(action))
+        .map(|binding| written(&binding.keys))
+        .collect()
+}
+
+/// The keys a hint or a notice names for `action` in `context`: those of its last binding
+/// (chunk-xp3vtj82.js `yan`), the empty string when the profile unbound every binding of it
+/// (chunk-qzyq0dqz.js `_w`, chunk-4xa5jtnk.js `il`), and `None` when no binding names it, where
+/// the caller names its own fallback.
+pub fn named(table: &[Binding], action: &str, context: Context) -> Option<String> {
+    if let Some(last) = names(table, action, context).pop() {
+        return Some(last);
+    }
+    let bound =
+        |binding: &Binding| binding.context == context && binding.action.as_deref() == Some(action);
+    self::table().iter().any(bound).then(String::new)
+}
+
+/// A key pattern as a hint writes it: `ctrl`, `alt`, `shift` and `cmd` before the key, the
+/// arrows as arrows and the named keys capitalized (chunk-xp3vtj82.js `vNa`, `en`).
+fn written(keys: &str) -> String {
+    keys.split(' ')
+        .map(|key| {
+            let Some(stroke) = Stroke::parse(key) else {
+                return key.to_owned();
+            };
+            let mut parts = Vec::new();
+            for (on, name) in [
+                (stroke.ctrl, "ctrl"),
+                (stroke.meta, "alt"),
+                (stroke.shift, "shift"),
+                (stroke.super_key, "cmd"),
+            ] {
+                if on {
+                    parts.push(name.to_owned());
+                }
+            }
+            parts.push(match stroke.name {
+                Name::Escape => "Esc".into(),
+                Name::Space => "space".into(),
+                Name::Tab => "tab".into(),
+                Name::Return | Name::Enter => "Enter".into(),
+                Name::Backspace => "Backspace".into(),
+                Name::Delete => "Delete".into(),
+                Name::Up => "↑".into(),
+                Name::Down => "↓".into(),
+                Name::Left => "←".into(),
+                Name::Right => "→".into(),
+                Name::PageUp => "PageUp".into(),
+                Name::PageDown => "PageDown".into(),
+                Name::Home => "Home".into(),
+                Name::End => "End".into(),
+                Name::WheelUp => "wheelup".into(),
+                Name::WheelDown => "wheeldown".into(),
+                Name::Insert => "insert".into(),
+                Name::F(n) => format!("f{n}"),
+                Name::Char(c) => c.to_string(),
+            });
+            parts.join("+")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// One key of a pattern, or a decoded key as the table reads it: Alt and Meta are one modifier.

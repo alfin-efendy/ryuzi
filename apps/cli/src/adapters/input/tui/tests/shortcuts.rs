@@ -294,20 +294,21 @@ fn dialog_cancellation_in_permissions_search_and_destination() {
         .any(|row| row.contains("Add a new rule")));
 }
 
+/// The cancel key of a dialog is the profile's: a keybindings.json read through the same
+/// lookup as the shell's moves `confirm:no` from Esc to z.
 #[test]
 fn dialog_cancellation_follows_confirmation_bindings() {
+    use crate::adapters::output::profile::tests::Scratch;
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[])).0);
-    let mut table = keybindings::table().to_vec();
-    let binding = table
-        .iter_mut()
-        .find(|b| {
-            b.context == keybindings::Context::Confirmation
-                && b.action.as_deref() == Some("confirm:no")
-        })
-        .unwrap();
-    binding.keys = "z".into();
-    shell.composer.bindings = Some(table);
+    let dir = Scratch::new("confirmation-bindings");
+    let path = dir.0.join("keybindings.json");
+    std::fs::write(
+        &path,
+        r#"{"bindings":[{"context":"Confirmation","bindings":{"escape":null,"z":"confirm:no"}}]}"#,
+    )
+    .unwrap();
+    shell.composer.keybindings = Some(keybindings::file::Profile::open(path));
     shell.conversation.show_theme();
     shell.key(Key::Esc);
     assert!(shell.conversation.modal());
