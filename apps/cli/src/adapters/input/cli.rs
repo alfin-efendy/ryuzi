@@ -646,8 +646,11 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
-        // The draft is one argument even when its text looks like combined flags.
-        if matches!(word.as_str(), "--prefill" | "--prefill-b64") {
+        // The draft and the pipe path stay whole even when they look like combined flags.
+        if matches!(
+            word.as_str(),
+            "--prefill" | "--prefill-b64" | "--messaging-socket-path"
+        ) {
             split.push(word);
             split.extend(words.next());
             continue;
@@ -880,8 +883,8 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     while let Some(word) = words.next() {
         match word {
             SCREEN_READER => continue,
-            // As in split_combined, the draft can itself look like an option or the separator.
-            "--prefill" | "--prefill-b64" => {
+            // As in split_combined, keep the draft and the pipe path verbatim.
+            "--prefill" | "--prefill-b64" | "--messaging-socket-path" => {
                 rest.push(word);
                 rest.extend(words.next());
             }
@@ -2364,6 +2367,31 @@ mod tests {
             parsed(&print),
             Ok(Invocation::Interactive { .. })
         ));
+    }
+
+    #[test]
+    fn the_messaging_path_and_draft_keep_option_like_values_verbatim() {
+        for value in ["-pc", "--ax-screen-reader", "--messaging-socket-path"] {
+            let args = ["--messaging-socket-path", value];
+            let Ok(Invocation::Interactive { messaging, .. }) = parsed(&args) else {
+                panic!("missing path {value}");
+            };
+            assert_eq!(messaging.as_deref(), Some(value));
+        }
+        let args = [
+            "--prefill",
+            "--messaging-socket-path",
+            "--messaging-socket-path",
+            r"\\.\pipe\x",
+        ];
+        let Ok(Invocation::Interactive {
+            messaging, prefill, ..
+        }) = parsed(&args)
+        else {
+            panic!("missing draft");
+        };
+        assert_eq!(prefill.as_deref(), Some("--messaging-socket-path"));
+        assert_eq!(messaging.as_deref(), Some(r"\\.\pipe\x"));
     }
 
     #[test]

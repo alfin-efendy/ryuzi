@@ -469,6 +469,11 @@ pub struct Watch {
 }
 
 impl Watch {
+    #[cfg(all(test, windows))]
+    pub(crate) fn has_subscribers(&self) -> bool {
+        !self.subscribers.is_empty()
+    }
+
     /// Records `request` at `now`, to be answered at the Session's next idle transition, or
     /// after a short settling time when the Session is idle already.
     pub fn subscribe(&mut self, request: &IdleRequest, now: u64) -> Subscribed {
@@ -619,6 +624,12 @@ pub struct Outstanding {
 }
 
 impl Outstanding {
+    /// Each unanswered request needs space for at most one notice.
+    #[cfg(windows)]
+    pub(crate) fn pending(&self) -> usize {
+        self.expected.len()
+    }
+
     /// Records the request `msg_id` to the Session `label` at the pipe `target`, made at `now`.
     /// Only the newest requests to one Session are kept.
     pub fn expect(

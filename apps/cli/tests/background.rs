@@ -702,6 +702,7 @@ mod processes {
 struct Owned {
     profile: PathBuf,
     recorded: Vec<(u32, u64)>,
+    readers: Vec<thread::JoinHandle<()>>,
 }
 
 impl Owned {
@@ -709,6 +710,7 @@ impl Owned {
         Owned {
             profile: probe.profile.clone(),
             recorded: Vec::new(),
+            readers: Vec::new(),
         }
     }
 
@@ -768,6 +770,9 @@ impl Drop for Owned {
         self.record();
         for (pid, started) in &self.recorded {
             processes::end(*pid, *started);
+        }
+        for reader in self.readers.drain(..) {
+            let _ = reader.join();
         }
     }
 }
@@ -2119,6 +2124,7 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     assert_eq!(busy["pidDomain"], pid_domain().as_str());
     assert_eq!(busy["peerProtocol"], 1);
     assert_eq!(busy["peerFeatures"], json!(["notify_idle"]));
+    assert_eq!(busy["unwatched"], true);
     let inbox = busy["messagingSocketPath"].as_str().unwrap_or_default();
     assert!(is_default_inbox(inbox), "{busy}");
     let key = probe.profile.join("sessions").join(key_name(pid, inbox));
@@ -2141,6 +2147,16 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     });
     assert_eq!(idle["pid"], busy["pid"]);
     assert_eq!(idle["startedAt"], busy["startedAt"]);
+    for field in [
+        "entrypoint",
+        "pidDomain",
+        "peerProtocol",
+        "peerFeatures",
+        "messagingSocketPath",
+        "unwatched",
+    ] {
+        assert_eq!(idle[field], busy[field], "{field}");
+    }
     // The label request that renames the Session after its Turn is ticket 21's.
     assert_eq!(idle["name"], "Say hello.");
     assert_eq!(
@@ -3529,7 +3545,7 @@ fn is_default_inbox(path: &str) -> bool {
 /// A pipe server of this test: every connection's lines, read to its end, as one batch each.
 mod served {
     use super::*;
-    use std::os::windows::io::FromRawHandle;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -3547,7 +3563,7 @@ mod served {
         fn GetLastError() -> u32;
     }
 
-    fn instance(name: &[u16], first: bool) -> isize {
+    fn instance(name: &[u16], first: bool) -> fs::File {
         // PIPE_ACCESS_DUPLEX, FILE_FLAG_FIRST_PIPE_INSTANCE and PIPE_REJECT_REMOTE_CLIENTS.
         let flags = 3 | if first { 0x0008_0000 } else { 0 };
         // SAFETY: the name ends with NUL; default security is the caller's.
@@ -3564,36 +3580,40 @@ mod served {
             )
         };
         assert_ne!(handle as isize, -1, "the test's pipe");
-        handle as isize
+        // SAFETY: this new server handle belongs to the file alone.
+        unsafe { fs::File::from_raw_handle(handle) }
     }
 
-    /// Serves the pipe `path` until the test process ends.
-    pub fn serve(path: &str, batches: mpsc::Sender<Vec<Value>>) {
+    /// An empty connection from the guard ends the server.
+    pub fn serve(path: &str, batches: mpsc::Sender<Vec<Value>>) -> thread::JoinHandle<()> {
         let name: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
         let mut waiting = instance(&name, true);
         thread::spawn(move || loop {
             // SAFETY: the instance is open; without an OVERLAPPED the call waits for a client,
             // and the last error is this thread's.
             let connected = unsafe {
-                ConnectNamedPipe(waiting as *mut c_void, std::ptr::null_mut()) != 0
-                    || GetLastError() == 535
+                ConnectNamedPipe(waiting.as_raw_handle(), std::ptr::null_mut()) != 0
+                    // ERROR_PIPE_CONNECTED, or ERROR_NO_DATA when the writer already closed.
+                    || matches!(GetLastError(), 535 | 232)
             };
             let next = instance(&name, false);
-            // SAFETY: the instance is this loop's own, handed to the file once.
-            let mut file =
-                unsafe { fs::File::from_raw_handle(std::mem::replace(&mut waiting, next) as _) };
+            let mut file = std::mem::replace(&mut waiting, next);
             if !connected {
                 continue;
             }
             let mut text = String::new();
-            let _ = file.read_to_string(&mut text);
-            let batch = (text.lines())
-                .filter_map(|line| serde_json::from_str(line).ok())
+            file.read_to_string(&mut text).unwrap();
+            if text.is_empty() {
+                return;
+            }
+            let batch = text
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
                 .collect();
             if batches.send(batch).is_err() {
                 return;
             }
-        });
+        })
     }
 }
 
@@ -3605,6 +3625,26 @@ struct Peer {
     token: String,
     key: PathBuf,
     batches: mpsc::Receiver<Vec<Value>>,
+    server: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.take() {
+            while !server.is_finished() {
+                match fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&self.path)
+                {
+                    Err(error) if error.raw_os_error() == Some(231) => thread::yield_now(),
+                    _ => break,
+                }
+            }
+            let _ = server.join();
+        }
+        let _ = fs::remove_file(&self.key);
+    }
 }
 
 impl Peer {
@@ -3624,12 +3664,13 @@ impl Peer {
         let record = json!({"peerToken": token, "procStart": started, "pidDomain": pid_domain()});
         fs::write(&key, record.to_string()).unwrap();
         let (send, batches) = mpsc::channel();
-        served::serve(&path, send);
+        let server = served::serve(&path, send);
         Peer {
             path,
             token,
             key,
             batches,
+            server: Some(server),
         }
     }
 
@@ -3643,24 +3684,21 @@ impl Peer {
         self.batches.recv_timeout(limit).ok()
     }
 
-    /// Every connection that reaches this peer within `limit`.
-    fn within(&self, limit: Duration) -> Vec<Vec<Value>> {
-        let deadline = Instant::now() + limit;
-        let mut batches = Vec::new();
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            match self.batches.recv_timeout(left) {
-                Ok(batch) => batches.push(batch),
-                Err(_) => break,
-            }
-        }
-        batches
+    /// Every earlier connection is read before this marker, even under load.
+    fn assert_empty(&self, what: &str) {
+        let marker = [json!("end of batch")];
+        post(&self.path, &marker);
+        let batch = self
+            .next(Duration::from_secs(10))
+            .expect("the peer's marker");
+        assert!(batch == marker, "{what}");
     }
 
     /// Checks that `batch` is one idle notice to this peer from the inbox at `from` for the
     /// request `msg_id`, in the state `state`, and returns the notice.
     fn notice<'a>(&self, batch: &'a [Value], from: &str, msg_id: &str, state: &str) -> &'a Value {
-        assert_eq!(batch.len(), 2, "{batch:?}");
-        assert_eq!(batch[0], json!({"type": "auth", "token": self.token}));
+        assert_eq!(batch.len(), 2);
+        assert!(batch[0] == json!({"type": "auth", "token": self.token}));
         let notice = &batch[1];
         assert_eq!(notice["type"], "control", "{notice}");
         assert_eq!(notice["action"], "peer_idle_notice", "{notice}");
@@ -3678,14 +3716,37 @@ fn auth(token: &str) -> Value {
     json!({"type": "auth", "token": token})
 }
 
+#[test]
+fn a_controlled_peer_releases_its_pipe_on_scope_exit() {
+    let probe = Probe::seeded();
+    let path = {
+        let peer = Peer::new(&probe.profile);
+        peer.path.clone()
+    };
+    let opened = fs::OpenOptions::new().read(true).write(true).open(path);
+    assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_controlled_peer_reads_every_notice_even_when_the_sender_closes_first() {
+    let probe = Probe::seeded();
+    let peer = Peer::new(&probe.profile);
+    for i in 0..48 {
+        post(&peer.path, &[json!(i)]);
+    }
+    for i in 0..48 {
+        assert_eq!(peer.next(Duration::from_secs(5)), Some(vec![json!(i)]));
+    }
+}
+
 /// A request to be told at `reply` when the Session is next idle (chunk-nkgzbsyw.js
 /// `notify_when_idle`, chunk-ee1znnv6.js `CQi`).
 fn notify(reply: &str, msg_id: &str) -> Value {
     json!({"type": "control", "action": "notify_when_idle", "from": reply, "msg_id": msg_id})
 }
 
-/// Writes `text` on a connection to the inbox at `path`, then closes it.
-fn post_text(path: &str, text: &str) {
+/// Writes a batch. Dropping the returned file closes the sending end.
+fn post_text(path: &str, text: &str) -> fs::File {
     let mut pipe = wait_for(Duration::from_secs(10), "the inbox", || {
         fs::OpenOptions::new()
             .read(true)
@@ -3694,12 +3755,13 @@ fn post_text(path: &str, text: &str) {
             .ok()
     });
     pipe.write_all(text.as_bytes()).unwrap();
+    pipe
 }
 
 /// Writes `lines` as JSON lines on a connection to the inbox at `path`, then closes it.
-fn post(path: &str, lines: &[Value]) {
+fn post(path: &str, lines: &[Value]) -> fs::File {
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    post_text(path, &text);
+    post_text(path, &text)
 }
 
 /// A new message id: a UUID (chunk-8kpxvynn.js `mBn`).
@@ -3798,7 +3860,7 @@ impl Console {
         let input = connect(b'i');
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let shown = std::sync::Arc::clone(&output);
-        thread::spawn(move || loop {
+        owned.readers.push(thread::spawn(move || loop {
             let mut head = [0; 5];
             if reading.read_exact(&mut head).is_err() {
                 return;
@@ -3811,7 +3873,7 @@ impl Console {
             if head[0] == b'o' {
                 shown.lock().unwrap().extend(payload);
             }
-        });
+        }));
         Console {
             tree,
             shell,
@@ -3941,7 +4003,7 @@ fn a_session_registers_its_inbox_and_retires_it_at_exit() {
     let key: Value = serde_json::from_str(&fs::read_to_string(&key_path).unwrap()).unwrap();
     let mut members: Vec<&String> = key.as_object().unwrap().keys().collect();
     members.sort();
-    assert_eq!(members, ["peerToken", "pidDomain", "procStart"], "{key}");
+    assert_eq!(members, ["peerToken", "pidDomain", "procStart"]);
     assert!(token.len() == 32 && token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
     assert_eq!(key["pidDomain"], pid_domain().as_str());
     assert_eq!(key["procStart"], console.tree.shell.1.to_string().as_str());
@@ -3990,6 +4052,20 @@ fn an_explicit_inbox_path_is_bound_and_a_busy_or_invalid_one_refused() {
     let record = first.registration(&probe);
     assert_eq!(record["messagingSocketPath"], path.as_str());
     let (key_path, token) = token_of(&probe, first.tree.shell.0, &path);
+    // Registration precedes the fullscreen boot record. Wait for the first shell to
+    // draw and retire that record before comparing every entry around each refusal.
+    first.composer();
+    let pid = first.tree.shell.0.to_string();
+    wait_for(
+        Duration::from_secs(60),
+        "the first shell's boot write to finish",
+        || {
+            let state = probe.read(".ryuzi.json");
+            (state["fullscreenBootPending"].get(&pid).is_none()
+                && !probe.exists(".ryuzi.json.lock"))
+            .then_some(())
+        },
+    );
     let before = probe.entries();
     let not_local = |value: &str| {
         format!(
@@ -4035,7 +4111,6 @@ fn an_explicit_inbox_path_is_bound_and_a_busy_or_invalid_one_refused() {
     post(&path, &[auth(&token), notify(&peer.address(), &id)]);
     let batch = peer.next(Duration::from_secs(20)).expect("an idle notice");
     peer.notice(&batch, &path, &id, "idle");
-    first.composer();
     assert_eq!(first.exit(), 0);
     assert!(!key_path.exists());
     owned.end();
@@ -4085,19 +4160,17 @@ fn only_a_connection_that_authenticates_first_is_heard() {
     post(&path, &[auth(&token), notify(&peer.address(), &id)]);
     let batch = (peer.next(Duration::from_secs(20))).expect("the heard request's notice");
     peer.notice(&batch, &path, &id, "idle");
-    thread::sleep(Duration::from_secs(2));
+    console.composer();
+    let screen = console.text();
+    assert_eq!(console.exit(), 0);
     for (name, unanswered) in [
         ("peer", &peer),
         ("stranger", &stranger),
         ("orphan", &orphan),
         ("recycled", &recycled),
     ] {
-        let batches = unanswered.within(Duration::from_millis(100));
-        assert!(batches.is_empty(), "{name} was answered: {batches:?}");
+        unanswered.assert_empty(name);
     }
-    console.composer();
-    let screen = console.text();
-    assert_eq!(console.exit(), 0);
     assert!(!screen.contains(&token), "the token reached the screen");
     for (file, text) in texts_below(&probe.profile) {
         assert!(!text.contains(&token), "the token reached {file:?}");
@@ -4199,10 +4272,11 @@ fn a_peer_is_told_once_when_the_session_is_next_idle_and_at_exit() {
     // Busy: told when the Turn ends.
     turn(&mut console, "Say hello.");
     let busy = message_id();
-    post(&path, &[auth(&token), notify(&peer.address(), &busy)]);
-    thread::sleep(Duration::from_secs(2));
-    let early = peer.within(Duration::from_millis(100));
-    assert!(early.is_empty(), "told while busy: {early:?}");
+    // FlushFileBuffers on a pipe waits for the other end to read this request.
+    post(&path, &[auth(&token), notify(&peer.address(), &busy)])
+        .sync_all()
+        .unwrap();
+    peer.assert_empty("told while busy");
     let released = epoch_ms();
     release();
     let batch = peer
@@ -4218,17 +4292,22 @@ fn a_peer_is_told_once_when_the_session_is_next_idle_and_at_exit() {
     wait_for(Duration::from_secs(60), "an idle Session", || {
         (status()? == "idle").then_some(())
     });
-    thread::sleep(Duration::from_secs(2));
-    let again = peer.within(Duration::from_millis(100));
-    assert!(again.is_empty(), "told twice: {again:?}");
+    // An independent request made after this transition must be the very next answer.
+    let next = message_id();
+    post(&path, &[auth(&token), notify(&peer.address(), &next)]);
+    let batch = peer
+        .next(Duration::from_secs(20))
+        .expect("a fresh idle notice");
+    peer.notice(&batch, &path, &next, "idle");
+    peer.assert_empty("told twice");
 
     // Pending at exit: asked during a Turn that the exit ends.
     turn(&mut console, "Third.");
     let pending = message_id();
-    post(&path, &[auth(&token), notify(&peer.address(), &pending)]);
-    thread::sleep(Duration::from_secs(1));
-    let early = peer.within(Duration::from_millis(100));
-    assert!(early.is_empty(), "told while busy: {early:?}");
+    post(&path, &[auth(&token), notify(&peer.address(), &pending)])
+        .sync_all()
+        .unwrap();
+    peer.assert_empty("told while busy");
     console.type_keys("/exit");
     console.wait_text("/exit");
     console.type_keys("\r");
@@ -4237,12 +4316,12 @@ fn a_peer_is_told_once_when_the_session_is_next_idle_and_at_exit() {
         .expect("the notice at exit");
     let state = batch[1]["state"].as_str().unwrap_or_default().to_owned();
     // Exited while busy (chunk-ee1znnv6.js `uzs`), or idle when the exit ended the Turn first.
-    assert!(matches!(state.as_str(), "exited" | "idle"), "{batch:?}");
+    assert!(matches!(state.as_str(), "exited" | "idle"));
     peer.notice(&batch, &path, &pending, &state);
     assert_eq!(console.ended(), 0);
     assert!(!registration.exists() && !key_path.exists());
     let opened = fs::OpenOptions::new().read(true).write(true).open(&path);
     assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
-    assert!(peer.within(Duration::from_secs(1)).is_empty());
+    peer.assert_empty("extra notice at exit");
     owned.end();
 }

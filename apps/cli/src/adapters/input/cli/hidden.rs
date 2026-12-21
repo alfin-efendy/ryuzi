@@ -254,6 +254,10 @@ pub(super) fn messaging<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, String)> 
                 rest.push(word);
                 rest.extend(words.by_ref());
             }
+            "--prefill" | "--prefill-b64" => {
+                rest.push(word);
+                rest.push(words.next()?);
+            }
             OPTION => path = Some(words.next()?.to_owned()),
             _ => match word
                 .strip_prefix(OPTION)

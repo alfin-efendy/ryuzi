@@ -73,6 +73,23 @@ fn read_record(path: &Path, limit: u64) -> Option<Value> {
     record.is_object().then_some(record)
 }
 
+/// A process id and its start time are meaningful only on the machine that wrote them.
+fn local_record(record: &Value, domain: &str) -> bool {
+    record.get("pidDomain").is_none_or(|value| value == domain)
+}
+
+/// Older records may omit the start. An invalid start must not be treated as absent.
+fn recorded_start(record: &Value) -> Result<Option<u64>, ()> {
+    match record
+        .get("procStartFt")
+        .or_else(|| record.get("procStart"))
+    {
+        None => Ok(None),
+        Some(Value::String(text)) => text.parse().map(Some).map_err(|_| ()),
+        Some(value) => value.as_u64().map(Some).ok_or(()),
+    }
+}
+
 impl Profile {
     /// The current profile: `RYUZI_CONFIG_DIR`, or `.ryuzi` in the home folder.
     pub fn current() -> Option<Profile> {
@@ -149,6 +166,7 @@ impl Profile {
             .flatten()
             .flatten();
         let mut live = Vec::new();
+        let domain = pid_domain();
         for entry in entries {
             let path = entry.path();
             // The decimal file name identifies the process (chunk-cappy2yf.js v and q).
@@ -165,13 +183,17 @@ impl Profile {
             let Some(mut record) = read_record(&path, REGISTRATION_LIMIT) else {
                 continue;
             };
+            if !local_record(&record, &domain) {
+                continue;
+            }
             if process::gone(pid) {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            let same = match record["procStart"].as_u64() {
-                Some(started) => process::started(pid) == Some(started),
-                None => true,
+            let same = match recorded_start(&record) {
+                Ok(Some(started)) => process::started(pid) == Some(started),
+                Ok(None) => true,
+                Err(()) => false,
             };
             if same {
                 record["pid"] = pid.into();
@@ -259,13 +281,23 @@ pub fn peers(profile: &Profile) -> Vec<Value> {
     let own = std::process::id();
     (profile.live_registrations().into_iter())
         .filter(|record| record["pid"] != own)
+        .filter(|record| record["spare"] != true && record.get("parkedJobId").is_none())
         .filter(|record| {
             record["messagingSocketPath"]
                 .as_str()
-                .is_some_and(|path| !path.is_empty())
+                .is_some_and(inbox_present)
         })
-        .filter(|record| record["spare"] != true && record.get("parkedJobId").is_none())
         .collect()
+}
+
+#[cfg(windows)]
+fn inbox_present(path: &str) -> bool {
+    peer::pipe_name(path).is_some() && pipe::present(path)
+}
+
+#[cfg(not(windows))]
+fn inbox_present(_: &str) -> bool {
+    false
 }
 
 /// What `stop <id>` did.
@@ -536,7 +568,10 @@ impl Registration {
             "name": name,
             "status": status(busy),
         });
-        if job.is_none() {
+        if job.is_some() {
+            // The worker starts the background Session without an attached Client.
+            record["unwatched"] = true.into();
+        } else {
             record.as_object_mut()?.remove("jobId");
         }
         if let Some(inbox) = &inbox {
@@ -732,24 +767,34 @@ mod tests {
         };
         let sessions = profile.sessions();
         fs::create_dir_all(&sessions).unwrap();
-        let mut other = Command::new(r"C:\Windows\System32\cmd.exe")
-            .args(["/d", "/c", "set /p x="])
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
+        // Child::wait closes the piped stdin, ending set /p even on an assertion failure.
+        struct Waiting(std::process::Child);
+        impl Drop for Waiting {
+            fn drop(&mut self) {
+                let _ = self.0.wait();
+            }
+        }
+        let other = Waiting(
+            Command::new(r"C:\Windows\System32\cmd.exe")
+                .args(["/d", "/c", "set /p x="])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
         let mut ended = Command::new(r"C:\Windows\System32\cmd.exe")
             .args(["/d", "/c", "exit"])
             .spawn()
             .unwrap();
         let gone = ended.id();
         ended.wait().unwrap();
-        let pid = other.id();
+        let pid = other.0.id();
         let started = process::started(pid).unwrap();
         let own = std::process::id();
         let write = |pid: u32, record: Value| {
             fs::write(sessions.join(format!("{pid}.json")), record.to_string()).unwrap();
         };
-        let inbox = r"\\.\pipe\LOCAL\ryuzi-msg-00000000000000000000000000000000";
+        let inbox = peer::default_path(&random_hex(16).unwrap());
+        let _listener = pipe::Listener::bind(&inbox).unwrap();
         write(
             own,
             serde_json::json!({"messagingSocketPath": inbox, "kind": "interactive"}),
@@ -770,7 +815,13 @@ mod tests {
         assert!(!sessions.join(format!("{gone}.json")).exists());
         let mut variants = Vec::new();
         for (key, value) in [
+            (
+                "messagingSocketPath",
+                Value::from(peer::default_path(&random_hex(16).unwrap())),
+            ),
             ("procStart", Value::from(started + 1)),
+            ("procStart", Value::from((started + 1).to_string())),
+            ("pidDomain", Value::from("win32:another-host")),
             ("messagingSocketPath", Value::from("")),
             ("parkedJobId", Value::from("abcd1234")),
             ("spare", Value::from(true)),
@@ -789,7 +840,22 @@ mod tests {
             write(pid, record.clone());
             assert!(peers(&profile).is_empty(), "{record}");
         }
-        other.kill().unwrap();
-        other.wait().unwrap();
+        drop(other);
+        assert!(process::gone(pid));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_peer_directory_lookup_leaves_another_hosts_registration_alone() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("peers-foreign");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        fs::create_dir_all(profile.sessions()).unwrap();
+        let foreign = profile.sessions().join("0.json");
+        fs::write(&foreign, r#"{"pidDomain":"win32:another-host"}"#).unwrap();
+        assert!(peers(&profile).is_empty());
+        assert!(foreign.exists(), "removed another host's registration");
     }
 }

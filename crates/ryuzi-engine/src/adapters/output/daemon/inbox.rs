@@ -8,8 +8,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -27,6 +26,8 @@ const SEND_WAIT: Duration = Duration::from_secs(5);
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// The most connections an inbox serves at once.
 const CONNECTIONS: usize = 64;
+/// Bound the work of one writer, including blank and malformed lines after authentication.
+const LINES_PER_CONNECTION: usize = 64;
 /// The largest key file read (chunk-48dbct1s.js `Td`).
 const KEY_LIMIT: u64 = 4096;
 
@@ -62,8 +63,8 @@ struct Shared {
     child: String,
     state: Mutex<State>,
     changed: Condvar,
-    stop: AtomicBool,
-    connections: AtomicUsize,
+    /// One deadline for the whole exit, including sends already in progress.
+    shutdown: OnceLock<Instant>,
 }
 
 #[derive(Default)]
@@ -142,8 +143,7 @@ impl Inbox {
             child: child_token,
             state: Mutex::default(),
             changed: Condvar::new(),
-            stop: AtomicBool::new(false),
-            connections: AtomicUsize::new(0),
+            shutdown: OnceLock::new(),
         });
         let accepting = thread::spawn({
             let shared = Arc::clone(&shared);
@@ -195,8 +195,14 @@ impl Inbox {
     /// Records this Session's request `msg_id` to be told when the Session `label` at the pipe
     /// `target` is next idle; that Session's one notice for it is then admitted.
     pub fn expect_idle(&self, msg_id: &str, label: &str, target: &str) -> Result<(), &'static str> {
-        let result =
-            (self.shared.state().outstanding).expect(msg_id, label, target, process::now_ms());
+        let mut state = self.shared.state();
+        if state.notices.len() + state.outstanding.pending() >= peer::QUEUED {
+            return Err("cap");
+        }
+        let result = state
+            .outstanding
+            .expect(msg_id, label, target, process::now_ms());
+        drop(state);
         self.shared.changed.notify_all();
         result
     }
@@ -212,21 +218,11 @@ impl Drop for Inbox {
     /// Answers the requests still waiting, then closes the pipe and removes the key
     /// (chunk-nve6b5rm.js `U`).
     fn drop(&mut self) {
-        let owed = {
-            let mut state = self.shared.state();
-            let mut owed = std::mem::take(&mut state.owed);
-            owed.extend(state.watch.exit(process::now_ms()));
-            owed
-        };
-        self.shared.stop.store(true, Ordering::SeqCst);
+        // Change the predicate under the notifier's lock so it cannot miss this wakeup.
+        let state = self.shared.state();
+        let _ = self.shared.shutdown.set(Instant::now() + EXIT_WAIT);
+        drop(state);
         self.shared.changed.notify_all();
-        let deadline = Instant::now() + EXIT_WAIT;
-        for owed in &owed {
-            if Instant::now() >= deadline {
-                break;
-            }
-            let _ = deliver(&self.shared, owed, deadline);
-        }
         // The waiting instance takes this connection, so the listener sees the stop. It stays
         // open until the listener has ended, so the listener finds it connected.
         let waking =
@@ -397,16 +393,16 @@ fn vouched(sessions: &Path, path: &str) -> Result<(String, u32), Unvouched> {
     if keys.is_empty() {
         return Err(Unvouched::NoKey);
     }
+    let domain = pid_domain();
     let read = |file: &Path| {
         let record = super::read_record(file, KEY_LIMIT)?;
+        if !super::local_record(&record, &domain) {
+            return None;
+        }
         let token = record["peerToken"]
             .as_str()
             .filter(|token| peer::is_token(token))?;
-        let started = match &record["procStart"] {
-            Value::String(text) => text.parse::<u64>().ok(),
-            Value::Number(number) => number.as_u64(),
-            _ => None,
-        };
+        let started = super::recorded_start(&record).ok()?;
         Some((token.to_owned(), started))
     };
     // Rank each key: 2 for a live owner whose start matches, 1 for one whose start is unknown,
@@ -437,7 +433,13 @@ fn vouched(sessions: &Path, path: &str) -> Result<(String, u32), Unvouched> {
 /// `sessions`, before `deadline` (chunk-cappy2yf.js `Ae`). An inbox no live key vouches for,
 /// or one served by another process than the key's, is refused.
 pub fn send(sessions: &Path, path: &str, frame: &Value) -> Result<(), String> {
-    send_before(sessions, path, frame, Instant::now() + SEND_WAIT)
+    send_before(
+        sessions,
+        path,
+        frame,
+        Instant::now() + SEND_WAIT,
+        &OnceLock::new(),
+    )
 }
 
 fn send_before(
@@ -445,7 +447,12 @@ fn send_before(
     path: &str,
     frame: &Value,
     deadline: Instant,
+    shutdown: &OnceLock<Instant>,
 ) -> Result<(), String> {
+    let waiting = || {
+        let now = Instant::now();
+        now < deadline && shutdown.get().is_none_or(|end| now < *end)
+    };
     if !peer::local(path) {
         return Err(format!(
             "Refusing to connect: not a usable local IPC path (remote/UNC host, or a pipe name \
@@ -463,39 +470,48 @@ fn send_before(
     if text.len() > peer::LONGEST {
         return Err("cross-session message exceeds the line cap".into());
     }
-    let connection = Connection::connect(path, deadline).map_err(|error| error.to_string())?;
+    let connection = Connection::connect_while(path, waiting).map_err(|error| error.to_string())?;
     if connection.server().ok() != Some(owner) {
         return Err("Refusing to send: connected endpoint is not the expected process".into());
     }
-    let mut file = connection.into_file();
-    file.write_all(text.as_bytes())
-        .and_then(|()| file.flush())
+    connection
+        .write_while(text.as_bytes(), waiting)
         .map_err(|error| error.to_string())
 }
 
 /// Sends the notice `owed` from the inbox of `shared` before `deadline`.
 fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), String> {
     let frame = owed.frame(&shared.path, &history::new_session_id());
-    send_before(&shared.sessions, &owed.reply, &frame, deadline)
+    send_before(
+        &shared.sessions,
+        &owed.reply,
+        &frame,
+        deadline,
+        &shared.shutdown,
+    )
 }
 
 /// Hands each connection to a thread of its own until the inbox stops.
 fn accept(mut listener: Listener, shared: &Arc<Shared>) {
+    let mut readers: Vec<JoinHandle<()>> = Vec::new();
     // A sender writes and closes at once (chunk-cappy2yf.js `Ae`): its lines are read also
     // when it is gone before its connection is reached.
     while let Ok(connection) = listener.accept_written() {
-        if shared.stop.load(Ordering::SeqCst) {
-            return;
+        if shared.shutdown.get().is_some() {
+            break;
         }
-        if shared.connections.fetch_add(1, Ordering::SeqCst) >= CONNECTIONS {
-            shared.connections.fetch_sub(1, Ordering::SeqCst);
+        readers.retain(|reader| !reader.is_finished());
+        if readers.len() >= CONNECTIONS {
             continue;
         }
         let shared = Arc::clone(shared);
-        thread::spawn(move || {
-            serve(connection, &shared);
-            shared.connections.fetch_sub(1, Ordering::SeqCst);
-        });
+        if let Ok(reader) = thread::Builder::new().spawn(move || serve(connection, &shared)) {
+            readers.push(reader);
+        }
+    }
+    drop(listener);
+    for reader in readers {
+        let _ = reader.join();
     }
 }
 
@@ -507,12 +523,20 @@ struct Lines {
 }
 
 impl Lines {
-    /// The next line, by `deadline` when there is one; `None` once the connection ended, the
+    /// The next line, by `deadline`; `None` once the connection ended, the
     /// line grew too long or the inbox stopped. A last line without its line feed counts.
-    fn next(&mut self, deadline: Option<Instant>, stop: &AtomicBool) -> Option<String> {
+    fn next(&mut self, deadline: Instant, shutdown: &OnceLock<Instant>) -> Option<String> {
         let mut chunk = [0; 4096];
-        loop {
-            if let Some(end) = self.buffer.iter().position(|&byte| byte == b'\n') {
+        let mut scanned = 0;
+        while shutdown.get().is_none() && Instant::now() < deadline {
+            if let Some(offset) = self.buffer[scanned..]
+                .iter()
+                .position(|&byte| byte == b'\n')
+            {
+                let end = scanned + offset;
+                if end > peer::LONGEST {
+                    return None;
+                }
                 let line: Vec<u8> = self.buffer.drain(..=end).collect();
                 return Some(String::from_utf8_lossy(&line[..end]).into_owned());
             }
@@ -524,21 +548,15 @@ impl Lines {
                     String::from_utf8_lossy(&std::mem::take(&mut self.buffer)).into_owned()
                 });
             }
-            if stop.load(Ordering::SeqCst) {
-                return None;
-            }
-            let wait = Instant::now() + Duration::from_millis(500);
-            let until = deadline.map_or(wait, |deadline| deadline.min(wait));
+            scanned = self.buffer.len();
+            let until = deadline.min(Instant::now() + Duration::from_millis(100));
             match pipe::read_before(&mut self.file, &mut chunk, until) {
                 Ok(read) => self.buffer.extend_from_slice(&chunk[..read]),
-                Err(error) if error.kind() == ErrorKind::TimedOut => {
-                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                        return None;
-                    }
-                }
+                Err(error) if error.kind() == ErrorKind::TimedOut => continue,
                 Err(_) => self.ended = true,
             }
         }
+        None
     }
 }
 
@@ -550,8 +568,9 @@ fn serve(connection: Connection, shared: &Shared) {
         buffer: Vec::new(),
         ended: false,
     };
-    let first = Instant::now() + Duration::from_millis(peer::FIRST_LINE_MS);
-    let Some(line) = lines.next(Some(first), &shared.stop) else {
+    // Keep the first-line deadline as an absolute bound on this connection as well.
+    let deadline = Instant::now() + Duration::from_millis(peer::FIRST_LINE_MS);
+    let Some(line) = lines.next(deadline, &shared.shutdown) else {
         return;
     };
     let identity = serde_json::from_str::<Value>(&line)
@@ -564,7 +583,10 @@ fn serve(connection: Connection, shared: &Shared) {
     let Some(identity) = identity else {
         return;
     };
-    while let Some(line) = lines.next(None, &shared.stop) {
+    for _ in 0..LINES_PER_CONNECTION {
+        let Some(line) = lines.next(deadline, &shared.shutdown) else {
+            break;
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -586,6 +608,9 @@ fn serve(connection: Connection, shared: &Shared) {
 fn handle(shared: &Shared, frame: &Value, identity: Identity) {
     let now = process::now_ms();
     let mut state = shared.state();
+    if shared.shutdown.get().is_some() {
+        return;
+    }
     let session = state.session.clone();
     match (frame["type"].as_str(), frame["action"].as_str()) {
         (Some("user"), _) => {
@@ -597,7 +622,9 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
         }
         (Some("control"), Some("notify_when_idle")) => {
             if let Ok(request) = peer::idle_request(frame, &session, &shared.path) {
-                if state.watch.subscribe(&request, now) == Subscribed::Full {
+                if state.watch.subscribe(&request, now) == Subscribed::Full
+                    && state.owed.len() < peer::TABLE
+                {
                     state.owed.push(Watch::unavailable(&request));
                 }
             }
@@ -619,19 +646,21 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
 /// the inbox stops.
 fn notify(shared: &Shared) {
     loop {
-        let owed = {
+        let (owed, exiting) = {
             let mut state = shared.state();
             loop {
-                if shared.stop.load(Ordering::SeqCst) {
-                    return;
-                }
                 let now = process::now_ms();
+                if shared.shutdown.get().is_some() {
+                    let mut owed = state.watch.exit(now);
+                    owed.append(&mut state.owed);
+                    break (owed, true);
+                }
                 let mut owed = std::mem::take(&mut state.owed);
                 owed.extend(state.watch.fire(now));
                 let expired = state.outstanding.expired(now);
                 state.notices.extend(expired);
                 if !owed.is_empty() {
-                    break owed;
+                    break (owed, false);
                 }
                 let next = [state.watch.due(), state.outstanding.due()]
                     .into_iter()
@@ -646,7 +675,17 @@ fn notify(shared: &Shared) {
             }
         };
         for owed in &owed {
+            if shared
+                .shutdown
+                .get()
+                .is_some_and(|end| Instant::now() >= *end)
+            {
+                return;
+            }
             let _ = deliver(shared, owed, Instant::now() + SEND_WAIT);
+        }
+        if exiting {
+            return;
         }
     }
 }
@@ -681,6 +720,277 @@ mod tests {
         file.write_all(text.as_bytes()).unwrap();
     }
 
+    fn reader_closed(file: &mut fs::File, limit: Duration) {
+        let result = pipe::read_before(file, &mut [0], Instant::now() + limit);
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn a_full_inbox_refuses_an_extra_reader_without_blocking_a_turn() {
+        let scratch = Scratch::new("inbox-full");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let open = || {
+            Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file()
+        };
+        let mut clients = Vec::new();
+        for _ in 0..64 {
+            let mut file = open();
+            file.write_all(peer::auth_line(inbox.child_token()).as_bytes())
+                .unwrap();
+            file.sync_all().unwrap();
+            clients.push(file);
+        }
+        let mut extra = open();
+        inbox.update(true, "turn");
+        inbox.update(false, "turn");
+        reader_closed(&mut extra, SEND_WAIT);
+        drop(inbox);
+        for client in &mut clients {
+            reader_closed(client, SEND_WAIT);
+        }
+    }
+
+    #[test]
+    fn an_inbox_line_is_bounded_even_when_the_last_chunk_contains_its_newline() {
+        let scratch = Scratch::new("inbox-length");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let auth = peer::auth_line(inbox.child_token());
+        let prefix = r#"{"type":"user","message":{"content":"x"}}"#;
+        for extra in [0, 1] {
+            let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file();
+            let size = peer::LONGEST + extra;
+            let line = format!("{auth}{prefix}{}\n", " ".repeat(size - prefix.len()));
+            client.write_all(line.as_bytes()).unwrap();
+            if extra == 0 {
+                assert_eq!(
+                    wait_until("exact limit", || inbox.take_deliveries().pop()).content,
+                    "x"
+                );
+            } else {
+                reader_closed(&mut client, SEND_WAIT);
+                assert!(inbox.take_deliveries().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_frames_do_not_deliver_or_prevent_the_next_complete_message() {
+        let scratch = Scratch::new("inbox-frames");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let auth = peer::auth_line(inbox.child_token());
+        let good = json!({"type":"user","message":{"content":"kept"}});
+        let bad = [
+            json!(null),
+            json!(7),
+            json!([]),
+            json!({}),
+            json!({"type": false}),
+            json!({"type":"user"}),
+            json!({"type":"user","message":"no"}),
+            json!({"type":"user","message":{"content":123}}),
+            json!({"type":"control","action":"notify_when_idle","from":null}),
+            json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":1}),
+        ];
+        for frame in &bad {
+            let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file();
+            writeln!(client, "{frame}\n{auth}{good}").unwrap();
+            reader_closed(&mut client, SEND_WAIT);
+            assert!(inbox.take_deliveries().is_empty());
+        }
+        let mut text = auth.clone();
+        for frame in bad {
+            text.push_str(&format!("{frame}\n"));
+        }
+        write_line(
+            inbox.path(),
+            &format!("{auth}{{\"type\":\"user\",\"message\":"),
+        );
+        write_line(inbox.path(), &format!("{text}{{\n{good}"));
+        let received = wait_until("the last complete line", || {
+            let deliveries = inbox.take_deliveries();
+            (!deliveries.is_empty()).then_some(deliveries)
+        });
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].content, "kept");
+        assert_eq!(received[0].identity, Identity::Child);
+    }
+
+    #[test]
+    fn a_connection_has_a_line_budget_and_keeps_the_first_fifty_deliveries() {
+        let scratch = Scratch::new("inbox-count");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+            .unwrap()
+            .into_file();
+        let mut text = peer::auth_line(inbox.child_token());
+        for i in 0..51 {
+            let frame = json!({"type":"user","message":{"content":i.to_string()}});
+            text.push_str(&format!("{frame}\n"));
+        }
+        text.push_str(&"\n".repeat(13));
+        client.write_all(text.as_bytes()).unwrap();
+        reader_closed(&mut client, SEND_WAIT);
+        let received = inbox.take_deliveries();
+        assert_eq!(received.len(), 50);
+        for (i, message) in received.iter().enumerate() {
+            assert_eq!(message.content, i.to_string());
+        }
+        assert!(inbox.take_deliveries().is_empty());
+    }
+
+    #[test]
+    fn silent_and_authenticated_partial_writers_both_time_out() {
+        let scratch = Scratch::new("inbox-silent");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let open = || {
+            Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file()
+        };
+        let mut silent = open();
+        let mut partial = open();
+        write!(partial, "{}{{", peer::auth_line(inbox.child_token())).unwrap();
+        reader_closed(
+            &mut silent,
+            Duration::from_millis(peer::FIRST_LINE_MS) + SEND_WAIT,
+        );
+        reader_closed(&mut partial, SEND_WAIT);
+        assert!(inbox.take_deliveries().is_empty());
+    }
+
+    #[test]
+    fn shutdown_joins_every_reader_even_with_an_open_writer() {
+        let scratch = Scratch::new("inbox-readers");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let shared = Arc::downgrade(&inbox.shared);
+        let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+            .unwrap()
+            .into_file();
+        let frame = json!({"type":"user","message":{"content":"ready"}});
+        writeln!(client, "{}{frame}", peer::auth_line(inbox.child_token())).unwrap();
+        wait_until("a live reader", || inbox.take_deliveries().pop());
+        drop(inbox);
+        assert!(shared.upgrade().is_none(), "reader still owns the inbox");
+        reader_closed(&mut client, SEND_WAIT);
+    }
+
+    #[test]
+    fn a_peer_that_does_not_read_cannot_block_a_send_past_its_deadline() {
+        use std::sync::mpsc;
+        let scratch = Scratch::new("inbox-slow");
+        let path = peer::default_path(&random_hex(16).unwrap());
+        let listener = Listener::bind(&path).unwrap();
+        publish(&scratch.0, &path, &random_hex(16).unwrap()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let frame = json!({"type":"user","message":{"content":"x".repeat(128*1024)}});
+                let result = send_before(
+                    &scratch.0,
+                    &path,
+                    &frame,
+                    Instant::now() + Duration::from_secs(1),
+                    &OnceLock::new(),
+                );
+                let _ = tx.send(result);
+            });
+            let result = rx.recv_timeout(SEND_WAIT);
+            drop(listener);
+            assert_eq!(
+                result.expect("send never timed out"),
+                Err(io::Error::from(ErrorKind::TimedOut).to_string())
+            );
+        });
+    }
+
+    #[test]
+    fn a_message_larger_than_the_pipe_buffer_arrives_whole() {
+        let scratch = Scratch::new("inbox-large");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let text = "a".repeat(128 * 1024);
+        let frame = json!({"type":"user","message":{"content": text}});
+        send(&scratch.0, inbox.path(), &frame).unwrap();
+        let delivery = wait_until("the full message", || inbox.take_deliveries().pop());
+        assert!(delivery.content == text);
+    }
+
+    #[test]
+    fn pending_notices_reserve_space_before_accepting_another_request() {
+        let scratch = Scratch::new("inbox-notices");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let notice =
+            json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":"idle"});
+        for i in 0..peer::QUEUED {
+            inbox.expect_idle(ID, &i.to_string(), &target).unwrap();
+            handle(&inbox.shared, &notice, Identity::Peer);
+        }
+        assert_eq!(inbox.expect_idle(ID, "extra", &target), Err("cap"));
+        let notices = inbox.take_notices();
+        assert_eq!(notices.len(), peer::QUEUED);
+        assert_eq!(notices[0].label, "0");
+        assert_eq!(inbox.expect_idle(ID, "next", &target), Ok(()));
+    }
+
+    #[test]
+    fn a_busy_reply_pipe_cannot_accumulate_unbounded_refusals_or_hold_shutdown() {
+        let scratch = Scratch::new("inbox-owed");
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let _listener = Listener::bind(&target).unwrap();
+        let _busy = Connection::connect(&target, Instant::now() + SEND_WAIT).unwrap();
+        publish(&scratch.0, &target, &random_hex(16).unwrap()).unwrap();
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        inbox.update(true, "busy");
+        let request = json!({"type":"control","action":"notify_when_idle","from":peer::address(&target),"msg_id":ID});
+        for _ in 0..5 {
+            handle(&inbox.shared, &request, Identity::Peer);
+        }
+        wait_until("the notifier to take a refusal", || {
+            inbox.shared.state().owed.is_empty().then_some(())
+        });
+        for _ in 0..peer::TABLE + 1 {
+            handle(&inbox.shared, &request, Identity::Peer);
+        }
+        let count = inbox.shared.state().owed.len();
+        let start = Instant::now();
+        drop(inbox);
+        assert!(
+            start.elapsed() < EXIT_WAIT + Duration::from_secs(1) && count <= peer::TABLE,
+            "queued {count} refusals, shutdown took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_key_with_a_malformed_or_recycled_process_start_is_unusable() {
+        let scratch = Scratch::new("inbox-stale");
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let path = publish(&scratch.0, &target, &random_hex(16).unwrap()).unwrap();
+        let mut record = super::super::read_record(&path, KEY_LIMIT).unwrap();
+        for (key, value) in [
+            ("procStartFt", json!("1")),
+            ("procStart", json!("oops")),
+            ("procStart", json!([])),
+        ] {
+            let mut other = record.clone();
+            other[key] = value;
+            fs::write(&path, other.to_string()).unwrap();
+            assert!(
+                vouched(&scratch.0, &target).is_err(),
+                "invalid {key} counted as live"
+            );
+        }
+        record["pidDomain"] = json!("win32:another-host");
+        fs::write(&path, record.to_string()).unwrap();
+        assert!(vouched(&scratch.0, &target).is_err());
+    }
+
     /// AC4 at the inbox's seam: two inboxes of one profile, each vouched for by its key, route
     /// a message with its sender's address and identity, and the receiver's one idle notice
     /// for the requester's own request, which is admitted once.
@@ -703,7 +1013,10 @@ mod tests {
             "from": peer::address(asker.path()), "msg_id": ID});
         asker.expect_idle(ID, "worker", asked.path()).unwrap();
         send(&sessions, asked.path(), &request).unwrap();
-        thread::sleep(Duration::from_millis(1200));
+        wait_until("the subscription", || {
+            asked.shared.state().watch.has_subscribers().then_some(())
+        });
+        assert_eq!(asked.shared.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told while busy");
         asked.update(false, "asked");
         let notice = wait_until("the idle notice", || asker.take_notices().pop());
@@ -711,7 +1024,8 @@ mod tests {
         assert!(notice.finished_at.is_some());
         asked.update(true, "asked");
         asked.update(false, "asked");
-        thread::sleep(Duration::from_millis(1200));
+        assert!(!asked.shared.state().watch.has_subscribers());
+        assert_eq!(asked.shared.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told twice");
     }
 
@@ -726,15 +1040,11 @@ mod tests {
         inbox.update(false, "s");
         let message = json!({"type": "user", "message": {"content": "x"}});
         let line = format!("{}{message}\n", peer::auth_line(inbox.child_token()));
-        let writers: Vec<_> = (0..8)
-            .map(|_| {
-                let (path, line) = (inbox.path().to_owned(), line.clone());
-                thread::spawn(move || (0..6).for_each(|_| write_line(&path, &line)))
-            })
-            .collect();
-        for writer in writers {
-            writer.join().unwrap();
-        }
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| (0..6).for_each(|_| write_line(inbox.path(), &line)));
+            }
+        });
         let mut delivered = 0;
         let deadline = Instant::now() + Duration::from_secs(10);
         while delivered < 48 && Instant::now() < deadline {
