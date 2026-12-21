@@ -1301,10 +1301,11 @@ pub(super) fn classic_reply_rows(
                     .any(|&(_, _, mark)| mark == markdown::Mark::Language)
                 && matches!(
                     row.strip_prefix("● ").unwrap_or(&row).trim(),
-                    "mermaid · flowchart" | "mermaid · sequence diagram"
+                    "mermaid" | "mermaid · flowchart" | "mermaid · sequence diagram"
                 );
             theme::paint(&mut buf, area, &[role], &[runs], colours, None);
-            // In classic, only the first diagram label dims its spaces (pair and twice).
+            // In classic, only the first Mermaid label dims its spaces (pair and twice).
+            // Count the earlier label even when its fence stays source.
             if diagram_label {
                 if seen_diagram {
                     for cell in &mut buf.content {

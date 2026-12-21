@@ -383,6 +383,76 @@ fn a_drawing_fits_its_exact_width_and_one_cell_less_declines() {
     assert_eq!(drawn(&["A->>B: ping"], 13), None);
 }
 
+/// Exercise the scanner, sequence layout and replacement together. A decline must leave both
+/// delimiters, the entire body and the surrounding paragraphs alone.
+fn check_fence(statements: &str, columns: usize, draws: bool) {
+    let source = format!("Before\n\n```mermaid\nsequenceDiagram\n{statements}\n```\n\nAfter");
+    let shown = super::super::shown(&source, Some(columns));
+    if draws {
+        assert!(shown.contains("```mermaid · sequence diagram\n"));
+    } else {
+        assert_eq!(shown, source);
+    }
+}
+
+#[test]
+fn a_sequence_fence_keeps_its_source_on_a_miss_or_overflow() {
+    check_fence("", 80, false);
+    check_fence("A->>B: ping\nunknown", 80, false);
+    let participants = (1..=50)
+        .map(|n| format!("participant N{n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    check_fence(&participants, 600, true);
+    check_fence(&format!("{participants}\nactor extra"), 600, false);
+    check_fence(&"A->>B: ping\n".repeat(401), 80, false);
+    // The 14-cell drawing needs the two-cell reply margin. At 80 columns a message can
+    // occupy 68 cells (the two boxes and the gap reservation account for ten more).
+    check_fence("A->>B: ping", 16, true);
+    check_fence("A->>B: ping", 15, false);
+    check_fence(&format!("A->>B: {}", "界".repeat(34)), 80, true);
+    check_fence(&format!("A->>B: {}a", "界".repeat(34)), 80, false);
+}
+
+#[test]
+fn only_steps_count_and_only_unnested_semicolons_split_a_message() {
+    let activations = "activate A;".repeat(401);
+    check_fence(&format!("actor A;{activations}A->>B: ok"), 80, true);
+    check_fence("A->>B: x;unknown", 80, false);
+    check_fence("A->>B: (x;unknown)", 80, true);
+    check_fence("A->>B: [(x);unknown]", 80, true);
+    check_fence("A->>B: [(x)];unknown", 80, false);
+}
+
+#[test]
+fn a_sequence_fence_draws_up_to_20000_units_and_300_rows() {
+    // The header and LF take 16 units, the message takes nine including the surrogate pair.
+    let message = |spaces| format!("A->>B: 𝔸{}", " ".repeat(spaces));
+    check_fence(&message(19_975), 80, true);
+    check_fence(&message(19_976), 80, false);
+    // Four header and lifeline rows, the text, a stroke and a spare row.
+    let multiline = |lines| format!("A->>B: {}", vec!["a"; lines].join("<br>"));
+    check_fence(&multiline(294), 80, true);
+    check_fence(&multiline(295), 80, false);
+}
+
+#[test]
+fn a_sequence_drawing_can_grow_the_reply_to_60000_units() {
+    // 30 units for the opening line including LF, three rows of 13 cells and four of 11,
+    // seven line breaks and three closing ticks.
+    let reply = |padding| {
+        format!(
+            "{}\n```mermaid\nsequenceDiagram\nA->>B: ping\n```",
+            "p".repeat(padding)
+        )
+    };
+    let at = reply(59_876);
+    let shown = super::super::shown(&at, Some(80));
+    assert_eq!(shown.encode_utf16().count(), 60_000);
+    let over = reply(59_877);
+    assert_eq!(super::super::shown(&over, Some(80)), over);
+}
+
 #[test]
 fn a_drawing_of_at_most_400000_cells_is_made() {
     // Two participants and one message of `lines` lines `cells` wide: the message's span is the

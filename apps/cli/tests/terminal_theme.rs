@@ -2968,23 +2968,15 @@ fn mermaid_replay_from(launch: &str, case: &str, label: &str) -> MermaidReplay {
 /// of `pair`, from its label to the last paragraph, its own, aligned apart from the flowchart
 /// above it (ticket 93's; at 80 the recording shows only `pair`'s end), in the seeded launch of
 /// `renderer` at `columns`. The composer is unchanged and each next request carries the original
-/// reply. While the flowchart stays source, the classic sequence label is the reply's first
-/// drawn one and dims its spaces as `sequence` records; drawn after the flowchart it keeps them
-/// plain as `pair` records.
+/// reply. The classic sequence label keeps its recorded plain spaces even when the flowchart
+/// label has scrolled off the screen.
 fn mermaid_sequence_arm(renderer: &str, columns: usize) {
     let launch = format!("seed-{renderer}-{columns}");
     let label = "  mermaid · sequence diagram";
     let cases = ["sequence", "pair"];
     let (capture, requests, composer) = mermaid_launch(&launch, &cases);
     assert_mermaid_reply(&capture, &launch, "sequence", &composer);
-    let mut pair = mermaid_replay_from(&launch, "pair", label);
-    let flowchart_drawn = capture.screen("pair")["rows"]
-        .strings()
-        .iter()
-        .any(|row| row.trim_end() == "  mermaid · flowchart");
-    if !flowchart_drawn {
-        pair.cells[0].clone_from(&mermaid_replay_from(&launch, "sequence", label).cells[0]);
-    }
+    let pair = mermaid_replay_from(&launch, "pair", label);
     assert_mermaid_rows(&capture, &launch, "pair", &pair, &composer);
     assert_original_replies(&requests, &launch, &cases);
 }

@@ -542,6 +542,14 @@ fn the_sequence_diagram_draws_the_recorded_rows() {
     }
 }
 
+#[test]
+fn exporting_a_drawable_sequence_keeps_the_original_message() {
+    let source = recorded("default-full-80", "sequence");
+    let entries = [Entry::reply(source.reply)];
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    assert!(exported.ends_with(&source.rows.join("\n")), "{exported}");
+}
+
 /// The reference's flowchart of `pair` (ticket 93's) beside the real sequence diagram, or, when
 /// `flowchart` is false, the flowchart declined.
 fn real_sequence_diagrams(flowchart: bool) -> impl Fn(&[String], usize) -> Option<Diagram> {
@@ -569,8 +577,7 @@ fn the_sequence_part_of_pair_draws_the_recorded_rows() {
 
 /// Ticket 91, AC1: with the flowchart of `pair` kept as source (until ticket 93 draws it), the
 /// sequence part from its label to the last paragraph keeps the recorded rows and cells, aligned
-/// on its own. In classic its label is then the reply's first drawn one, which dims its spaces as
-/// `seed-classic-*` `sequence` records; no recording shows a drawing after a source Mermaid fence.
+/// on its own. The preceding Mermaid label still makes this the second one in classic.
 #[test]
 fn the_sequence_part_of_pair_keeps_its_cells_after_a_source_flowchart() {
     let label = "  mermaid · sequence diagram";
@@ -580,9 +587,7 @@ fn the_sequence_part_of_pair_keeps_its_cells_after_a_source_flowchart() {
             assert_fullscreen_rows(launch, "pair", recorded, false);
         }
         for launch in ["seed-classic-120", "seed-classic-80"] {
-            let mut recorded = from_label(recorded(launch, "pair"), label);
-            let first = from_label(self::recorded(launch, "sequence"), label);
-            recorded.cells[0].clone_from(&first.cells[0]);
+            let recorded = from_label(recorded(launch, "pair"), label);
             assert_classic_rows(launch, "pair", recorded);
         }
     });
