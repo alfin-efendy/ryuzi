@@ -2481,6 +2481,11 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         }
         previous_mode = Some(mode);
     }
+    // The idle Vim Turn cases record a final Enter after the last draft snapshot.
+    if case.get("requests").is_some() {
+        steps.push(keys("submit-draft", &["Enter"]));
+        steps.push(wait_for("draft-reply", "● ok"));
+    }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut args = Vec::new();
     if let Some(prefill) = case.get("prefill") {
@@ -2531,6 +2536,12 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         assert_eq!(drawn, want, "{context}: inverse cells");
     }
     assert_eq!(capture.exit_code(), 0, "{name}");
+    if let Some(requests) = case.get("requests") {
+        let [request] = requests.array() else {
+            panic!("{name}: expected one idle submission");
+        };
+        assert_eq!(sent_prompts(&mock), request.strings(), "{name}: sent draft");
+    }
 }
 
 /// fixtures/terminal/vim-motions-120x40.json, words: w b e W B E, 0 ^ $, h l, Space and
