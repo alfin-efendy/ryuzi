@@ -206,6 +206,7 @@ impl Conversation {
                             self.places.as_ref(),
                             tools::judged(&self.judgement).shell_mode(),
                         );
+                        shown.flat = self.flat;
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
                         shown.hunks.clone_from(&hunks);
@@ -348,6 +349,7 @@ impl Conversation {
                         places: self.places.as_ref(),
                         mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
+                        flat: self.flat,
                     },
                     transcript,
                     &mut self.usage,

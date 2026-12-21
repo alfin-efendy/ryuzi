@@ -108,6 +108,19 @@ pub(super) struct Dialog {
     /// paste comes after it (question-attachments-120x40.json, after-composer and after-dialog).
     numbered: usize,
     reply: Sender<Answer>,
+    /// The screen-reader mode draws the dialog, which then reads its pages as flat lines.
+    pub reader: Cell<bool>,
+    reading: Reading,
+}
+
+/// What the screen-reader mode keeps for the open page: the typed answer, whether Other's input
+/// is open, and the message above the answer line (chunk-yvcsrpsf.js, `L$e` for the choices and
+/// `U4i` for the review; fixtures/terminal/screen-reader-questions-and-groups-120x40.json).
+#[derive(Default)]
+struct Reading {
+    text: String,
+    other: bool,
+    message: Option<String>,
 }
 
 fn shown(text: &str) -> std::borrow::Cow<'_, str> {
@@ -135,6 +148,8 @@ impl Dialog {
             selected_image: None,
             numbered: 0,
             reply,
+            reader: Cell::new(false),
+            reading: Reading::default(),
         }
     }
 
@@ -383,6 +398,7 @@ impl Dialog {
         self.drawn = false;
         self.page_changed = true;
         self.selected_image = None;
+        self.reading = Reading::default();
         if let Some(state) = self.states.get_mut(page) {
             state.noting = false;
             state.moved = false;
@@ -481,6 +497,9 @@ impl Dialog {
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
+        if self.reader.get() && self.drawn && self.reads_flat() {
+            return self.reader_key(key, transcript);
+        }
         // chunk-7efwbsvy.js, `Pde`: Esc in the notes field closes it.
         if key == Key::Esc && self.drawn && self.on_other() && self.previewed(self.page) {
             self.states[self.page].noting = false;
@@ -699,6 +718,172 @@ impl Dialog {
             Key::Left | Key::BackTab if tabs && self.page > 0 => self.move_to(self.page - 1),
             Key::Right | Key::Tab if tabs && self.page < self.items.len() => {
                 self.move_to(self.page + 1);
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Whether the open page is read as flat lines in the screen-reader mode: a single choice
+    /// without previews, or the review. The comparator was not recorded on multi-select pages or
+    /// the preview layout, which keep their decorated rows.
+    fn reads_flat(&self) -> bool {
+        self.on_review() || !self.items[self.page].multi_select && !self.previewed(self.page)
+    }
+
+    /// The flat lines of the open page in the screen-reader mode, and the caret's column on the
+    /// last of them, or none for a page that keeps its decorated rows: the questions' headers
+    /// with the answered ones marked, the question quoted, each choice with its number and
+    /// description, Other and "Chat about this", any message, then the answer line with what was
+    /// typed; the review reads each answer and asks y or n (chunk-7efwbsvy.js, `Hde`'s heading;
+    /// chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
+    pub fn reader_lines(&self) -> Option<(Vec<String>, usize)> {
+        if !self.reads_flat() {
+            return None;
+        }
+        let headers: Vec<String> = (self.items.iter().enumerate())
+            .map(|(index, item)| {
+                let header = match item.header.is_empty() {
+                    true => format!("Q{}", index + 1),
+                    false => shown(&item.header).into_owned(),
+                };
+                match self.answered(index) {
+                    true => format!("{header} (answered)"),
+                    false => header,
+                }
+            })
+            .collect();
+        let heading = match self.items.len() {
+            1 => "Question",
+            _ => "Questions",
+        };
+        let mut lines = vec![format!("{heading}: {}", headers.join(", "))];
+        let quoted = |text: &str| -> Vec<String> {
+            shown(text)
+                .lines()
+                .map(|line| format!("> {line}"))
+                .collect()
+        };
+        let answer = if self.on_review() {
+            lines.push("Review your answers".into());
+            for (index, item) in self.items.iter().enumerate() {
+                let values = self.answer_values(index);
+                if !values.is_empty() {
+                    lines.extend(quoted(&item.question));
+                    let value = question::format_answer(item, &values);
+                    lines.push(format!("→ {}", shown(&value)));
+                }
+            }
+            lines.push("y. Submit answers".into());
+            lines.push("n. Cancel".into());
+            "Enter y/n: ".to_owned()
+        } else {
+            let item = &self.items[self.page];
+            lines.extend(quoted(&item.question));
+            for (index, (label, description)) in item.options.iter().enumerate() {
+                lines.push(match description.trim().is_empty() {
+                    true => format!("{}. {}", index + 1, shown(label)),
+                    false => format!("{}. {} — {}", index + 1, shown(label), shown(description)),
+                });
+            }
+            let count = item.options.len();
+            lines.push(format!("{}. Other", count + 1));
+            lines.push(format!("{}. Chat about this", count + 2));
+            match self.reading.other {
+                true => format!(
+                    "Enter text for option {} (Other), or Escape for the list: ",
+                    count + 1
+                ),
+                false => format!(
+                    "Select with numbers [1-{}]. Then Enter to submit or Escape to cancel: ",
+                    count + 2
+                ),
+            }
+        };
+        lines.extend(self.reading.message.clone());
+        let caret = wrap::cells(&answer) + wrap::cells(&self.reading.text);
+        lines.push(
+            format!("{answer}{}", self.reading.text)
+                .trim_end()
+                .to_owned(),
+        );
+        Some((lines, caret))
+    }
+
+    /// A key on a page read as flat lines. On the choices digits gather on the answer line until
+    /// Enter, which chooses that number or names it as no option; other characters and an empty
+    /// Enter do nothing, and a digit takes the message away. Other's number opens its input,
+    /// which takes any character, asks for text on an empty Enter and returns to the list on
+    /// Escape; Escape on the list declines. The review takes any characters and answers y or n
+    /// (chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
+    fn reader_key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+        let reading = &mut self.reading;
+        if self.page == self.items.len() {
+            match key {
+                Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
+                Key::Enter => {
+                    let text = std::mem::take(&mut reading.text);
+                    match text.trim().to_lowercase().as_str() {
+                        "y" | "yes" => return self.finish(self.selection(), transcript),
+                        "n" | "no" => return self.finish(Answer::No, transcript),
+                        _ => reading.message = Some("Answer y or n.".into()),
+                    }
+                }
+                Key::Backspace => {
+                    reading.text.pop();
+                }
+                Key::Char(c) => {
+                    reading.message = None;
+                    reading.text.push(c);
+                }
+                _ => {}
+            }
+            return false;
+        }
+        let count = self.items[self.page].options.len();
+        let total = count + 2;
+        match key {
+            Key::Esc | Key::CtrlC if reading.other => {
+                reading.other = false;
+                reading.text.clear();
+                self.states[self.page].other.clear();
+            }
+            Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
+            Key::Backspace => {
+                reading.text.pop();
+            }
+            Key::Char(c) if reading.other => reading.text.push(c),
+            Key::Char(c) if c.is_ascii_digit() => {
+                reading.message = None;
+                reading.text.push(c);
+            }
+            Key::Enter if reading.other && reading.text.is_empty() => {
+                reading.message = Some("Enter some text, or Escape for the list.".into());
+            }
+            Key::Enter if reading.other => {
+                self.states[self.page].other = std::mem::take(&mut reading.text);
+                return self.choose(count, transcript);
+            }
+            Key::Enter if reading.text.is_empty() => {}
+            Key::Enter => {
+                let text = std::mem::take(&mut reading.text);
+                match text.parse::<usize>() {
+                    Ok(number) if (1..=count).contains(&number) => {
+                        return self.choose(number - 1, transcript);
+                    }
+                    Ok(number) if number == count + 1 => {
+                        reading.other = true;
+                        self.states[self.page].other.clear();
+                    }
+                    Ok(number) if number == total => {
+                        return self.finish(Answer::Chat(self.all_answers()), transcript);
+                    }
+                    _ => {
+                        reading.message = Some(format!(
+                            "\"{text}\" isn't an option. Enter a number between 1 and {total}."
+                        ));
+                    }
+                }
             }
             _ => {}
         }
@@ -1155,6 +1340,214 @@ mod tests {
                 multi_select: false,
             },
         ]
+    }
+
+    /// A dialog the screen-reader mode drew, with `items`.
+    fn read_dialog(items: Vec<Item>) -> (Dialog, mpsc::Receiver<Answer>) {
+        let (tx, rx) = mpsc::channel();
+        let dialog = Dialog::new(&items, tx);
+        dialog.reader.set(true);
+        (dialog, rx)
+    }
+
+    /// The flat lines' last line, the answer line, and the caret's column on it.
+    fn answer_line(dialog: &Dialog) -> (String, usize) {
+        let (lines, caret) = dialog.reader_lines().unwrap();
+        (lines.last().unwrap().clone(), caret)
+    }
+
+    const SELECT: &str = "Select with numbers [1-4]. Then Enter to submit or Escape to cancel:";
+
+    /// fixtures/terminal/screen-reader-questions-and-groups-120x40.json, question and refusals:
+    /// the flat question takes digits on its answer line until Enter, answers nothing on the
+    /// first digit, names a refused number until the next digit, and ignores a stray letter and
+    /// an empty Enter.
+    #[test]
+    fn the_screen_reader_mode_gathers_digits_until_enter() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        let mut transcript = Vec::new();
+        // Keys before the first frame take no answer.
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
+        dialog.drawn = true;
+        assert_eq!(
+            dialog.reader_lines().unwrap().0,
+            [
+                "Question: Color",
+                "> Which color?",
+                "1. Red — Red option",
+                "2. Blue — Blue option",
+                "3. Other",
+                "4. Chat about this",
+                SELECT,
+            ]
+        );
+        let mut key = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        assert!(!key(&mut dialog, Key::Char('1')));
+        assert!(rx.try_recv().is_err(), "the first digit answers nothing");
+        assert_eq!(answer_line(&dialog), (format!("{SELECT} 1"), 70));
+        assert!(!key(&mut dialog, Key::Backspace));
+        assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
+        for stray in [Key::Enter, Key::Char('a'), Key::Enter, Key::Down] {
+            assert!(!key(&mut dialog, stray));
+        }
+        assert_eq!(dialog.reader_lines().unwrap().0.len(), 7);
+        for refused in ["9", "0", "12"] {
+            for digit in refused.chars() {
+                assert!(!key(&mut dialog, Key::Char(digit)));
+            }
+            assert_eq!(
+                dialog.reader_lines().unwrap().0.len(),
+                7,
+                "a digit takes the message away"
+            );
+            assert!(!key(&mut dialog, Key::Enter));
+            let (lines, caret) = dialog.reader_lines().unwrap();
+            assert_eq!(
+                lines[6..],
+                [
+                    format!("\"{refused}\" isn't an option. Enter a number between 1 and 4."),
+                    SELECT.to_owned()
+                ]
+            );
+            assert_eq!(caret, 69);
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(!key(&mut dialog, Key::Char('2')));
+        assert!(key(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Blue".into()])])
+        );
+    }
+
+    /// Other's number opens its input, which takes digits as text, asks for text on an empty
+    /// Enter and returns to the list on Escape; Escape on the list declines (other, other-esc
+    /// and escape).
+    #[test]
+    fn the_screen_reader_mode_reads_other_as_free_text() {
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        let mut transcript = Vec::new();
+        let mut key = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
+        let input = "Enter text for option 3 (Other), or Escape for the list:";
+        key(&mut dialog, Key::Char('3'));
+        key(&mut dialog, Key::Enter);
+        assert_eq!(answer_line(&dialog), (input.to_owned(), 57));
+        key(&mut dialog, Key::Enter);
+        let lines = dialog.reader_lines().unwrap().0;
+        assert_eq!(lines[6], "Enter some text, or Escape for the list.");
+        for c in "ab".chars() {
+            key(&mut dialog, Key::Char(c));
+        }
+        key(&mut dialog, Key::Backspace);
+        assert_eq!(answer_line(&dialog), (format!("{input} a"), 58));
+        assert!(!key(&mut dialog, Key::Esc), "Escape returns to the list");
+        let (lines, caret) = dialog.reader_lines().unwrap();
+        assert_eq!(
+            lines[6..],
+            ["Enter some text, or Escape for the list.", SELECT]
+        );
+        assert_eq!(caret, 69);
+        key(&mut dialog, Key::Char('3'));
+        key(&mut dialog, Key::Enter);
+        key(&mut dialog, Key::Char('5'));
+        key(&mut dialog, Key::Char('x'));
+        assert!(key(&mut dialog, Key::Enter));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["5x".into()])])
+        );
+
+        let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+        dialog.drawn = true;
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        assert!(dialog.key(Key::Esc, (120, 40), &mut transcript));
+        assert_eq!(rx.recv().unwrap(), Answer::No);
+    }
+
+    /// Each page starts with an empty answer line and the heading marks the answered questions;
+    /// the review reads the answers and takes y or n (review and review-y).
+    #[test]
+    fn the_screen_reader_mode_reviews_with_y_or_n() {
+        let items = vec![sample_items().remove(0), sample_items().remove(2)];
+        let (mut dialog, rx) = read_dialog(items.clone());
+        let mut transcript = Vec::new();
+        dialog.drawn = true;
+        dialog.key(Key::Char('2'), (120, 40), &mut transcript);
+        assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+        // The next page takes keys once it is drawn.
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
+        dialog.drawn = true;
+        let (lines, caret) = dialog.reader_lines().unwrap();
+        assert_eq!(
+            lines[..2],
+            ["Questions: Color (answered), Size", "> Which size?"]
+        );
+        assert_eq!((lines.last().unwrap().as_str(), caret), (SELECT, 69));
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        dialog.key(Key::Enter, (120, 40), &mut transcript);
+        dialog.drawn = true;
+        assert_eq!(
+            dialog.reader_lines().unwrap(),
+            (
+                [
+                    "Questions: Color (answered), Size (answered)",
+                    "Review your answers",
+                    "> Which color?",
+                    "→ Blue",
+                    "> Which size?",
+                    "→ Small",
+                    "y. Submit answers",
+                    "n. Cancel",
+                    "Enter y/n:",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                11
+            )
+        );
+        dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+        assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+        let lines = dialog.reader_lines().unwrap().0;
+        assert_eq!(lines[8..], ["Answer y or n.", "Enter y/n:"]);
+        dialog.key(Key::Char('y'), (120, 40), &mut transcript);
+        assert_eq!(dialog.reader_lines().unwrap().0[8..], ["Enter y/n: y"]);
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Blue".into()]),
+                ("Which size?".into(), vec!["Small".into()]),
+            ])
+        );
+
+        let (mut dialog, rx) = read_dialog(items);
+        for _ in 0..2 {
+            dialog.drawn = true;
+            dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+            dialog.key(Key::Enter, (120, 40), &mut transcript);
+        }
+        dialog.drawn = true;
+        dialog.key(Key::Char('n'), (120, 40), &mut transcript);
+        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(rx.recv().unwrap(), Answer::No);
+    }
+
+    /// Without the screen-reader mode a digit still chooses at once; multi-select pages keep
+    /// their decorated rows in that mode.
+    #[test]
+    fn the_decorated_dialog_still_answers_on_a_digit() {
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(0)], tx);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Char('1'), (120, 40), &mut Vec::new()));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
+        );
+        let (dialog, _rx) = read_dialog(vec![sample_items().remove(1)]);
+        assert_eq!(dialog.reader_lines(), None);
     }
 
     #[test]

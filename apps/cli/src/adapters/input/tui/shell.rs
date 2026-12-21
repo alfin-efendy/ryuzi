@@ -2995,6 +2995,13 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), wrap::cells(&before)),
+                    question: self.conversation.reader_question(),
+                    group: self.conversation.reader_group(
+                        Instant::now(),
+                        width,
+                        self.transcript.last(),
+                    ),
+                    ran: self.conversation.reader_ran(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);
