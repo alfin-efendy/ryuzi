@@ -75,6 +75,9 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 83 Read questions and grouped calls in screen-reader mode | story | none | M | medium | review |
 | 1 | 84 Review cleaned prompts before queuing and respect shell mode | story | none | M | medium | review |
 | 1 | 85 Share the detailed clock and check terminal integration after the merges | task | none | M | low | review |
+| 1 | 86 Open and close a result in the transcript with a click | story | none | M | medium | review |
+| 1 | 87 Move the draft cursor with a click | story | none | M | medium | review |
+| 1 | 88 Determine how Ryuzi draws Mermaid fences in replies | spike | none | M | medium | decision |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -83,6 +86,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 35 Notifications, announcements and break nudges are shown | story | 37 | M | low | review |
 | 2 | 52 The question dialog shows option previews and takes notes | story | 38 | M | medium | review |
 | 2 | 74 Clean invisible characters on Enter and hold prompts for review | story | 43 | M | medium | review |
+| 2 | 89 Keep the original fence when Mermaid drawing falls back | story | 88 | S | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
@@ -127,7 +131,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 34 tickets to build at the same time.
+9 waves; at most 36 tickets to build at the same time.
 
 ## Coverage
 
@@ -208,12 +212,17 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R77 | 57 |
 | R78 | 74, 84 |
 | R79 | 76 |
+| R80 | 86 |
+| R81 | 87 |
+| R82 | 88 (spike), 89 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five drafts keep their gates.
+- Tickets 86 and 87 record result clicks and draft clicks separately. Merge the transcript and composer branches of `Shell::mouse` together and rerun both replays with selection. Neither needs the other's behaviour.
+- The owner or delegated orchestrator decides the extent of Mermaid drawing after spike 88 checks the plugin's reach and layout limits (D27). Draft 89 waits for this decision.
+- Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.
 - Merge the key changes by function. Tickets 78 and 79 share `Shell::dispatch` with paging in 80 and the reader in 83. Tickets 80 and 82 touch different branches of `Shell::bind`. Recheck the combined dispatch order with 85.
 
 - The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
