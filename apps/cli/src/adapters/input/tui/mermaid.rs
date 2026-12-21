@@ -14,13 +14,6 @@
 mod canvas;
 mod flow;
 mod sequence;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "labels and hidden identifiers for tickets 91 and 93"
-    )
-)]
 mod text;
 
 use std::borrow::Cow;
@@ -80,7 +73,7 @@ fn kind(statements: &[String]) -> Kind {
 
 /// The drawing of a fence's `statements` in `cells` columns: its kind's rows, or `None` when the
 /// kind declines (`xe`, after the statements are read).
-fn diagram(statements: &[String], cells: usize) -> Option<Diagram> {
+pub(super) fn diagram(statements: &[String], cells: usize) -> Option<Diagram> {
     let kind = kind(statements);
     let rows = match kind {
         Kind::Flowchart => flow::diagram(statements, cells),

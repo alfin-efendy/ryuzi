@@ -2785,7 +2785,24 @@ fn mermaid_mixed_at_the_markdown_boundary_80() {
 /// clipped), with their wrapping, each cell's foreground, background and attributes including
 /// spaces, and the composer row as it was before the first prompt.
 fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &str) {
-    let replay = mermaid_replay(launch, case);
+    assert_mermaid_rows(
+        capture,
+        launch,
+        case,
+        &mermaid_replay(launch, case),
+        composer,
+    );
+}
+
+/// The snapshot of `case` against `replay`, rows and cells as [`assert_mermaid_reply`] compares
+/// them.
+fn assert_mermaid_rows(
+    capture: &Capture,
+    launch: &str,
+    case: &str,
+    replay: &MermaidReplay,
+    composer: &str,
+) {
     let screen = capture.screen(case);
     let shown = || screen["rows"].strings().join("\n");
     assert_eq!(
@@ -2818,7 +2835,7 @@ fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &
             shown()
         );
         for (column, (drawn, wanted)) in every_cell(screen, index).iter().zip(cells).enumerate() {
-            if !mermaid_cell_matches(&replay, offset, column, drawn) {
+            if !mermaid_cell_matches(replay, offset, column, drawn) {
                 differences.push(format!(
                     "{context} column {column}: recorded {wanted:?}, drawn {drawn:?}"
                 ));
@@ -2930,6 +2947,70 @@ fn mermaid_fallback_classic_120() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn mermaid_fallback_classic_80() {
     mermaid_source_arm("classic", 80);
+}
+
+/// The recorded rows of `case` in `launch` from its row `label` on, aligned on that row: a
+/// drawing's part of a reply, compared on its own whatever the reply draws above it.
+fn mermaid_replay_from(launch: &str, case: &str, label: &str) -> MermaidReplay {
+    let mut replay = mermaid_replay(launch, case);
+    let at = replay
+        .rows
+        .iter()
+        .position(|row| row == label)
+        .unwrap_or_else(|| panic!("{launch} {case}: no {label:?}"));
+    replay.rows.drain(..at);
+    replay.cells.drain(..at);
+    replay.clipped = false;
+    replay
+}
+
+/// Ticket 91, AC1 (R85, R86): `sequence` takes its recorded rows and cells, and the sequence part
+/// of `pair`, from its label to the last paragraph, its own, aligned apart from the flowchart
+/// above it (ticket 93's; at 80 the recording shows only `pair`'s end), in the seeded launch of
+/// `renderer` at `columns`. The composer is unchanged and each next request carries the original
+/// reply. While the flowchart stays source, the classic sequence label is the reply's first
+/// drawn one and dims its spaces as `sequence` records; drawn after the flowchart it keeps them
+/// plain as `pair` records.
+fn mermaid_sequence_arm(renderer: &str, columns: usize) {
+    let launch = format!("seed-{renderer}-{columns}");
+    let label = "  mermaid · sequence diagram";
+    let cases = ["sequence", "pair"];
+    let (capture, requests, composer) = mermaid_launch(&launch, &cases);
+    assert_mermaid_reply(&capture, &launch, "sequence", &composer);
+    let mut pair = mermaid_replay_from(&launch, "pair", label);
+    let flowchart_drawn = capture.screen("pair")["rows"]
+        .strings()
+        .iter()
+        .any(|row| row.trim_end() == "  mermaid · flowchart");
+    if !flowchart_drawn {
+        pair.cells[0].clone_from(&mermaid_replay_from(&launch, "sequence", label).cells[0]);
+    }
+    assert_mermaid_rows(&capture, &launch, "pair", &pair, &composer);
+    assert_original_replies(&requests, &launch, &cases);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_fullscreen_120() {
+    mermaid_sequence_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_fullscreen_80() {
+    mermaid_sequence_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_classic_120() {
+    mermaid_sequence_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_sequence_classic_80() {
+    mermaid_sequence_arm("classic", 80);
 }
 
 /// The cases the reader arms replay: the four source cases, and a flowchart and a sequence
