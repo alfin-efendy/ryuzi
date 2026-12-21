@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/95
 type: story
 title: "Draw Mermaid return paths and subgraph summaries"
-status: ready-for-agent
+status: done
 blocked_by: [94]
 covers: [R84, R83, R86]
 areas: [screen/mermaid-flow]
