@@ -1000,9 +1000,14 @@ fn replay_vim_turn(name: &str) {
             // The rows from the draft to the footer; a miss is reported with the rows drawn.
             _ => observe_text(label, &drawn_text(step), 8000),
         };
-        // A step that changes no drawn text settles; one that does is taken when it is drawn.
+        // A step that changes no drawn text settles, and so does a reply, whose Turn ends after
+        // its text is drawn; another step is taken when it is drawn.
         let changed = before.as_ref() != Some(&(rows.clone(), shown.clone()));
-        steps.push(if changed { quick(wait) } else { wait });
+        steps.push(if changed && reply.is_none() {
+            quick(wait)
+        } else {
+            wait
+        });
         before = Some((rows, shown));
     }
     steps.extend(exit_by_ctrl_c_twice());
