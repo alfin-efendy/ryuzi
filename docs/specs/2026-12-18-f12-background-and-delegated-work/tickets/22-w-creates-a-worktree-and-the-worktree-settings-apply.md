@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/22
 type: story
 title: "-w creates a worktree and the worktree settings apply"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R56, R59]
 areas: [worktree-cli]
