@@ -1440,6 +1440,7 @@ fn settle<E: Effects>(
     };
     let base = made.made_from.as_deref().unwrap_or_default();
     let verified = verify(&made);
+    let mut gone = false;
     // A background command can outlive its agent. Git can delete individual files even
     // when the busy directory prevents removal (chunk-g998fret.js, findOccupant).
     let commands: Vec<_> = actions
@@ -1466,6 +1467,18 @@ fn settle<E: Effects>(
                 warn(detail);
                 return None;
             }
+            // Git deletes the folder before its own records: after a late failure only the
+            // branch is left to name.
+            Err(worktree::RemovalError::Worktree(detail))
+                if !actions.effects.exists(&made.path) =>
+            {
+                warn(format!(
+                    "removed {} but git could not finish: {detail}. Branch {} was kept.",
+                    made.path.display(),
+                    made.branch.as_deref().unwrap_or_default()
+                ));
+                gone = true;
+            }
             Err(worktree::RemovalError::Worktree(detail)) => {
                 warn(format!(
                     "could not remove {}: {detail}",
@@ -1485,7 +1498,7 @@ fn settle<E: Effects>(
             made.path.display()
         ));
     }
-    verified.then(|| (made.path, made.branch.unwrap_or_default()))
+    (verified && !gone).then(|| (made.path, made.branch.unwrap_or_default()))
 }
 
 /// Keep the live shell policy, mode and places under the same lock the UI edits.

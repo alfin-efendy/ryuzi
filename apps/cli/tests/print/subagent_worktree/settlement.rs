@@ -411,6 +411,27 @@ fn partial_removal_reports_the_failure_and_keeps_the_branch() {
     assert!(result.contains("could not remove"), "{result}");
 }
 
+/// Git deletes the checkout first and its administrative folder after it. When only the latter
+/// fails, the folder is gone: the result names no worktreePath, and it names the branch that
+/// stayed.
+#[test]
+fn a_removal_that_fails_after_the_folder_is_gone_names_no_path() {
+    let mut run = Held::new(&[], &[]);
+    let _busy = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(run.admin().join("HEAD"))
+        .unwrap();
+    let result = run.finish();
+    assert!(!run.path.exists() && run.branches().contains(&run.branch));
+    assert!(!result.contains("worktreePath:"), "{result}");
+    assert!(!result.contains("worktreeBranch:"), "{result}");
+    assert!(
+        result.contains(&format!("Branch {} was kept", run.branch)),
+        "{result}"
+    );
+}
+
 #[test]
 fn a_session_worktrees_lock_and_branch_survive_its_child() {
     let mut run = Held::new(&[], &["-w", "pw"]);
