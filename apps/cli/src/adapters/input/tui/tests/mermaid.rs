@@ -79,10 +79,15 @@ fn size(launch: &str) -> (u16, u16) {
     }
 }
 
-/// The drawings `seed-full-120` shows for `case`, in order: the rows after each label row up to
+/// The drawings the fullscreen recording shows for `case`, in order: the rows after each label up to
 /// the blank row after them, less the reply's two-cell margin.
 fn drawn_in(case: &str) -> Vec<Diagram> {
-    let rows = recorded("seed-full-120", case).rows;
+    let launch = if case == "twice" {
+        "more-full-120"
+    } else {
+        "seed-full-120"
+    };
+    let rows = recorded(launch, case).rows;
     let mut drawings = Vec::new();
     for (at, row) in rows.iter().enumerate() {
         let kind = match row.trim() {
@@ -105,6 +110,7 @@ fn drawn_in(case: &str) -> Vec<Diagram> {
 fn reference_drawings() -> impl Fn(&[String], usize) -> Option<Diagram> {
     let statements = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect();
     let pair = drawn_in("pair");
+    let twice = drawn_in("twice");
     let known: Vec<(Vec<String>, Diagram)> = vec![
         (
             statements(&["flowchart LR", "A --> B"]),
@@ -115,6 +121,8 @@ fn reference_drawings() -> impl Fn(&[String], usize) -> Option<Diagram> {
             drawn_in("list")[0].clone(),
         ),
         (statements(&["graph LR", "X --> Y"]), pair[0].clone()),
+        (statements(&["graph LR", "A"]), twice[0].clone()),
+        (statements(&["flowchart RL", "B --> C"]), twice[1].clone()),
         (
             statements(&["sequenceDiagram", "C-->>D: go"]),
             pair[1].clone(),
@@ -160,45 +168,32 @@ fn buffer_row(buf: &Buffer, y: u16) -> String {
         .to_owned()
 }
 
-/// A cell's attributes as the recordings name them, sorted; a blank cell's foreground left out,
-/// since conhost keeps one from earlier frames there (R4, the recording's normalizations).
+/// A cell's attributes as the recordings name them, including spaces.
 fn attributes(buf: &Buffer, x: u16, y: u16) -> String {
     let cell = &buf[(x, y)];
-    let blank = cell.symbol() == " ";
     let colour = |side: &str, colour: Color| match colour {
         Color::Rgb(r, g, b) => Some(format!("{side}=#{r:02x}{g:02x}{b:02x}")),
         Color::Indexed(index) => Some(format!("{side}={index}")),
-        _ => None,
+        Color::Reset => None,
+        other => panic!("unexpected {side} colour {other:?}"),
     };
-    let mut out: Vec<String> = [
-        (!blank).then(|| colour("fg", cell.fg)).flatten(),
-        colour("bg", cell.bg),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut out: Vec<String> = [colour("fg", cell.fg), colour("bg", cell.bg)]
+        .into_iter()
+        .flatten()
+        .collect();
     for (modifier, name) in [
         (Modifier::BOLD, "bold"),
         (Modifier::DIM, "dim"),
         (Modifier::ITALIC, "italic"),
         (Modifier::UNDERLINED, "underline"),
         (Modifier::REVERSED, "inverse"),
+        (Modifier::CROSSED_OUT, "strikethrough"),
     ] {
         if cell.modifier.contains(modifier) {
             out.push(name.to_owned());
         }
     }
     out.sort();
-    out.join(",")
-}
-
-/// A recorded cell's attributes, sorted, a blank cell's foreground left out.
-fn recorded_attributes(cell: &str, blank: bool) -> String {
-    let mut out: Vec<&str> = cell
-        .split(',')
-        .filter(|attribute| !attribute.is_empty() && !(blank && attribute.starts_with("fg=")))
-        .collect();
-    out.sort_unstable();
     out.join(",")
 }
 
@@ -223,56 +218,66 @@ fn assert_fullscreen(launch: &str, case: &str, plain: bool) {
         );
         for (x, cell) in cells.iter().enumerate() {
             let x = u16::try_from(x).unwrap();
-            let blank = buf[(x, y)].symbol() == " ";
-            assert_eq!(
-                attributes(&buf, x, y),
-                recorded_attributes(cell, blank),
-                "{launch} {case} row {offset} column {x}"
-            );
+            let actual = attributes(&buf, x, y);
+            if (launch, case, offset, x) == ("more-full-80", "mixed", 0, 1) {
+                // The frame resets after the bullet. On conhost this space is white, checked
+                // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80.
+                assert_eq!(cell, "fg=#ffffff");
+                assert_eq!(actual, "");
+            } else {
+                assert_eq!(actual, *cell, "{launch} {case} row {offset} column {x}");
+            }
         }
     }
 }
 
-/// `row` without its SGR sequences.
-fn unstyled(row: &str) -> String {
-    let mut out = String::new();
+/// The text and styles in a printed row of this recording. Every glyph here takes one cell.
+fn classic_cells(row: &str, columns: usize) -> (String, Vec<&'static str>) {
+    let mut text = String::new();
+    let mut cells = Vec::new();
+    let mut style = "";
     let mut rest = row;
-    while let Some(at) = rest.find("\x1b[") {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let end = rest.find('m').unwrap();
-        rest = &rest[end + 1..];
+    while !rest.is_empty() {
+        let (run, next) = rest.split_once("\x1b[").unwrap_or((rest, ""));
+        text.push_str(run);
+        cells.extend(run.chars().map(|_| style));
+        if next.is_empty() {
+            break;
+        }
+        let (codes, tail) = next.split_once('m').unwrap();
+        style = match codes {
+            "0" => "",
+            "2" => "dim",
+            "38;2;255;255;255" => "fg=#ffffff",
+            "38;5;12" => "fg=12",
+            "38;5;2" => "fg=2",
+            _ => panic!("unexpected SGR {codes:?} in {row:?}"),
+        };
+        rest = tail;
     }
-    out.push_str(rest);
-    out
+    assert_eq!(style, "", "style left active in {row:?}");
+    assert!(cells.len() <= columns);
+    cells.resize(columns, "");
+    (text, cells)
 }
 
-/// `case` of `launch` printed by the classic renderer: the recorded visible rows, the end of the
-/// reply when the recording is clipped, and each label dim from its first glyph to its last.
+/// Compare the visible suffix and all its cells, including the spaces between dim words.
 fn assert_classic(launch: &str, case: &str) {
     let recorded = recorded(launch, case);
     let columns = usize::from(size(launch).0);
     let printed = view::classic_reply_rows(&recorded.reply, columns, dark(), false);
-    let rows: Vec<String> = printed
-        .iter()
-        .map(|row| unstyled(row).trim_end().to_owned())
-        .collect();
-    let expected: Vec<&str> = recorded.rows.iter().map(|row| row.trim_end()).collect();
-    assert!(rows.len() >= expected.len(), "{launch} {case}: {rows:#?}");
-    assert_eq!(
-        rows[rows.len() - expected.len()..],
-        expected,
-        "{launch} {case}"
-    );
-    let labels = rows
-        .iter()
-        .zip(&printed)
-        .filter(|(row, _)| row.trim_start().starts_with("mermaid · "));
-    for (row, printed) in labels {
-        assert!(
-            printed.contains(&format!("\x1b[2m{}\x1b[0m", row.trim())),
-            "{launch} {case}: {printed:?}"
-        );
+    let first = printed.len() - recorded.rows.len();
+    for (y, row) in printed[first..].iter().enumerate() {
+        let (text, cells) = classic_cells(row, columns);
+        assert_eq!(text.trim_end(), recorded.rows[y], "{launch} {case} row {y}");
+        for (x, actual) in cells.into_iter().enumerate() {
+            let expected = recorded.cells[y][x].as_str();
+            // The printer resets after the bullet. Conhost retains a foreground here (R4).
+            if (y, x, expected, actual) == (0, 1, "fg=#d77757", "") && text.starts_with("● ") {
+                continue;
+            }
+            assert_eq!(actual, expected, "{launch} {case} row {y} column {x}");
+        }
     }
 }
 
@@ -290,7 +295,27 @@ fn the_fullscreen_frame_draws_the_recorded_list_pair_and_mixed() {
         }
         for launch in ["more-full-120", "more-full-80"] {
             assert_fullscreen(launch, "mixed", false);
+            assert_fullscreen(launch, "twice", false);
         }
+    });
+}
+
+#[test]
+fn classic_keeps_the_recorded_spaces_in_repeated_flowchart_labels() {
+    mermaid::controlled(reference_drawings(), || {
+        for launch in ["more-classic-120", "more-classic-80"] {
+            assert_classic(launch, "twice");
+        }
+    });
+}
+
+#[test]
+fn exporting_a_drawable_reply_keeps_its_source_in_the_markdown_rows() {
+    let flow = recorded("default-full-80", "flow");
+    let entries = [Entry::reply(flow.reply)];
+    mermaid::controlled(reference_drawings(), || {
+        let exported = view::export("workspace", None, &entries, &Default::default());
+        assert!(exported.ends_with(&flow.rows.join("\n")), "{exported}");
     });
 }
 

@@ -281,18 +281,22 @@ fn a_body_of_at_most_20000_units_is_drawn() {
 
 #[test]
 fn a_drawing_of_at_most_300_rows_is_drawn() {
-    let fence = "```mermaid\nsequenceDiagram\n```";
-    for (rows, drawn) in [(299, true), (300, true), (301, false)] {
-        let draw = move |_: &[String], _: usize| {
+    for (lines, drawn) in [(296, true), (297, true), (298, false)] {
+        let label = vec!["a"; lines].join("<br>");
+        let fence = format!("```mermaid\nsequenceDiagram\nparticipant A as {label}\n```");
+        let draw = |statements: &[String], _: usize| {
+            let label = statements[1].strip_prefix("participant A as ").unwrap();
+            // The participant box adds two borders and the diagram one lifeline row.
+            let rows = text::label(label).len() + 3;
             Some(Diagram {
                 kind: Kind::Sequence,
                 rows: vec!["│".to_owned(); rows],
             })
         };
-        let rewritten = rewrite(fence, 120, &draw);
+        let rewritten = rewrite(&fence, 120, &draw);
         match drawn {
-            true => assert_eq!(rewritten.split('\n').count(), rows + 2, "{rows}"),
-            false => assert_eq!(rewritten, fence, "{rows}"),
+            true => assert_eq!(rewritten.split('\n').count(), lines + 5, "{lines}"),
+            false => assert_eq!(rewritten, fence, "{lines}"),
         }
     }
 }
@@ -508,6 +512,29 @@ fn keeping_a_key_again_makes_it_the_newest() {
     kept.keep("k32".into(), "r".into());
     assert_eq!(kept.get("k0"), Some("s"));
     assert_eq!(kept.get("k1"), None);
+}
+
+#[test]
+fn a_hit_on_a_declined_reply_refreshes_it_before_eviction() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&calls);
+    controlled(
+        move |_, cells| {
+            seen.borrow_mut().push(cells);
+            None
+        },
+        || {
+            for columns in 80..112 {
+                shown(FENCE, Some(columns));
+            }
+            calls.borrow_mut().clear();
+            for columns in [80, 112, 80, 81] {
+                shown(FENCE, Some(columns));
+            }
+            // The hit at 80 leaves 81 oldest. Only 112 and the evicted 81 draw again.
+            assert_eq!(*calls.borrow(), [110, 79]);
+        },
+    );
 }
 
 #[test]
