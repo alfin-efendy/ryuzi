@@ -4,9 +4,12 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod client;
+#[cfg(windows)]
 mod console;
 #[cfg(windows)]
 mod detached;
+mod modes;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
@@ -27,6 +30,8 @@ use serde_json::Value;
 use super::{files, history, process};
 use crate::domain::background;
 
+#[cfg(windows)]
+pub use client::{attach, wake};
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
 #[cfg(windows)]
@@ -293,6 +298,42 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
             }
         }
     }
+}
+
+/// How an attached Client ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Attached {
+    /// Ctrl+Z: the Client left, and the Session runs on.
+    Detached,
+    /// Another Client took the Session; the notice to show.
+    Replaced(String),
+    /// The Session's console ended while the Client was attached.
+    Ended,
+    /// The service holds no running Session of that id.
+    NoSession,
+    /// Why the Client could not attach.
+    Failed(String),
+}
+
+/// Why a stopped Session was not woken.
+#[derive(Debug)]
+pub enum Wake {
+    /// No service takes requests now: none runs, or it is shutting down.
+    Unavailable,
+    /// The service refused, for this reason.
+    Refused(String),
+}
+
+/// The job `text` names among the profile's jobs, as `attach` looks it up
+/// (domain::background::lookup).
+pub fn lookup(profile: &Profile, text: &str, extra: bool, program: &str) -> background::Lookup {
+    let jobs: Vec<(String, Value)> = (profile.job_names().into_iter())
+        .map(|short| {
+            let job = profile.job_record(&short).unwrap_or(Value::Null);
+            (short, job)
+        })
+        .collect();
+    background::lookup(&jobs, text, true, extra, program)
 }
 
 /// Why a launch was not handed to the service.
@@ -615,10 +656,18 @@ mod elsewhere {
     pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
+
+    pub fn attach(_: &Profile, _: &str) -> super::Attached {
+        super::Attached::Failed("background sessions are not available on this platform".into())
+    }
+
+    pub fn wake(_: &Profile, _: &str) -> Result<(), super::Wake> {
+        Err(super::Wake::Unavailable)
+    }
 }
 
 #[cfg(not(windows))]
-pub use elsewhere::{dispatch, host, running, start, supervise};
+pub use elsewhere::{attach, dispatch, host, running, start, supervise, wake};
 #[cfg(not(windows))]
 use elsewhere::{held, kill};
 

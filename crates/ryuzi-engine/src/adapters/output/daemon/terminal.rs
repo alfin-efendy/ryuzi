@@ -4,12 +4,16 @@
 //! its input and size. Each connection carries frames: a kind byte, the payload's length as four
 //! little-endian bytes, and the payload. The first frame of a connection is the service's key
 //! with the connection's role, so no other process of the user drives the console.
+//!
+//! An attached Client (ticket f12-background-and-delegated-work/18) gets the same frames on its
+//! control connection: the console's output from the service, and its keys and size to it. One
+//! Client at a time drives the console; the one it replaces is told and leaves.
 
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,17 +21,26 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::console::Console;
+use super::modes::Modes;
 use super::pipe::{Connection, Listener};
 use super::{Keys, Profile};
 
 /// The first frame of a connection: its role, then the service's control key.
 const HELLO: u8 = b'h';
-/// Bytes the console wrote, from the worker to the service.
-const OUTPUT: u8 = b'o';
-/// Bytes typed into the console, from the service to the worker.
-const INPUT: u8 = b'i';
+/// Bytes the console wrote, from the worker to the service and from it to an attached Client.
+pub(super) const OUTPUT: u8 = b'o';
+/// Bytes typed into the console, from the service to the worker and from a Client to the service.
+pub(super) const INPUT: u8 = b'i';
 /// A new size, columns then rows as two little-endian bytes each.
-const RESIZE: u8 = b'r';
+pub(super) const RESIZE: u8 = b'r';
+/// To an attached Client: another Client took its place; the payload is the notice it shows.
+pub(super) const REPLACED: u8 = b'k';
+/// To an attached Client: the Session's console has ended.
+pub(super) const ENDED: u8 = b'e';
+/// What a replaced Client shows (chunk-fhsb242g.js `rOa`).
+const REPLACED_NOTICE: &str = "Session opened in another window";
+/// How many reads of output may wait for a slow Client before it is let go.
+const BACKLOG: usize = 4096;
 /// The role of the connection the console's output goes to.
 const READS: u8 = b'o';
 /// The role of the connection the console's input and size come from.
@@ -40,7 +53,7 @@ const KEPT: usize = 1 << 20;
 /// How long the service waits for the worker's terminal pipe.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
 
-fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
+pub(super) fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(payload.len() + 5);
     frame.push(kind);
     frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -59,6 +72,67 @@ fn read_frame(reader: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     let mut payload = vec![0; length];
     reader.read_exact(&mut payload)?;
     Ok((head[0], payload))
+}
+
+/// The frames of a connection, read only once their bytes have arrived, so that another thread can
+/// write to the same pipe meanwhile. A line before the frames, such as a request's answer, is
+/// read the same way.
+#[derive(Default)]
+pub(super) struct Frames {
+    buffer: Vec<u8>,
+}
+
+impl Frames {
+    /// Reads what has arrived, waiting until `deadline` for something: `TimedOut` when nothing
+    /// came, `UnexpectedEof` once the other end has closed.
+    fn fill(&mut self, file: &mut File, deadline: Instant) -> io::Result<()> {
+        let mut chunk = vec![0; 64 * 1024];
+        let read = super::pipe::read_before(file, &mut chunk, deadline)?;
+        self.buffer.extend_from_slice(&chunk[..read]);
+        Ok(())
+    }
+
+    /// The next line, read before `deadline`. The bytes after it are kept for the frames.
+    pub(super) fn line(&mut self, file: &mut File, deadline: Instant) -> io::Result<String> {
+        loop {
+            if let Some(end) = self.buffer.iter().position(|&byte| byte == b'\n') {
+                let line: Vec<u8> = self.buffer.drain(..=end).collect();
+                return String::from_utf8(line[..end].to_vec())
+                    .map_err(|_| io::ErrorKind::InvalidData.into());
+            }
+            if self.buffer.len() > LONGEST {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            self.fill(file, deadline)?;
+        }
+    }
+
+    /// The next frame, or `None` when none has come within `wait`.
+    pub(super) fn next(
+        &mut self,
+        file: &mut File,
+        wait: Duration,
+    ) -> io::Result<Option<(u8, Vec<u8>)>> {
+        let deadline = Instant::now() + wait;
+        loop {
+            if let [kind, l0, l1, l2, l3, ..] = self.buffer[..] {
+                let length = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
+                if length > LONGEST {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                if self.buffer.len() >= 5 + length {
+                    let payload = self.buffer[5..5 + length].to_vec();
+                    self.buffer.drain(..5 + length);
+                    return Ok(Some((kind, payload)));
+                }
+            }
+            match self.fill(file, deadline) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
+    }
 }
 
 fn hello(role: u8, key: &str) -> Vec<u8> {
@@ -287,12 +361,24 @@ fn drive(file: &mut File, events: &Sender<Event>) {
     }
 }
 
-/// The service's side of a Session's terminal: the console's recent output, and its input and
-/// size.
+/// What the service keeps of a Session's screen: the modes its output has set, the Client
+/// attached to it, and, in builds made for tests, its recent output.
+#[derive(Default)]
+struct Screen {
+    #[cfg(feature = "testing")]
+    kept: VecDeque<u8>,
+    modes: Modes,
+    /// The attached Client: its number, and where its output goes.
+    observer: Option<(u64, SyncSender<Vec<u8>>)>,
+    /// Whether the console's output has ended.
+    ended: bool,
+}
+
+/// The service's side of a Session's terminal: the console's output, its input and size, and the
+/// Client attached to it.
 pub(super) struct Terminal {
     input: Mutex<File>,
-    #[cfg(feature = "testing")]
-    output: Arc<Mutex<VecDeque<u8>>>,
+    screen: Arc<Mutex<Screen>>,
 }
 
 impl Terminal {
@@ -320,31 +406,38 @@ impl Terminal {
         };
         let mut reading = open(READS)?;
         let input = open(DRIVES)?;
-        let output = Arc::new(Mutex::new(VecDeque::new()));
+        let screen = Arc::new(Mutex::new(Screen::default()));
         thread::spawn({
-            let output = Arc::clone(&output);
+            let screen = Arc::clone(&screen);
             move || {
                 while let Ok((kind, payload)) = receive(&mut reading, None) {
                     if kind == OUTPUT {
-                        keep(
-                            &mut output.lock().unwrap_or_else(PoisonError::into_inner),
-                            &payload,
-                        );
+                        let mut screen = lock(&screen);
+                        #[cfg(feature = "testing")]
+                        keep(&mut screen.kept, &payload);
+                        screen.modes.feed(&payload);
+                        // A Client that cannot keep up is let go rather than holding the console.
+                        let behind = (screen.observer.as_ref())
+                            .is_some_and(|(_, client)| client.try_send(payload).is_err());
+                        if behind {
+                            screen.observer = None;
+                        }
                     }
                 }
+                let mut screen = lock(&screen);
+                screen.ended = true;
+                screen.observer = None;
             }
         });
         Ok(Terminal {
             input: Mutex::new(input),
-            #[cfg(feature = "testing")]
-            output,
+            screen,
         })
     }
 
     /// Types `bytes` into the console.
-    #[cfg(feature = "testing")]
     pub(super) fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        let mut input = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut input = lock(&self.input);
         for chunk in bytes.chunks(LONGEST) {
             input.write_all(&frame(INPUT, chunk))?;
         }
@@ -355,16 +448,56 @@ impl Terminal {
     pub(super) fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
         let mut size = columns.to_le_bytes().to_vec();
         size.extend_from_slice(&rows.to_le_bytes());
-        let mut input = self.input.lock().unwrap_or_else(PoisonError::into_inner);
-        input.write_all(&frame(RESIZE, &size))
+        lock(&self.input).write_all(&frame(RESIZE, &size))
+    }
+
+    /// Makes the Client `client` the attached one, in place of any other, and returns what it
+    /// writes first to take on the Session's modes, and the console's output from then on.
+    pub(super) fn attach(&self, client: u64) -> (String, Receiver<Vec<u8>>) {
+        let (sender, output) = mpsc::sync_channel(BACKLOG);
+        let mut screen = lock(&self.screen);
+        screen.observer = Some((client, sender));
+        (screen.modes.enter(), output)
+    }
+
+    /// Whether the Client `client` is the attached one.
+    pub(super) fn attached(&self, client: u64) -> bool {
+        (lock(&self.screen).observer.as_ref()).is_some_and(|(attached, _)| *attached == client)
+    }
+
+    /// Lets the Client `client` go, if it is the attached one.
+    pub(super) fn detach(&self, client: u64) {
+        let mut screen = lock(&self.screen);
+        if (screen.observer.as_ref()).is_some_and(|(attached, _)| *attached == client) {
+            screen.observer = None;
+        }
+    }
+
+    /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
+    /// another Client took its place, or the console ended.
+    pub(super) fn forward(&self, mut file: File, output: Receiver<Vec<u8>>, client: u64) {
+        for bytes in output {
+            if file.write_all(&frame(OUTPUT, &bytes)).is_err() {
+                self.detach(client);
+                return;
+            }
+        }
+        let last = match lock(&self.screen).ended {
+            true => frame(ENDED, &[]),
+            false => frame(REPLACED, REPLACED_NOTICE.as_bytes()),
+        };
+        let _ = file.write_all(&last);
     }
 
     /// The console's output the service has kept, oldest first.
     #[cfg(feature = "testing")]
     pub(super) fn output(&self) -> Vec<u8> {
-        let output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
-        output.iter().copied().collect()
+        lock(&self.screen).kept.iter().copied().collect()
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
