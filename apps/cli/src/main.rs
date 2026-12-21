@@ -109,6 +109,7 @@ fn main() -> ExitCode {
             prefill,
             worktree: _,
             agents,
+            messaging,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -220,6 +221,15 @@ fn main() -> ExitCode {
                     option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
+                // The inbox for local peers is bound before the console opens; an explicit pipe
+                // it cannot serve ends the launch (chunk-byewpw7x.js, the setup's inbox start).
+                let inbox = match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
+                    Ok(inbox) => inbox,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
+                    }
+                };
                 let launched = tui::Launched {
                     slash_commands,
                     chat,
@@ -238,6 +248,7 @@ fn main() -> ExitCode {
                     screen_reader: cli::screen_reader(&args),
                     agents,
                     hosted,
+                    inbox,
                 };
                 tui::run(opening, launched)
             }
