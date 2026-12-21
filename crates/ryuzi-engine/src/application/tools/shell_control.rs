@@ -761,6 +761,7 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
             description,
             command: String::new(),
             started: Instant::now(),
+            moved_at_timeout: None,
         },
         task: Task { id: task, file },
         call,
