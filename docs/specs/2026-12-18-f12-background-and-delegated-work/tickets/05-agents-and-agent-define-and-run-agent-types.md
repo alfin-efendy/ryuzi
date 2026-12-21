@@ -30,9 +30,10 @@ The open work of R14 and R15. Spec: f12-background-and-delegated-work R14, R15.
 Consumes (exists at this ticket's base):
 - The agent type list, the file agents of ADR 0066 and their tool narrowing (existing).
 - The root help rows of `--agents` and `--agent` (existing; the parser does not read them yet).
-- `ledger rows R10, R11 of the family are delivered` (from 03)
+- `the built-in type registry and fork inheritance` (from 03)
 Produces (exact, because later tickets and the ledger build on it):
 - `--agents` definitions with a `model` or an `effort` member keep both members
+- `Session agent definitions with prompt and narrowed tools`
 - `ledger rows R14, R15 of the family are delivered`
 
 ## Acceptance criteria
@@ -41,12 +42,14 @@ Produces (exact, because later tickets and the ledger build on it):
 - [ ] AC2 Given print mode with `--agents` and the path of a file that holds the same JSON, then the result equals AC1's. Given a path that cannot be read, or JSON that cannot be parsed, then stdout, stderr and the exit status equal the recording, with Ryuzi's name where the recording names the product (ADR 0003). Verify: an AS3 test with the mock Provider and the command line, against the same recording.
 - [ ] AC3 Given a definition with a `model` and an `effort` member, then the parsed definition holds both unchanged, and the effect on the sub-agent's request is checked by 04. Verify: a unit test of the parser of `--agents`.
 - [ ] AC4 Given a definition that also carries the members that ADR 0066 lists as ignored for an agent file (`isolation`, `background`, `permissionMode`, `skills`, `hooks`, `mcpServers` and `color`), then the sub-agent's request equals the request for the same definition without them, and the ledger row of R14 names any member for which the recording shows another behaviour. Verify: an AS3 test with the mock Provider against the same recording, and `make docs-check` for the ledger text.
-- [ ] AC5 Given `--agent reviewer` and a definition named `reviewer`, then the main conversation's first request carries the definition's `prompt` as its instruction, in the form that the new recording shows, and offers only the tools that the definition's `tools` and `disallowedTools` leave. The prompt text is the definition's own and compared whole. The text that Ryuzi's own instructions add around it is Ryuzi's wording (ADR 0025, ADR 0079), compared by the facts it carries. Today the option is not read. Verify: an AS3 test with the mock Provider against a new recording of the reference that this ticket adds.
+- [ ] AC5 Given `--agent reviewer` and a definition named `reviewer`, then the main conversation's first request carries the definition's `prompt` as its instruction, in the form that the new recording shows, and offers only the tools that the definition's `tools` and `disallowedTools` leave. The prompt text is the definition's own and compared whole. The text that Ryuzi's own instructions add around it is Ryuzi's wording (ADR 0025, ADR 0079), compared by the selected role, assigned task and allowed tools. Today the option is not read. Verify: an AS3 test with the mock Provider against a new recording of the reference that this ticket adds.
 - [ ] AC6 Given `"agent": "reviewer"` in the user's settings file or the project's `.ryuzi/settings.json` (ADR 0005), then the main request equals AC5's, and `--agent` with another name overrides the setting. An unknown agent name ends as the recording shows. Verify: an AS3 test with the mock Provider against the same recording, with the reference's `.claude/settings.json` and `agent` setting replaced by Ryuzi's files in the test.
 - [ ] AC7 Given the shell started with `--agents` and `--agent`, then its first request carries the same type list, instruction and tools as AC1 and AC5. Verify: an AS2 test on conhost (ADR 0001) that reads the shell's first request, against a new recording of an interactive launch that this ticket adds.
-- [ ] AC8 The ledger rows of R14 and R15 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC8 Record a `--agents` definition with a Model selected by `--agent` and check the main request uses the recorded Model. Keep any missing F10 contributions in a partial gap. The ledger rows of R14 and R15 name their new proof and carry the state that the root spec's rules give. Verify: AS3 replay of the main Model choice and `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
+
+Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079).
 
 The family spec's Testing decisions: an AS3 test with the mock Provider and the command line, which compares the requests, the tool results, the stream records, the output and the exit status, and an AS2 test on conhost for the shell.
 
