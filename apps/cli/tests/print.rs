@@ -8,6 +8,9 @@
 #[cfg(windows)]
 #[path = "print/agents.rs"]
 mod agents;
+#[cfg(windows)]
+#[path = "print/batch_command.rs"]
+mod batch_command;
 mod common;
 #[path = "print/debug.rs"]
 mod debug;
@@ -26,6 +29,9 @@ mod reader_gone;
 mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
+#[cfg(windows)]
+#[path = "print/subagent_worktree.rs"]
+mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;

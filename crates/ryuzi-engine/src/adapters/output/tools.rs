@@ -891,6 +891,19 @@ impl Effects for Local {
         super::git::worktree::remove(session, discard)
     }
 
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        let settings = super::settings::worktree_settings(working);
+        super::git::worktree::make_for_agent(working, name, &settings, std::process::id())
+    }
+
+    fn git_status(&self, dir: &Path) -> Option<crate::domain::context::GitStatus> {
+        super::git::status(dir)
+    }
+
     fn discard_outputs_on_exit(&mut self) {
         Local::discard_outputs_on_exit(self);
     }

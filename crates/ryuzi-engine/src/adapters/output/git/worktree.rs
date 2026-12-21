@@ -36,7 +36,7 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, Refusal> {
-    add(working, name, settings, pid, false)
+    add(working, name, settings, pid, false, worktree::lock_reason)
 }
 
 /// EnterWorktree can later remove what it made. Require a fresh branch and folder.
@@ -46,10 +46,33 @@ pub fn make(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, worktree::Unmade> {
-    add(working, name, settings, pid, true).map_err(|refusal| match refusal {
+    add(working, name, settings, pid, true, worktree::lock_reason).map_err(unmade)
+}
+
+/// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
+/// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock).
+pub fn make_for_agent(
+    working: &Path,
+    name: &str,
+    settings: &Settings,
+    pid: u32,
+) -> Result<worktree::Made, worktree::Unmade> {
+    add(
+        working,
+        Some(name),
+        settings,
+        pid,
+        true,
+        worktree::agent_lock_reason,
+    )
+    .map_err(unmade)
+}
+
+fn unmade(refusal: Refusal) -> worktree::Unmade {
+    match refusal {
         Refusal::NotARepository => worktree::Unmade::NotARepository,
         Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
-    })
+    }
 }
 
 fn add(
@@ -58,6 +81,7 @@ fn add(
     settings: &Settings,
     pid: u32,
     fresh: bool,
+    reason: fn(&str, u32) -> String,
 ) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
@@ -88,7 +112,7 @@ fn add(
     let branch = worktree::branch(&name);
     let target = path.to_string_lossy().into_owned();
     let commit = format!("{base}^{{commit}}");
-    let lock = worktree::lock_reason(&name, pid);
+    let lock = reason(&name, pid);
     let mut add = vec!["worktree", "add", "--lock", "--reason", &lock];
     if sparse {
         add.push("--no-checkout");

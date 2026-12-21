@@ -27,9 +27,10 @@ use super::failure;
 use super::selection;
 use super::session::{self, Opened};
 use crate::adapters::output::assembly::Disk;
+use crate::adapters::output::commands as output_commands;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
-use crate::adapters::output::{journal, profile, temporary};
+use crate::adapters::output::{files, journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
@@ -41,6 +42,7 @@ use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
+use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
@@ -255,7 +257,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         }
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
-        let pending = Message::User(prompt.to_owned());
+        let pending = command(prompt, root.as_deref(), options.slash_commands);
         if let Some(compaction) = self
             .session
             .chat
@@ -324,7 +326,15 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         for message in &notes {
             self.session.chat.note_prompt_context(message.clone());
         }
-        let outgoing = match self.submit(prompt, attached.to_vec()) {
+        let mentioned = Mentioned {
+            attached: attached.to_vec(),
+            ..Mentioned::default()
+        };
+        let outgoing = match self
+            .session
+            .chat
+            .submit_message(pending.clone(), &mentioned)
+        {
             Ok(outgoing) => outgoing,
             // Without a credential json and stream-json output answer with records, stream-json's
             // system/init naming no key source (fixtures/print/no-key-json-and-stream-json.json).
@@ -347,7 +357,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.start_turn(
             session,
             outgoing,
-            (prompt, true),
+            (&pending, true),
             attached.to_vec(),
             &mut |actions, key_source| {
                 if !initialized {
@@ -380,10 +390,15 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         &mut self,
         session: &mut Held<'_>,
         outgoing: Outgoing,
-        (prompt, user): (&str, bool),
+        (prompt, user): (&Message, bool),
         attached: Vec<Attachment>,
         ready: &mut Ready<'_, E>,
     ) -> Result<Pending, ExitCode> {
+        let typed = match prompt {
+            Message::ExpandedPrompt { line, .. } => line.as_str(),
+            Message::User(text) => text.as_str(),
+            _ => "",
+        };
         // The Turn takes the Actions once print mode has written what goes before it.
         let shared = self.session.actions.clone();
         let actions = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -407,10 +422,10 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
-            prompt: user.then(|| prompt.to_owned()),
+            prompt: user.then(|| typed.to_owned()),
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
-            recorded: Message::User(prompt.to_owned()),
+            recorded: prompt.clone(),
             mode,
             attached,
             hooks,
@@ -591,6 +606,21 @@ impl<E: Effects + Send + 'static> Priced for Handle<E> {
 }
 
 const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+
+/// The message `prompt` sends: the bundled `/batch` as the shell sends a command, its tags and
+/// then its prompt, which depends on whether the working directory `cwd` is in a git repository
+/// (fixtures/background/batch-command-print.json); any other prompt as it was typed. Without
+/// slash commands (`commands` false) every prompt is sent as typed.
+fn command(prompt: &str, cwd: Option<&Path>, commands: bool) -> Message {
+    match batch::invoked(prompt).filter(|_| commands) {
+        Some(args) => Message::ExpandedPrompt {
+            line: prompt.to_owned(),
+            metadata: output_commands::tags(batch::NAME, args),
+            body: batch::expansion(args, cwd.and_then(files::repository_root).is_some()),
+        },
+        None => Message::User(prompt.to_owned()),
+    }
+}
 
 /// Whether `prompt` is the /add-dir command, with or without a path.
 fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
@@ -920,11 +950,12 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::running,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
+                let prompt = Message::User(notification.prompt.clone());
                 let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
+                let prompt = (&prompt, false);
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
                 Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },
@@ -967,7 +998,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Actions::running,
         &mut Vec::new(),
         &mut |(run, session), outgoing, notification, previous| {
-            let prompt = (notification.prompt.as_str(), false);
+            let prompt = Message::User(notification.prompt.clone());
+            let prompt = (&prompt, false);
             let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
@@ -1459,11 +1491,12 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::awaits_agent_turn,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
+                let prompt = Message::User(notification.prompt.clone());
                 let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
+                let prompt = (&prompt, false);
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
                 Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },

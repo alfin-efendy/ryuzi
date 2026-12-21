@@ -2,7 +2,8 @@
 //! fixtures/background/subagent-members-print.json: name, team_name, mode and cwd, which the
 //! offer does not list, and isolation "remote" change nothing about the run; model and effort
 //! launch as the call without them does; isolation "worktree" outside a git repository is
-//! refused before anything is counted.
+//! refused before anything is counted. In a git repository both run the sub-agent in a worktree
+//! (apps/cli/tests/print/subagent_worktree.rs, ticket 26).
 use super::*;
 use common::mock::text_script;
 use serde_json::Value;
@@ -42,16 +43,16 @@ fn placed(value: &Value, ws: &Path) -> Value {
 /// One run of the recorded case `name`: its queue in order, in a trusted workspace that holds
 /// sub/note.txt, with Read and the case's own tools allowed.
 fn run(name: &str) -> ToolRun {
-    run_case(name, &case(name), false)
+    run_case(name, &case(name))
 }
 
-fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
+fn run_case(name: &str, case: &Value) -> ToolRun {
     let allowed = match name {
         "cwd-glob" => r#"["Read","Glob"]"#,
         "cwd-bash" => r#"["Read","Bash"]"#,
         _ => r#"["Read"]"#,
     };
-    let mut setup = Setup {
+    let setup = Setup {
         trusted: true,
         files: vec![("ws/sub/note.txt", "NOTE-F12\n")],
         settings: vec![(
@@ -60,9 +61,6 @@ fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
         )],
         ..Setup::default()
     };
-    if repository {
-        setup.files.push(("ws/.git/HEAD", "ref: refs/heads/main\n"));
-    }
     ToolRun::new(ARGS, &setup, |ws| {
         let queue = case["queue"].as_array().unwrap();
         let script = |(n, reply): (usize, &Value)| match reply.get("queuedToolUse") {
@@ -353,28 +351,4 @@ fn worktree_isolation_outside_a_repository_is_refused() {
     let records = records(&given);
     assert_eq!(kinds(&records), recorded_kinds(&case));
     assert_eq!(stats(&records), recorded_stats(&case));
-}
-
-fn refuses_isolation_in_repository(isolation: &str) {
-    let mut listed = case("listed");
-    listed["queue"][0]["queuedToolUse"]["input"]["isolation"] = json!(isolation);
-    let given = run_case("listed", &listed, true);
-    assert_eq!(given.requests.len(), 2);
-    let (text, error) = result_text(&given, 1);
-    assert!(error, "{text}");
-    assert!(text.contains("cannot create a worktree"), "{text}");
-    assert!(text.contains("without isolation"), "{text}");
-    let records = records(&given);
-    assert_eq!(kinds(&records), recorded_kinds(&listed));
-    assert_eq!(stats(&records), recorded_stats(&listed));
-}
-
-#[test]
-fn worktree_isolation_in_repository_is_refused() {
-    refuses_isolation_in_repository("worktree");
-}
-
-#[test]
-fn remote_isolation_in_repository_is_refused() {
-    refuses_isolation_in_repository("remote");
 }

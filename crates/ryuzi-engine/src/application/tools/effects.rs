@@ -14,6 +14,7 @@ use super::super::retry;
 use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
 use crate::domain::action::{Image, ToolResult, ToolUse};
+use crate::domain::context::GitStatus;
 use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::CellChange;
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
@@ -416,6 +417,20 @@ pub trait Effects {
             "Worktrees are not available".to_owned(),
         ))
     }
+    /// Makes the worktree `name` an Agent call with isolation "worktree" asks for, in the
+    /// repository that holds `working`, with the `worktree` settings of `working`'s project, and
+    /// locks it for the sub-agent (F12 R61; ADR 0087).
+    fn make_agent_worktree(
+        &mut self,
+        _working: &Path,
+        _name: &str,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        Err(worktree::Unmade::NotARepository)
+    }
+    /// What git says about the repository that holds `dir`, for a sub-agent's git reminder.
+    fn git_status(&self, _dir: &Path) -> Option<GitStatus> {
+        None
+    }
 }
 
 /// The files a tool's read attaches after its result, behind a port: a child folder's instruction
@@ -697,6 +712,16 @@ impl Effects for Box<dyn Effects + Send> {
         discard: bool,
     ) -> Result<(), worktree::RemovalError> {
         (**self).remove_worktree(session, discard)
+    }
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        (**self).make_agent_worktree(working, name)
+    }
+    fn git_status(&self, dir: &Path) -> Option<GitStatus> {
+        (**self).git_status(dir)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)
