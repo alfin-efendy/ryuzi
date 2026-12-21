@@ -1,0 +1,2672 @@
+{
+  "case": "subagent-members-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "33d8f5dd-4b66-4947-9c1d-5e3232b88f7c",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-01 with the offline harness on the host. Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}\\sub\\note.txt is seeded (NOTE-F12).",
+    "Local settings {ws}\\.claude\\settings.local.json allow Read (cwd-glob: Read and Glob; cwd-bash: Read and Bash).",
+    "PATH contains only Windows system directories, so git is not on it: the workspace is no git repository.",
+    "The mock answers every request of the target Model from one queue: request 1 calls Agent, every later reply is the text DONE-F12, so a background sub-agent's request and the main follow-up may come in either order."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "argv": [
+    "-p",
+    "Delegate it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "The reference accepts an Agent call that carries name, team_name, mode or cwd, which its offer does not list, and isolation \"remote\": each runs exactly as the same call without the member (the sub-agent's request equals plain's, the hand-back has the same form, the records are the same). cwd does not change the sub-agent's working directory: its request names {ws}, a Glob without a path lists from {ws} and Bash pwd prints the workspace. isolation \"remote\" without a git repository and without a remote service runs the sub-agent locally. model, effort and isolation \"worktree\" in a workspace that is no git repository: the call is refused with is_error true before anything is counted. model and effort alone launch in the background.",
+  "cases": [
+    {
+      "name": "plain",
+      "note": "The baseline: run_in_background false and no other member.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7115
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7115
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "name",
+      "note": "name \"helper\" with run_in_background false. Every request equals plain's but for the call's input.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "name": "helper",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "name": "helper",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "team",
+      "note": "team_name \"crew\" with run_in_background false. Every request equals plain's but for the call's input.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "team_name": "crew",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "team_name": "crew",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mode",
+      "note": "mode \"plan\" with run_in_background false. Every request equals plain's but for the call's input.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "mode": "plan",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7113
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "mode": "plan",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "cwd",
+      "note": "cwd {ws}\\sub (a seeded folder of the workspace) with run_in_background false. The sub-agent's request names {ws} as its working directory, as plain's does; every request equals plain's but for the call's input.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "cwd": "{ws}\\sub",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7111
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7111
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "cwd": "{ws}\\sub",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "cwd-glob",
+      "note": "As cwd, and the sub-agent calls Glob *.txt without a path: the result is relative to {ws}, not to {ws}\\sub.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "cwd": "{ws}\\sub",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_glob_f12",
+            "name": "Glob",
+            "input": {
+              "pattern": "*.txt"
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7121
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done.",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_glob_f12",
+                "text": "sub\\note.txt"
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_glob_f12",
+                "name": "Glob",
+                "input": {
+                  "pattern": "*.txt"
+                }
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7121
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 8,
+                  "markerLine": 2,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [
+                    "  <tools-used-before-summary>Glob</tools-used-before-summary>",
+                    "  "
+                  ],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 1\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "cwd": "{ws}\\sub",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "cwd-bash",
+      "note": "As cwd, and the sub-agent runs Bash pwd: the shell starts in the workspace, not in {ws}\\sub.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "cwd": "{ws}\\sub",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_pwd_f12",
+            "name": "Bash",
+            "input": {
+              "command": "pwd",
+              "description": "Print the folder"
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7121
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done.",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_pwd_f12",
+                "text": "{wsPosix}"
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_pwd_f12",
+                "name": "Bash",
+                "input": {
+                  "command": "pwd",
+                  "description": "Print the folder"
+                }
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7121
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 8,
+                  "markerLine": 2,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [
+                    "  <tools-used-before-summary>Bash</tools-used-before-summary>",
+                    "  "
+                  ],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 1\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "cwd": "{ws}\\sub",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "remote",
+      "note": "isolation \"remote\" with run_in_background false, in a workspace that is no git repository and with no remote service: the sub-agent runs locally, and every request equals plain's but for the call's input.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "isolation": "remote",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7117
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7117
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "handBack": {
+                  "lines": 6,
+                  "markerLine": 0,
+                  "marker": "[Subagent hand-back]",
+                  "precedingLines": [],
+                  "replyLine": "  DONE-F12",
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "agentIdMarkers": [
+                    "SendMessage",
+                    "to",
+                    "summary"
+                  ],
+                  "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: {ms}</usage>"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "isolation": "remote",
+                  "run_in_background": false
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": false,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "listed",
+      "note": "model \"opus\", effort \"high\" and isolation \"worktree\", run_in_background left out, in a workspace that is no git repository: the call is refused with is_error true, nothing is launched and nothing is counted.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "model": "opus",
+              "effort": "high",
+              "isolation": "worktree"
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7117
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7117
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "is_error": true,
+                "text": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "model": "opus",
+                  "effort": "high",
+                  "isolation": "worktree"
+                }
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "user",
+            "toolResult": {
+              "tool_use_id": "toolu_agent_f12",
+              "is_error": true,
+              "text": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+            },
+            "tool_use_result": "Error: Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 0,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 0,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-effort",
+      "note": "model \"opus\" and effort \"high\", run_in_background left out: launched in the background.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "model": "opus",
+              "effort": "high"
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7129
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7129
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "launch": {
+                  "firstLine": "Async agent launched successfully.",
+                  "chars": 976,
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "model": "opus",
+                  "effort": "high"
+                }
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7129
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "model": "opus",
+                  "effort": "high"
+                }
+              }
+            ],
+            "notification": true
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": true,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "name-bg",
+      "note": "name \"helper\", run_in_background left out: launched in the background as without the member.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_agent_f12",
+            "name": "Agent",
+            "input": {
+              "description": "Check the note",
+              "prompt": "Say done.",
+              "name": "helper"
+            }
+          }
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        },
+        {
+          "text": "DONE-F12"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7119
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}"
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7119
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolResults": [
+              {
+                "tool_use_id": "toolu_agent_f12",
+                "launch": {
+                  "firstLine": "Async agent launched successfully.",
+                  "chars": 976,
+                  "agentIdPrefix": "agentId: {agentId}",
+                  "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{uuid}\\tasks\\{agentId}.output"
+                }
+              }
+            ],
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "name": "helper"
+                }
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              95,
+              62,
+              3096
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "prompt": "Say done."
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "systemChars": [
+              74,
+              62,
+              7119
+            ],
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "primaryWorkingDirectory": "{ws}",
+            "toolUses": [
+              {
+                "id": "toolu_agent_f12",
+                "name": "Agent",
+                "input": {
+                  "description": "Check the note",
+                  "prompt": "Say done.",
+                  "name": "helper"
+                }
+              }
+            ],
+            "notification": true
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "tool_use_id": "toolu_agent_f12",
+            "description": "Check the note",
+            "subagent_type": "general-purpose",
+            "is_backgrounded": true,
+            "spawn_depth": 1,
+            "task_type": "local_agent",
+            "prompt": "Say done."
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          },
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "result": "DONE-F12",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 1
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and in the sub-agent's instructions.",
+      "paths": "The temporary folder claude, the profile folder and .claude settings folder."
+    }
+  },
+  "normalizations": [
+    "{ws} is the run's workspace, {wsFwd} the same with forward slashes, {wsPosix} its /d/... form as Bash prints it, {temp} the run's temporary directory. {agentId} is a followed by 16 hexadecimal digits, {hex16} the hashed folder of the task output, {uuid} a UUID, {ms} a duration.",
+    "requests lists every Provider request in arrival order with seq from 1. systemChars counts the system blocks in code points before substitution. toolResults summarises the tool results of the last user message: a hand-back by its marker line, its reply line, its agentId line's prefix and markers and its usage; a launch by its first line and its output_file line; other text whole.",
+    "stdoutRecords lists the stream-json records by type and subtype; stdoutPicked holds task_started without ids and times, the result records' selected fields and an error tool result's record.",
+    "In every case the sub-agent's request equals the plain case's except metadata.user_id (a device id per run); the main follow-up equals plain's except the call's input, the agent id, the duration and the profile's per-workspace memory path."
+  ],
+  "coverage": "One run per case. Not covered: isolation \"worktree\" in a git repository (git is not on the harness's PATH, so the reference cannot make the worktree: a run with a seeded .git answered \"Failed to resolve base branch \\\"HEAD\\\": git failed to start, or was stopped before it finished.\"), isolation \"remote\" with a remote service or in a git repository, a WorktreeCreate hook, invalid values of name or mode, a relative or missing cwd, and the effect of model and effort on the sub-agent's request (the mock serves every Model id)."
+}
