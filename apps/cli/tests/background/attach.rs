@@ -69,6 +69,7 @@ impl Bench {
             owned: Owned {
                 profile: term.profile.clone(),
                 recorded: Vec::new(),
+                readers: Vec::new(),
             },
             mock,
             workspace,

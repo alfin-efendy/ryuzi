@@ -9,9 +9,9 @@ mod client;
 mod console;
 #[cfg(windows)]
 mod detached;
-mod modes;
 #[cfg(windows)]
 mod inbox;
+mod modes;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
