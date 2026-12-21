@@ -1087,9 +1087,9 @@ mod tests {
         "No session matching '{text}'. Run 'ryuzi agents' to list running sessions.\n";
 
     /// chunk-06334fgv.js `Fe`: one id that starts with the text wins; a text that can start an id
-    /// is never read as a name; nothing, or more than one id, is refused with the recorded words
-    /// (attach-120x40.json `negativePaths[0]`, attach-failed-and-draft-120x40.json
-    /// `launches[0].steps[0]`).
+    /// is never read as a name, which a shorter one is told; nothing, or more than one id, is
+    /// refused with the recorded words (attach-120x40.json `negativePaths[0]`,
+    /// attach-failed-and-draft-120x40.json `launches[0].steps[0]`).
     #[test]
     fn an_id_or_its_start_selects_one_job() {
         let jobs = [
@@ -1103,13 +1103,20 @@ mod tests {
             look("0c12"),
             Lookup::Refused("'0c12' matches more than one session: 0c12c12c, 0c12dead\n".into())
         );
-        for text in ["abc12345", "00000000-0000-4000-8000-000000000036", "beef"] {
+        for text in ["abc12345", "00000000-0000-4000-8000-000000000036"] {
             assert_eq!(
                 look(text),
                 Lookup::Refused(NO_MATCH.replace("{text}", text)),
                 "{text}"
             );
         }
+        assert_eq!(
+            look("beef"),
+            Lookup::Refused(
+                NO_MATCH.replace("{text}", "beef")
+                    + "Text that can be the start of an id is not read as a name. Use more of the name.\n"
+            )
+        );
     }
 
     /// logs-piped.json `expected.byName`, `wordOfThePrompt` and `twoWords`: a word of the name

@@ -502,9 +502,12 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
     assert_eq!(listed[0]["state"], "working");
     assert_eq!(bench.journal_owner(&session), busy["pid"].as_u64());
 
-    // Launch 2: attach again, start a third Turn, and close the console while it is held.
+    // Launch 2: attach again, start a third Turn, and close the console while it is held. The
+    // pause makes the first input come more than 5 s after the Client set up, so the modes block
+    // must come first (modeResend.rule).
     let steps = [
         shell::wait_for("attached", "Second reply from the mock."),
+        sleep("pause", 6000),
         text("third", "Third prompt."),
         quick(keys("enter", &["Enter"])),
         sleep("sent", 3000),
@@ -542,6 +545,7 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
         &[(18, "❯ Third prompt.".into()), (39, BUSY_FOOTER.into())],
         &format!("third\n{}", rows_of(sent)),
     );
+    assert_resend(&capture, "third", Some(true));
     // The Turn runs on with no Client attached, and finishes once its reply is released.
     wait_for(Duration::from_secs(20), "the third request", || {
         (main_requests(&bench.mock).len() == 3).then_some(())

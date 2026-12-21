@@ -57,12 +57,12 @@ impl Modes {
                     match mode {
                         25 => self.cursor_hidden = !set,
                         mode if ALTERNATE.contains(&mode) => self.alternate = set,
-                        mode if TRACKED.contains(&mode) => {
-                            self.set.retain(|kept| *kept != mode);
-                            if set {
-                                self.set.push(mode);
-                            }
-                        }
+                        // A mode set again keeps its place; one reset and set again comes last.
+                        mode if TRACKED.contains(&mode) => match set {
+                            true if !self.set.contains(&mode) => self.set.push(mode),
+                            true => {}
+                            false => self.set.retain(|kept| *kept != mode),
+                        },
                         _ => {}
                     }
                 }
