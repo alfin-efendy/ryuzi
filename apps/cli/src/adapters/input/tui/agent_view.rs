@@ -15,14 +15,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::draft::{cells, Draft};
+use super::conversation::{spinner_frame, SPIN};
+use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::shell::backend;
 use super::terminal::{self, Console, Event};
 use super::view::{self, COMMAND, CTRL_C_HINT, LOGO, PRODUCT, VERSION};
 use super::{cli, process, profile, wrap, Line, Paragraph, Terminal, EXIT_WINDOW};
-use crate::adapters::output::{catalog, daemon, history};
-use crate::domain::background::{Launch, Source};
+use crate::adapters::output::{catalog, daemon, history, settings};
+use crate::domain::background::{shown as plain, Launch, Source};
 
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
@@ -72,12 +73,30 @@ struct Row {
     detail: String,
     created: u64,
     ended: Option<u64>,
+    last_end: Option<u64>,
+}
+
+/// A prompt stands in for a missing label (chunk-d49htyb6.js `on`).
+fn prompt_name(prompt: &str) -> String {
+    let mut words = prompt.split_whitespace();
+    let mut label = words.by_ref().take(3).collect::<Vec<_>>().join(" ");
+    if words.next().is_some() {
+        label.push('…');
+    }
+    view::cut(&label, 25)
 }
 
 impl Row {
     /// The row of a listed Session `entry` (`agents --json --all`) and its job's record `job`.
     fn of(entry: &Value, job: &Value) -> Row {
+        // An idle Session launched without a prompt is blocked in the JSON listing,
+        // but has no question for the user (chunk-d49htyb6.js `oi`).
+        let idle = job["state"] == "working"
+            && job["tempo"] == "blocked"
+            && entry["status"] != "waiting"
+            && matches!(job["needs"].as_str(), None | Some("send a prompt to start"));
         let section = match entry["state"].as_str() {
+            Some("blocked") if idle => Section::Working,
             Some("blocked") => Section::NeedsInput,
             Some("working") => Section::Working,
             _ => Section::Completed,
@@ -86,33 +105,59 @@ impl Row {
             Some(status) => status == "busy",
             None => job["tempo"] == "active",
         };
-        let ended = (section == Section::Completed)
-            .then(|| job["lastTerminalAt"].as_u64().or(job["updatedAt"].as_u64()))
-            .flatten();
+        let (ended, last_end) = if section == Section::Completed {
+            let first = job["firstTerminalAt"]
+                .as_u64()
+                .or(job["updatedAt"].as_u64());
+            (first, job["lastTerminalAt"].as_u64().or(first))
+        } else {
+            (None, None)
+        };
+        let name = if let Some(name) = job["name"].as_str().filter(|s| !s.is_empty()) {
+            plain(name)
+        } else {
+            let prompt = job["displayIntent"].as_str().or(job["intent"].as_str());
+            let name = prompt_name(&plain(
+                prompt.or(entry["name"].as_str()).unwrap_or_default(),
+            ));
+            if name.is_empty() && job["template"] == "bg" && job["state"] == "working" {
+                "new session".to_owned()
+            } else {
+                name
+            }
+        };
         Row {
             short: entry["id"].as_str().unwrap_or_default().to_owned(),
-            name: entry["name"].as_str().unwrap_or_default().to_owned(),
+            name,
             section,
             busy,
-            detail: job["detail"].as_str().unwrap_or_default().to_owned(),
+            detail: plain(job["detail"].as_str().unwrap_or_default()),
             created: job["createdAt"].as_u64().unwrap_or_default(),
             ended,
+            last_end,
         }
     }
 
     /// The mark before the name: a stopped or finished Session's dot, a running Turn's star or
     /// an idle Session's (agents-filters-120x40.json, agent-view-dispatch-120x40.json).
-    fn glyph(&self) -> char {
+    fn glyph(&self, frame: char) -> char {
         match (self.section, self.busy) {
             (Section::Completed, _) => '∙',
-            (_, true) => '✶',
+            (_, true) => frame,
             (_, false) => '✻',
         }
     }
 
     /// How long the Session has been, until it ended.
     fn age(&self, now: u64) -> String {
-        let seconds = self.ended.unwrap_or(now).saturating_sub(self.created) / 1000;
+        let ms = self.ended.unwrap_or(now).saturating_sub(self.created);
+        // After the first minute the reference carries a rounded 60 s into the next
+        // minute before taking the largest unit (chunk-k1v8mcjf.js `Mn`).
+        let seconds = if ms < 60_000 {
+            ms
+        } else {
+            ms.saturating_add(500)
+        } / 1000;
         match seconds {
             0..60 => format!("{seconds}s"),
             60..3600 => format!("{}m", seconds / 60),
@@ -145,6 +190,8 @@ enum Notice {
 
 /// The view's state.
 struct AgentView {
+    opened: Instant,
+    reduced_motion: bool,
     /// The Model, effort and Workspace new Sessions start with, as row 2 names them.
     new_sessions: String,
     rows: Vec<Row>,
@@ -161,6 +208,8 @@ struct AgentView {
 impl AgentView {
     fn new(new_sessions: String) -> AgentView {
         AgentView {
+            opened: Instant::now(),
+            reduced_motion: false,
             new_sessions,
             rows: Vec::new(),
             elsewhere: 0,
@@ -238,6 +287,35 @@ impl AgentView {
             + self.elsewhere
     }
 
+    /// An acknowledged job is now read from the list, which may filter it out.
+    fn answer(&mut self, short: &str, failure: Option<String>) {
+        self.pending.retain(|row| row.short != short);
+        if let Some(reason) = failure {
+            self.notice = Notice::Failed(reason);
+        }
+    }
+
+    /// Wake for the next frame or a hint's expiry without polling an expired hint.
+    fn deadline(&self, now: Instant, refresh: Instant) -> Instant {
+        let mut deadline = refresh;
+        if !self.reduced_motion
+            && self
+                .listed()
+                .iter()
+                .any(|row| row.busy && row.section != Section::Completed)
+        {
+            let elapsed = now.saturating_duration_since(self.opened);
+            let into_frame = elapsed.as_millis() % SPIN.as_millis();
+            deadline = deadline.min(now + SPIN - Duration::from_millis(into_frame as u64));
+        }
+        if let Notice::Exit(since) | Notice::Clear(since) = self.notice {
+            if since + EXIT_WINDOW > now {
+                deadline = deadline.min(since + EXIT_WINDOW);
+            }
+        }
+        deadline
+    }
+
     /// The hint row's text.
     fn hint(&self, now: Instant) -> String {
         match &self.notice {
@@ -302,14 +380,20 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         }
         let introduction = wrap::words(INTRODUCTION, width.saturating_sub(4));
         let first = end.saturating_sub(introduction.len());
-        for (offset, line) in introduction.into_iter().enumerate() {
-            put(first + offset, format!("  {line}"));
+        if first >= 5 + body.len() {
+            for (offset, line) in introduction.into_iter().enumerate() {
+                put(first + offset, format!("  {line}"));
+            }
         }
     }
     let selection = view.selection();
     let mark = |selected: bool| if selected { "❯ " } else { "  " };
-    let names = (listed.iter()).map(|row| width_of(&row.name)).max();
-    let names = names.unwrap_or_default().max(12);
+    let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
+    let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
+    let frame = spinner_frame(
+        at.saturating_duration_since(view.opened),
+        view.reduced_motion,
+    );
     for section in Section::ALL {
         let mut members: Vec<&Row> = (listed.iter().copied())
             .filter(|row| row.section == section)
@@ -317,7 +401,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         if members.is_empty() {
             continue;
         }
-        members.sort_by_key(|row| std::cmp::Reverse(row.created));
+        members.sort_by_key(|row| std::cmp::Reverse(row.last_end.unwrap_or(row.created)));
         if !body.is_empty() {
             body.push(String::new());
         }
@@ -325,7 +409,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         body.push(format!("{}{}", mark(heading), section.title()));
         for row in members {
             let selected = selection == Some(Selected::Job(row.short.clone()));
-            body.push(entry(row, mark(selected), names, width, now));
+            body.push(entry(row, mark(selected), names, width, now, frame));
         }
     }
     for (offset, line) in body.into_iter().enumerate().take(end.saturating_sub(5)) {
@@ -346,39 +430,20 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
 /// A Session's row: the selection mark, its glyph, its name padded to `names` cells and its
 /// detail, with its age at the right edge of `width` (agents-filters-120x40.json); a detail too
 /// long for the row is cut with an ellipsis.
-fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64) -> String {
+fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: char) -> String {
     let age = row.age(now);
-    let padding = " ".repeat(names.saturating_sub(width_of(&row.name)));
-    let left = format!("{mark}{} {}{padding}  ", row.glyph(), row.name);
-    let room = width.saturating_sub(width_of(&left) + width_of(&age) + 1);
-    let detail = cut(&row.detail, room);
-    let gap = width.saturating_sub(width_of(&left) + width_of(&detail) + width_of(&age));
+    let names = names.min(width.saturating_sub(6 + age.len()));
+    let name = view::cut(&row.name, names);
+    let padding = " ".repeat(names.saturating_sub(wrap::cells(&name)));
+    let left = format!("{mark}{} {name}{padding}  ", row.glyph(frame));
+    let room = width.saturating_sub(wrap::cells(&left) + age.len());
+    let detail = if room > 1 {
+        view::cut(&row.detail, room - 1)
+    } else {
+        String::new()
+    };
+    let gap = room.saturating_sub(wrap::cells(&detail));
     format!("{left}{detail}{}{age}", " ".repeat(gap))
-}
-
-/// The cells `text` takes.
-fn width_of(text: &str) -> usize {
-    text.chars().map(cells).sum()
-}
-
-/// `text`, cut with an ellipsis to fit `room` cells.
-fn cut(text: &str, room: usize) -> String {
-    if width_of(text) <= room {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        if used + cells(c) + 1 > room {
-            break;
-        }
-        used += cells(c);
-        kept.push(c);
-    }
-    if room > 0 {
-        kept.push('…');
-    }
-    kept
 }
 
 /// `agents` on a terminal: the view of the profile's Sessions under `cwd`, until two Ctrl+C or an
@@ -449,14 +514,12 @@ fn run(
     terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
     let mut terminal = Terminal::new(backend())?;
     let mut view = AgentView::new(new_sessions);
+    view.reduced_motion = settings::reduced_motion(workspace);
     let (sender, answers) = mpsc::channel::<Dispatched>();
     let mut refreshed: Option<Instant> = None;
     loop {
         while let Ok((short, failure)) = answers.try_recv() {
-            if let Some(reason) = failure {
-                view.pending.retain(|row| row.short != short);
-                view.notice = Notice::Failed(reason);
-            }
+            view.answer(&short, failure);
             refreshed = None;
         }
         let now = Instant::now();
@@ -486,10 +549,7 @@ fn run(
             let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
             frame.render_widget(Paragraph::new(lines), area);
         })?;
-        let mut deadline = refreshed.map_or(now, |at| at + REFRESH);
-        if let Notice::Exit(since) | Notice::Clear(since) = view.notice {
-            deadline = deadline.min(since + EXIT_WINDOW).max(now);
-        }
+        let deadline = view.deadline(now, refreshed.map_or(now, |at| at + REFRESH));
         let Some(Event::Input(input)) = console.next(Some(deadline))? else {
             continue;
         };
@@ -560,12 +620,13 @@ fn dispatch(
     };
     let row = Row {
         short: launch.short().to_owned(),
-        name: prompt.clone(),
+        name: prompt_name(&plain(&prompt)),
         section: Section::Working,
         busy: true,
-        detail: prompt,
+        detail: plain(&prompt),
         created: launch.created_at,
         ended: None,
+        last_end: None,
     };
     let answers = answers.clone();
     let workspace: PathBuf = workspace.to_path_buf();
@@ -719,6 +780,7 @@ mod tests {
                 detail: prompt.into(),
                 created: 10_000,
                 ended: None,
+                last_end: None,
             };
             view.pending.push(row);
             view.selected = Some(Selected::Job("0c12c12c".into()));
@@ -742,6 +804,7 @@ mod tests {
             detail: "BG_FILTER_DONE".into(),
             created: 100_000,
             ended: None,
+            last_end: None,
         };
         let second = Row {
             short: "1d23d23d".into(),
@@ -751,6 +814,7 @@ mod tests {
             detail: "starting…".into(),
             created: 108_000,
             ended: None,
+            last_end: None,
         };
         match short_stopped {
             false => vec![short, second],
@@ -786,6 +850,7 @@ mod tests {
         };
         let mut view = view();
         view.update(filtered(false));
+        view.opened = at - Duration::from_millis(360);
         let all = shown(&view, 114_000, at);
         for index in ["3", "5", "6", "7", "39"] {
             assert_eq!(
@@ -825,12 +890,136 @@ mod tests {
         assert_eq!(shown(&view, 127_000, at)[39], row(&launches[2], 1, "39"));
     }
 
+    #[test]
+    fn only_a_busy_turn_animates_every_120_ms() {
+        let mut view = view();
+        view.update(filtered(false));
+        let start = view.opened;
+        let frame = |ms| shown(&view, 114_000, start + Duration::from_millis(ms));
+        for (n, mark) in "·✢*✶✻✽✽✻✶*✢··".chars().enumerate() {
+            let rows = frame(n as u64 * 120);
+            assert_eq!(rows[6].chars().nth(2), Some(mark));
+            assert_eq!(rows[7].chars().nth(2), Some('✻'));
+        }
+        assert_eq!(
+            view.deadline(start, start + REFRESH),
+            start + Duration::from_millis(120)
+        );
+    }
+
+    #[test]
+    fn expired_key_hints_stop_waking_the_view() {
+        let mut view = view();
+        let start = Instant::now();
+        let end = start + EXIT_WINDOW;
+        for notice in [Notice::Clear(start), Notice::Exit(start)] {
+            view.notice = notice;
+            assert_eq!(view.deadline(start, end + REFRESH), end);
+            assert_eq!(view.deadline(end, end + REFRESH), end + REFRESH);
+        }
+    }
+
+    #[test]
+    fn a_dispatch_outside_the_filter_is_counted_once_and_never_sticks() {
+        let mut view = view();
+        let row = filtered(false).pop().unwrap();
+        view.selected = Some(Selected::Job(row.short.clone()));
+        view.pending.push(row.clone());
+        view.answer(&row.short, None);
+        view.elsewhere = 1;
+        view.update(vec![]);
+        assert_eq!(view.running(), 1);
+        assert_eq!(view.selection(), None);
+        assert_eq!(view.counts(), "nothing running");
+    }
+
+    #[test]
+    fn the_intro_never_writes_over_the_header_on_resize() {
+        let rows = screen(&view(), 30, 14, 0, Instant::now());
+        assert_eq!(rows[3], format!("{} nothing running", LOGO[2]));
+    }
+
+    #[test]
+    fn a_short_screen_keeps_the_header_and_a_narrow_row_keeps_its_age() {
+        let mut view = view();
+        let at = Instant::now();
+        let empty = screen(&view, 40, 14, 114_000, at);
+        assert_eq!(empty[3], format!("{} nothing running", LOGO[2]));
+        view.update(filtered(false));
+        let rows = screen(&view, 22, 14, 114_000, at);
+        assert_eq!(wrap::cells(&rows[6]), 22);
+        assert!(rows[6].ends_with(" 6s"), "{}", rows[6]);
+        assert_eq!(rows[10], "─".repeat(22));
+    }
+
+    #[test]
+    fn a_prompt_without_a_label_uses_three_words_and_at_most_25_cells() {
+        let entry =
+            serde_json::json!({"id":"12345678","state":"working","name":"one two three four"});
+        let mut job =
+            serde_json::json!({"intent":"one two three four","template":"bg","state":"working"});
+        assert_eq!(Row::of(&entry, &job).name, "one two three…");
+        job["intent"] = "12345678901234567890123456".into();
+        assert_eq!(Row::of(&entry, &job).name, "123456789012345678901234…");
+        job["name"] = "one two three four".into();
+        assert_eq!(Row::of(&entry, &job).name, "one two three four");
+    }
+
+    #[test]
+    fn an_idle_job_without_a_prompt_is_working_until_it_needs_input() {
+        let entry = serde_json::json!({"id":"12345678","state":"blocked"});
+        let mut job = serde_json::json!({"state":"working","template":"bg","tempo":"blocked",
+            "intent":"","needs":"send a prompt to start"});
+        let row = Row::of(&entry, &job);
+        assert_eq!(row.section, Section::Working);
+        assert_eq!(row.name, "new session");
+        job["needs"] = "Allow this action?".into();
+        assert_eq!(Row::of(&entry, &job).section, Section::NeedsInput);
+    }
+
+    #[test]
+    fn completed_rows_sort_by_last_end_but_age_until_first_end() {
+        let mut view = view();
+        let job = |id: &str, created, first, last| {
+            Row::of(
+                &serde_json::json!({"id":id, "name":id, "state":"stopped"}),
+                &serde_json::json!({"createdAt":created, "firstTerminalAt":first,
+                    "lastTerminalAt":last, "updatedAt":last}),
+            )
+        };
+        view.update(vec![
+            job("recent", 1_000, 5_000, 30_000),
+            job("early", 2_000, 7_000, 9_000),
+        ]);
+        let rows = shown(&view, 100_000, Instant::now());
+        assert!(
+            rows[6].contains("recent") && rows[6].ends_with(" 4s"),
+            "{}",
+            rows[6]
+        );
+        assert!(rows[7].contains("early") && rows[7].ends_with(" 5s"));
+    }
+
+    #[test]
+    fn ages_carry_rounded_seconds_only_after_the_first_minute() {
+        let row = filtered(false).remove(0);
+        for (ms, want) in [
+            (59_999, "59s"),
+            (60_000, "1m"),
+            (3_599_499, "59m"),
+            (3_599_500, "1h"),
+            (86_399_500, "1d"),
+        ] {
+            assert_eq!(row.age(row.created + ms), want);
+        }
+    }
+
     /// A listed Session's row from `agents --json --all` and its job (agents-list-piped.json
     /// entries; chunk-fhsb242g.js job records): its section by state, a running Turn by the
     /// registration's status or else the job's tempo, and an ended job's age kept.
     #[test]
     fn a_listed_session_takes_its_section_its_turn_and_its_end() {
-        let job = serde_json::json!({"detail": "d", "createdAt": 1_000, "tempo": "active",
+        let job = serde_json::json!({"detail": "d", "createdAt": 1_000, "tempo": "active", "firstTerminalAt": 7_500,
             "lastTerminalAt": 7_500, "updatedAt": 9_000});
         let entry = |state: &str, status: Option<&str>| {
             let mut entry = serde_json::json!({"id": "0c12c12c", "name": "n", "state": state});
@@ -841,18 +1030,18 @@ mod tests {
         };
         let working = Row::of(&entry("working", Some("idle")), &job);
         assert_eq!((working.section, working.busy), (Section::Working, false));
-        assert_eq!(working.glyph(), '✻');
+        assert_eq!(working.glyph('✢'), '✻');
         assert_eq!(working.age(62_000), "1m");
         let starting = Row::of(&entry("working", None), &job);
         assert!(starting.busy);
-        assert_eq!(starting.glyph(), '✶');
+        assert_eq!(starting.glyph('✶'), '✶');
         assert_eq!(
             Row::of(&entry("blocked", None), &job).section,
             Section::NeedsInput
         );
         let stopped = Row::of(&entry("stopped", None), &job);
         assert_eq!(
-            (stopped.section, stopped.glyph()),
+            (stopped.section, stopped.glyph('✢')),
             (Section::Completed, '∙')
         );
         assert_eq!(stopped.age(99_000), "6s");

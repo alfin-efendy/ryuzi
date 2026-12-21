@@ -118,7 +118,7 @@ pub type SaveRule = Box<dyn FnMut(&Rule)>;
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
 /// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
 const SPINNER: [char; 12] = ['·', '✢', '*', '✶', '✻', '✽', '✽', '✻', '✶', '*', '✢', '·'];
-const SPIN: Duration = Duration::from_millis(120);
+pub(super) const SPIN: Duration = Duration::from_millis(120);
 /// How long a Turn runs before the spinner shows its elapsed seconds with no reply text yet, as
 /// the comparator's did (evidence 4732bd02-3b6b-4d20-b5b0-cdd6bd633eed, claude-b-stream-one-line
 /// run 2; its bundle's spinner, static reading).
@@ -134,6 +134,15 @@ const BLINK: Duration = Duration::from_millis(500);
 /// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
 /// cells still (fixtures/terminal/reduced-motion-120x40.json).
 const STILL: char = '●';
+
+/// The spinner shared by a running Turn and its row in the agent view.
+pub(super) fn spinner_frame(elapsed: Duration, reduced_motion: bool) -> char {
+    if reduced_motion {
+        return STILL;
+    }
+    let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
+    SPINNER[frame]
+}
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
 /// and two spaces every [`BLINK`], or held at '● ' when `still`.
@@ -2784,11 +2793,7 @@ impl Conversation {
             return Some(wait.row(now));
         }
         let elapsed = now.saturating_duration_since(running.started);
-        let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
-        let glyph = match self.reduced_motion {
-            true => STILL,
-            false => SPINNER[frame],
-        };
+        let glyph = spinner_frame(elapsed, self.reduced_motion);
         let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.

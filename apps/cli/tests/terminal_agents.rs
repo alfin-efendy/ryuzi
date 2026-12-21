@@ -24,8 +24,9 @@ use std::time::{Duration, Instant};
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_after_first_ctrl_c, keys, row, text, wait_exit, wait_for, wait_for_within,
-    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_restored, assert_shell_modes, checkpoint, exit_after_first_ctrl_c, keys, paste, quick,
+    resize, row, text, wait_exit, wait_for, wait_for_within, Capture, Probe, Step, LOGO, PRODUCT,
+    VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
@@ -137,7 +138,19 @@ impl Case {
         let mut argv = vec!["agents"];
         argv.extend(args);
         let extra = self.extra();
-        (self.probe).launch_observed(&argv, &self.ws, SIZE, steps, &extra, observe)
+        let capture = self
+            .probe
+            .launch_observed(&argv, &self.ws, SIZE, steps, &extra, observe);
+        let first = capture.screen(&steps[0].label());
+        assert_shell_modes(first, true, "agent view");
+        assert_eq!(first["title"].str(), "ryuzi agents");
+        let exit = capture.screen("exit");
+        assert_restored(exit, "agent view exit");
+        assert!(exit["rows"]
+            .strings()
+            .iter()
+            .all(|line| line.trim().is_empty()));
+        capture
     }
 
     /// Runs `ryuzi` with `args` piped in the Workspace: its status and stdout.
@@ -165,9 +178,18 @@ impl Case {
     /// first request carries the prompt and the Workspace and its journal the prompt. The
     /// Session's short id.
     fn check(&self, prompt: &str) -> String {
-        let (status, listed) = self.piped(&["agents", "--json"]);
-        assert_eq!(status, 0, "{listed}");
-        let listed: Value = serde_json::from_str(&listed).unwrap();
+        // The idle star is also a spinner frame. Wait for the registration itself.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let listed = loop {
+            let (status, listed) = self.piped(&["agents", "--json"]);
+            assert_eq!(status, 0, "{listed}");
+            let listed: Value = serde_json::from_str(&listed).unwrap();
+            if listed[0]["status"] == "idle" {
+                break listed;
+            }
+            assert!(Instant::now() < deadline, "waiting for idle: {listed}");
+            std::thread::sleep(Duration::from_millis(100));
+        };
         let [entry] = listed.as_array().unwrap().as_slice() else {
             panic!("one Session is listed: {listed}");
         };
@@ -178,9 +200,12 @@ impl Case {
         assert_eq!(entry["state"], "working");
         let job = self.read(&format!("jobs/{short}/state.json")).unwrap();
         assert_eq!(job["cwd"], ws.as_str());
+        assert_eq!(job["sessionId"], entry["sessionId"]);
+        assert_eq!(job["detail"], prompt);
         let session = job["sessionId"].as_str().unwrap().to_owned();
         let requests = self.main_requests();
         let first = requests.first().expect("the Session's first request");
+        assert_eq!(first["stream"], true);
         assert_eq!(last_user_text(first), prompt);
         assert!(
             first.to_string().contains(&ws.replace('\\', "\\\\")),
@@ -198,6 +223,13 @@ impl Case {
         assert_eq!(status, 0, "{listed}");
         assert!(listed.contains(&format!("\"id\": \"{short}\"")), "{listed}");
         let lock = self.read("daemon.lock").expect("the service's lock");
+        let roster = self
+            .read("daemon/roster.json")
+            .expect("the service's roster");
+        let worker = &roster["workers"][short];
+        let pid = worker["pid"].as_u64().unwrap() as u32;
+        let start = worker["procStart"].as_u64().unwrap();
+        assert_eq!(process::started(pid), Some(start));
         let service = (
             lock["pid"].as_u64().unwrap() as u32,
             lock["procStartFt"].as_u64(),
@@ -222,6 +254,11 @@ impl Case {
             std::thread::sleep(Duration::from_millis(100));
         }
         assert!(!self.probe.profile.join("daemon.lock").exists());
+        assert_ne!(
+            process::started(pid),
+            Some(start),
+            "worker survived the service"
+        );
     }
 }
 
@@ -300,11 +337,11 @@ fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {
         text("type", prompt),
         wait_for("composer", "enter to create"),
         keys("submit", &["Enter"]),
-        checkpoint(wait_for_within(
+        checkpoint(quick(wait_for_within(
             "dispatched",
             &format!("✻ {prompt}"),
             60_000,
-        )),
+        ))),
         wait_for("stopped", "1 completed"),
         keys("exit-1", &["Ctrl+C"]),
     ];
@@ -346,17 +383,18 @@ fn escape_clears_a_draft_and_exits_from_an_empty_composer() {
         wait_for("empty-view", "describe a task for a new session"),
         text("type-draft", "AVD_ESC_DRAFT"),
         wait_for("draft", "enter to create"),
-        keys("draft-esc-1", &["Esc"]),
+        quick(keys("draft-esc", &["Esc"])),
+        quick(wait_for("draft-esc-1", "esc again to clear")),
         keys("draft-esc-2", &["Esc"]),
         wait_for("cleared", "Cleared · ctrl+y to restore"),
         text("type", prompt),
         wait_for("composer", "enter to create"),
         keys("submit", &["Enter"]),
-        checkpoint(wait_for_within(
+        checkpoint(quick(wait_for_within(
             "dispatched",
             &format!("✻ {prompt}"),
             60_000,
-        )),
+        ))),
         wait_for("stopped", "1 completed"),
         keys("esc-exit", &["Esc"]),
         wait_exit("exit"),
@@ -424,13 +462,32 @@ fn seed_filters(case: &Case, ws2: &Path, stage: Stage) -> [String; 2] {
     }
     let pid = std::process::id();
     let started = process::started(pid).unwrap();
+    // The two registrations need distinct live pids. Both belong to this test.
+    let sessions = case.probe.profile.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
     let mut workers = serde_json::Map::new();
-    for (short, record) in shorts.iter().zip([first, second]) {
+    for ((short, record), client) in shorts
+        .iter()
+        .zip([first, second])
+        .zip([pid, case.mock.pid()])
+    {
         let folder = case.probe.profile.join("jobs").join(short);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("state.json"), record.to_string()).unwrap();
+        let path = sessions.join(format!("{client}.json"));
         if record["state"] == "working" {
             workers.insert(short.clone(), json!({"pid": pid, "procStart": started}));
+            let busy = record["tempo"] == "active";
+            let registration = json!({
+                "kind": "bg", "jobId": short, "sessionId": record["sessionId"],
+                "pid": client, "procStart": process::started(client).unwrap(),
+                "cwd": record["cwd"], "startedAt": record["createdAt"],
+                "name": if busy { "BG_FILTER_ACTIVE" } else { "ok" },
+                "status": if busy { "busy" } else { "idle" },
+            });
+            fs::write(path, registration.to_string()).unwrap();
+        } else if stage == Stage::Stopped {
+            fs::remove_file(path).unwrap();
         }
     }
     let daemon = case.probe.profile.join("daemon");
@@ -448,7 +505,7 @@ fn members(case: &Case) -> Vec<Value> {
     (listed.as_array().unwrap().iter())
         .map(|entry| {
             json!({"id": entry["id"], "cwd": entry["cwd"], "name": entry["name"],
-            "state": entry["state"]})
+            "state": entry["state"], "status": entry["status"]})
         })
         .collect()
 }
@@ -473,18 +530,24 @@ fn recorded_members(
     .map(|entry| {
         json!({"id": fill(entry["id"].as_str().unwrap()),
             "cwd": fill(entry["cwd"].as_str().unwrap()), "name": entry["name"],
-            "state": entry["state"]})
+            "state": entry["state"], "status": entry["status"]})
     })
     .collect()
 }
 
 /// The steps of one listing launch: its rows once listed, the first Ctrl+C's hint and the exit.
 fn listing_steps(label: &str) -> Vec<Step> {
-    let mut steps = vec![
-        wait_for(label, "for shortcuts"),
-        keys("exit-1", &["Ctrl+C"]),
-    ];
-    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut steps = if label == "agents-all" {
+        vec![
+            quick(wait_for("turn", "✢ BG_FILTER_ACTIVE")),
+            quick(wait_for(label, "✶ BG_FILTER_ACTIVE")),
+        ]
+    } else {
+        vec![wait_for(label, "for shortcuts")]
+    };
+    steps.push(quick(keys("interrupt", &["Ctrl+C"])));
+    steps.push(quick(wait_for("exit-1", "Press Ctrl-C again to exit")));
+    steps.extend(exit_after_first_ctrl_c("interrupt"));
     steps
 }
 
@@ -574,5 +637,83 @@ fn the_view_lists_the_sessions_by_section_and_filters_by_folder() {
         .unwrap();
     assert_eq!(row(capture.screen("exit-1"), 39), hint);
     case.probe.assert_no_provider_request();
+    assert!(case.main_requests().is_empty());
+}
+
+/// A resize keeps the list and composer. Jobs disappearing between refreshes leave the
+/// remaining Session selected and finally bring back the empty view.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn resizing_and_losing_the_listed_sessions_with_reduced_motion() {
+    let case = Case::new("unused");
+    case.probe
+        .write_settings(r#"{"theme":"auto","prefersReducedMotion":true}"#);
+    let ws2 = case.probe.home.join("ws2");
+    fs::create_dir_all(&ws2).unwrap();
+    let shorts = seed_filters(&case, &ws2, Stage::Before);
+    let steps = [
+        wait_for("listed", "2 working"),
+        resize("smaller", 48, 18),
+        checkpoint(wait_for("small", "BG_FILTER_ACTIVE")),
+        checkpoint(wait_for("one", "1 working")),
+        wait_for("empty", "nothing running"),
+        resize("larger", 120, 40),
+        wait_for("back", "A different way to work"),
+        keys("leave", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |record| {
+        let (short, pid) = match record["label"].str() {
+            "small" => (&shorts[1], case.mock.pid()),
+            "one" => (&shorts[0], std::process::id()),
+            _ => return,
+        };
+        fs::remove_file(case.probe.profile.join(format!("sessions/{pid}.json"))).unwrap();
+        fs::remove_file(
+            case.probe
+                .profile
+                .join("jobs")
+                .join(short)
+                .join("state.json"),
+        )
+        .unwrap();
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let small = capture.screen("small");
+    assert!(row(small, 6).starts_with("  ● BG_FILTER_ACTIVE"));
+    assert_eq!(row(small, 14), "─".repeat(48));
+    assert!(row(small, 15).contains("describe a task"));
+    assert!(row(capture.screen("one"), 6).starts_with("❯ ✻ ok"));
+    assert_eq!(row(capture.screen("empty"), 5), "  Needs input");
+    let fixture: Value = serde_json::from_str(DISPATCH).unwrap();
+    let screens = recorded(&fixture["launches"][0]);
+    assert_rows(&capture, "back", &screen_of(&screens, "empty-view"));
+}
+
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_cleared_draft_can_be_restored_and_an_untrusted_dispatch_refused() {
+    let case = Case::new("unused");
+    case.probe.seed_profile(&[]);
+    let steps = [
+        wait_for("empty", "describe a task"),
+        paste("paste", "restore this!"),
+        keys("erase", &["Backspace"]),
+        quick(keys("first", &["Esc"])),
+        quick(wait_for("clear", "esc again to clear")),
+        keys("second", &["Esc"]),
+        wait_for("cleared", "Cleared · ctrl+y to restore"),
+        keys("restore", &["Ctrl+Y"]),
+        wait_for("restored", "restore this"),
+        keys("submit", &["Enter"]),
+        wait_for("refused", "Workspace not trusted."),
+        keys("leave", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |_| {});
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(capture.screen("restored"), 37), "❯ restore this");
+    assert!(row(capture.screen("refused"), 3).ends_with("nothing running"));
+    assert!(!case.probe.profile.join("daemon.lock").exists());
     assert!(case.main_requests().is_empty());
 }

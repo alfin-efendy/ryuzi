@@ -346,7 +346,7 @@ fn job_directory(job: &Value) -> &str {
 
 /// A name as a listing shows it (chunk-wpg1dt0m.js `Sr`): without terminal escapes, with each run
 /// of whitespace one space, trimmed.
-fn shown(name: &str) -> String {
+pub fn shown(name: &str) -> String {
     let mut plain = String::new();
     let mut chars = name.chars().peekable();
     while let Some(c) = chars.next() {
