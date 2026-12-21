@@ -370,8 +370,8 @@ fn text_then_question() -> String {
 /// armed, and the next press, without a selection, reaches the dialog, which keeps it open as it
 /// does without one; Esc then declines. With `copyOnSelect` the release wrote the text and Ctrl+C
 /// writes it no second time. Without it, Ctrl+C writes nothing: the copy reads the selected text
-/// from the transcript's rows, which the dialog has taken the place of (`Frame::room`). That case
-/// is open (ticket 85, AC2).
+/// from the transcript's rows, which the dialog has taken the place of (`Frame::room`). This test
+/// pins today's behavior until ticket 80 records the selection and Ctrl+C under the dialog.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn ctrl_c_takes_a_selection_before_the_question_dialog() {
