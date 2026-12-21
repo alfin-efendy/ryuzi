@@ -26,6 +26,9 @@ mod reader_gone;
 mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
+#[cfg(windows)]
+#[path = "print/worktree.rs"]
+mod worktree;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

@@ -176,6 +176,8 @@ pub struct PrintOptions {
     pub plugin_dirs: Vec<String>,
     /// `-d`/`--debug [filter]`, `--debug-file <path>` and `-d2e`/`--debug-to-stderr`.
     pub debug: Box<debug::Options>,
+    /// `-w`, `--worktree [name]`: the Session works in a new git worktree, named or not.
+    pub worktree: Option<Option<String>>,
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -936,6 +938,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut plugin_dirs = vec![];
     let mut debug = debug::Options::default();
     let mut sdk_urls = vec![];
+    let mut worktree = None;
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -1080,6 +1083,13 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--no-session-persistence" => {
                 persist = false;
+                continue;
+            }
+            // The name is optional: a following option, or none, leaves it out, and an empty one
+            // asks for a generated name (fixtures/background/worktree-print.json, unnamed).
+            "-w" | "--worktree" => {
+                let name = words.next_if(|value| !value.starts_with('-'));
+                worktree = Some(name.filter(|name| !name.is_empty()).map(str::to_owned));
                 continue;
             }
             "--fork-session" if !fork => {
@@ -1268,6 +1278,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         name,
         plugin_dirs,
         debug: Box::new(debug),
+        worktree,
     }))
 }
 

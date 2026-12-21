@@ -205,6 +205,11 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(mut options)) => {
             let _debug = debug::start(&options.debug, |name| env::var(name).ok());
             debug::log(Level::Debug, "[STARTUP] Print mode started");
+            if let Some(name) = options.worktree.take() {
+                if let Err(code) = enter_worktree(name.as_deref()) {
+                    return code;
+                }
+            }
             let servers = match mcp::config(options.limits.mcp_config.as_deref()) {
                 Ok(servers) => servers,
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
@@ -891,6 +896,31 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
         root,
         &settings,
     ))
+}
+
+/// `-w, --worktree [name]`: makes the Session's git worktree with the `worktree` settings and
+/// makes it the current directory, or refuses with exit status 1 in the comparator's words
+/// (fixtures/background/worktree-print.json, nogit and backslash; ADR 0087).
+fn enter_worktree(name: Option<&str>) -> Result<(), ExitCode> {
+    let workspace = env::current_dir().unwrap_or_default();
+    let settings = settings::worktree_settings(&workspace);
+    match git::worktree::create(&workspace, name, &settings, std::process::id()) {
+        Ok(path) => env::set_current_dir(&path)
+            .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
+        Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
+            &format!(
+                "Error: Can only use --worktree in a git repository, but {} is not a git \
+                 repository. Configure a WorktreeCreate hook to use --worktree with other VCS \
+                 systems.",
+                workspace.display()
+            ),
+            1,
+        )),
+        Err(git::worktree::Refusal::Creating(detail)) => Err(cli::refuse(
+            &format!("Error creating worktree: {detail}"),
+            1,
+        )),
+    }
 }
 
 /// The global state file, as print mode's notices name it.

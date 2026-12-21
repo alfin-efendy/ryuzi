@@ -1,0 +1,797 @@
+{
+  "case": "worktree-settings-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "5b0f7c2e-4a8d-4e61-9c33-f12d22a0c12e",
+  "platform": "Windows",
+  "host": "none: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; loopback mock Provider, a dead proxy, telemetry off. No ancestor of the run root holds .git, .claude, CLAUDE.md or AGENTS.md.",
+    "Git for Windows' cmd folder is on the launch PATH. The git egress guard holds for every git command, the comparator's and the driver's: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND a stub that logs its arguments and exits 255. The stub never ran (no log written) and no non-loopback endpoint was recorded.",
+    "Profile .claude.json trusts {ws}; no user settings file. No hook and no MCP server is configured; in particular no WorktreeCreate hook.",
+    "The mock answers the target Model claude-opus-5-5 from its queue in order; the first reply is held 3000 ms so the driver can read the repository while the first request waits. Other requests get 'ok'.",
+    "A watcher thread of the driver polled {ws}\\.claude\\worktrees and the mock's request log every 20 ms, and ran `git worktree list --porcelain` and `git branch --list` once when the first request arrived (expected.moments).",
+    "After the run the driver ran, in {ws}: `git worktree list --porcelain`, `git branch --list`, `git for-each-ref --format=%(refname) %(objectname)`, `git status --porcelain --untracked-files=all` and `git config --local --list` (keys claude.* and extensions.* kept); and in each worktree `git rev-parse HEAD`, `git rev-parse --abbrev-ref HEAD` and `git status --porcelain --untracked-files=all`."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model; queueEvents per case. Delays precede the first event."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{SystemRoot}\\System32\\Wbem;{SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\;C:\\Program Files\\Git\\cmd",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "normalizations": [
+    "{run} is the run root, {ws} = {run}\\ws with backslashes, {wsSlash} the same with forward slashes, {wsPosix} its Git Bash spelling (/d/...), {runSlash} the run root with forward slashes, {wt} the worktree folder {ws}\\.claude\\worktrees\\c12wt.",
+    "{head} is the one commit of a fresh repository; {A}, {B} and {C} are the commits the case's prepare names. {pid} is the comparator's process id.",
+    "{name} is the generated worktree name of a case without a name (generatedName). Tool results omit cache_control.",
+    "branchReflog is the reflog of refs/heads/worktree-<folder> after the run, its messages only."
+  ],
+  "identity": {
+    "undecided": {
+      "paths": "The worktree folder {ws}\\.claude\\worktrees\\<name>, the lock reason 'claude session <name> (pid N)', the git directory file CLAUDE_BASE and the repository config key claude.enabledWorktreeConfigExtension carry the comparator's name; the folder sits under its project directory .claude/. Ryuzi's spellings are those of ADR 0087.",
+      "product": "The stderr refusal names the WorktreeCreate hook, an F10 hook event Ryuzi does not run yet."
+    }
+  },
+  "summary": "The worktree settings of the project settings file apply when print mode makes a worktree with `-w c12wt`. symlinkDirectories ['node_modules'] makes {wt}\\node_modules a symbolic link to {ws}\\node_modules and links nothing else (vendor, also ignored, is not there). sparsePaths ['src'] checks out only the root files and src/ through a cone-mode sparse checkout in the worktree (config.worktree sparseCheckout and sparseCheckoutCone true, patterns /*, !/*/, /src/), and the repository gains extensions.worktreeConfig=true and claude.enabledWorktreeConfigExtension=true. baseRef 'head' starts the branch at local HEAD {B}, the unpushed commit; baseRef 'fresh', and no baseRef, first fetch origin's default branch (`fetch --upload-pack=git-upload-pack origin main` in origin/main's reflog) and start the branch at the fetched origin/main {C}. CLAUDE_CODE_LAZY_WORKTREE=1 changes nothing in print mode: the worktree exists and is locked before the first request, with or without a tool call.",
+  "cases": {
+    "symlink": {
+      "argv": [
+        "-p",
+        "Show the working directory.",
+        "--allowedTools",
+        "Bash",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote: .gitignore ('node_modules/' and 'vendor/') and .claude/settings.json are committed; node_modules/pkg/index.js and vendor/lib.txt exist but are ignored",
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {
+          "worktree": {
+            "symlinkDirectories": [
+              "node_modules"
+            ]
+          }
+        }
+      },
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {
+              "command": "pwd",
+              "description": "Print the working directory"
+            }
+          },
+          "delayMs": 3000
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_w_pwd",
+            "content": "{wsPosix}/.claude/worktrees/c12wt",
+            "is_error": false
+          }
+        ],
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {head}\nrefs/heads/worktree-c12wt {head}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          ".gitignore",
+          "README.md",
+          "node_modules",
+          "vendor"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".claude/",
+                "kind": "dir"
+              },
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": ".gitignore",
+                "kind": "file"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              },
+              {
+                "path": "node_modules",
+                "kind": "symlink",
+                "target": "\\\\?\\{ws}\\node_modules"
+              },
+              {
+                "path": ".claude/settings.json",
+                "kind": "file"
+              }
+            ],
+            "head": "{head}",
+            "branch": "worktree-c12wt",
+            "status": "?? node_modules\n",
+            "gitDir": {
+              "CLAUDE_BASE": "{head}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {head}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "sparse": {
+      "argv": [
+        "-p",
+        "Say done.",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote: .claude/settings.json, src/a.txt, src/sub/c.txt and docs/b.txt are committed",
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {
+          "worktree": {
+            "sparsePaths": [
+              "src"
+            ]
+          }
+        }
+      },
+      "queueEvents": [
+        {
+          "delayMs": 3000,
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {head}\nrefs/heads/worktree-c12wt {head}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [
+          "claude.enabledworktreeconfigextension=true",
+          "extensions.worktreeconfig=true"
+        ],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md",
+          "docs",
+          "src"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              },
+              {
+                "path": "src/",
+                "kind": "dir"
+              },
+              {
+                "path": "src/a.txt",
+                "kind": "file"
+              },
+              {
+                "path": "src/sub/",
+                "kind": "dir"
+              },
+              {
+                "path": "src/sub/c.txt",
+                "kind": "file"
+              }
+            ],
+            "head": "{head}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{head}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "config.worktree": "[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = true\n",
+              "info/sparse-checkout": "/*\n!/*/\n/src/\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "commondir",
+                "config.worktree",
+                "gitdir",
+                "index",
+                "info",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {head}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "baseref-head": {
+      "argv": [
+        "-p",
+        "Say done.",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "{run}\\origin.git is a bare repository at commit {A} (README.md and .claude/settings.json), pushed from a helper clone {run}\\seed; the workspace is cloned from file:///{runSlash}/origin.git, so origin/HEAD and origin/main name {A}; the helper clone then pushes {C} (remote.txt) to origin, and the workspace commits {B} (local.txt) without pushing it. The workspace's origin/main still names {A} at launch and there is no FETCH_HEAD.",
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {
+          "worktree": {
+            "baseRef": "head"
+          }
+        }
+      },
+      "queueEvents": [
+        {
+          "delayMs": 3000,
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {B}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {B}\nrefs/heads/worktree-c12wt {B}\nrefs/remotes/origin/HEAD {A}\nrefs/remotes/origin/main {A}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md",
+          "local.txt"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".claude/",
+                "kind": "dir"
+              },
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              },
+              {
+                "path": "local.txt",
+                "kind": "file"
+              },
+              {
+                "path": ".claude/settings.json",
+                "kind": "file"
+              }
+            ],
+            "head": "{B}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{B}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {B}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {B}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "baseref-fresh": {
+      "argv": [
+        "-p",
+        "Say done.",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "{run}\\origin.git is a bare repository at commit {A} (README.md and .claude/settings.json), pushed from a helper clone {run}\\seed; the workspace is cloned from file:///{runSlash}/origin.git, so origin/HEAD and origin/main name {A}; the helper clone then pushes {C} (remote.txt) to origin, and the workspace commits {B} (local.txt) without pushing it. The workspace's origin/main still names {A} at launch and there is no FETCH_HEAD.",
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {
+          "worktree": {
+            "baseRef": "fresh"
+          }
+        }
+      },
+      "queueEvents": [
+        {
+          "delayMs": 3000,
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {C}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {B}\nrefs/heads/worktree-c12wt {C}\nrefs/remotes/origin/HEAD {C}\nrefs/remotes/origin/main {C}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md",
+          "local.txt"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".claude/",
+                "kind": "dir"
+              },
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              },
+              {
+                "path": "remote.txt",
+                "kind": "file"
+              },
+              {
+                "path": ".claude/settings.json",
+                "kind": "file"
+              }
+            ],
+            "head": "{C}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{C}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {C}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {C}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "baseref-unset": {
+      "argv": [
+        "-p",
+        "Say done.",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "{run}\\origin.git is a bare repository at commit {A} (README.md and .claude/settings.json), pushed from a helper clone {run}\\seed; the workspace is cloned from file:///{runSlash}/origin.git, so origin/HEAD and origin/main name {A}; the helper clone then pushes {C} (remote.txt) to origin, and the workspace commits {B} (local.txt) without pushing it. The workspace's origin/main still names {A} at launch and there is no FETCH_HEAD.",
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {}
+      },
+      "queueEvents": [
+        {
+          "delayMs": 3000,
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {C}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {B}\nrefs/heads/worktree-c12wt {C}\nrefs/remotes/origin/HEAD {C}\nrefs/remotes/origin/main {C}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md",
+          "local.txt"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".claude/",
+                "kind": "dir"
+              },
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              },
+              {
+                "path": "remote.txt",
+                "kind": "file"
+              },
+              {
+                "path": ".claude/settings.json",
+                "kind": "file"
+              }
+            ],
+            "head": "{C}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{C}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {C}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {C}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "lazy-text": {
+      "argv": [
+        "-p",
+        "Say done.",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "env": {
+        "CLAUDE_CODE_LAZY_WORKTREE": "1"
+      },
+      "queueEvents": [
+        {
+          "delayMs": 3000,
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {head}\nrefs/heads/worktree-c12wt {head}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              }
+            ],
+            "head": "{head}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{head}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {head}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    },
+    "lazy-tool": {
+      "argv": [
+        "-p",
+        "Show the working directory.",
+        "--allowedTools",
+        "Bash",
+        "-w",
+        "c12wt"
+      ],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "env": {
+        "CLAUDE_CODE_LAZY_WORKTREE": "1"
+      },
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {
+              "command": "pwd",
+              "description": "Print the working directory"
+            }
+          },
+          "delayMs": 3000
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stdoutUtf8": "Done.\n",
+        "stderrUtf8": "",
+        "providerRequests": 2,
+        "firstRequestWorkingDirectory": "{ws}\\.claude\\worktrees\\c12wt",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_w_pwd",
+            "content": "{wsPosix}/.claude/worktrees/c12wt",
+            "is_error": false
+          }
+        ],
+        "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+        "branchList": "* main\n+ worktree-c12wt\n",
+        "refs": "refs/heads/main {head}\nrefs/heads/worktree-c12wt {head}\n",
+        "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+        "repositoryConfigAdded": [],
+        "workspaceEntries": [
+          ".claude",
+          ".git",
+          "README.md"
+        ],
+        "worktreeFolders": [
+          "c12wt"
+        ],
+        "worktrees": [
+          {
+            "folder": "c12wt",
+            "entries": [
+              {
+                "path": ".git",
+                "kind": "file",
+                "text": "gitdir: {wsSlash}/.git/worktrees/c12wt\n"
+              },
+              {
+                "path": "README.md",
+                "kind": "file"
+              }
+            ],
+            "head": "{head}",
+            "branch": "worktree-c12wt",
+            "status": "",
+            "gitDir": {
+              "CLAUDE_BASE": "{head}",
+              "locked": "claude session c12wt (pid {pid})\n",
+              "entries": [
+                "CLAUDE_BASE",
+                "HEAD",
+                "ORIG_HEAD",
+                "commondir",
+                "gitdir",
+                "index",
+                "locked",
+                "logs",
+                "refs"
+              ]
+            },
+            "branchReflog": [
+              "branch: Created from {head}^{commit}"
+            ]
+          }
+        ],
+        "moments": {
+          "worktreeFolderBeforeFirstRequest": true,
+          "atFirstRequest": {
+            "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+            "branchList": "* main\n+ worktree-c12wt\n"
+          }
+        },
+        "sshStubRan": false
+      }
+    }
+  },
+  "static": "chunk-w5hzhzjk.js, `worktree`: symlinkDirectories and sparsePaths are lists of strings, baseRef is 'fresh' (default) or 'head'. chunk-nxp9v23a.js: a refs/remotes/origin/<default> ref is used as the base and refreshed by `git fetch --upload-pack=git-upload-pack origin <default>` when FETCH_HEAD is older than 86400000 ms; without that ref the fetch runs and, when it fails, the base is local HEAD. CLAUDE_CODE_LAZY_WORKTREE is read only in a check of the desktop host's entrypoint (chunk-2kvj9kqb.js) and is one of the host-set variables (chunk-3ttvc3vm.js).",
+  "coverage": "Two runs of every case agreed on every expected member after the substitutions. Not covered: symlinkDirectories naming a missing folder, an absolute path or '..' (the source skips them with a debug line), a nested sparse path, sparsePaths with baseRef, a FETCH_HEAD younger than a day (the source then does not fetch), a fetch that fails (the source falls back to local HEAD), an origin whose HEAD names another branch, and CLAUDE_CODE_LAZY_WORKTREE in the interactive shell."
+}
