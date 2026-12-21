@@ -71,6 +71,7 @@ mod lifecycle_hooks;
 mod mcp_recordings;
 mod mention_recordings;
 mod menu_recordings;
+mod mermaid;
 mod model_picker;
 mod panel;
 mod permission_recordings;
@@ -86,6 +87,7 @@ mod skill_tool;
 mod slash_recordings;
 mod status;
 mod subagent_recordings;
+mod vim_turn_keys;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -493,6 +495,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
         selection: Default::default(),
+        expanded: Default::default(),
     }
 }
 
@@ -14862,4 +14865,197 @@ fn the_webfetch_prompt_offers_no_amend() {
     }
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// fixtures/terminal/result-clicks-120x40.json, scroll and seq: scrolled up past a reply whose
+/// one line wraps, a click on the grouped row's text opens that group in place: its call and
+/// twelve result rows from the screen row it had, a blank row under them, and the rows below moved
+/// down while the first row stays. A click inside the opened rows closes it once 250 ms passed.
+#[test]
+fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    let long = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor \
+                incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud \
+                exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat duis aute \
+                irure dolor in reprehenderit in voluptate velit esse cillum dolore.";
+    let tall: Vec<String> = (1..=40)
+        .map(|n| format!("Row{n:02} sierra tango"))
+        .collect();
+    let numbers: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+    let submitted = |line: &str| Entry::Submitted {
+        line: line.into(),
+        result: Vec::new(),
+    };
+    shell.transcript = vec![
+        submitted("Say a long line."),
+        Entry::reply(long.into()),
+        submitted("Read sample.txt."),
+        Entry::Group(vec![grouped::Folded {
+            kind: grouped::Kind::Command,
+            path: None,
+            failed: false,
+            detail: Some(("● Bash(seq 1 12)".into(), numbers)),
+        }]),
+        Entry::reply("TS-ONE-DONE".into()),
+        submitted("Say the rows."),
+        Entry::reply(tall.join("\n")),
+    ];
+    // Scroll until the group's row is the third row of the screen: the long line's three rows,
+    // the row of the reply that wraps, are all above it.
+    let (rows, skipped, shown) = {
+        let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+        frame.transcript_view(WIDTH, HEIGHT).unwrap()
+    };
+    assert_eq!(skipped + shown, rows.len());
+    let group = rows
+        .iter()
+        .position(|row| row == "  Ran 1 shell command")
+        .unwrap();
+    let wrapped = rows
+        .iter()
+        .position(|row| row.ends_with("dolore."))
+        .unwrap();
+    assert!(rows[wrapped - 2].starts_with("● Lorem"), "{rows:?}");
+    shell.scroll = skipped - (group - 2);
+    let before = shell.screen();
+    assert_eq!(before[2], "  Ran 1 shell command");
+    assert_eq!(before[0], "❯ Read sample.txt.");
+    let click = |shell: &mut Shell, text: &str, now: Instant| {
+        for input in keys::Parser::default().push(text) {
+            shell.input(input, now, WIDTH, HEIGHT);
+        }
+    };
+    let start = Instant::now();
+    // One-based column 5, row 3: the 'n' of 'Ran'.
+    click(&mut shell, "\x1b[<0;5;3M\x1b[<0;5;3m", start);
+    let opened = shell.screen();
+    assert_eq!(opened[0..2], before[0..2]);
+    assert_eq!(opened[2], "● Bash(seq 1 12)");
+    assert_eq!(opened[3], "  ⎿ \u{a0}1");
+    assert_eq!(opened[4], "     2");
+    assert_eq!(opened[14], "     12");
+    assert_eq!(opened[15..17], ["", ""]);
+    assert_eq!(opened[17], "● TS-ONE-DONE");
+    // Row 34 holds the jump hint of a scrolled transcript.
+    assert_eq!(opened[17..34], before[4..21]);
+    // A blank cell after a result row's text opens and closes nothing.
+    click(&mut shell, "\x1b[<0;40;5M\x1b[<0;40;5m", start);
+    shell.expire_results(start + Duration::from_secs(1));
+    assert_eq!(shell.screen(), opened);
+    // The '2' of the second result row closes it 250 ms later.
+    click(&mut shell, "\x1b[<0;6;5M\x1b[<0;6;5m", start);
+    shell.expire_results(start + Duration::from_millis(249));
+    assert_eq!(shell.screen(), opened);
+    shell.expire_results(start + Duration::from_millis(250));
+    assert_eq!(shell.screen(), before);
+
+    // The pinned prompt covers the group when its summary scrolls to the first row.
+    shell.scroll = skipped - group;
+    let pinned = shell.screen();
+    assert_eq!(pinned[0], "❯ Read sample.txt.");
+    click(
+        &mut shell,
+        "\x1b[<0;5;1M\x1b[<0;5;1m",
+        start + Duration::from_secs(2),
+    );
+    assert_eq!(shell.screen(), pinned);
+}
+
+/// grouped-bash-120x40.json, classic c4-active-2: the read before printf appears once, even
+/// when classic draws a frame while the next Bash call is still streaming.
+#[test]
+fn classic_keeps_a_group_in_the_frame_between_calls() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::ToolStart("Bash".into())], None);
+    shell.composer.classic = true;
+    shell.enter("Step four.");
+    shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        kind: grouped::Kind::Read,
+        path: None,
+        failed: false,
+        detail: Some(("● Bash(cat sample.txt)".into(), vec!["alpha".into()])),
+    }]));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.group(Instant::now(), WIDTH).is_some());
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut fixed = Vec::new();
+    let mut frame = Vec::new();
+    shell
+        .draw_with(
+            &mut drawing,
+            || Ok((WIDTH, HEIGHT)),
+            |_, printed, rows| {
+                fixed.extend_from_slice(printed);
+                frame.extend_from_slice(rows);
+                Ok(())
+            },
+        )
+        .unwrap();
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let read = "  Read 1 file (ctrl+o to expand)";
+    assert!(!fixed.iter().any(|row| row == read), "{fixed:?}");
+    assert_eq!(frame[0], read);
+}
+
+/// Not recorded: classic cannot redraw rows that scrolled off the screen, so a group that does
+/// not fit above the frame is printed between calls, as before the group was kept in the frame,
+/// and stays printed once the screen grows. With verbose on, a group's rows hold each call's
+/// whole result.
+#[test]
+fn classic_prints_a_group_too_tall_for_the_screen_once() {
+    use crate::adapters::output::settings::transcript::ViewMode;
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::ToolStart("Bash".into())], None);
+    shell.composer.classic = true;
+    shell.conversation.preferences.mode = ViewMode::Verbose;
+    shell.enter("Step four.");
+    let numbers: Vec<String> = (1..=60).map(|n| n.to_string()).collect();
+    shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        kind: grouped::Kind::Command,
+        path: None,
+        failed: false,
+        detail: Some(("● Bash(seq 1 60)".into(), numbers)),
+    }]));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.group(Instant::now(), 80).is_some());
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut fixed = Vec::new();
+    let mut draw = |shell: &mut Shell, size: (usize, usize)| {
+        let mut frame = Vec::new();
+        shell
+            .draw_with(
+                &mut drawing,
+                || Ok(size),
+                |_, printed, rows| {
+                    fixed.extend_from_slice(printed);
+                    frame.extend_from_slice(rows);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        frame
+    };
+    let short = draw(&mut shell, (80, 24));
+    let tall = draw(&mut shell, (80, 200));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    draw(&mut shell, (80, 200));
+    assert!(short.len() < 24, "{short:?}");
+    assert!(!tall.iter().any(|row| row == "     60"), "{tall:?}");
+    let last = fixed.iter().filter(|row| *row == "     60").count();
+    assert_eq!(last, 1, "{fixed:?}");
 }

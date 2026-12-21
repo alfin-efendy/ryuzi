@@ -340,6 +340,8 @@ fn assert_like(
                         "Agent",
                         "Bash",
                         "Edit",
+                        "EnterWorktree",
+                        "ExitWorktree",
                         "Glob",
                         "Grep",
                         "Monitor",

@@ -669,7 +669,11 @@ pub(super) fn session<P: Profile>(
         images: Default::default(),
         spelling: super::spelling::Spelling::new(&Default::default()),
         selection: Default::default(),
+        expanded: Default::default(),
     };
+    if shell.reader.is_some() {
+        shell.conversation.read_flat();
+    }
     shell.run(console, renderer, picked, initial_prompt)
 }
 

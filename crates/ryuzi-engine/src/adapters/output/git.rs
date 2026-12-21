@@ -1,7 +1,7 @@
 //! What git says about the repository a working directory is in, for the git context reminder
 //! (fixtures/context/environment-git-add-dir-print.json; the commands as the comparator runs them,
 //! fixtures/discovery/mention-submit-git-changes-120x40.json's static reading). Git is found on
-//! PATH; without it there is no status.
+//! PATH; without it there is no status. [`worktree`] makes the git worktree of `-w`.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -10,6 +10,7 @@ use super::files;
 use crate::domain::context::GitStatus;
 
 mod local;
+pub mod worktree;
 pub use local::local_settings_tracked;
 
 /// The picker also works in a new repository with no commits or git executable. In a linked

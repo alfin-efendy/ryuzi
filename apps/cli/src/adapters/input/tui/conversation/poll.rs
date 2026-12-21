@@ -167,8 +167,8 @@ impl Conversation {
                     continue;
                 }
                 Event::Collect(dialog) => match self.panel.is_some() {
-                    true => running.waiting = Some(Panel::Collect(dialog)),
-                    false => self.panel = Some(Panel::Collect(dialog)),
+                    true => running.waiting = Some(Panel::Collect(Box::new(dialog))),
+                    false => self.panel = Some(Panel::Collect(Box::new(dialog))),
                 },
                 Event::Plan(approval, reply) => {
                     if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
@@ -206,6 +206,7 @@ impl Conversation {
                             self.places.as_ref(),
                             tools::judged(&self.judgement).shell_mode(),
                         );
+                        shown.flat = self.flat;
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
                         shown.hunks.clone_from(&hunks);
@@ -348,6 +349,7 @@ impl Conversation {
                         places: self.places.as_ref(),
                         mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
+                        flat: self.flat,
                         preferences: &self.preferences,
                     },
                     transcript,

@@ -4092,3 +4092,250 @@ fn folder_suggestions_from_the_mention_list() {
         probe.assert_no_provider_request();
     }
 }
+
+/// fixtures/terminal/suggestion-queue-keys-120x40.json, lists-ctrl: Ctrl+N and Ctrl+P move the
+/// open command menu and @ list as Down and Up do, across both ends, Tab accepts the selected
+/// entry, the no-match row passes Ctrl+P to the history, and Ctrl+P after Ctrl+X does nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_keys_lists_ctrl() {
+    replay_suggestion_lists("lists-ctrl");
+}
+
+/// suggestion-queue-keys-120x40.json, lists-arrow: the same walk with Down and Up.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn suggestion_keys_lists_arrow() {
+    replay_suggestion_lists("lists-arrow");
+}
+
+/// A recorded row with its placeholders filled in, without trailing spaces.
+fn expand_row(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('{') {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find('}').unwrap() + at;
+        match &rest[at + 1..end] {
+            "ruleFullWidth" => out.push_str(&rule(120)),
+            name => {
+                let n: usize = name
+                    .strip_prefix("padTo")
+                    .expect("a placeholder")
+                    .parse()
+                    .unwrap();
+                out.push_str(&" ".repeat(n - out.chars().count()));
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out.trim_end().to_owned()
+}
+
+/// The rows of a 40-row screen, without trailing spaces.
+fn screen_rows(screen: &Json) -> Vec<(usize, String)> {
+    (0..40)
+        .map(|at| {
+            (
+                at,
+                row(screen, at).replace('\u{a0}', " ").trim_end().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The recorded rows of `step` as a whole screen, blank where nothing is recorded.
+fn recorded_rows(step: &Json) -> Vec<(usize, String)> {
+    let Json::Object(recorded) = &step["rows"] else {
+        panic!("rows")
+    };
+    let mut rows = blank(0..=39);
+    for (at, text) in recorded {
+        rows[at.parse::<usize>().unwrap()].1 = expand_row(text.str());
+    }
+    rows
+}
+
+/// The rows from the rule above the draft to the rule under it.
+fn draft_rows(rows: &[(usize, String)]) -> Vec<(usize, String)> {
+    let rules: Vec<usize> = (0..rows.len())
+        .filter(|&at| rows[at].1.starts_with('─'))
+        .collect();
+    rows[rules[rules.len() - 2]..=rules[rules.len() - 1]].to_vec()
+}
+
+/// The list rows right above the rule over the draft: entries, or the no-match row.
+fn list_rows(rows: &[(usize, String)]) -> Vec<String> {
+    let starts = ["  ❯ ", "    /", "    +", "    *", "  No commands match"];
+    let mut list: Vec<String> = rows[..draft_rows(rows)[0].0]
+        .iter()
+        .rev()
+        .take_while(|(_, text)| starts.iter().any(|start| text.starts_with(start)))
+        .map(|(_, text)| text.clone())
+        .collect();
+    list.reverse();
+    list
+}
+
+/// The label of a list row: its text after the marker, up to the description.
+fn entry_label(text: &str) -> String {
+    text[text.char_indices().nth(4).unwrap().0..]
+        .split("  ")
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+/// Where the selection of a list window is: counted from the list's start in a window that
+/// starts with the entry the list opened with, else from its end.
+#[derive(Debug)]
+enum Selected {
+    Start(usize),
+    End(usize),
+}
+
+fn selected(list: &[String], first: &str) -> Option<Selected> {
+    let marker = list.iter().position(|text| text.starts_with("  ❯ "))?;
+    Some(match entry_label(&list[0]) == first {
+        true => Selected::Start(marker),
+        false => Selected::End(list.len() - 1 - marker),
+    })
+}
+
+/// Whether Ryuzi's `list`, opened with `first`, holds the recorded selection. A list shorter
+/// than the five rows of a window is whole, so a place from its end is known at its top too.
+fn holds(list: &[String], first: &str, recorded: &Selected) -> bool {
+    let Some(marker) = list.iter().position(|text| text.starts_with("  ❯ ")) else {
+        return false;
+    };
+    let top = entry_label(&list[0]) == first;
+    match *recorded {
+        Selected::Start(at) => top && marker == at,
+        Selected::End(at) => (!top || list.len() < 5) && list.len() - 1 - marker == at,
+    }
+}
+
+/// Replays `name` of fixtures/terminal/suggestion-queue-keys-120x40.json: two prompts seed the
+/// history, then each recorded step's input and its snapshot. The rows from the rule above the
+/// draft to the rule under it, the drawn cursor and the no-match row are compared as recorded,
+/// an open list by where its selection is (Ryuzi's commands and agents differ from the
+/// reference's), and Tab on the @ list by the entry Ryuzi had selected.
+fn replay_suggestion_lists(name: &str) {
+    let fixture = common::fixture("terminal/suggestion-queue-keys-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .expect("the case");
+    let replies = case["replies"].strings();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    for file in ["alpha.txt", "bravo.txt", "charlie.txt"] {
+        fs::write(ws.join(file), format!("{file}\n")).unwrap();
+    }
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
+    for (index, reply) in replies.iter().enumerate() {
+        let path = root.join(format!("reply{index}.sse"));
+        fs::write(&path, text_script(&format!("msg_{index}"), reply)).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let mut steps = vec![composer()];
+    for (index, prompt) in ["alpha one", "bravo two"].iter().enumerate() {
+        steps.push(text(&format!("seed-{index}"), prompt));
+        steps.push(keys(&format!("seed-{index}-enter"), &["Enter"]));
+        let reply = format!("● {}", replies[index]);
+        steps.push(wait_for(&format!("seed-{index}-reply"), &reply));
+    }
+    let recorded = case["steps"].array();
+    for (index, step) in recorded.iter().enumerate() {
+        let inputs = step["input"].array();
+        for (at, input) in inputs.iter().enumerate() {
+            let label = match at + 1 == inputs.len() {
+                true => format!("step-{index}"),
+                false => format!("step-{index}-{at}"),
+            };
+            steps.push(match input.get("text") {
+                Some(typed) => text(&label, typed.str()),
+                None => {
+                    let names = input["keys"].strings();
+                    keys(
+                        &label,
+                        &names.iter().map(String::as_str).collect::<Vec<_>>(),
+                    )
+                }
+            });
+        }
+    }
+    steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    let (mut first, mut shown_first) = (String::new(), String::new());
+    let mut was_selected: Option<String> = None;
+    for (index, step) in recorded.iter().enumerate() {
+        let context = format!("{name}: {}", step["after"].str());
+        let screen = capture.screen(&format!("step-{index}"));
+        let (want, shown) = (recorded_rows(step), screen_rows(screen));
+        let (want_list, list) = (list_rows(&want), list_rows(&shown));
+        let opened = step["input"]
+            .array()
+            .iter()
+            .any(|input| matches!(input.get("text").map(Json::str), Some("/" | "@")));
+        if opened {
+            first = entry_label(&want_list[0]);
+            shown_first = entry_label(&list[0]);
+        }
+        let mut want_draft = draft_rows(&want);
+        let mut cursor = (
+            step["drawnCursor"]["row"].integer() as usize,
+            step["drawnCursor"]["column"].integer() as usize,
+        );
+        if want_list.is_empty() && want_draft[1].1.starts_with("❯ @") {
+            // Tab completes the selected entry: a path, or an agent's label in quotes.
+            let label = was_selected.take().expect("an entry selected before Tab");
+            let draft = match label.strip_prefix("* ") {
+                Some(agent) => format!("❯ @\"{agent}\""),
+                None => format!("❯ @{}", label.trim_start_matches("+ ")),
+            };
+            cursor.1 = draft.chars().count() + 1;
+            want_draft[1].1 = draft;
+        }
+        assert_eq!(draft_rows(&shown), want_draft, "{context}: draft rows");
+        assert_drawn_cursor(screen, cursor.0, cursor.1, &context);
+        match want_list.first() {
+            None => assert_eq!(list, Vec::<String>::new(), "{context}: no list"),
+            Some(row) if row.starts_with("  No commands match") => {
+                assert_eq!(list, want_list, "{context}: the no-match row")
+            }
+            Some(_) => match selected(&want_list, &first) {
+                Some(want) => {
+                    assert!(
+                        holds(&list, &shown_first, &want),
+                        "{context}: {want:?} in {list:#?}"
+                    )
+                }
+                None => assert!(
+                    !list.iter().any(|text| text.starts_with("  ❯ ")),
+                    "{context}: nothing selected in {list:#?}"
+                ),
+            },
+        }
+        was_selected = list
+            .iter()
+            .find(|text| text.starts_with("  ❯ "))
+            .map(|text| entry_label(text));
+    }
+    assert_eq!(capture.exit_code(), 0, "{name}");
+}

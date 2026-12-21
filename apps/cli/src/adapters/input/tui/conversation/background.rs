@@ -2,7 +2,10 @@ use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
 use super::*;
+use crate::application::driver::launcher::{Asked, ChildRequest, Transcript};
+use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
@@ -191,8 +194,8 @@ pub(super) struct Agents {
     // Failed agents remain selectable after their notification Turn. Freeze their
     // displayed duration when the notification arrives.
     failed_elapsed: HashMap<String, Duration>,
-    send: Sender<(String, Event)>,
-    events: Receiver<(String, Event)>,
+    send: Sender<Asked>,
+    events: Receiver<Asked>,
     pub(super) asking: Option<String>,
     pub(super) deferred: Option<Panel>,
     /// Command input survives the removal of a row without retaining a copy of its prompt.
@@ -583,11 +586,12 @@ impl Conversation {
         let (Some((shared, _)), Some(factory)) = (&self.actions, &self.agents.factory) else {
             return;
         };
+        let launcher = self.turns.launcher(shared, outgoing.clone());
         let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
         self.agents.stopped.clear();
         let mut titles = Vec::new();
-        while let Some((mut worker, cancel)) = actions.next_agent(factory) {
-            let task = actions.agents.active().last().unwrap().clone();
+        while let Some((child, cancel)) = ChildRequest::next(&mut actions, factory) {
+            let task = child.task.clone();
             let id = task.task.id.clone();
             let journal = self.journal.as_ref().and_then(|journal| {
                 let path = journal.lock().ok()?.transcript_path()?;
@@ -595,7 +599,7 @@ impl Conversation {
                 let cwd = self.places.as_ref()?.root()?.to_owned();
                 let agent = task.launched.clone()?;
                 let mask = self.credential_mask().clone();
-                let model = outgoing.model().id;
+                let model = outgoing.model();
                 let meta = serde_json::json!({
                     "agentType": mask.redact(&agent.kind),
                     "isBuiltIn": agent.built_in,
@@ -605,12 +609,24 @@ impl Conversation {
                     "spawnDepth": 1,
                     "requestShape": "background",
                     "requestNonInteractive": true,
-                    "model": model,
+                    "model": model.id,
                     "modelNotNamed": true,
-                    "pickedEffortModel": model,
+                    "pickedEffortModel": model.id,
                     "finished": false,
                 });
-                Some((folder, cwd, agent, mask, meta))
+                Some(AgentJournal {
+                    id: id.clone(),
+                    path: folder.join(format!("agent-{id}.jsonl")),
+                    cwd,
+                    prompt: agent.prompt,
+                    model,
+                    mask,
+                    meta,
+                    send: self.agents.send.clone(),
+                    log: TurnLog::default(),
+                    journal: None,
+                    metadata: None,
+                })
             });
             titles.push(web_permission_text(&task.shell.description, false).into_owned());
             // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
@@ -631,108 +647,11 @@ impl Conversation {
             }
             self.agents.active.push(task);
             self.agents.cancels.insert(id.clone(), cancel.clone());
-            let parent = Arc::downgrade(shared);
-            let send = self.agents.send.clone();
-            let outgoing = outgoing.clone();
-            let hooks = self.turn_hooks();
-            thread::spawn(move || {
-                let mut log = TurnLog::default();
-                let mut metadata = None;
-                let journal = journal
-                    .map(|(folder, cwd, agent, mask, meta)| {
-                        use crate::adapters::output::journal::{Entrypoint, Writer};
-                        let path = folder.join(format!("agent-{id}.jsonl"));
-                        let mut recorder = Recorder::new(Box::new(Writer::create(
-                            path.clone(),
-                            &cwd,
-                            Entrypoint::Shell,
-                        )));
-                        recorder.protect(&mask);
-                        recorder.prompt_message(
-                            &[],
-                            &Message::User(agent.prompt),
-                            &outgoing.model(),
-                            None,
-                        )?;
-                        let mut file = std::fs::File::create_new(path.with_extension("meta.json"))
-                            .map_err(|e| e.to_string())?;
-                        serde_json::to_writer(&mut file, &meta).map_err(|e| e.to_string())?;
-                        metadata = Some((file, meta));
-                        Ok::<_, String>(Arc::new(Mutex::new(recorder)))
-                    })
-                    .transpose();
-                let end = worker.run_agent(
-                    &cancel,
-                    &mut |request, agent, interrupt| {
-                        if let Err(why) = &journal {
-                            return Err(TurnError::Failed(why.clone()));
-                        }
-                        outgoing.isolated(request, agent, &mut |_| {}, interrupt)
-                    },
-                    &mut |message, detail| {
-                        log.append(
-                            journal.as_ref().ok().and_then(Option::as_ref),
-                            message,
-                            detail,
-                        )
-                    },
-                    &mut |call, question| {
-                        let (reply, answer) = mpsc::channel();
-                        let event = match question {
-                            tools::Inquiry::Permission(q) => {
-                                Event::Ask(call.clone(), q.clone(), reply)
-                            }
-                            tools::Inquiry::Collect(item) => {
-                                Event::Collect(Dialog::new(item, reply))
-                            }
-                            tools::Inquiry::Plan(plan) => Event::Plan(plan.clone(), reply),
-                        };
-                        if send.send((id.clone(), event)).is_err() {
-                            return Answer::No;
-                        }
-                        while !cancel.is_cancelled() {
-                            match answer.recv_timeout(Duration::from_millis(50)) {
-                                Ok(answer) => return answer,
-                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                            }
-                        }
-                        Answer::No
-                    },
-                    &mut |call, mode, child| {
-                        hooks
-                            .as_ref()?
-                            .before(call, mode, child, cancel.hooks(), &mut |text| {
-                                let _ = send.send((id.clone(), Event::Notice(text)));
-                            })
-                    },
-                );
-                if let Some((mut file, mut meta)) = metadata {
-                    use std::io::Seek;
-                    if cancel.is_cancelled() {
-                        meta.as_object_mut().unwrap().remove("finished");
-                        meta["stoppedByUser"] = true.into();
-                    } else {
-                        meta["finished"] = true.into();
-                    }
-                    let result = file.rewind().and_then(|_| {
-                        serde_json::to_writer(&mut file, &meta)?;
-                        let size = file.stream_position()?;
-                        file.set_len(size)
-                    });
-                    if let Err(error) = result {
-                        let _ = send.send((id.clone(), Event::Notice(error.to_string())));
-                    }
-                }
-                drop(worker);
-                if let Some(parent) = parent.upgrade() {
-                    parent
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        // A stopped agent ends with no notification, as when its stop removed it.
-                        .finish_agent(&id, end.filter(|_| !cancel.is_cancelled()));
-                }
-            });
+            let mut child = child.with_hooks(self.turn_hooks());
+            if let Some(journal) = journal {
+                child = child.with_transcript(Box::new(journal));
+            }
+            launcher.launch(child, self.agents.send.clone(), cancel);
         }
         let mut remaining = titles.len();
         let mut end = transcript.len();
@@ -810,6 +729,9 @@ impl Conversation {
             return changed;
         }
         while let Ok((id, event)) = self.agents.events.try_recv() {
+            let Some(event) = Event::shown(event) else {
+                continue;
+            };
             if let Event::Notice(text) = event {
                 transcript.push(Entry::Notice(text));
                 changed = true;
@@ -840,7 +762,7 @@ impl Conversation {
                         reply,
                     }))
                 }
-                Event::Collect(dialog) => Panel::Collect(dialog),
+                Event::Collect(dialog) => Panel::Collect(Box::new(dialog)),
                 Event::Plan(plan, reply) => {
                     Panel::Plan(PlanDialog::new(plan, self.places.as_ref(), reply))
                 }
@@ -849,5 +771,70 @@ impl Conversation {
             return true;
         }
         changed
+    }
+}
+
+/// What the shell keeps of a background agent, on the agent's own thread: its conversation in
+/// `subagents/agent-<id>.jsonl` beside the Session's transcript, opened with its prompt, and its
+/// metadata beside that, marked finished or stopped by the user once it ends. What cannot be
+/// written then is a notice.
+struct AgentJournal {
+    id: String,
+    path: PathBuf,
+    cwd: PathBuf,
+    prompt: String,
+    model: ModelRef,
+    mask: crate::application::chat::CredentialMask,
+    meta: serde_json::Value,
+    send: Sender<Asked>,
+    log: TurnLog,
+    journal: Option<SharedRecorder>,
+    metadata: Option<(std::fs::File, serde_json::Value)>,
+}
+
+impl Transcript for AgentJournal {
+    fn open(&mut self) -> Result<(), String> {
+        use crate::adapters::output::journal::{Entrypoint, Writer};
+        let writer = Writer::create(self.path.clone(), &self.cwd, Entrypoint::Shell);
+        let mut recorder = Recorder::new(Box::new(writer));
+        recorder.protect(&self.mask);
+        let prompt = Message::User(std::mem::take(&mut self.prompt));
+        recorder.prompt_message(&[], &prompt, &self.model, None)?;
+        let mut file = std::fs::File::create_new(self.path.with_extension("meta.json"))
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut file, &self.meta).map_err(|e| e.to_string())?;
+        self.metadata = Some((file, self.meta.take()));
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        self.log.append(self.journal.as_ref(), message, detail)
+    }
+
+    fn ended(&mut self, stopped: bool) {
+        use std::io::Seek;
+        let Some((mut file, mut meta)) = self.metadata.take() else {
+            return;
+        };
+        if stopped {
+            meta.as_object_mut().unwrap().remove("finished");
+            meta["stoppedByUser"] = true.into();
+        } else {
+            meta["finished"] = true.into();
+        }
+        let result = file.rewind().and_then(|_| {
+            serde_json::to_writer(&mut file, &meta)?;
+            let size = file.stream_position()?;
+            file.set_len(size)
+        });
+        if let Err(error) = result {
+            let notice = driver::Event::Notice(error.to_string());
+            let _ = self.send.send((self.id.clone(), notice));
+        }
     }
 }

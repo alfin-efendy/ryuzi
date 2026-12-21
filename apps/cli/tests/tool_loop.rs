@@ -11,6 +11,10 @@
 
 #[path = "tool_loop/agent.rs"]
 mod agent;
+#[path = "tool_loop/agent_members.rs"]
+mod agent_members;
+#[path = "tool_loop/agent_types.rs"]
+mod agent_types;
 #[path = "tool_loop/budget.rs"]
 mod budget;
 mod common;
@@ -839,6 +843,9 @@ fn tool_search_disabled() {
                 "Agent",
                 "Bash",
                 "Edit",
+                // fixtures/context/tool-search-switches-print.json, s6-false.
+                "EnterWorktree",
+                "ExitWorktree",
                 "Glob",
                 "Grep",
                 "Monitor",
@@ -877,6 +884,8 @@ fn tool_search_disabled_for_a_model_without_it() {
         "Agent",
         "Bash",
         "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
         "Glob",
         "Grep",
         "Monitor",
@@ -905,7 +914,8 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        for tool in body["tools"].array()[9..14]
+        // The five Task tools.
+        for tool in body["tools"].array()[11..16]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {

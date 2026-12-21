@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/83
 type: story
 title: "Read questions and grouped calls in screen-reader mode"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R40]
 areas: [screen/reader-questions-and-groups]

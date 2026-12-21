@@ -1233,6 +1233,58 @@ pub fn max_prose_width(workspace: &Path) -> Option<usize> {
     .find_map(|settings| prose_width(&settings["maxProseWidth"]))
 }
 
+/// The `worktree` settings `symlinkDirectories`, `sparsePaths` and `baseRef`, each from the
+/// first of the local, project and user settings files that sets it as the comparator's schema
+/// allows: a list of strings, or `fresh` or `head` (chunk-w5hzhzjk.js, `worktree`;
+/// fixtures/background/worktree-settings-print.json).
+pub fn worktree_settings(workspace: &Path) -> crate::domain::worktree::Settings {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()))
+        .collect();
+    let strings = |key: &str| {
+        values
+            .iter()
+            .find_map(|settings| {
+                let list = settings["worktree"][key].as_array()?;
+                list.iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<String>>>()
+            })
+            .unwrap_or_default()
+    };
+    let base_ref =
+        values
+            .iter()
+            .find_map(|settings| match settings["worktree"]["baseRef"].as_str()? {
+                value @ ("fresh" | "head") => Some(value.to_owned()),
+                _ => None,
+            });
+    crate::domain::worktree::Settings {
+        symlink_directories: strings("symlinkDirectories"),
+        sparse_paths: strings("sparsePaths"),
+        base_ref_head: base_ref.as_deref() == Some("head"),
+    }
+}
+
+/// The `daemonColdStart` setting, from the first of the local, project and user settings files
+/// that sets it to a string (chunk-5kmbjrwz.js `Psi`).
+pub fn daemon_cold_start(workspace: &Path) -> Option<String> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .filter_map(|file| read_settings(file.as_deref()))
+    .find_map(|settings| settings["daemonColdStart"].as_str().map(str::to_owned))
+}
+
 /// A `maxProseWidth` value as cells: an integer of at least 40, however it is written.
 fn prose_width(value: &Value) -> Option<usize> {
     let number = value.as_f64()?;
@@ -2524,6 +2576,30 @@ mod tests {
         }
         fs::write(workspace.join(LOCAL_FILE), r#"{"editorMode": 1}"#).unwrap();
         assert!(editor_settings(&workspace).vim);
+    }
+
+    /// chunk-5kmbjrwz.js `Psi` reads `daemonColdStart` from the merged settings: here the first
+    /// of the local and project files that sets it to a string.
+    #[test]
+    fn the_cold_start_setting_comes_from_the_first_file_that_sets_it() {
+        let scratch = profile::tests::Scratch::new("daemon-cold-start");
+        let workspace = scratch.0.join("ws");
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        assert_eq!(daemon_cold_start(&workspace), None);
+        fs::write(
+            workspace.join(PROJECT_FILE),
+            r#"{"daemonColdStart": "ask"}"#,
+        )
+        .unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("ask"));
+        fs::write(workspace.join(LOCAL_FILE), r#"{"daemonColdStart": 1}"#).unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("ask"));
+        fs::write(
+            workspace.join(LOCAL_FILE),
+            r#"{"daemonColdStart": "transient"}"#,
+        )
+        .unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("transient"));
     }
 
     #[test]

@@ -29,15 +29,299 @@ pub(super) const SHELL: ToolSpec = ToolSpec {
     schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Short name for the background task"},"prompt":{"type":"string","description":"The complete task for the agent"},"subagent_type":{"type":"string","description":"Listed agent type, default general-purpose"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"]},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]},"isolation":{"type":"string","enum":["worktree","remote"]}},"required":["description","prompt"],"additionalProperties":false}"#,
 };
 
+// The parts of the Agent tool's description in print mode, Ryuzi's own words (ADR 0025, ADR
+// 0079). Which parts a Session's description has follows its recorded description
+// (fixtures/background/subagent-types-print.json, agentTool): it names fork while the fork type
+// is offered, says that every sub-agent runs in the background while RYUZI_FORK_SUBAGENT is set,
+// and says that subagent_type is required without a general-purpose type.
+macro_rules! intro {
+    () => {
+        "Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look."
+    };
+}
+macro_rules! general {
+    () => {
+        r#" The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose."#
+    };
+}
+macro_rules! required {
+    () => {
+        r#" The agent types that can be started are listed in this conversation, one per line as "- name: description". subagent_type is required: this session has no general-purpose type, so give one of the listed types"#
+    };
+}
+macro_rules! waits {
+    () => {
+        " With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
+    };
+}
+macro_rules! apart {
+    () => {
+        " Every sub-agent runs in the background: the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. Until it comes you know nothing of the answer, so do not report or guess it. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
+    };
+}
+macro_rules! fork {
+    () => {
+        r#" subagent_type "fork" starts a fork instead: a copy of you that carries this whole conversation so far and always runs on your Model and effort, whatever model or effort the call names. Its tool calls stay out of this conversation, and only its answer comes back. A fork does its task itself and starts no sub-agent."#
+    };
+}
+macro_rules! schema {
+    ($background:expr) => {
+        concat!(
+            r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"],"description":"How much the sub-agent reasons before it answers. Leave it out for the effort its agent type names or, without one, this conversation's effort"},"#,
+            $background,
+            r#""isolation":{"type":"string","enum":["worktree","remote"],"description":"This build cannot create a worktree. In a git repository both worktree and remote are refused. Outside a repository remote runs locally and worktree is refused."}},"required":["description","prompt"],"additionalProperties":false}"#
+        )
+    };
+}
+macro_rules! background {
+    () => {
+        r#""run_in_background":{"type":"boolean","description":"false: the call waits for the sub-agent, and its result holds the answer. true or left out: the call returns at once, and a notification brings the answer later"},"#
+    };
+}
+
+/// The Agent tool while the fork type is offered and a general-purpose type exists.
 pub(super) const SPEC: ToolSpec = ToolSpec {
     name: "Agent",
-    description: r#"Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look. The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose. With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."#,
-    schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"run_in_background":{"type":"boolean","description":"false: the call waits for the sub-agent, and its result holds the answer. true or left out: the call returns at once, and a notification brings the answer later"}},"required":["description","prompt"],"additionalProperties":false}"#,
+    description: concat!(intro!(), general!(), waits!(), fork!()),
+    schema: schema!(background!()),
 };
+/// With RYUZI_FORK_SUBAGENT false: no fork (subagent-types-print.json, fork-off).
+const WITHOUT_FORK: ToolSpec = ToolSpec {
+    description: concat!(intro!(), general!(), waits!()),
+    ..SPEC
+};
+/// With RYUZI_FORK_SUBAGENT true: no run_in_background, and every sub-agent runs in the
+/// background (subagent-types-print.json, fork-set).
+const APART: ToolSpec = ToolSpec {
+    name: "Agent",
+    description: concat!(intro!(), general!(), apart!(), fork!()),
+    schema: schema!(""),
+};
+/// Without a general-purpose type (RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS,
+/// subagent-types-print.json, disable-builtin-gp), with each state of the fork type.
+const REQUIRED: [ToolSpec; 3] = [
+    ToolSpec {
+        description: concat!(intro!(), required!(), r#" or "fork"."#, waits!(), fork!()),
+        ..SPEC
+    },
+    ToolSpec {
+        description: concat!(intro!(), required!(), ".", waits!()),
+        ..SPEC
+    },
+    ToolSpec {
+        description: concat!(intro!(), required!(), r#" or "fork"."#, apart!(), fork!()),
+        ..APART
+    },
+];
 
 const HEADING: &str = "Agent types the Agent tool can start:";
 const GENERAL: &str = "general-purpose";
 const GENERAL_LINE: &str = "- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
+const FORK: &str = "fork";
+/// The tools Explore and Plan leave out (subagent-types-print.json, types-fg: the general-purpose
+/// sub-agent's offer without Edit and Write, and its deferred tools without NotebookEdit; the
+/// comparator's list line names these with its own tools beside them).
+const READ_ONLY: [&str; 5] = ["Agent", "ExitPlanMode", "Edit", "Write", "NotebookEdit"];
+const EXPLORE_LINE: &str = "- Explore: For finding things fast without changing anything: files by name pattern, code by text or regular expression, and answers about how the code is laid out. Say in the prompt how thorough the search should be: quick, medium or very thorough. (Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit)";
+const PLAN_LINE: &str = "- Plan: For designing how to carry out a task without changing anything: it studies the code, weighs the approaches and gives back a plan in steps with the files that matter most. (Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit)";
+const STATUS_LINE: &str = "- statusline-setup: For setting up or changing the status line of the user's Ryuzi shell. (Tools: Read, Edit)";
+/// What a read-only type may not do, in Explore's and Plan's instructions.
+macro_rules! read_only {
+    () => {
+        "You may not create, change, delete, move or copy any file, not even a temporary one, and you may not run a command that changes anything on the system: no redirection or heredoc that writes a file, no mkdir, touch, rm, cp or mv, no git add or git commit, no package install. You have no tool that edits files, and an attempt to edit one fails."
+    };
+}
+const EXPLORE: &str = concat!(
+    "You search a codebase for another conversation and report what you find. You only look: you change nothing.
+
+",
+    read_only!(),
+    "
+
+How to search:
+- Glob finds files by name pattern.
+- Grep searches the contents of files with regular expressions.
+- Read reads a file whose path you know.
+- Bash runs read-only commands only, such as ls, find, cat, head, tail, git status, git log and git diff.
+- Search as thoroughly as the task asks: quick, medium or very thorough.
+- Be fast: choose each search with care, and start several searches and reads at once where you can.
+
+Give what you found in your final message, as an ordinary message, never in a file."
+);
+const PLAN: &str = concat!(
+    "You design how to carry out a task for another conversation: you study the code and give back a plan. You only look: you change nothing.
+
+",
+    read_only!(),
+    "
+
+The task gives the requirements, and it may give a perspective to design from: keep to both throughout.
+
+How to work:
+1. Read the files the task names. Find the patterns and conventions the code follows with Glob, Grep and Read, trace the code paths that matter, and look for similar features to build on. Bash runs read-only commands only, such as ls, find, cat, head, tail, git status, git log and git diff.
+2. Choose an approach from that perspective, weigh its trade-offs and the design decisions it takes, and follow the existing patterns where they fit.
+3. Write the plan as steps in the order they depend on each other, and name the problems you expect.
+
+End your answer with a section headed \"Critical files for implementation\" that lists the 3 to 5 files that matter most for the plan, one path per line."
+);
+const STATUS: &str = r#"You set up or change the status line of the user's Ryuzi shell: the statusLine setting of the user's Ryuzi settings, a command whose output the shell shows under the composer.
+
+To make the user's shell prompt (PS1) the status line:
+1. Read the user's shell configuration: the first of ~/.zshrc, ~/.bashrc, ~/.bash_profile and ~/.profile that exists.
+2. Take the value of PS1 from it, set by a line such as PS1="..." or export PS1='...'.
+3. Replace its escapes by commands: \u by $(whoami), \h by $(hostname -s), \H by $(hostname), \w by $(pwd), \W by $(basename "$(pwd)"), \$ by $, \n by a line break, \t by $(date +%H:%M:%S), \d by $(date "+%a %b %d"), \@ by $(date +%I:%M%p), \# by # and \! by !.
+4. Keep its colours, and write them with printf. The shell shows the status line dimmed.
+5. Leave out a $ or > at the end of the prompt.
+6. When there is no PS1 and the task asks for nothing else, say so in your answer and ask what the status line should show.
+
+The command reads one JSON object on stdin. Among its members: session_id, session_name, transcript_path, cwd, model (id, display_name), effort (level), workspace (current_dir, project_dir, added_dirs), version, output_style (name), context_window, cost (total_cost_usd, total_duration_ms, total_lines_added, total_lines_removed) and, while vim mode is on, vim (mode). jq reads them, for example: input=$(cat); echo "$(echo "$input" | jq -r '.model.display_name') in $(echo "$input" | jq -r '.workspace.current_dir')"
+
+A longer command goes into a script in the user's Ryuzi configuration folder (~/.ryuzi, or the folder RYUZI_CONFIG_DIR names), such as statusline-command.sh, and the setting runs that script. On Windows, write each path in the command with forward slashes or with ~: the command runs in Git Bash, where a backslash escapes the next character.
+
+The setting goes into settings.json in that folder:
+{
+  "statusLine": {
+    "type": "command",
+    "command": "the command"
+  }
+}
+Keep every other setting of the file. When settings.json is a symbolic link, change the file it points to.
+
+A git command in the script skips optional locks, does not run git lfs, and leaves GIT_CONFIG_PARAMETERS as it is when it is set.
+
+Your answer says what you set up, with the name of the script if you wrote one. It ends by telling the conversation that started you to use the statusline-setup agent for any later change to the status line, and that the user can ask for such changes."#;
+/// The tool result a fork's first request gives the Agent call that started it, and what follows
+/// it in the same message, before the call's prompt: Ryuzi's own words for the facts the
+/// comparator's directive carries (subagent-types-print.json, fork-unset, request 2: fork).
+const FORK_STARTED: &str = "The fork has started, and you are that fork.";
+const FORK_FRAME: &str = "<fork>
+You are a fork of the conversation above: a separate worker that was handed its history for reference. That history is not your situation, and you do not continue its work: you carry out the one directive at the end of this message, and then you stop.
+
+Rules:
+- Start no sub-agent: you are the fork, so you do the work yourself.
+- Answer once: no questions back, no proposals for what to do next, no waiting for the user.
+
+Unless the directive says otherwise:
+- Keep to the directive. Other forks may work on what lies beside it: name in one sentence what you notice outside it, and go on.
+- Begin your answer with one line that restates your task, so that the conversation that started you sees at once whether you kept to it.
+- Write as briefly as the answer allows, in plain text, without an introduction or comments on your work.
+- If you committed changes, list their paths and commit hashes.
+</fork>
+
+Directive: ";
+/// Why a fork with isolation "remote" was refused: the comparator's first sentence
+/// (subagent-types-print.json, fork-remote), then Ryuzi's own words, as this build makes no
+/// worktree.
+const FORK_REMOTE: &str = "Fork cannot use isolation: \"remote\" \u{2014} a remote session cannot inherit the conversation context. Call Agent again without isolation, or give a listed agent type.";
+/// The refusal of a call without subagent_type when there is no general-purpose type
+/// (subagent-types-print.json, disable-builtin-default), before its list of types.
+const REQUIRED_TYPE: &str =
+    "subagent_type is required: the general-purpose agent is not available in this session";
+
+/// How the fork type is offered: `RYUZI_FORK_SUBAGENT` (the comparator's
+/// `CLAUDE_CODE_FORK_SUBAGENT`, ADR 0004) unset offers it, true offers it and launches every
+/// sub-agent in the background, and false leaves it out (subagent-types-print.json, fork-unset,
+/// fork-set and fork-off).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Fork {
+    #[default]
+    Offered,
+    Apart,
+    Off,
+}
+
+/// The switches of the built-in agent types that the environment sets.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Switches {
+    /// `RYUZI_DISABLE_EXPLORE_PLAN_AGENTS`: no Explore and no Plan.
+    pub no_explore_plan: bool,
+    /// `RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS`: no built-in type outside the shell.
+    pub no_built_in: bool,
+    pub fork: Fork,
+}
+
+impl Switches {
+    /// The switches the variables `var` gives set.
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let value = |name: &str| var(name).map(|value| value.trim().to_ascii_lowercase());
+        let truthy = |name: &str| {
+            value(name).is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"))
+        };
+        let fork = match value("RYUZI_FORK_SUBAGENT").as_deref() {
+            Some("1" | "true" | "yes" | "on") => Fork::Apart,
+            Some("0" | "false" | "no" | "off") => Fork::Off,
+            _ => Fork::Offered,
+        };
+        Switches {
+            no_explore_plan: truthy("RYUZI_DISABLE_EXPLORE_PLAN_AGENTS"),
+            no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
+            fork,
+        }
+    }
+}
+
+/// A built-in agent type, in list order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BuiltIn {
+    Explore,
+    General,
+    Plan,
+    StatusLine,
+}
+
+impl BuiltIn {
+    const ALL: [BuiltIn; 4] = [Self::Explore, Self::General, Self::Plan, Self::StatusLine];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Explore => "Explore",
+            Self::General => GENERAL,
+            Self::Plan => "Plan",
+            Self::StatusLine => "statusline-setup",
+        }
+    }
+
+    fn line(self) -> &'static str {
+        match self {
+            Self::Explore => EXPLORE_LINE,
+            Self::General => GENERAL_LINE,
+            Self::Plan => PLAN_LINE,
+            Self::StatusLine => STATUS_LINE,
+        }
+    }
+
+    /// The type as an agent file would define it: its instructions and its tools. None for
+    /// general-purpose, whose sub-agent has every tool and [`INSTRUCTIONS`].
+    fn agent(self) -> Option<Agent> {
+        let (instructions, tools, excluded): (_, _, &[&str]) = match self {
+            Self::General => return None,
+            Self::Explore => (EXPLORE, Tools::All, &READ_ONLY),
+            Self::Plan => (PLAN, Tools::All, &READ_ONLY),
+            Self::StatusLine => (STATUS, Tools::Only(vec!["Read".into(), "Edit".into()]), &[]),
+        };
+        Some(Agent {
+            name: self.name().to_owned(),
+            description: String::new(),
+            instructions: instructions.to_owned(),
+            tools,
+            disallowed_tools: excluded.iter().map(|tool| (*tool).to_owned()).collect(),
+            source: crate::domain::agent::Source::User,
+        })
+    }
+
+    /// Whether the call's result is the sub-agent's final message alone, without its ID and
+    /// usage (subagent-types-print.json, types-fg: Explore and Plan; statusline-setup has both).
+    fn one_shot(self) -> bool {
+        matches!(self, Self::Explore | Self::Plan)
+    }
+}
+
+/// An agent type: an agent file's, or a built-in one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind<'a> {
+    File(&'a Agent),
+    BuiltIn(BuiltIn),
+}
 const INSTRUCTIONS: &str = "You are a sub-agent: another conversation started you to carry out one task, which is the first message below. You see nothing of that conversation, and the user does not read what you write. Your last message is handed back to the conversation that started you, as the result of its call.
 
 Do the task and nothing beside it. Use your tools to find things out instead of guessing: search before you read, read before you change, and check what you changed. Do not ask a question and wait for an answer: nobody answers. When something is unclear, take the reading that fits the task best and say in your answer which one you took.
@@ -102,6 +386,10 @@ pub struct Runner {
     context: Context,
     /// The agents of the launch's agent files, in the order of their names.
     file_agents: Vec<Agent>,
+    /// The built-in types the switches leave, in list order.
+    built_ins: Vec<BuiltIn>,
+    /// How the fork type is offered, `Off` in the shell, whose description says it has none.
+    fork: Fork,
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
@@ -172,6 +460,14 @@ impl<E: Effects> Actions<E> {
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
         if self.agents.stop(id).is_some() {
             if let Some(end) = end {
+                // The worker counted how it ended in statistics of its own; the Session's count
+                // it once its end is taken up.
+                let stats = &mut self.agents.stats;
+                match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+                    Some(Ok(_)) => stats.completed += 1,
+                    Some(Err(_)) => stats.failed += 1,
+                    None => {}
+                }
                 self.taken.push_back(end);
             }
         }
@@ -202,7 +498,9 @@ impl<E: Effects> Actions<E> {
             ask,
             record,
         );
-        self.taken.pop_front()
+        // TaskStop may already have taken up the end of a command the worker started.
+        // run_launched appends the agent's own notification last, unless it was stopped.
+        self.taken.pop_back_if(|end| end.ended.launched.is_some())
     }
 }
 
@@ -221,6 +519,12 @@ struct Child {
     judgement: SharedJudgement,
     shell: bool,
     limit: Option<usize>,
+    /// Whether the call's result is the final message alone ([`BuiltIn::one_shot`]).
+    one_shot: bool,
+    /// A fork's first messages and the tools it is offered: the conversation that started it so
+    /// far, then the call's result and its directive, and that conversation's tools
+    /// (subagent-types-print.json, fork-unset, request 2).
+    fork: Option<(Vec<Message>, Vec<ToolSpec>)>,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -353,18 +657,58 @@ impl<E: Effects> Actions<E> {
         agents: Vec<Agent>,
         max_turns: Option<usize>,
     ) {
+        self.enable_agents_with(context, agents, max_turns, Switches::default());
+    }
+
+    /// As [`Actions::enable_agents`], with the built-in types and the Agent tool the `switches`
+    /// give. The shell keeps every built-in type and has no fork type
+    /// (subagent-types-shell-120x40.json).
+    pub fn enable_agents_with(
+        &mut self,
+        context: &Context,
+        agents: Vec<Agent>,
+        max_turns: Option<usize>,
+        switches: Switches,
+    ) {
         let mut context = context.clone();
         if let Some(main) = context.system.get_mut(2) {
             INSTRUCTIONS.clone_into(&mut main.text);
         }
+        let shell = self.judged().entrypoint == Entrypoint::Shell;
+        let built_ins: Vec<BuiltIn> = BuiltIn::ALL
+            .into_iter()
+            .filter(|_| shell || !switches.no_built_in)
+            .filter(|kind| {
+                !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
+            })
+            .collect();
+        let fork = match shell {
+            true => Fork::Off,
+            false => switches.fork,
+        };
+        let fork = match agents.iter().any(|agent| normalized(&agent.name) == FORK) {
+            true => Fork::Off,
+            false => fork,
+        };
         {
             let mut judged = self.judged();
             judged.agents = Scope::Main;
-            judged.agent_list = list(&agents);
+            judged.agent_list = list(&agents, &built_ins);
+            let general = find(&agents, &built_ins, GENERAL).is_ok();
+            judged.agent_spec = match (general, fork) {
+                (true, Fork::Offered) => None,
+                (true, Fork::Off) => Some(WITHOUT_FORK),
+                (true, Fork::Apart) => Some(APART),
+                (false, Fork::Offered) => Some(REQUIRED[0]),
+                (false, Fork::Off) => Some(REQUIRED[1]),
+                (false, Fork::Apart) => Some(REQUIRED[2]),
+            };
         }
         self.agents = Runner {
             context,
             file_agents: agents,
+            built_ins,
+            fork,
             max_turns,
             stats: Stats::default(),
             ..Runner::default()
@@ -372,44 +716,64 @@ impl<E: Effects> Actions<E> {
     }
 }
 
-/// The agent types in list order: each name with its agent file, or none for the built-in
-/// general-purpose type, which a file's agent of exactly that name replaces.
-fn types(agents: &[Agent]) -> Vec<(&str, Option<&Agent>)> {
+/// The agent types in list order, the order of their names ignoring case: the agent files' and
+/// the `built_ins`, which a file's agent of exactly the same name replaces
+/// (subagent-types-print.json, explore-file).
+fn types<'a>(agents: &'a [Agent], built_ins: &[BuiltIn]) -> Vec<(&'a str, Kind<'a>)> {
     let mut types: Vec<_> = agents
         .iter()
-        .map(|agent| (agent.name.as_str(), Some(agent)))
+        .map(|agent| (agent.name.as_str(), Kind::File(agent)))
         .collect();
-    if agents.iter().all(|agent| agent.name != GENERAL) {
-        let at = types.partition_point(|(name, _)| name.to_lowercase().as_str() < GENERAL);
-        types.insert(at, (GENERAL, None));
+    for built_in in built_ins {
+        let name = built_in.name();
+        if agents.iter().all(|agent| agent.name != name) {
+            let lower = name.to_lowercase();
+            let at = types.partition_point(|(other, _)| other.to_lowercase() < lower);
+            types.insert(at, (name, Kind::BuiltIn(*built_in)));
+        }
     }
     types
 }
 
 /// The list of agent types the environment message carries while the Agent tool is offered: a
 /// file's agent with its description and tools in the comparator's form
-/// (fixtures/background/subagent-custom-print.json, entry).
-fn list(agents: &[Agent]) -> String {
-    let lines = types(agents).into_iter().map(|(name, agent)| match agent {
-        Some(agent) => {
+/// (fixtures/background/subagent-custom-print.json, entry), a built-in type with Ryuzi's own
+/// line. Empty without any type: the environment then has no list
+/// (subagent-types-print.json, disable-builtin-gp).
+fn list(agents: &[Agent], built_ins: &[BuiltIn]) -> String {
+    let types = types(agents, built_ins);
+    if types.is_empty() {
+        return String::new();
+    }
+    let lines = types.into_iter().map(|(name, kind)| match kind {
+        Kind::File(agent) => {
             let (description, tools) = (&agent.description, agent.tools_text());
             format!("- {name}: {description} (Tools: {tools})")
         }
-        None => GENERAL_LINE.to_owned(),
+        Kind::BuiltIn(built_in) => built_in.line().to_owned(),
     });
     let lines: Vec<String> = std::iter::once(HEADING.to_owned()).chain(lines).collect();
     lines.join("\n")
 }
 
-/// The type `given` names, none for the built-in general-purpose type: the type of exactly that
-/// name, or else the one type whose normalized name is that of `given`. Otherwise the refusal:
-/// no such type, with the types there are, or several, with their names.
-fn find<'a>(agents: &'a [Agent], given: &str) -> Result<Option<&'a Agent>, String> {
-    let types = types(agents);
-    if let Some((_, agent)) = types.iter().find(|(name, _)| *name == given) {
-        return Ok(*agent);
+/// The names of `types`, joined, or `none` (subagent-types-print.json, disable-builtin-gp).
+fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = names.collect();
+    match names.is_empty() {
+        true => "none".to_owned(),
+        false => names.join(", "),
     }
-    let names = |types: Vec<(&str, Option<&Agent>)>| -> Vec<String> {
+}
+
+/// The type `given` names: the type of exactly that name, or else the one type whose normalized
+/// name is that of `given`. Otherwise the refusal: no such type, with the types there are, or
+/// several, with their names.
+fn find<'a>(agents: &'a [Agent], built_ins: &[BuiltIn], given: &str) -> Result<Kind<'a>, String> {
+    let types = types(agents, built_ins);
+    if let Some((_, kind)) = types.iter().find(|(name, _)| *name == given) {
+        return Ok(*kind);
+    }
+    let names = |types: Vec<(&str, Kind)>| -> Vec<String> {
         types.iter().map(|(name, _)| (*name).to_owned()).collect()
     };
     let wanted = normalized(given);
@@ -419,10 +783,10 @@ fn find<'a>(agents: &'a [Agent], given: &str) -> Result<Option<&'a Agent>, Strin
         .filter(|(name, _)| !wanted.is_empty() && normalized(name) == wanted)
         .collect();
     match matches[..] {
-        [(_, agent)] => Ok(agent),
+        [(_, kind)] => Ok(kind),
         [] => Err(format!(
             "Agent type '{given}' not found. Available agents: {}",
-            names(types).join(", ")
+            names_of(types.iter().map(|(name, _)| *name))
         )),
         _ => {
             let names = names(matches);
@@ -496,11 +860,21 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
     Ok(())
 }
 
+/// Whether the Agent `call`'s input fits the schema: the offered members, and `name`,
+/// `team_name`, `mode` and `cwd`, which the offer does not list but a call may carry
+/// (fixtures/background/subagent-members-print.json: each runs as the call without it).
 pub(super) fn valid(call: &ToolUse) -> bool {
+    let one_of =
+        |value: &Value, values: &[&str]| value.as_str().is_some_and(|v| values.contains(&v));
     call.text("description").is_some()
         && call.text("prompt").is_some()
         && call.input.iter().all(|(key, value)| match key.as_str() {
-            "description" | "prompt" | "subagent_type" => value.is_string(),
+            "description" | "prompt" | "subagent_type" | "name" | "team_name" | "mode" | "cwd" => {
+                value.is_string()
+            }
+            "model" => one_of(value, &["sonnet", "opus", "haiku", "fable"]),
+            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max"]),
+            "isolation" => one_of(value, &["worktree", "remote"]),
             "run_in_background" => value.is_boolean(),
             _ => false,
         })
@@ -516,10 +890,17 @@ fn tokens(usage: &Usage) -> u64 {
         + usage.output_tokens
 }
 
-fn hand_back(text: &str, id: &str, tokens: u64, calls: usize, started: Instant) -> String {
+/// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
+/// indented, then its ID and usage, which a one-shot type leaves out
+/// (subagent-types-print.json, types-fg).
+fn hand_back(text: &str, child: &Child, tokens: u64, calls: usize) -> String {
     let indented = text.replace('\n', "\n  ");
-    let elapsed = started.elapsed().as_millis();
-    format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}\nagentId: {id}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    let head = format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}");
+    if child.one_shot {
+        return head;
+    }
+    let (id, elapsed) = (&child.turn.id, child.started.elapsed().as_millis());
+    format!("{head}\nagentId: {id}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
@@ -611,29 +992,119 @@ impl Runner {
 /// Readies the sub-agent the Agent `call` asks for: looks up its type, counts the call by its
 /// run_in_background member and by its type, and gives the sub-agent its ID, its context and its
 /// tools. Otherwise the refusal's text: for an unknown or ambiguous type, which counts nothing,
-/// or for an agent file whose tools list resolves to nothing, which counts as failed.
-fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child, String> {
-    let given = call.text("subagent_type").unwrap_or(GENERAL);
-    let file = find(&actions.agents.file_agents, given)?.cloned();
+/// or for an agent file whose tools list resolves to nothing, which counts as failed. A fork
+/// carries `history`, the conversation of the call so far.
+fn prepare<E: Effects>(
+    actions: &mut Actions<E>,
+    call: &ToolUse,
+    history: &[Message],
+    model: &str,
+) -> Result<Child, String> {
+    let runner = &actions.agents;
+    let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
+    let given = call.text("subagent_type");
+    let forked = given == Some(FORK) && runner.fork != Fork::Off;
+    let kind = match given {
+        _ if forked => None,
+        Some(given) => Some(find(agents, built_ins, given)?),
+        None => Some(find(agents, built_ins, GENERAL).map_err(|_| {
+            let fork = (runner.fork != Fork::Off && call.text("isolation") != Some("remote"))
+                .then_some(FORK);
+            let types = types(agents, built_ins);
+            let names = fork.into_iter().chain(types.iter().map(|(name, _)| *name));
+            format!("{REQUIRED_TYPE}. Available agents: {}", names_of(names))
+        })?),
+    };
+    let built_in = match kind {
+        Some(Kind::BuiltIn(built_in)) => Some(built_in),
+        _ => None,
+    };
+    let file = match kind {
+        Some(Kind::File(agent)) => Some(agent.clone()),
+        Some(Kind::BuiltIn(built_in)) => built_in.agent(),
+        None => None,
+    };
+    if forked && call.text("isolation") == Some("remote") {
+        return Err(FORK_REMOTE.to_owned());
+    }
+    if let Some(isolation) = call.text("isolation") {
+        // Remote falls back to a worktree in a repository. Never silently use the main workspace.
+        if in_repository(actions) {
+            return Err(
+                "This build cannot create a worktree yet. Call Agent again without isolation."
+                    .to_owned(),
+            );
+        }
+        if isolation == "worktree" {
+            return Err(NO_REPOSITORY.to_owned());
+        }
+    }
+    let apart = actions.agents.fork == Fork::Apart;
     let stats = &mut actions.agents.stats;
+    // With every sub-agent in the background, the call's run_in_background counts as left out
+    // (subagent-types-print.json, fork-set: false, counted unset).
     match call.input.get("run_in_background") {
+        _ if apart => stats.unset += 1,
         Some(value) if value == true => stats.background += 1,
         Some(_) => stats.foreground += 1,
         None => stats.unset += 1,
     }
-    let name = file.as_ref().map_or(GENERAL, |file| file.name.as_str());
+    let name = match (&file, forked) {
+        (_, true) => FORK,
+        (Some(file), _) => file.name.as_str(),
+        (None, _) => GENERAL,
+    };
     match stats.by_type.iter_mut().find(|(known, _)| known == name) {
         Some((_, launches)) => *launches += 1,
         None => stats.by_type.push((name.to_owned(), 1)),
     }
     let started = Instant::now();
-    let turn = AgentTurn::new(format!("a{:016x}", RandomState::new().hash_one(started)));
+    let id = format!("a{:016x}", RandomState::new().hash_one(started));
     let prompt = call.text("prompt").expect("validated Agent prompt");
     let shell = actions.has_shell();
     let mut context = actions.agents.context.clone();
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
     child.active_agent = Some(name.to_owned());
+    if forked {
+        // The fork's request is the conversation's own: its context, tools, Model and effort
+        // (subagent-types-print.json, fork-unset, request 2: fork, and model and effort of the
+        // call ignored). The driver gives it the conversation's context (AgentTurn::fork).
+        let tools = actions.judged().offered_for(shell, model);
+        let mut messages = history.to_vec();
+        let mut blocks: Vec<Content> = (history.last().into_iter())
+            .flat_map(|message| match message {
+                Message::AssistantBlocks(blocks) => blocks.as_slice(),
+                _ => &[][..],
+            })
+            .filter_map(|block| match block {
+                Content::ToolUse(tool) => Some(Content::ToolResult(ToolResult::ran(
+                    &tool.id,
+                    FORK_STARTED,
+                    None,
+                ))),
+                _ => None,
+            })
+            .collect();
+        blocks.push(Content::Text(format!("{FORK_FRAME}{prompt}")));
+        messages.push(Message::UserBlocks(blocks));
+        return Ok(Child {
+            turn: AgentTurn::fork(id),
+            call: call.id.clone(),
+            description: call.text("description").unwrap_or_default().to_owned(),
+            started,
+            kind: name.to_owned(),
+            built_in: true,
+            prompt: prompt.to_owned(),
+            context: Arc::new(context),
+            judgement: Arc::new(Mutex::new(child)),
+            shell,
+            limit: actions.agents.max_turns,
+            one_shot: false,
+            fork: Some((messages, tools)),
+        });
+    }
+    let turn = AgentTurn::new(id);
     child.mcp_tools.clear();
     if let Some(file) = &file {
         if let Err(text) = restrict(&mut child, file, shell) {
@@ -662,13 +1133,25 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
         description: call.text("description").unwrap_or_default().to_owned(),
         started,
         kind: name.to_owned(),
-        built_in: file.is_none(),
+        built_in: built_in.is_some(),
         prompt: prompt.to_owned(),
         context: Arc::new(context),
         judgement: Arc::new(Mutex::new(child)),
         shell,
         limit: actions.agents.max_turns,
+        one_shot: built_in.is_some_and(BuiltIn::one_shot),
+        fork: None,
     })
+}
+
+/// Why an Agent call with isolation "worktree" outside a git repository was refused.
+const NO_REPOSITORY: &str = "The sub-agent was not started: isolation \"worktree\" needs a git worktree, and the working directory is not in a git repository. Call Agent again without isolation.";
+
+/// Whether the working directory is in a git repository: it or a folder above it holds `.git`.
+fn in_repository<E: Effects>(actions: &Actions<E>) -> bool {
+    let cwd = actions.cwd();
+    let mut folders = cwd.ancestors();
+    folders.any(|folder| actions.effects.exists(&folder.join(".git")))
 }
 
 /// Keep the live shell policy, mode and places under the same lock the UI edits.
@@ -753,7 +1236,10 @@ fn drive<E: Effects>(
     let mut terminated = false;
     let result = run_with_hooks(
         actions,
-        &[Message::User(child.prompt.clone())],
+        &match &child.fork {
+            Some((messages, _)) => messages.clone(),
+            None => vec![Message::User(child.prompt.clone())],
+        },
         &mut |request| {
             let conversation = matches!(request, TurnRequest::Conversation(..));
             let (messages, tools, context, turn) = match request {
@@ -765,7 +1251,10 @@ fn drive<E: Effects>(
                     }
                     rounds += 1;
                     let mut inventory = judged(&inventory);
-                    let tools = inventory.offered(shell);
+                    let tools = match &child.fork {
+                        Some((_, tools)) => tools.clone(),
+                        None => inventory.offered(shell),
+                    };
                     inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
                     (
                         wire.to_vec(),
@@ -926,6 +1415,8 @@ pub(super) fn run<E: Effects>(
         before,
         &mut |_, _| Answer::Unanswerable,
         &mut |_, _| {},
+        &[],
+        "",
     )
 }
 
@@ -933,7 +1424,9 @@ pub(super) fn run<E: Effects>(
 /// within the call, which hands its final message back
 /// (fixtures/background/subagent-run-print.json, run-2). Otherwise, with true or without the
 /// member, it is launched in the background and the call answers at once (run-1 there;
-/// chunk-g998fret.js, `dr`).
+/// chunk-g998fret.js, `dr`), as every call is while RYUZI_FORK_SUBAGENT is set
+/// (subagent-types-print.json, fork-set). `history` is the conversation of the call so far, which
+/// a fork carries.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_with_questions<E: Effects>(
     actions: &mut Actions<E>,
@@ -945,6 +1438,8 @@ pub(super) fn run_with_questions<E: Effects>(
     before: &mut super::BeforeTool<'_>,
     ask: &mut Ask<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
+    history: &[Message],
+    model: &str,
 ) -> Result<(ToolResult, Report), TurnError> {
     let refused = |text: String| Ok((ToolResult::not_run(&call.id, text), Report::Refused));
     let ran = Report::Ran {
@@ -952,11 +1447,12 @@ pub(super) fn run_with_questions<E: Effects>(
         shell: None,
         change: None,
     };
-    let child = match prepare(actions, call) {
+    let child = match prepare(actions, call, history, model) {
         Ok(child) => child,
         Err(text) => return refused(text),
     };
     if actions.judged().background_agents
+        || actions.agents.fork == Fork::Apart
         || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
     {
         return match launch(actions, call, child) {
@@ -1004,11 +1500,9 @@ pub(super) fn run_with_questions<E: Effects>(
                 Report::Rejected,
             ))
         }
-        Ended::Completed(text, tokens, calls) => ToolResult::ran(
-            &call.id,
-            hand_back(&text, &child.turn.id, tokens, calls, child.started),
-            None,
-        ),
+        Ended::Completed(text, tokens, calls) => {
+            ToolResult::ran(&call.id, hand_back(&text, &child, tokens, calls), None)
+        }
         Ended::Failed(reason) => ToolResult::ran(
             &call.id,
             format!("The sub-agent ended without a final message: {reason}"),
@@ -1119,15 +1613,47 @@ mod tests {
     use super::*;
     use crate::domain::agent::{agent, merged};
 
+    #[test]
+    fn agent_validation_accepts_the_offered_enums() {
+        let mut call = ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(r#"{"description":"Check","prompt":"Check it"}"#).unwrap(),
+        };
+        let schema: Value = serde_json::from_str(SPEC.schema).unwrap();
+        for key in ["model", "effort", "isolation"] {
+            for value in schema["properties"][key]["enum"].as_array().unwrap() {
+                call.input.insert(key.into(), value.clone());
+                assert!(valid(&call), "{key} = {value}");
+            }
+            for invalid in [Value::from("unknown"), Value::Bool(true)] {
+                call.input.insert(key.into(), invalid);
+                assert!(!valid(&call), "{key}");
+            }
+            call.input.remove(key);
+        }
+    }
+
     fn declaring(name: &str, tools: &[&str]) -> Agent {
         let mut agent = agent(name, "Described");
         agent.tools = Tools::Only(tools.iter().map(|tool| tool.to_string()).collect());
         agent
     }
 
+    const ALL: &[BuiltIn] = &BuiltIn::ALL;
+
+    /// The file agent a test defines, as the type found for it.
+    fn file(kind: Result<Kind<'_>, String>) -> &Agent {
+        match kind {
+            Ok(Kind::File(agent)) => agent,
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn the_list_names_each_type_in_the_order_of_the_names() {
-        assert_eq!(list(&[]), format!("{HEADING}\n{GENERAL_LINE}"));
+        let built_in = [HEADING, EXPLORE_LINE, GENERAL_LINE, PLAN_LINE, STATUS_LINE];
+        assert_eq!(list(&[], ALL), built_in.join("\n"));
         let agents = merged(
             vec![agent("Zeta", "Last"), agent("alpha", "First")],
             vec![declaring("probe-agent", &["Read", "Bogus", "Bash(git *)"])],
@@ -1135,22 +1661,37 @@ mod tests {
         let expected = [
             HEADING,
             "- alpha: First (Tools: All tools)",
+            EXPLORE_LINE,
             GENERAL_LINE,
+            PLAN_LINE,
             "- probe-agent: Described (Tools: Read, Bogus, Bash(git *))",
+            STATUS_LINE,
             "- Zeta: Last (Tools: All tools)",
         ];
-        assert_eq!(list(&agents), expected.join("\n"));
+        assert_eq!(list(&agents, ALL), expected.join("\n"));
+        assert_eq!(list(&[], &[]), "");
     }
 
     #[test]
-    fn a_file_agent_named_general_purpose_replaces_the_built_in_type() {
+    fn a_file_agent_named_like_a_built_in_type_replaces_it() {
         let agents = [declaring(GENERAL, &["Read"])];
+        let expected = [
+            HEADING,
+            EXPLORE_LINE,
+            "- general-purpose: Described (Tools: Read)",
+            PLAN_LINE,
+            STATUS_LINE,
+        ];
+        assert_eq!(list(&agents, ALL), expected.join("\n"));
+        assert_eq!(find(&agents, ALL, GENERAL), Ok(Kind::File(&agents[0])));
+        assert_eq!(find(&[], ALL, GENERAL), Ok(Kind::BuiltIn(BuiltIn::General)));
+        let agents = [declaring("Explore", &["Read"])];
+        assert!(list(&agents, ALL).contains("\n- Explore: Described (Tools: Read)\n"));
+        assert_eq!(find(&agents, ALL, "Explore"), Ok(Kind::File(&agents[0])));
         assert_eq!(
-            list(&agents),
-            format!("{HEADING}\n- general-purpose: Described (Tools: Read)")
+            find(&[], ALL, "explore"),
+            Ok(Kind::BuiltIn(BuiltIn::Explore))
         );
-        assert_eq!(find(&agents, GENERAL), Ok(Some(&agents[0])));
-        assert_eq!(find(&[], GENERAL), Ok(None));
     }
 
     #[test]
@@ -1162,29 +1703,30 @@ mod tests {
             ],
             vec![agent("Helper", "Helps")],
         );
+        assert_eq!(file(find(&agents, ALL, "probe_agent")).description, "Lined");
+        assert_eq!(file(find(&agents, ALL, "HELPER")).description, "Helps");
         assert_eq!(
-            find(&agents, "probe_agent").unwrap().unwrap().description,
-            "Lined"
+            find(&agents, ALL, "General Purpose"),
+            Ok(Kind::BuiltIn(BuiltIn::General))
         );
         assert_eq!(
-            find(&agents, "HELPER").unwrap().unwrap().description,
-            "Helps"
-        );
-        assert_eq!(find(&agents, "General Purpose"), Ok(None));
-        assert_eq!(
-            find(&agents, "ProbeAgent").unwrap_err(),
+            find(&agents, ALL, "ProbeAgent").unwrap_err(),
             "Agent type 'ProbeAgent' is ambiguous \u{2014} matches probe-agent, probe_agent. \
              Use the exact name: probe-agent or probe_agent"
         );
         for given in ["nope", "", "--"] {
             assert_eq!(
-                find(&agents, given).unwrap_err(),
+                find(&agents, ALL, given).unwrap_err(),
                 format!(
-                    "Agent type '{given}' not found. Available agents: general-purpose, Helper, \
-                     probe-agent, probe_agent"
+                    "Agent type '{given}' not found. Available agents: Explore, general-purpose, \
+                     Helper, Plan, probe-agent, probe_agent, statusline-setup"
                 )
             );
         }
+        assert_eq!(
+            find(&[], &[], GENERAL).unwrap_err(),
+            "Agent type 'general-purpose' not found. Available agents: none"
+        );
     }
 
     #[test]

@@ -541,7 +541,11 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let mut user = ports.agents.user();
     user.extend(plugins.agents());
     let agents = agent::merged(user, ports.agents.project(&workspace));
-    actions.enable_agents(&context, agents, agent_turns);
+    // RYUZI_DISABLE_EXPLORE_PLAN_AGENTS, RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS and
+    // RYUZI_FORK_SUBAGENT: the comparator's CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS,
+    // CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS and CLAUDE_CODE_FORK_SUBAGENT (ADR 0004).
+    let switches = super::tools::agent::Switches::from_env(environment);
+    actions.enable_agents_with(&context, agents, agent_turns, switches);
     let (chat, selection) = provider_access.chat()?;
     let tool_servers = ServerStart {
         start: tool_servers.start,

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/93
 type: story
 title: "Draw simple Mermaid flowcharts in the available columns"
-status: ready-for-agent
+status: done
 blocked_by: [90]
 covers: [R84, R83, R86]
 areas: [screen/mermaid-flow]

@@ -1,0 +1,4778 @@
+{
+ "case": "result-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "15587d7f-85f2-44c5-a502-2857d1121a4e",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-86 (driver/f02_86_cases.py, label f02-86), one launch per case, measured 2026-12-21 on the host. Fresh trusted workspace with sample.txt, seeded profile with settings {\"theme\":\"auto\"} ({\"theme\":\"auto\",\"tui\":\"default\"} in the classic case), so the default renderer is fullscreen. The workspace's .claude/settings.local.json allows Bash, so no call asks. NO_COLOR set except in the colour case. Loopback scripted Provider; a title request gets 'ok'.",
+  "Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0) or a motion with the button held (32), m for a release, and 64 for a wheel notch up; column and row are one based on the wire. Every other row and column in this file is zero based. A click is a press and a release at the same cell in one write.",
+  "A click is followed by a snapshot without waiting for quiet output about 120 ms after its write and another about 700 ms after it (the steps 'x' and 'x-late'); the timing steps ('close-100' to 'close-500') take snapshots about 100, 200, 300 and 500 ms after the write. afterMs is the harness time from the write to the snapshot; sinceMs the time from the write of the input before.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write; no real clipboard was written. writes lists the writes made after an input and before the next.",
+  "rows lists every row that is not blank, trailing spaces removed, when the screen differs from the snapshot before; 'same' marks a screen equal to the one before. <run> is the run folder (the screen spells it with backslashes); {completion} is the completion row with its random verb, seconds and clock; {stamp} is a reply's clock in the detailed transcript, hh:mm AM or PM. inverse lists the cells drawn in inverse video as row, first column and the column after the last; with NO_COLOR the draft's cursor is one of them.",
+  "The scripted replies: seq: a Bash call `seq 1 12` (description 'Print numbers') answering 'Read sample.txt.', then 'TS-ONE-DONE'; 'Say more.' gets 'TS-TWO-DONE'; then the draft 'test draft' is typed and Left pressed. mixed: 'Mix four.' gets Bash `cat sample.txt`, a native Read and Grep of sample.txt, Bash `grep needle sample.txt` and Bash `ls`, each in a reply of its own, then 'MIX-DONE'; 'Step one.' gets Bash `cat sample.txt` and 'ONE-DONE'. replies: the seq call answered by 'Short reply.', then a reply with a fenced python block of eight lines. scroll: a reply of one 300-character line (it wraps), the seq call and 'TS-ONE-DONE', a reply of 40 rows, then four wheel steps of three notches up."
+ ],
+ "workspaceFiles": {
+  "sample.txt": "alpha\nneedle one\nbeta\n"
+ },
+ "localSettings": {
+  "permissions": {
+   "allow": [
+    "Bash"
+   ]
+  }
+ },
+ "replies": {
+  "long": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore.",
+  "tall": "Row01 sierra tango\nRow02 sierra tango\nRow03 sierra tango\nRow04 sierra tango\nRow05 sierra tango\nRow06 sierra tango\nRow07 sierra tango\nRow08 sierra tango\nRow09 sierra tango\nRow10 sierra tango\nRow11 sierra tango\nRow12 sierra tango\nRow13 sierra tango\nRow14 sierra tango\nRow15 sierra tango\nRow16 sierra tango\nRow17 sierra tango\nRow18 sierra tango\nRow19 sierra tango\nRow20 sierra tango\nRow21 sierra tango\nRow22 sierra tango\nRow23 sierra tango\nRow24 sierra tango\nRow25 sierra tango\nRow26 sierra tango\nRow27 sierra tango\nRow28 sierra tango\nRow29 sierra tango\nRow30 sierra tango\nRow31 sierra tango\nRow32 sierra tango\nRow33 sierra tango\nRow34 sierra tango\nRow35 sierra tango\nRow36 sierra tango\nRow37 sierra tango\nRow38 sierra tango\nRow39 sierra tango\nRow40 sierra tango",
+  "fenced": "Here is the block:\n\n```python\nprint(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\nprint(6)\nprint(7)\nprint(8)\n```\n\nAfter the block."
+ },
+ "closeDelayMs": 250,
+ "cases": [
+  {
+   "name": "seq",
+   "run": "f02-86/seq/run-3",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_seq",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_seq_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_seq_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 1,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_seq",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 127,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 723,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "inner",
+     "input": {
+      "raw": "\u001b[<0;6;10M\u001b[<0;6;10m"
+     },
+     "sinceMs": 724,
+     "writes": [],
+     "afterMs": 123,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "inner-late",
+     "afterMs": 713,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "blank",
+     "input": {
+      "raw": "\u001b[<0;61;9M\u001b[<0;61;9m"
+     },
+     "sinceMs": 714,
+     "writes": [],
+     "afterMs": 131,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "blank-late",
+     "afterMs": 717,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "reopen",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 718,
+     "writes": [],
+     "afterMs": 137,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "reopen-late",
+     "afterMs": 722,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-blank",
+     "input": {
+      "raw": "\u001b[<0;61;10M\u001b[<0;61;10m"
+     },
+     "sinceMs": 723,
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-blank-late",
+     "afterMs": 711,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "padding",
+     "input": {
+      "raw": "\u001b[<0;5;22M\u001b[<0;5;22m"
+     },
+     "sinceMs": 712,
+     "writes": [],
+     "afterMs": 128,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "padding-late",
+     "afterMs": 714,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "reply",
+     "input": {
+      "raw": "\u001b[<0;5;24M\u001b[<0;5;24m"
+     },
+     "sinceMs": 716,
+     "writes": [],
+     "afterMs": 130,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "reply-late",
+     "afterMs": 715,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-100",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 717,
+     "writes": [],
+     "afterMs": 103,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-200",
+     "afterMs": 217,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-300",
+     "afterMs": 325,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-500",
+     "afterMs": 528,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again-100",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 529,
+     "writes": [],
+     "afterMs": 111,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again-200",
+     "afterMs": 221,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again-300",
+     "afterMs": 334,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again-500",
+     "afterMs": 538,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "shut-100",
+     "input": {
+      "raw": "\u001b[<0;6;12M\u001b[<0;6;12m"
+     },
+     "sinceMs": 540,
+     "writes": [],
+     "afterMs": 104,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "shut-200",
+     "afterMs": 211,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "shut-300",
+     "afterMs": 323,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "shut-500",
+     "afterMs": 528,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "double",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 529,
+     "writes": [
+      "Ran"
+     ],
+     "afterMs": 127,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "35": "                                                           copied 3 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       8,
+       2,
+       5
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "double-late",
+     "afterMs": 1014,
+     "same": true,
+     "inverse": [
+      [
+       8,
+       2,
+       5
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "after-double",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 1016,
+     "writes": [],
+     "afterMs": 128,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "after-double-late",
+     "afterMs": 715,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "35": "                                                           copied 3 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "double",
+   "run": "f02-86/double/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_double",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_double_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_double_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 2,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_double",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "closed-1",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 159,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "closed-2",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 161,
+     "writes": [
+      "Bash"
+     ],
+     "afterMs": 125,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "35": "                                                           copied 4 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       8,
+       2,
+       6
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "closed-late",
+     "afterMs": 1025,
+     "same": true,
+     "inverse": [
+      [
+       8,
+       2,
+       6
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear",
+     "input": {
+      "raw": "\u001b[<0;61;10M\u001b[<0;61;10m"
+     },
+     "sinceMs": 1027,
+     "writes": [],
+     "afterMs": 133,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear-late",
+     "afterMs": 718,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-1",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 719,
+     "writes": [],
+     "afterMs": 164,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-2",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 165,
+     "writes": [
+      "Bash"
+     ],
+     "afterMs": 128,
+     "same": true,
+     "inverse": [
+      [
+       8,
+       2,
+       6
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 1014,
+     "same": true,
+     "inverse": [
+      [
+       8,
+       2,
+       6
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear-2",
+     "input": {
+      "raw": "\u001b[<0;61;10M\u001b[<0;61;10m"
+     },
+     "sinceMs": 1016,
+     "writes": [],
+     "afterMs": 134,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear-2-late",
+     "afterMs": 730,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 731,
+     "writes": [],
+     "afterMs": 128,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 718,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "35": "                                                           copied 4 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ctrlo",
+   "run": "f02-86/ctrlo/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_ctrlo",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_ctrlo_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_ctrlo_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_ctrlo",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "before-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "writes": [],
+     "afterMs": 1120,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "22": "                                                                                               {stamp} claude-opus-5-5",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "                                                                                               {stamp} claude-opus-5-5",
+      "30": "● TS-TWO-DONE",
+      "32": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "before-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "sinceMs": 1594,
+     "writes": [],
+     "afterMs": 1122,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 1124,
+     "writes": [],
+     "afterMs": 126,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 711,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "between-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "sinceMs": 1186,
+     "writes": [],
+     "afterMs": 1124,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "22": "                                                                                               {stamp} claude-opus-5-5",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "                                                                                               {stamp} claude-opus-5-5",
+      "30": "● TS-TWO-DONE",
+      "32": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "detail-click",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 1125,
+     "writes": [],
+     "afterMs": 127,
+     "same": true,
+     "inverse": []
+    },
+    {
+     "label": "detail-click-late",
+     "afterMs": 715,
+     "same": true,
+     "inverse": []
+    },
+    {
+     "label": "between-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "sinceMs": 1204,
+     "writes": [],
+     "afterMs": 1122,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 1124,
+     "writes": [],
+     "afterMs": 124,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 722,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "after-1",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "sinceMs": 1193,
+     "writes": [],
+     "afterMs": 1119,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "22": "                                                                                               {stamp} claude-opus-5-5",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "                                                                                               {stamp} claude-opus-5-5",
+      "30": "● TS-TWO-DONE",
+      "32": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "inverse": []
+    },
+    {
+     "label": "after-2",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "sinceMs": 1591,
+     "writes": [],
+     "afterMs": 1120,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "drag",
+   "run": "f02-86/drag/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_drag",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_drag_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_drag_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 1,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_drag",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 127,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 713,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "sel-press",
+     "input": {
+      "raw": "\u001b[<0;6;11M"
+     },
+     "sinceMs": 714,
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "sel-move",
+     "input": {
+      "raw": "\u001b[<32;7;13M"
+     },
+     "sinceMs": 127,
+     "writes": [],
+     "afterMs": 410,
+     "same": true,
+     "inverse": [
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       7
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "sel-release",
+     "input": {
+      "raw": "\u001b[<0;7;13m"
+     },
+     "sinceMs": 412,
+     "writes": [
+      "2\n3\n4"
+     ],
+     "afterMs": 124,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "35": "                                                           copied 5 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       7
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "sel-late",
+     "afterMs": 1042,
+     "same": true,
+     "inverse": [
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       7
+      ],
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear",
+     "input": {
+      "raw": "\u001b[<0;61;10M\u001b[<0;61;10m"
+     },
+     "sinceMs": 1044,
+     "writes": [],
+     "afterMs": 124,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "clear-late",
+     "afterMs": 709,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 710,
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 724,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "35": "                                                           copied 5 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mixed",
+   "run": "f02-86/mixed/run-3",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Mix four.",
+    "Step one."
+   ],
+   "draft": null,
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m1",
+      "name": "Bash",
+      "input": {
+       "command": "cat sample.txt",
+       "description": "Show the sample"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m2",
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\sample.txt"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m3",
+      "name": "Grep",
+      "input": {
+       "pattern": "needle",
+       "path": "{workspace}\\sample.txt"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m4",
+      "name": "Bash",
+      "input": {
+       "command": "grep needle sample.txt",
+       "description": "Find the needle"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m5",
+      "name": "Bash",
+      "input": {
+       "command": "ls",
+       "description": "List the folder"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_m1",
+      "text": "MIX-DONE"
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_m6",
+      "name": "Bash",
+      "input": {
+       "command": "cat sample.txt",
+       "description": "Show the sample"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_m2",
+      "text": "ONE-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 1,
+   "unattributed": [],
+   "mainRequests": 8,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_m1",
+     "content": "alpha\nneedle one\nbeta"
+    },
+    {
+     "tool_use_id": "toolu_f0286_m2",
+     "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+    },
+    {
+     "tool_use_id": "toolu_f0286_m3",
+     "content": "Found 1 file\nsample.txt"
+    },
+    {
+     "tool_use_id": "toolu_f0286_m4",
+     "content": "needle one"
+    },
+    {
+     "tool_use_id": "toolu_f0286_m5",
+     "content": "sample.txt"
+    },
+    {
+     "tool_use_id": "toolu_f0286_m6",
+     "content": "alpha\nneedle one\nbeta"
+    }
+   ],
+   "steps": [
+    {
+     "label": "single",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Mix four.",
+      "8": "  Searched for 2 patterns, read 1 file, listed 1 directory",
+      "10": "● MIX-DONE",
+      "12": "{completion}",
+      "14": "❯ Step one.",
+      "16": "  Read 1 file",
+      "18": "● ONE-DONE",
+      "20": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 141,
+     "rows": {
+      "0": " ▝▝   ▝▝   ~\\ws",
+      "3": "❯ Mix four.",
+      "5": "● Bash(cat sample.txt)",
+      "6": "  ⎿  alpha",
+      "7": "     needle one",
+      "8": "     beta",
+      "10": "● Read(<run>\\ws\\sample.txt)",
+      "11": "  ⎿  Read 3 lines",
+      "13": "● Search(pattern: \"needle\", path: \"<run>\\ws\\sample.txt\")",
+      "14": "  ⎿  Found 1 file",
+      "15": "     sample.txt",
+      "17": "● Bash(grep needle sample.txt)",
+      "18": "  ⎿  needle one",
+      "20": "● Bash(ls)",
+      "21": "  ⎿  sample.txt",
+      "24": "● MIX-DONE",
+      "26": "{completion}",
+      "28": "❯ Step one.",
+      "30": "  Read 1 file",
+      "32": "● ONE-DONE",
+      "34": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-open-late",
+     "afterMs": 727,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-inner",
+     "input": {
+      "raw": "\u001b[<0;6;8M\u001b[<0;6;8m"
+     },
+     "sinceMs": 729,
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-inner-late",
+     "afterMs": 718,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Mix four.",
+      "8": "  Searched for 2 patterns, read 1 file, listed 1 directory",
+      "10": "● MIX-DONE",
+      "12": "{completion}",
+      "14": "❯ Step one.",
+      "16": "  Read 1 file",
+      "18": "● ONE-DONE",
+      "20": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-again",
+     "input": {
+      "raw": "\u001b[<0;5;6M\u001b[<0;5;6m"
+     },
+     "sinceMs": 720,
+     "writes": [],
+     "afterMs": 136,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-again-late",
+     "afterMs": 732,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "single-open",
+     "input": {
+      "raw": "\u001b[<0;5;17M\u001b[<0;5;17m"
+     },
+     "sinceMs": 734,
+     "writes": [],
+     "afterMs": 126,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Mix four.",
+      "8": "  Searched for 2 patterns, read 1 file, listed 1 directory",
+      "10": "● MIX-DONE",
+      "12": "{completion}",
+      "14": "❯ Step one.",
+      "16": "● Bash(cat sample.txt)",
+      "17": "  ⎿  alpha",
+      "18": "     needle one",
+      "19": "     beta",
+      "22": "● ONE-DONE",
+      "24": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "single-open-late",
+     "afterMs": 721,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "single-again",
+     "input": {
+      "raw": "\u001b[<0;5;17M\u001b[<0;5;17m"
+     },
+     "sinceMs": 723,
+     "writes": [],
+     "afterMs": 131,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "single-again-late",
+     "afterMs": 715,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Mix four.",
+      "8": "  Searched for 2 patterns, read 1 file, listed 1 directory",
+      "10": "● MIX-DONE",
+      "12": "{completion}",
+      "14": "❯ Step one.",
+      "16": "  Read 1 file",
+      "18": "● ONE-DONE",
+      "20": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-double",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 717,
+     "writes": [
+      "Searched"
+     ],
+     "afterMs": 138,
+     "rows": {
+      "0": " ▝▝   ▝▝   ~\\ws",
+      "3": "❯ Mix four.",
+      "5": "● Bash(cat sample.txt)",
+      "6": "  ⎿  alpha",
+      "7": "     needle one",
+      "8": "     beta",
+      "10": "● Read(<run>\\ws\\sample.txt)",
+      "11": "  ⎿  Read 3 lines",
+      "13": "● Search(pattern: \"needle\", path: \"<run>\\ws\\sample.txt\")",
+      "14": "  ⎿  Found 1 file",
+      "15": "     sample.txt",
+      "17": "● Bash(grep needle sample.txt)",
+      "18": "  ⎿  needle one",
+      "20": "● Bash(ls)",
+      "21": "  ⎿  sample.txt",
+      "24": "● MIX-DONE",
+      "26": "{completion}",
+      "28": "❯ Step one.",
+      "30": "  Read 1 file",
+      "32": "● ONE-DONE",
+      "34": "{completion}",
+      "35": "                                                           copied 8 chars to clipboard · turn off auto-copy in /config",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       5,
+       2,
+       10
+      ],
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "group-double-late",
+     "afterMs": 1030,
+     "same": true,
+     "inverse": [
+      [
+       5,
+       2,
+       10
+      ],
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "clear",
+     "input": {
+      "raw": "\u001b[<0;101;5M\u001b[<0;101;5m"
+     },
+     "sinceMs": 1032,
+     "writes": [],
+     "afterMs": 137,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "clear-late",
+     "afterMs": 728,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "replies",
+   "run": "f02-86/replies/run-2",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Show a block."
+   ],
+   "draft": null,
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_r1",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_r1",
+      "text": "Short reply."
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_r2",
+      "text": "{fenced}"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_r1",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "main",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● Short reply.",
+      "12": "{completion}",
+      "14": "❯ Show a block.",
+      "16": "● Here is the block:",
+      "18": "  print(1)",
+      "19": "  print(2)",
+      "20": "  print(3)",
+      "21": "  print(4)",
+      "22": "  print(5)",
+      "23": "  print(6)",
+      "24": "  print(7)",
+      "25": "  print(8)",
+      "27": "  After the block.",
+      "29": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "short",
+     "input": {
+      "raw": "\u001b[<0;5;11M\u001b[<0;5;11m"
+     },
+     "writes": [],
+     "afterMs": 133,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "short-late",
+     "afterMs": 724,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "block",
+     "input": {
+      "raw": "\u001b[<0;7;21M\u001b[<0;7;21m"
+     },
+     "sinceMs": 725,
+     "writes": [],
+     "afterMs": 129,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "block-late",
+     "afterMs": 714,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "text",
+     "input": {
+      "raw": "\u001b[<0;5;17M\u001b[<0;5;17m"
+     },
+     "sinceMs": 716,
+     "writes": [],
+     "afterMs": 130,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "text-late",
+     "afterMs": 722,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 723,
+     "writes": [],
+     "afterMs": 129,
+     "rows": {
+      "0": "● Bash(seq 1 12)",
+      "1": "  ⎿  1",
+      "2": "     2",
+      "3": "     3",
+      "4": "     4",
+      "5": "     5",
+      "6": "     6",
+      "7": "     7",
+      "8": "     8",
+      "9": "     9",
+      "10": "     10",
+      "11": "     11",
+      "12": "     12",
+      "15": "● Short reply.",
+      "17": "{completion}",
+      "19": "❯ Show a block.",
+      "21": "● Here is the block:",
+      "23": "  print(1)",
+      "24": "  print(2)",
+      "25": "  print(3)",
+      "26": "  print(4)",
+      "27": "  print(5)",
+      "28": "  print(6)",
+      "29": "  print(7)",
+      "30": "  print(8)",
+      "32": "  After the block.",
+      "34": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 713,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;6;13M\u001b[<0;6;13m"
+     },
+     "sinceMs": 714,
+     "writes": [],
+     "afterMs": 139,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 725,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● Short reply.",
+      "12": "{completion}",
+      "14": "❯ Show a block.",
+      "16": "● Here is the block:",
+      "18": "  print(1)",
+      "19": "  print(2)",
+      "20": "  print(3)",
+      "21": "  print(4)",
+      "22": "  print(5)",
+      "23": "  print(6)",
+      "24": "  print(7)",
+      "25": "  print(8)",
+      "27": "  After the block.",
+      "29": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "scroll",
+   "run": "f02-86/scroll/run-2",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Say a long line.",
+    "Read sample.txt.",
+    "Say the rows."
+   ],
+   "draft": null,
+   "scripts": [
+    {
+     "text": {
+      "id": "msg_f0286_s1",
+      "text": "{long}"
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f0286_s2",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_s2",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_s3",
+      "text": "{tall}"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 4,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_s2",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "tall",
+     "rows": {
+      "0": "  Row08 sierra tango",
+      "1": "  Row09 sierra tango",
+      "2": "  Row10 sierra tango",
+      "3": "  Row11 sierra tango",
+      "4": "  Row12 sierra tango",
+      "5": "  Row13 sierra tango",
+      "6": "  Row14 sierra tango",
+      "7": "  Row15 sierra tango",
+      "8": "  Row16 sierra tango",
+      "9": "  Row17 sierra tango",
+      "10": "  Row18 sierra tango",
+      "11": "  Row19 sierra tango",
+      "12": "  Row20 sierra tango",
+      "13": "  Row21 sierra tango",
+      "14": "  Row22 sierra tango",
+      "15": "  Row23 sierra tango",
+      "16": "  Row24 sierra tango",
+      "17": "  Row25 sierra tango",
+      "18": "  Row26 sierra tango",
+      "19": "  Row27 sierra tango",
+      "20": "  Row28 sierra tango",
+      "21": "  Row29 sierra tango",
+      "22": "  Row30 sierra tango",
+      "23": "  Row31 sierra tango",
+      "24": "  Row32 sierra tango",
+      "25": "  Row33 sierra tango",
+      "26": "  Row34 sierra tango",
+      "27": "  Row35 sierra tango",
+      "28": "  Row36 sierra tango",
+      "29": "  Row37 sierra tango",
+      "30": "  Row38 sierra tango",
+      "31": "  Row39 sierra tango",
+      "32": "  Row40 sierra tango",
+      "34": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "up-1",
+     "input": {
+      "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+     },
+     "writes": [],
+     "afterMs": 1016,
+     "rows": {
+      "0": "❯ Say the rows.",
+      "1": "  Row04 sierra tango",
+      "2": "  Row05 sierra tango",
+      "3": "  Row06 sierra tango",
+      "4": "  Row07 sierra tango",
+      "5": "  Row08 sierra tango",
+      "6": "  Row09 sierra tango",
+      "7": "  Row10 sierra tango",
+      "8": "  Row11 sierra tango",
+      "9": "  Row12 sierra tango",
+      "10": "  Row13 sierra tango",
+      "11": "  Row14 sierra tango",
+      "12": "  Row15 sierra tango",
+      "13": "  Row16 sierra tango",
+      "14": "  Row17 sierra tango",
+      "15": "  Row18 sierra tango",
+      "16": "  Row19 sierra tango",
+      "17": "  Row20 sierra tango",
+      "18": "  Row21 sierra tango",
+      "19": "  Row22 sierra tango",
+      "20": "  Row23 sierra tango",
+      "21": "  Row24 sierra tango",
+      "22": "  Row25 sierra tango",
+      "23": "  Row26 sierra tango",
+      "24": "  Row27 sierra tango",
+      "25": "  Row28 sierra tango",
+      "26": "  Row29 sierra tango",
+      "27": "  Row30 sierra tango",
+      "28": "  Row31 sierra tango",
+      "29": "  Row32 sierra tango",
+      "30": "  Row33 sierra tango",
+      "31": "  Row34 sierra tango",
+      "32": "  Row35 sierra tango",
+      "33": "  Row36 sierra tango",
+      "34": "  Row37 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "up-2",
+     "input": {
+      "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+     },
+     "sinceMs": 1433,
+     "writes": [],
+     "afterMs": 1024,
+     "rows": {
+      "0": "❯ Read sample.txt.",
+      "1": "❯ Say the rows.",
+      "3": "● Row01 sierra tango",
+      "4": "  Row02 sierra tango",
+      "5": "  Row03 sierra tango",
+      "6": "  Row04 sierra tango",
+      "7": "  Row05 sierra tango",
+      "8": "  Row06 sierra tango",
+      "9": "  Row07 sierra tango",
+      "10": "  Row08 sierra tango",
+      "11": "  Row09 sierra tango",
+      "12": "  Row10 sierra tango",
+      "13": "  Row11 sierra tango",
+      "14": "  Row12 sierra tango",
+      "15": "  Row13 sierra tango",
+      "16": "  Row14 sierra tango",
+      "17": "  Row15 sierra tango",
+      "18": "  Row16 sierra tango",
+      "19": "  Row17 sierra tango",
+      "20": "  Row18 sierra tango",
+      "21": "  Row19 sierra tango",
+      "22": "  Row20 sierra tango",
+      "23": "  Row21 sierra tango",
+      "24": "  Row22 sierra tango",
+      "25": "  Row23 sierra tango",
+      "26": "  Row24 sierra tango",
+      "27": "  Row25 sierra tango",
+      "28": "  Row26 sierra tango",
+      "29": "  Row27 sierra tango",
+      "30": "  Row28 sierra tango",
+      "31": "  Row29 sierra tango",
+      "32": "  Row30 sierra tango",
+      "33": "  Row31 sierra tango",
+      "34": "  Row32 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "up-3",
+     "input": {
+      "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+     },
+     "sinceMs": 1462,
+     "writes": [],
+     "afterMs": 1021,
+     "rows": {
+      "0": "❯ Read sample.txt.",
+      "2": "● TS-ONE-DONE",
+      "4": "{completion}",
+      "6": "❯ Say the rows.",
+      "8": "● Row01 sierra tango",
+      "9": "  Row02 sierra tango",
+      "10": "  Row03 sierra tango",
+      "11": "  Row04 sierra tango",
+      "12": "  Row05 sierra tango",
+      "13": "  Row06 sierra tango",
+      "14": "  Row07 sierra tango",
+      "15": "  Row08 sierra tango",
+      "16": "  Row09 sierra tango",
+      "17": "  Row10 sierra tango",
+      "18": "  Row11 sierra tango",
+      "19": "  Row12 sierra tango",
+      "20": "  Row13 sierra tango",
+      "21": "  Row14 sierra tango",
+      "22": "  Row15 sierra tango",
+      "23": "  Row16 sierra tango",
+      "24": "  Row17 sierra tango",
+      "25": "  Row18 sierra tango",
+      "26": "  Row19 sierra tango",
+      "27": "  Row20 sierra tango",
+      "28": "  Row21 sierra tango",
+      "29": "  Row22 sierra tango",
+      "30": "  Row23 sierra tango",
+      "31": "  Row24 sierra tango",
+      "32": "  Row25 sierra tango",
+      "33": "  Row26 sierra tango",
+      "34": "  Row27 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "up-4",
+     "input": {
+      "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+     },
+     "sinceMs": 1441,
+     "writes": [],
+     "afterMs": 1029,
+     "rows": {
+      "0": "❯ Say a long line.",
+      "1": "{completion}",
+      "3": "❯ Read sample.txt.",
+      "5": "  Ran 1 shell command",
+      "7": "● TS-ONE-DONE",
+      "9": "{completion}",
+      "11": "❯ Say the rows.",
+      "13": "● Row01 sierra tango",
+      "14": "  Row02 sierra tango",
+      "15": "  Row03 sierra tango",
+      "16": "  Row04 sierra tango",
+      "17": "  Row05 sierra tango",
+      "18": "  Row06 sierra tango",
+      "19": "  Row07 sierra tango",
+      "20": "  Row08 sierra tango",
+      "21": "  Row09 sierra tango",
+      "22": "  Row10 sierra tango",
+      "23": "  Row11 sierra tango",
+      "24": "  Row12 sierra tango",
+      "25": "  Row13 sierra tango",
+      "26": "  Row14 sierra tango",
+      "27": "  Row15 sierra tango",
+      "28": "  Row16 sierra tango",
+      "29": "  Row17 sierra tango",
+      "30": "  Row18 sierra tango",
+      "31": "  Row19 sierra tango",
+      "32": "  Row20 sierra tango",
+      "33": "  Row21 sierra tango",
+      "34": "  Row22 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;6M\u001b[<0;5;6m"
+     },
+     "sinceMs": 1119,
+     "writes": [],
+     "afterMs": 200,
+     "rows": {
+      "0": "❯ Say a long line.",
+      "1": "{completion}",
+      "3": "❯ Read sample.txt.",
+      "5": "● Bash(seq 1 12)",
+      "6": "  ⎿  1",
+      "7": "     2",
+      "8": "     3",
+      "9": "     4",
+      "10": "     5",
+      "11": "     6",
+      "12": "     7",
+      "13": "     8",
+      "14": "     9",
+      "15": "     10",
+      "16": "     11",
+      "17": "     12",
+      "20": "● TS-ONE-DONE",
+      "22": "{completion}",
+      "24": "❯ Say the rows.",
+      "26": "● Row01 sierra tango",
+      "27": "  Row02 sierra tango",
+      "28": "  Row03 sierra tango",
+      "29": "  Row04 sierra tango",
+      "30": "  Row05 sierra tango",
+      "31": "  Row06 sierra tango",
+      "32": "  Row07 sierra tango",
+      "33": "  Row08 sierra tango",
+      "34": "  Row09 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 799,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;5;6M\u001b[<0;5;6m"
+     },
+     "sinceMs": 800,
+     "writes": [],
+     "afterMs": 136,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 726,
+     "rows": {
+      "0": "❯ Say a long line.",
+      "1": "{completion}",
+      "3": "❯ Read sample.txt.",
+      "5": "  Ran 1 shell command",
+      "7": "● TS-ONE-DONE",
+      "9": "{completion}",
+      "11": "❯ Say the rows.",
+      "13": "● Row01 sierra tango",
+      "14": "  Row02 sierra tango",
+      "15": "  Row03 sierra tango",
+      "16": "  Row04 sierra tango",
+      "17": "  Row05 sierra tango",
+      "18": "  Row06 sierra tango",
+      "19": "  Row07 sierra tango",
+      "20": "  Row08 sierra tango",
+      "21": "  Row09 sierra tango",
+      "22": "  Row10 sierra tango",
+      "23": "  Row11 sierra tango",
+      "24": "  Row12 sierra tango",
+      "25": "  Row13 sierra tango",
+      "26": "  Row14 sierra tango",
+      "27": "  Row15 sierra tango",
+      "28": "  Row16 sierra tango",
+      "29": "  Row17 sierra tango",
+      "30": "  Row18 sierra tango",
+      "31": "  Row19 sierra tango",
+      "32": "  Row20 sierra tango",
+      "33": "  Row21 sierra tango",
+      "34": "  Row22 sierra tango                           Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vars-clicks",
+   "run": "f02-86/vars-clicks/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+   },
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_vars",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_vars_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_vars_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "h1000",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_vars",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 711,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 713,
+     "writes": [],
+     "afterMs": 126,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "again-late",
+     "afterMs": 713,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "classic",
+   "run": "f02-86/classic/run-2",
+   "settings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_classic",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_classic_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_classic_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [],
+   "modes": [
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_classic",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Read sample.txt.",
+      "7": "● Bash(seq 1 12)",
+      "8": "  ⎿  1",
+      "9": "     2",
+      "10": "     3",
+      "11": "     … +9 lines (ctrl+o to expand)",
+      "13": "● TS-ONE-DONE",
+      "15": "{completion}",
+      "17": "❯ Say more.",
+      "19": "● TS-TWO-DONE",
+      "21": "{completion}",
+      "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "24": "❯ test draft",
+      "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "26": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "more",
+     "input": {
+      "raw": "\u001b[<0;9;12M\u001b[<0;9;12m"
+     },
+     "writes": [],
+     "afterMs": 132,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "more-late",
+     "afterMs": 719,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "title",
+     "input": {
+      "raw": "\u001b[<0;5;8M\u001b[<0;5;8m"
+     },
+     "sinceMs": 721,
+     "writes": [],
+     "afterMs": 128,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "title-late",
+     "afterMs": 713,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "result",
+     "input": {
+      "raw": "\u001b[<0;6;9M\u001b[<0;6;9m"
+     },
+     "sinceMs": 714,
+     "writes": [],
+     "afterMs": 129,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "result-late",
+     "afterMs": 724,
+     "same": true,
+     "inverse": [
+      [
+       24,
+       11,
+       12
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "colour",
+   "run": "f02-86/colour/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "prompts": [
+    "Read sample.txt.",
+    "Say more."
+   ],
+   "draft": {
+    "text": "test draft",
+    "keys": [
+     "Left"
+    ]
+   },
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f0286_colour",
+      "name": "Bash",
+      "input": {
+       "command": "seq 1 12",
+       "description": "Print numbers"
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_colour_one",
+      "text": "TS-ONE-DONE"
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f0286_colour_two",
+      "text": "TS-TWO-DONE"
+     }
+    }
+   ],
+   "unsetEnv": [
+    "NO_COLOR"
+   ],
+   "modes": [
+    "h1000",
+    "h1002",
+    "h1003",
+    "h1006",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016",
+    "l1006",
+    "l1003",
+    "l1002",
+    "l1000",
+    "l1016"
+   ],
+   "writeCount": 0,
+   "unattributed": [],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "tool_use_id": "toolu_f0286_colour",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"
+    }
+   ],
+   "steps": [
+    {
+     "label": "left",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       8,
+       2,
+       6,
+       "fg=#999999"
+      ],
+      [
+       8,
+       6,
+       7,
+       "bold,fg=#999999"
+      ],
+      [
+       8,
+       7,
+       22,
+       "fg=#999999"
+      ],
+      [
+       10,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       12,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       12,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       14,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       14,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       16,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       18,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       18,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       11,
+       12,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       18,
+       "fg=#999999"
+      ]
+     ]
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "writes": [],
+     "afterMs": 144,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "● Bash(seq 1 12)",
+      "9": "  ⎿  1",
+      "10": "     2",
+      "11": "     3",
+      "12": "     4",
+      "13": "     5",
+      "14": "     6",
+      "15": "     7",
+      "16": "     8",
+      "17": "     9",
+      "18": "     10",
+      "19": "     11",
+      "20": "     12",
+      "23": "● TS-ONE-DONE",
+      "25": "{completion}",
+      "27": "❯ Say more.",
+      "29": "● TS-TWO-DONE",
+      "31": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       7,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       8,
+       0,
+       2,
+       "fg=#4eba65,bg=#464646"
+      ],
+      [
+       8,
+       2,
+       6,
+       "bold,bg=#464646"
+      ],
+      [
+       8,
+       6,
+       120,
+       "bg=#464646"
+      ],
+      [
+       9,
+       0,
+       5,
+       "fg=#999999,bg=#464646"
+      ],
+      [
+       9,
+       5,
+       120,
+       "bg=#464646"
+      ],
+      [
+       10,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       11,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       12,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       13,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       14,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       15,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       16,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       17,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       18,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       19,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       20,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       21,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       23,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       25,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       25,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       27,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       27,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       29,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       31,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       31,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       11,
+       12,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       18,
+       "fg=#999999"
+      ]
+     ]
+    },
+    {
+     "label": "open-late",
+     "afterMs": 735,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       7,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       8,
+       0,
+       2,
+       "fg=#4eba65,bg=#464646"
+      ],
+      [
+       8,
+       2,
+       6,
+       "bold,bg=#464646"
+      ],
+      [
+       8,
+       6,
+       120,
+       "bg=#464646"
+      ],
+      [
+       9,
+       0,
+       5,
+       "fg=#999999,bg=#464646"
+      ],
+      [
+       9,
+       5,
+       120,
+       "bg=#464646"
+      ],
+      [
+       10,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       11,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       12,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       13,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       14,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       15,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       16,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       17,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       18,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       19,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       20,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       21,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       23,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       25,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       25,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       27,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       27,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       29,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       31,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       31,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       11,
+       12,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       18,
+       "fg=#999999"
+      ]
+     ]
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;5;9M\u001b[<0;5;9m"
+     },
+     "sinceMs": 739,
+     "writes": [],
+     "afterMs": 135,
+     "same": true,
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       7,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       8,
+       0,
+       2,
+       "fg=#4eba65,bg=#464646"
+      ],
+      [
+       8,
+       2,
+       6,
+       "bold,bg=#464646"
+      ],
+      [
+       8,
+       6,
+       120,
+       "bg=#464646"
+      ],
+      [
+       9,
+       0,
+       5,
+       "fg=#999999,bg=#464646"
+      ],
+      [
+       9,
+       5,
+       120,
+       "bg=#464646"
+      ],
+      [
+       10,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       11,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       12,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       13,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       14,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       15,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       16,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       17,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       18,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       19,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       20,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       21,
+       0,
+       120,
+       "bg=#464646"
+      ],
+      [
+       23,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       25,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       25,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       27,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       27,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       29,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       31,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       31,
+       2,
+       33,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       11,
+       12,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       18,
+       "fg=#999999"
+      ]
+     ]
+    },
+    {
+     "label": "close-late",
+     "afterMs": 726,
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Read sample.txt.",
+      "8": "  Ran 1 shell command",
+      "10": "● TS-ONE-DONE",
+      "12": "{completion}",
+      "14": "❯ Say more.",
+      "16": "● TS-TWO-DONE",
+      "18": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ test draft",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       11,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       8,
+       2,
+       6,
+       "fg=#999999"
+      ],
+      [
+       8,
+       6,
+       7,
+       "bold,fg=#999999"
+      ],
+      [
+       8,
+       7,
+       120,
+       "fg=#999999"
+      ],
+      [
+       10,
+       0,
+       2,
+       "fg=#ffffff"
+      ],
+      [
+       12,
+       0,
+       120,
+       "fg=#999999"
+      ],
+      [
+       14,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       14,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       16,
+       0,
+       2,
+       "fg=#ffffff"
+      ],
+      [
+       18,
+       0,
+       120,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       11,
+       12,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       18,
+       "fg=#999999"
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40: fullscreen clicks on a single Bash call's grouped row ('Ran 1 shell command'), on a group of five calls ('Searched for 2 patterns, read 1 file, listed 1 directory') and on a one-call read ('Read 1 file'); clicks inside the opened rows, on blank cells, on the blank row under an opened group, on reply text, a reply's fenced block and a short neighbouring reply; the close timing; a double click with no gap and with 150 ms between its clicks; a drag on an opened group; Ctrl+O before, between and after; clicks after scrolling up past a wrapped reply; CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1; the classic renderer; the colours without NO_COLOR.",
+  "A click on a cell with a character of a grouped row opens it in place at once (seq open, 126 ms): the group's calls as the detailed transcript draws them, each call's row and its result with a blank row between calls, then one blank row more before the usual blank row above the next entry; no reply stamp. A click on a cell with a character anywhere in the opened rows, its first row or a result row, closes it 250 ms later (close-200 still open at 217 ms, close-300 closed at 325 ms; chunk-95501bc6.js wm: Mi schedules the close with Cp = 250).",
+  "A click on a blank cell (after a row's text, the blank row under an opened group) does nothing, nor does a click on a reply's text, a short reply or a reply's fenced block: the comparator has no general toggle for reply text (chunk-95501bc6.js sE: isItemClickable).",
+  "At the bottom of the transcript, a group that opens past the screen keeps the bottom rows in place and moves the rows above it up (mixed, replies); scrolled up (scroll), the first row stays and the rows under the group move down. The row of the group is followed where it moves: the next click is read on the new frame.",
+  "Ctrl+O opens the detailed transcript; the next Ctrl+O brings back the transcript with every group closed, also one a click opened (ctrlo between-2, after-2). A click inside the detailed transcript changes nothing. The draft and its cursor stay through every step.",
+  "A press on an opened group, a motion and a release select and copy its text and leave it open (drag). A double click on a closed group opens it and selects a word: sent in one write, the word under the cell as last drawn ('Ran', 'Searched', at the cells it had, which then hold other text); with 150 ms between the clicks, the word of the opened row ('Bash'). Either way it is copied and the group stays open; the press of a later click clears the selection and that click closes the group.",
+  "CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 (modes 1000 and 1006 only): clicks open nothing. The classic renderer sets no mouse mode; the reports the harness still writes open nothing and reach neither the transcript nor the draft.",
+  "Colours (colour, NO_COLOR unset, the theme 'auto' resolving to dark): the opened group's rows, from the blank row above it to the blank row under it, take background #464646 (userMessageBackgroundHover, chunk-95501bc6.js Xx), its call bullets #4eba65 and the tool names bold; a closed group has no background.",
+  "Every run left no process of its own and made no connection beyond 127.0.0.1. The tool results the main requests carry are listed per case (toolResults) and are the same whatever was clicked.",
+  "Not recorded: a tool result outside a group (an Edit or Write result, a failed call outside a group), a queued prompt, a long prompt, a shell-mode command's output and an advisor result, which chunk-95501bc6.js sE also lets a click open; a pointer moving without a button (hover); CLAUDE_CODE_DISABLE_MOUSE=1; a click while a Turn runs; leaving the detailed transcript with Esc or q; other sizes and themes."
+ ]
+}
