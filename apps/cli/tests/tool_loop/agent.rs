@@ -393,7 +393,7 @@ fn forged_agent() {
     };
     let run = delegated_tool(&setup, "Agent", input());
     assert_eq!(run.requests.len(), 4);
-    assert_eq!(run.offered()[1], OFFERED[1..]);
+    assert_eq!(run.offered()[1], SUBAGENT_OFFERED[1..]);
     assert_eq!(
         run.tool_results(2)[0]["content"].str(),
         not_offered("Agent")
