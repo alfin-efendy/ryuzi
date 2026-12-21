@@ -469,6 +469,40 @@ fn session_start_runs_once_and_its_context_goes_with_the_first_accepted_prompt_o
 }
 
 #[test]
+fn an_agent_call_with_an_unknown_alias_returns_the_resolvers_refusal_without_sending() {
+    let agent = call(
+        "agent",
+        "Agent",
+        serde_json::json!({"description": "Check", "prompt": "Check the marker",
+            "model": "haiku", "subagent_type": "general-purpose", "run_in_background": false}),
+    );
+    let provider = provider(vec![vec![agent], vec![text("Went on.")]]);
+    let mut chat = signed_in(&provider);
+    // This Provider lists only main-model. The same alias resolves on an open catalog.
+    let expected = chat.resolve("haiku").unwrap_err();
+    assert_eq!(
+        expected,
+        crate::domain::model::Unresolved::Unknown("haiku".into())
+    );
+    let resolve = chat.resolver();
+    let actions = print_actions(&Ran::default());
+    actions
+        .lock()
+        .unwrap()
+        .resolve_subagent_models(Arc::new(move |selected| {
+            resolve(selected).map(|model| model.id).map_err(|why| {
+                assert_eq!(why, expected);
+                "alias refused by resolver".into()
+            })
+        }));
+    let mut handle = Handle::new(environment());
+    let (_, result, _, _) = limited(&mut handle, &mut chat, "check", actions, Options::default());
+    let turn = result.unwrap().unwrap();
+    assert!(format!("{:?}", turn.messages).contains("alias refused by resolver"));
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
 fn a_sub_agent_goes_out_isolated_and_a_web_fetch_prompt_goes_to_the_helper_model() {
     let provider = provider(vec![
         vec![

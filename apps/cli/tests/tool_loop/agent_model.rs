@@ -245,7 +245,28 @@ fn an_unresolvable_sub_agent_model_gets_the_model_options_refusal() {
     let refusal = option.stderr();
     let refusal = refusal.trim().trim_start_matches("Error: ");
     assert!(!refusal.is_empty());
-    let bodies = bodies(&run);
+    assert_refusal(&run, refusal);
+}
+
+#[test]
+fn another_providers_model_needs_consent_before_the_sub_agent_sends_anything() {
+    let run = run(
+        &case("m-none"),
+        &[
+            ("OPENAI_API_KEY", "dummy-openai-key"),
+            ("RYUZI_SUBAGENT_MODEL", "openai::gpt-mock"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_refusal(
+        &run,
+        "Sending this conversation to OpenAI (openai::gpt-mock) needs your confirmation, which a \
+         non-interactive run cannot give. Nothing was sent.",
+    );
+}
+
+fn assert_refusal(run: &ToolRun, refusal: &str) {
+    let bodies = bodies(run);
     assert_eq!(bodies.len(), 2, "no sub-agent request");
     let result = &bodies[1]["messages"].as_array().unwrap().last().unwrap()["content"][0];
     assert_eq!(result["type"], "tool_result");
@@ -266,9 +287,12 @@ fn a_sub_agent_asks_for_the_effort_the_recorded_order_gives() {
     let names = recording["cases"].as_array().unwrap().iter();
     let names = names.map(|case| case["name"].as_str().unwrap().to_owned());
     let names: Vec<String> = names
-        .filter(|name| name.starts_with("e-") || name == "x-e-inherit" || name == "x-e-bad")
+        .filter(|name| {
+            name.starts_with("e-")
+                || matches!(name.as_str(), "x-e-inherit" | "x-e-bad" | "x-e-c-lower")
+        })
         .collect();
-    assert_eq!(names.len(), 10);
+    assert_eq!(names.len(), 11);
     let mut failures = Vec::new();
     for name in names {
         let case = case(&name);

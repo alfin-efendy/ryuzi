@@ -1018,7 +1018,8 @@ pub(super) fn valid(call: &ToolUse) -> bool {
                 value.is_string()
             }
             "model" => one_of(value, &["sonnet", "opus", "haiku", "fable"]),
-            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max"]),
+            // x-e-c-lower is accepted outside the offer. The Model keeps its own level.
+            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max", "lower"]),
             "isolation" => one_of(value, &["worktree", "remote"]),
             "run_in_background" => value.is_boolean(),
             _ => false,
