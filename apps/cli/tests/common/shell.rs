@@ -76,6 +76,14 @@ pub fn wait_for(label: &str, text: &str) -> Step {
     wait_for_within(label, text, 20_000)
 }
 
+/// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
+pub fn wait_for_inverse(label: &str, row: usize, column: usize) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForInverse": [{row}, {column}], "timeoutMs": 20000, "required": true}}"#,
+        quote(label)
+    ))
+}
+
 /// Waits up to `timeout_ms` until `text` is visible, then lets the output settle.
 pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(

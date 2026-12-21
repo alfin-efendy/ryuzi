@@ -4626,6 +4626,35 @@ fn history_keys_up_on_the_empty_draft() {
 
 const DRAFT_CLICKS: &str = "terminal/draft-clicks-120x40.json";
 
+/// Like scrolled top-row, the redraw moves only the inverse cell. Hold it beyond the quiet
+/// window as in a_wait_reads_the_row_that_a_late_draw_brings.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_draft_click_waits_for_the_inverse_cell_when_the_text_does_not_change() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let cmd = format!(r"{root}\System32\cmd.exe");
+    let script =
+        "echo row01 ab& set /p a=ready& ping -n 3 127.0.0.1 >nul& echo \x1b[1;2H\x1b[7mo\x1b[0m";
+    let steps = [
+        wait_for("prompt", "ready"),
+        quick(keys("go", &["Enter"])),
+        common::shell::wait_for_inverse("redrawn", 0, 1),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_program(
+        &cmd,
+        &["/d", "/s", "/c", script],
+        &ws,
+        (80, 24),
+        &steps,
+        &[],
+    );
+    assert_eq!(inverse_runs(capture.screen("redrawn")), [(0, 1, 2)]);
+    assert_eq!(row(capture.screen("redrawn"), 0), "row01 ab");
+}
+
 /// One recorded input of a draft-clicks case and the screen after it: its rows (a 'same' step
 /// repeats the rows before), its inverse cells and the clipboard writes after it.
 struct DraftClick {
@@ -4763,8 +4792,7 @@ fn draft_click_changes(
 type DraftReplay = (Capture, Vec<DraftClick>, Vec<String>, Vec<String>, String);
 
 /// Replays a draft-clicks case: its prompts against its replies, its draft, then each recorded
-/// input, waiting for the rows among `compared` it changed (not required, so that a failure lists
-/// the screens), or for quiet output when it moved only the cursor.
+/// input, waiting for the changed rows or the inverse cell when only the cursor moved.
 fn replay_draft_clicks(
     fixture: &Json,
     name: &str,
@@ -4819,11 +4847,16 @@ fn replay_draft_clicks(
     let changed = draft_click_changes(&vec![String::new(); 40], &start, compared);
     if !changed.is_empty() {
         let shown = common::shell::rows_text(&changed, 40);
-        steps.push(common::shell::observe_text("draft shown", &shown, 5000));
+        steps.push(wait_for("draft shown", &shown));
     }
     let mut before = start;
     for input in &inputs {
         let label = &input.label;
+        if label == "sent" {
+            // Hold the final Enter until the mock has been read after the last edit.
+            let edited = steps.pop().unwrap();
+            steps.push(common::shell::checkpoint(edited));
+        }
         let step = |label: &str| {
             if let Some(seq) = input.input.get("raw") {
                 raw(label, seq.str())
@@ -4837,7 +4870,13 @@ fn replay_draft_clicks(
         };
         let changed = draft_click_changes(&before, &input.rows, compared);
         if changed.is_empty() {
-            steps.push(step(label));
+            // The cursor is the final inverse run, even during a drag across the draft.
+            if let Some(&(row, column, _)) = input.inverse.last() {
+                steps.push(quick(step(&format!("{label} input"))));
+                steps.push(common::shell::wait_for_inverse(label, row, column));
+            } else {
+                steps.push(step(label));
+            }
         } else {
             // A reply is waited for with the completion row under it.
             let reply = changed.iter().find_map(|(_, text)| text.strip_prefix("● "));
@@ -4846,7 +4885,7 @@ fn replay_draft_clicks(
                 None => common::shell::rows_text(&changed, 40),
             };
             steps.push(quick(step(&format!("{label} input"))));
-            steps.push(common::shell::observe_text(label, &shown, 5000));
+            steps.push(wait_for(label, &shown));
         }
         before = input.rows.clone();
     }
@@ -4866,12 +4905,25 @@ fn replay_draft_clicks(
             extra.push((key, value.str().to_owned()));
         }
     }
-    let capture = probe.launch_with(
+    let mut before_enter = None;
+    let capture = probe.launch_observed(
         &["--permission-mode", "default"],
         &ws,
         (120, 40),
         &steps,
         &extra,
+        |record| {
+            if record["action"].get("onStop").is_some() {
+                before_enter = Some(sent_prompts(&mock));
+            }
+        },
+    );
+    assert_eq!(before_enter, Some(case["prompts"].strings()), "{name}");
+    let sent = sent_prompts(&mock);
+    assert_eq!(
+        sent.len(),
+        case["mainRequests"].integer() as usize,
+        "{name}"
     );
     let writes = fs::read_to_string(log)
         .unwrap()
@@ -4879,7 +4931,7 @@ fn replay_draft_clicks(
         .map(|line| Json::parse(line)["stdin"].str().to_owned())
         .collect();
     let home = probe.home.display().to_string();
-    (capture, inputs, writes, sent_prompts(&mock), home)
+    (capture, inputs, writes, sent, home)
 }
 
 /// The rows of `screen` that differ from the `recorded` rows the comparison reads
