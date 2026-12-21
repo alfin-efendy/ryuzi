@@ -1,0 +1,613 @@
+//! The engine's launcher of background sub-agents (f12-background-and-delegated-work/38): two
+//! sub-agents a shell Turn queued run on threads of their own, across a request of the main
+//! conversation, each with its own Actions and cancellation handle.
+
+use std::collections::HashMap;
+
+use super::*;
+use crate::application::chat::{Catalog, Request};
+use crate::application::driver::launcher::{
+    Asked, ChildRequest, Completion, Launcher, Outcome, Transcript,
+};
+use crate::application::tools::RecordDetail;
+use crate::domain::permission::{Kind, Source};
+use crate::domain::turn::Timeline;
+
+/// A reply's blocks and its usage.
+type Replied = (Vec<Content>, Usage);
+
+/// A conversation's replies, as the test hands them over.
+type Replies = Sender<Replied>;
+
+/// A conversation's replies, as its requests wait for them.
+type Waiting = Arc<Mutex<Receiver<Replied>>>;
+
+/// A Provider whose conversations wait for the replies the test hands them: a request belongs to
+/// the conversation of its last prompt, the only prompt of a sub-agent's conversation, and takes
+/// that conversation's next reply, with its usage, once the test sends it, unless the request is
+/// interrupted first.
+#[derive(Default)]
+struct Loopback {
+    conversations: Mutex<HashMap<String, Waiting>>,
+    requests: Mutex<Vec<String>>,
+}
+
+impl Loopback {
+    /// Where the replies of the conversation of `prompt` come from.
+    fn conversation(&self, prompt: &str) -> Replies {
+        let (replies, waiting) = mpsc::channel();
+        let waiting = Arc::new(Mutex::new(waiting));
+        self.conversations
+            .lock()
+            .unwrap()
+            .insert(prompt.into(), waiting);
+        replies
+    }
+
+    /// How many requests of the conversation of `prompt` were sent.
+    fn sent(&self, prompt: &str) -> usize {
+        let requests = self.requests.lock().unwrap();
+        requests.iter().filter(|sent| *sent == prompt).count()
+    }
+}
+
+impl Provider for Loopback {
+    fn id(&self) -> &str {
+        "anthropic"
+    }
+
+    fn name(&self) -> &str {
+        "Anthropic"
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog {
+            models: Some(vec!["main-model".into()]),
+            default: Some("main-model".into()),
+        })
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sent = Instant::now();
+        let prompt = (request.messages.iter().rev())
+            .find_map(|message| match message {
+                Message::User(prompt) => Some(prompt.clone()),
+                _ => None,
+            })
+            .expect("a prompt");
+        let replies = self.conversations.lock().unwrap()[&prompt].clone();
+        self.requests.lock().unwrap().push(prompt.clone());
+        let replies = replies.lock().unwrap();
+        let (content, usage) = loop {
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            match replies.recv_timeout(Duration::from_millis(10)) {
+                Ok(reply) => break reply,
+                Err(RecvTimeoutError::Timeout) if sent.elapsed() >= WAIT => {
+                    return Err(TurnError::Failed(format!("no reply for {prompt}")));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => panic!("no reply for {prompt}"),
+            }
+        };
+        let text = (content.iter())
+            .filter_map(|block| match block {
+                Content::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let tool_use = (content.iter()).any(|block| matches!(block, Content::ToolUse(_)));
+        let now = Instant::now();
+        Ok(Reply {
+            model: request.model.clone(),
+            text,
+            stop_reason: Some(if tool_use { "tool_use" } else { "end_turn" }.into()),
+            usage,
+            timeline: Timeline {
+                sent,
+                first_event: now,
+                first_text: None,
+                finished: now,
+            },
+            requests: 1,
+            content,
+        })
+    }
+}
+
+/// An Agent call that launches a sub-agent described as `description` with `prompt`.
+fn agent(id: &str, description: &str, prompt: &str) -> Content {
+    call(
+        id,
+        "Agent",
+        serde_json::json!({"description": description, "prompt": prompt}),
+    )
+}
+
+/// A Bash call of `command`.
+fn bash(id: &str, command: &str) -> Content {
+    call(
+        id,
+        "Bash",
+        serde_json::json!({"command": command, "description": "Run it"}),
+    )
+}
+
+/// A reply's usage: `input` input and `output` output tokens.
+fn used(input: u64, output: u64) -> Usage {
+    Usage {
+        input_tokens: input,
+        output_tokens: output,
+        ..Usage::default()
+    }
+}
+
+/// The shell's Actions on `ran`, whose Agent calls launch background sub-agents.
+fn launching(ran: &Ran) -> SharedActions<Ran> {
+    let actions = shell_actions(ran);
+    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
+    actions
+}
+
+/// Runs a Turn of `prompt` on `chat` with the shell's `actions` through `handle` to its end,
+/// answering every question with yes: the `Outgoing` it hands on to the sub-agents it queued.
+fn queue(
+    handle: &mut Handle<Ran>,
+    chat: &mut Chat,
+    prompt: &str,
+    actions: &SharedActions<Ran>,
+) -> Arc<Outgoing> {
+    let submitted = handle.submit(turn(
+        chat,
+        prompt,
+        Some((actions.clone(), None)),
+        &Kept::default(),
+    ));
+    loop {
+        match submitted.events.recv_timeout(WAIT).expect("an event") {
+            Event::End { launch, result, .. } => {
+                result.unwrap();
+                chat.fail();
+                return launch.expect("queued sub-agents");
+            }
+            Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+            Event::Ask(_, _, reply) | Event::Plan(_, reply) | Event::Collect(_, reply) => {
+                reply.send(Answer::Yes).unwrap();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A launched sub-agent: its ID, its completion and its cancellation handle.
+type Launched = (String, Receiver<Completion>, Cancel);
+
+/// Launches every sub-agent `actions` hold queued with `launcher`, each on Effects that share
+/// `ran`'s commands, asking on `ask`.
+fn launch_all(
+    launcher: &Launcher<Ran>,
+    actions: &SharedActions<Ran>,
+    ran: &Ran,
+    ask: &Sender<Asked>,
+) -> Vec<Launched> {
+    let mut launched = Vec::new();
+    loop {
+        let next = ChildRequest::next(&mut actions.lock().unwrap(), || ran.clone());
+        let Some((child, cancel)) = next else {
+            return launched;
+        };
+        let task = child.task.task.id.clone();
+        let (id, completion) = launcher.launch(child, ask.clone(), cancel.clone());
+        assert_eq!(id, task);
+        launched.push((id, completion, cancel));
+    }
+}
+
+/// Waits until `done` holds.
+fn until(mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// AC1: two sub-agents a shell Turn queued hold their requests while a request of the main
+/// conversation runs to its end. One is cancelled; the other asks its Client on the permission
+/// channel, gets its answer, runs a call that a rule added to the Session's live policy since its
+/// launch allows without a question, and ends. Each gives one completion, and the main
+/// conversation's Actions hold the notification of the one that ended and none of the cancelled.
+#[test]
+fn two_held_sub_agents_run_across_a_main_request_and_each_ends_once() {
+    let provider = Arc::new(Loopback::default());
+    let first = provider.conversation("Launch both.");
+    let main = provider.conversation("Meanwhile.");
+    // A gets no reply: its request stays held until it is cancelled.
+    let _held = provider.conversation("Say A.");
+    let b = provider.conversation("Say B.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let calls = vec![
+        agent("call-a", "A", "Say A."),
+        agent("call-b", "B", "Say B."),
+    ];
+    first.send((calls, Usage::default())).unwrap();
+    first
+        .send((vec![text("Launched.")], Usage::default()))
+        .unwrap();
+    let outgoing = queue(&mut handle, &mut chat, "Launch both.", &actions);
+    let launcher = handle.launcher(&actions, outgoing);
+    let (ask, asked) = mpsc::channel();
+    let launched = launch_all(&launcher, &actions, &ran, &ask);
+    let [(a_id, a_done, a_cancel), (b_id, b_done, _)] = &launched[..] else {
+        panic!("two sub-agents launched: {}", launched.len());
+    };
+    assert_ne!(a_id, b_id);
+    until(|| provider.sent("Say A.") == 1 && provider.sent("Say B.") == 1);
+    let running: Vec<String> = (actions.lock().unwrap().agents.active())
+        .map(|task| task.task.id.clone())
+        .collect();
+    assert_eq!(running, [a_id.clone(), b_id.clone()]);
+
+    // Both requests stay held while the main conversation's request runs to its end.
+    main.send((vec![text("Main reply.")], Usage::default()))
+        .unwrap();
+    let (seen, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "Meanwhile.",
+        actions.clone(),
+        Options::default(),
+    );
+    assert_eq!(
+        result.unwrap().unwrap().reply.text,
+        "Main reply.",
+        "{seen:?}"
+    );
+    assert!(a_done.try_recv().is_err() && b_done.try_recv().is_err());
+
+    a_cancel.stop();
+    b.send((vec![bash("install", "npm install")], Usage::default()))
+        .unwrap();
+    b.send((vec![bash("test", "npm test")], Usage::default()))
+        .unwrap();
+    b.send((vec![text("B done.")], Usage::default())).unwrap();
+    let (asking, event) = asked.recv_timeout(WAIT).expect("B's question");
+    assert_eq!(&asking, b_id);
+    let Event::Ask(call, question, reply) = event else {
+        panic!("a permission question");
+    };
+    assert_eq!(call.id, "install");
+    assert!(
+        matches!(&question.ask,
+        crate::domain::permission::Ask::Command(command) if command == "npm install"),
+        "{:?}",
+        question.ask
+    );
+    tools::judged(&actions.lock().unwrap().judgement())
+        .policy
+        .add(
+            Kind::Allow,
+            Rule::parse("Bash(npm test)").unwrap(),
+            Source::Session,
+        );
+    reply.send(Answer::Yes).unwrap();
+
+    let a_end = a_done.recv_timeout(WAIT).expect("A's completion");
+    assert_eq!(a_end.outcome, Outcome::Stopped);
+    let b_end = b_done.recv_timeout(WAIT).expect("B's completion");
+    let Outcome::Completed(report) = &b_end.outcome else {
+        panic!("{:?}", b_end.outcome);
+    };
+    assert_eq!(report.text, "B done.");
+    assert_eq!(report.tool_uses, 2);
+    // One terminal outcome each: the launcher sends nothing after it.
+    assert!(a_done.recv_timeout(Duration::from_millis(50)).is_err());
+    assert!(b_done.recv_timeout(Duration::from_millis(50)).is_err());
+    assert!(asked.try_recv().is_err(), "the live rule allowed npm test");
+    assert_eq!(*ran.0.lock().unwrap(), ["npm install", "npm test"]);
+    assert_eq!(provider.sent("Say A."), 1);
+    assert_eq!(provider.sent("Say B."), 3);
+
+    let mut actions = actions.lock().unwrap();
+    assert_eq!(actions.agents.active().count(), 0);
+    let told = actions.notification_batch();
+    let ids: Vec<&str> = told.iter().map(|n| n.ended.task.id.as_str()).collect();
+    assert_eq!(ids, [b_id.as_str()]);
+    assert_eq!(told[0].summary, "Agent \"B\" finished");
+}
+
+/// The Session's sub-agent statistics in `actions`: launched, completed and failed.
+fn counted(actions: &SharedActions<Ran>) -> (usize, usize, usize) {
+    let stats = &actions.lock().unwrap().agents.stats;
+    (stats.launched, stats.completed, stats.failed)
+}
+
+/// Launch C after two priced main replies, leaving its requests under the test's control.
+fn launch_one(
+    provider: &Arc<Loopback>,
+    handle: &mut Handle<Ran>,
+    actions: &SharedActions<Ran>,
+    ran: &Ran,
+) -> (Launched, Receiver<Asked>) {
+    let first = provider.conversation("Launch one.");
+    let mut chat = signed_in_to(provider.clone());
+    handle.price_with(prices(false));
+    first
+        .send((vec![agent("call-c", "C", "Say C.")], used(12, 5)))
+        .unwrap();
+    first.send((vec![text("Launched.")], used(12, 5))).unwrap();
+    let outgoing = queue(handle, &mut chat, "Launch one.", actions);
+    let launcher = handle.launcher(actions, outgoing);
+    let (ask, asked) = mpsc::channel();
+    let mut launched = launch_all(&launcher, actions, ran, &ask);
+    assert_eq!(launched.len(), 1);
+    (launched.pop().unwrap(), asked)
+}
+
+/// TaskStop takes up the end of the child's background command before the child answers.
+/// Its parent still gets the child's own completion, notification and count.
+#[test]
+fn a_sub_agents_command_ending_first_keeps_the_agents_own_completion() {
+    let provider = Arc::new(Loopback::default());
+    let c = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((id, done, _), asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let start = call(
+        "start",
+        "Bash",
+        serde_json::json!({"command":"npm install","run_in_background":true}),
+    );
+    let search = call(
+        "find",
+        "ToolSearch",
+        serde_json::json!({"query":"select:TaskStop"}),
+    );
+    let stop = call("stop", "TaskStop", serde_json::json!({"task_id":"b1"}));
+    c.send((vec![start, search], used(25, 0))).unwrap();
+    c.send((vec![stop], used(50, 10))).unwrap();
+    c.send((vec![text("C done.")], used(12, 5))).unwrap();
+    let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+        panic!("a permission question");
+    };
+    reply.send(Answer::Yes).unwrap();
+    let end = done.recv_timeout(WAIT).expect("completion");
+    assert_eq!(*ran.0.lock().unwrap(), ["npm install"]);
+    assert_eq!(end.usage, used(87, 15));
+    assert_eq!(handle.total(), usd("0.000944"));
+    let Outcome::Completed(report) = end.outcome else {
+        panic!("expected the agent's completion, got {:?}", end.outcome);
+    };
+    assert_eq!(report.text, "C done.");
+    assert_eq!(counted(&actions), (1, 1, 0));
+    let told = actions.lock().unwrap().notification_batch();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].ended.task.id, id);
+}
+
+/// AC3: two sub-agents with known usage of their own, A's reply 25 input tokens ($0.0001) and B's
+/// 50 input and 10 output tokens ($0.0004), and the main conversation's replies 12 input and 5
+/// output tokens each ($0.000148): whichever ends first, the Session's running total and its
+/// sub-agent statistics count each completion once, and its completion carries its usage.
+#[test]
+fn each_sub_agents_usage_reaches_the_session_once_in_either_order() {
+    for a_first in [true, false] {
+        let provider = Arc::new(Loopback::default());
+        let first = provider.conversation("Launch both.");
+        let main = provider.conversation("Meanwhile.");
+        let a = provider.conversation("Say A.");
+        let b = provider.conversation("Say B.");
+        let mut chat = signed_in_to(provider.clone());
+        let mut handle = Handle::new(environment());
+        handle.price_with(prices(false));
+        let ran = Ran::default();
+        let actions = launching(&ran);
+        let calls = vec![
+            agent("call-a", "A", "Say A."),
+            agent("call-b", "B", "Say B."),
+        ];
+        first.send((calls, used(12, 5))).unwrap();
+        first.send((vec![text("Launched.")], used(12, 5))).unwrap();
+        let outgoing = queue(&mut handle, &mut chat, "Launch both.", &actions);
+        assert_eq!(handle.total(), usd("0.000296"));
+        let launcher = handle.launcher(&actions, outgoing);
+        let (ask, _asked) = mpsc::channel();
+        let launched = launch_all(&launcher, &actions, &ran, &ask);
+        let [(_, a_done, _), (_, b_done, _)] = &launched[..] else {
+            panic!("two sub-agents launched: {}", launched.len());
+        };
+        until(|| provider.sent("Say A.") == 1 && provider.sent("Say B.") == 1);
+        main.send((vec![text("Main reply.")], used(12, 5))).unwrap();
+        let (_, result, _, _) = limited(
+            &mut handle,
+            &mut chat,
+            "Meanwhile.",
+            actions.clone(),
+            Options::default(),
+        );
+        result.unwrap();
+        assert_eq!(handle.total(), usd("0.000444"));
+        assert_eq!(counted(&actions), (2, 0, 0));
+
+        // $0.000444 so far; A adds $0.0001 and B $0.0004.
+        let (a_end, b_end) = ((&a, a_done, used(25, 0)), (&b, b_done, used(50, 10)));
+        let order = match a_first {
+            true => [
+                (a_end, "A done.", "0.000544"),
+                (b_end, "B done.", "0.000944"),
+            ],
+            false => [
+                (b_end, "B done.", "0.000844"),
+                (a_end, "A done.", "0.000944"),
+            ],
+        };
+        for (n, ((replies, done, usage), said, total)) in order.into_iter().enumerate() {
+            replies.send((vec![text(said)], usage.clone())).unwrap();
+            let completion = done.recv_timeout(WAIT).expect("a completion");
+            assert_eq!(completion.usage, usage, "{a_first}");
+            assert!(
+                matches!(&completion.outcome, Outcome::Completed(report) if report.text == said),
+                "{:?}",
+                completion.outcome
+            );
+            assert_eq!(handle.total(), usd(total), "{a_first}, after {said}");
+            assert_eq!(counted(&actions), (2, n + 1, 0), "{a_first}, after {said}");
+        }
+    }
+}
+
+/// AC3: a sub-agent stopped after its first reply, 25 input tokens ($0.0001), was charged that
+/// reply as it came; its stop changes neither the Session's running total nor its statistics,
+/// and its completion still carries the usage.
+#[test]
+fn a_cancelled_sub_agents_reported_usage_stays_charged_once() {
+    let provider = Arc::new(Loopback::default());
+    let c = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((_, done, cancel), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    assert_eq!(handle.total(), usd("0.000296"));
+    c.send((vec![glob()], used(25, 0))).unwrap();
+    // Its second request is held: the first reply has been taken up.
+    until(|| provider.sent("Say C.") == 2);
+    assert_eq!(handle.total(), usd("0.000396"));
+    assert_eq!(counted(&actions), (1, 0, 0));
+    cancel.stop();
+    let completion = done.recv_timeout(WAIT).expect("a completion");
+    assert_eq!(completion.outcome, Outcome::Stopped);
+    assert_eq!(completion.usage, used(25, 0));
+    assert_eq!(handle.total(), usd("0.000396"));
+    assert_eq!(counted(&actions), (1, 0, 0));
+}
+
+/// A failure after a priced reply leaves the charge in place. Closing the Session while
+/// the child awaits permission also keeps the charge, with no end to tell another Session.
+#[test]
+fn a_reported_reply_is_charged_once_on_failure_or_session_exit() {
+    for leaving in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let c = provider.conversation("Say C.");
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = launching(&ran);
+        actions
+            .lock()
+            .unwrap()
+            .enable_agents(&Default::default(), Vec::new(), Some(1));
+        let ((_, done, _), asked) = launch_one(&provider, &mut handle, &actions, &ran);
+        c.send((vec![bash("install", "npm install")], used(25, 0)))
+            .unwrap();
+        let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+            panic!("a permission question");
+        };
+        assert_eq!(handle.total(), usd("0.000396"));
+        if leaving {
+            actions.lock().unwrap().leave_session();
+        } else {
+            reply.send(Answer::Yes).unwrap();
+        }
+        let end = done.recv_timeout(WAIT).expect("completion");
+        assert_eq!(end.usage, used(25, 0));
+        assert_eq!(handle.total(), usd("0.000396"));
+        let stats = counted(&actions);
+        let mut actions = actions.lock().unwrap();
+        assert_eq!(actions.agents.active().count(), 0);
+        if leaving {
+            assert_eq!(end.outcome, Outcome::Stopped);
+            assert_eq!(stats, (1, 0, 0));
+            assert!(actions.notification_batch().is_empty());
+            assert!(ran.0.lock().unwrap().is_empty());
+        } else {
+            assert_eq!(
+                end.outcome,
+                Outcome::Failed("Error: Reached max turns (1)".into())
+            );
+            assert_eq!(stats, (1, 0, 1));
+            assert_eq!(actions.notification_batch().len(), 1);
+        }
+    }
+}
+
+/// A transcript that cannot be opened, and keeps what it was asked to do.
+#[derive(Clone, Default)]
+struct Unopened(Arc<Mutex<Vec<String>>>);
+
+impl Transcript for Unopened {
+    fn open(&mut self) -> Result<(), String> {
+        self.0.lock().unwrap().push("open".into());
+        Err("The disk is full.".into())
+    }
+
+    fn record(&mut self, _: &Message, _: Option<RecordDetail<'_>>) -> Result<(), String> {
+        self.0.lock().unwrap().push("record".into());
+        Ok(())
+    }
+
+    fn ended(&mut self, stopped: bool) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("ended, stopped {stopped}"));
+    }
+}
+
+/// A sub-agent whose Client cannot open its transcript sends no request and fails with the
+/// Client's reason: its completion says so, the Session counts it failed, and its notification
+/// tells the failure.
+#[test]
+fn a_sub_agent_whose_transcript_cannot_open_fails_with_its_reason() {
+    let provider = Arc::new(Loopback::default());
+    let first = provider.conversation("Launch one.");
+    let _unsent = provider.conversation("Say C.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    first
+        .send((vec![agent("call-c", "C", "Say C.")], Usage::default()))
+        .unwrap();
+    first
+        .send((vec![text("Launched.")], Usage::default()))
+        .unwrap();
+    let outgoing = queue(&mut handle, &mut chat, "Launch one.", &actions);
+    let launcher = handle.launcher(&actions, outgoing);
+    let next = ChildRequest::next(&mut actions.lock().unwrap(), || ran.clone());
+    let (child, cancel) = next.expect("a queued sub-agent");
+    let kept = Unopened::default();
+    let child = child.with_transcript(Box::new(kept.clone()));
+    let (ask, _asked) = mpsc::channel();
+    let (_, done) = launcher.launch(child, ask, cancel);
+    let completion = done.recv_timeout(WAIT).expect("a completion");
+    let failed = Outcome::Failed("The disk is full.".into());
+    assert_eq!(
+        completion,
+        Completion {
+            usage: Usage::default(),
+            outcome: failed
+        }
+    );
+    assert_eq!(provider.sent("Say C."), 0);
+    let kept = kept.0.lock().unwrap();
+    assert_eq!(kept.first().map(String::as_str), Some("open"));
+    assert_eq!(
+        kept.last().map(String::as_str),
+        Some("ended, stopped false")
+    );
+    assert_eq!(counted(&actions), (1, 0, 1));
+    let told = actions.lock().unwrap().notification_batch();
+    let summaries: Vec<&str> = told.iter().map(|n| n.summary.as_str()).collect();
+    assert_eq!(summaries, ["Agent \"C\" failed: The disk is full."]);
+}

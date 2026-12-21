@@ -3,11 +3,11 @@ id: f12-background-and-delegated-work/21
 type: story
 title: "The disable switch and the launch requests of a background Session"
 status: ready-for-agent
-blocked_by: [16, 19, 20]
+blocked_by: [20, 67]
 covers: [R52, R55]
 areas: [background-launch-requests]
 size: M
-risk: low
+risk: high
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -28,24 +28,30 @@ The open work of R52, R55. Spec: f12-background-and-delegated-work R52, R55. R52
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R52, R55 name (existing).
+- The Active Model and helper Model resolver (existing).
 - The `disableAgentView` key, which the settings reader lists as a known key and does not act on (existing).
-- `ledger rows R39, R40 of the family are delivered` (from 16)
-- `ledger rows R42, R48 of the family are delivered` (from 19)
-- `ledger rows R49, R50, R51 of the family are delivered` (from 20)
+- `a live background Session with a worker id, terminal output, input, resize and shutdown` (from 63)
+- `the agent view dispatches a prompt through the launch request of 16` (from 67)
+- `/background and /bg hand the Session to the service` (from 20)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R52, R55 of the family are delivered`
+- Gate and helper request proof for R52 and R55
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `RYUZI_DISABLE_AGENT_VIEW=1`, when `--bg "Say hello."` runs on a pipe, then stdout is empty, stderr is `'--bg' is disabled by RYUZI_DISABLE_AGENT_VIEW.` and a newline, the exit status is 1, and no service starts and no job is written. Given `"disableAgentView": true` in `.ryuzi/settings.json` instead, then the refusal reads `'--bg' is disabled by the 'disableAgentView' setting.` in the same form. Given only `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`, then the launch goes ahead, because Ryuzi never reads `CLAUDE_*` names (ADR 0004). Verify: an AS1 test (argv, pipes and a fresh profile, then bytes, exit status and profile effects) compares the first case with the `negativePaths` entry of `tests/fixtures/background/bg-launch-piped.json`, which records the comparator's name `CLAUDE_CODE_DISABLE_AGENT_VIEW` (only the variable name changes, by ADR 0004), and compares the setting case with a new recording of the reference that this ticket adds under `tests/fixtures/background/`.
-- [ ] AC2 Given `RYUZI_DISABLE_AGENT_VIEW=1` or the `disableAgentView` setting, then the other three things the switch turns off are off: `agents` on a terminal opens no agent view, `/background` and `/bg` are not offered in the shell, and no launch starts the background service. What the comparator prints and draws in each case is recorded in the same new recording, and Ryuzi's output equals it apart from the names that ADR 0003 and ADR 0004 substitute. Verify: an AS2 test on conhost (ADR 0001) compares the screens of `agents` and of the composer after `/background`, and an AS1 test compares the piped `agents` and `agents --json` results, both against the new recording.
-- [ ] AC3 Given a helper Model configured for the Active Model's Provider (ADR 0007) and `--bg "Say hello."`, then the background Session sends these requests to that Provider, in this order. First one title request (streamed, no tools) before the Turn. Then the Turn. Then, after the reply, one state-classification request on the reply's tail (not streamed, no tools), repeated once with a user message that asks for the JSON object alone when the answer is not valid JSON. Last, one label request (not streamed, no tools) that asks for a 2 to 4 word lowercase label, whose answer becomes the Session's `name` in `agents --json`. The requests carry no `x-app` header and no Session-id header named after another product (ADR 0037). The wording of the three requests is Ryuzi's own (ADR 0025, ADR 0079), so the test compares each request's kind, order, streaming and tools, and the facts it carries (the prompt in the title request, the reply's tail in the classification request, the prompt and the reply in the label request). It does not compare their sentences. Verify: an AS3 test at the recording Provider endpoint, with the service running in a temporary profile, against the `requests` list of `tests/fixtures/background/bg-launch-piped.json`.
-- [ ] AC4 Given `RYUZI_BG_CLASSIFIER_MODEL` set to a Model ID of the Active Model's Provider, then the classification request names that ID as `model`, and the title and label requests keep the helper Model. The comparator's variable is `CLAUDE_CODE_BG_CLASSIFIER_MODEL` (ADR 0004). No helper request goes to another Provider (ADR 0007). Verify: an AS3 test at the recording Provider endpoint compares the `model` member of the three requests against a new recording of the reference that this ticket adds, taken with `CLAUDE_CODE_BG_CLASSIFIER_MODEL` set to a second Model ID that the mock Provider answers.
-- [ ] AC5 Given no helper Model for the Active Model's Provider, when `--bg "Say hello."` runs, then the Turn is the Session's only request, and `agents --json` lists the Session with the prompt as its `name` and, after the Turn, the `state` `working`. The name is the value the recorded list shows while the Turn runs and before a label answer arrives, and the state is the value it shows after a Turn whose classification answer was not valid JSON. Given `--bg` with no prompt, then no request of any kind is sent (ADR 0007). Verify: an AS3 test counts the requests at the recording Provider endpoint for both cases, and compares `agents --json` with the `duringTurn` and `afterTurn` entries recorded in `tests/fixtures/background/agents-list-piped.json`.
-- [ ] AC6 The ledger rows of R52 and R55 in `ledger.md` read `delivered` with the tests of AC1 to AC5 as their proof and `—` as their ticket, or `partial` with a `gap:` that names what no recording shows (root spec, ledger states and D37). `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC1 Run --bg with RYUZI_DISABLE_AGENT_VIEW=1 and separately with disableAgentView true in profile settings. Compare refusal, empty stdout, exit and absence of service and job files. Check that Ryuzi ignores the comparator variable in isolation. Verify: AS1 against `bg-launch-piped.json` negativePaths[1], the new setting case and `chunk-5kmbjrwz.js` disableAgentView. Stop the successful Ryuzi control by its returned id.
+- [ ] AC2 Repeat both opt-outs for terminal agents, /background and /bg, then piped agents and agents --json. Match visibility, invocation results and absence of service startup. Verify: AS2 conhost and AS1 pipe checks against the two disabled fixtures. Compare the piped variable refusal with `agents-list-piped.json` negativePaths[0].
+- [ ] AC3 With a helper Model on the Active Model’s Provider, send a streamed title request without tools before the Turn. After the reply classify its tail without streaming and retry invalid JSON once asking for the object alone. Then request a lowercase label of two to four words from prompt and reply without streaming. Use the result as the Session name. Verify: AS3 against `bg-launch-piped.json` expected.requests and expected.profile.job. Compare order, streaming, tools and prompt facts. Apply ADR 0037 to headers. Check the label in `agents-list-piped.json` expected.running.afterTurn.
+- [ ] AC4 Set CLAUDE_CODE_BG_CLASSIFIER_MODEL to a second Model on the same Provider. Compare which helper requests use the override. Never route history to another Provider. Verify: AS3 compare model fields with bg-classifier-piped.json and the unset control. Replay using RYUZI_BG_CLASSIFIER_MODEL.
+- [ ] AC5 With no helper Model, send only the main Turn and retain the prompt as name. With no prompt send no requests (ADR 0007). Verify: AS3 count both cases locally. Compare the fallback name with `agents-list-piped.json` expected.running.duringTurn and state with expected.running.afterTurn. The no-helper case is an ADR test, not a separate measurement.
+- [ ] AC6 The ledger rows of R52 and R55 in `ledger.md` read `delivered` with the tests of AC1 to AC5 as their proof and 21 as their ticket, or `partial` with a `gap:` for missing F03 discovery, F04 Model resolution or unmeasured cases (root spec, ledger states and D37). `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
+
+Record first through the measurement harness for 2.1.337. Use loopback only, no sign-in and one launch at a time. Keep print and terminal cases separate. Build the recorded behaviour and report any difference from this ticket. Stop and report a conflict with source, two remaining interpretations or a needed change to an ADR beyond the work assigned here.
+
+Compare names, schemas, parsed text and visible output exactly with ADRs 0001 and 0003. Map CLAUDE_CODE_* and CLAUDE_* to RYUZI_* and .claude/ to .ryuzi/ (ADRs 0004 and 0005). Write Model guidance in Ryuzi’s words and test its facts (ADRs 0025 and 0079).
+
+Use a temporary profile and Workspace at AS4 or AS5. Check one writer per Session, no effects outside owned paths and no surviving workers. End each Session the test started. Stop only owned processes whose ids the test recorded. The detached service can outlive a launch job. Record AC1 and AC2 refusals in bg-disabled-piped.json and bg-disabled-120x40.json, separately. Use a known foreground id for the slash case and stop it if transferred. For AC4 use bg-classifier-piped.json. Seed a completed print conversation with -p --session-id <known UUID>. Use --bg --resume with that full id, then stop by its first eight characters (bg-resume.json expected.idle). Never use --bg --session-id to choose a short id (bg-launch-piped.json negativePaths[3]). Finish each case with stop for each surviving Session and check service exit. Never interpolate a random short id or mix terminal and print launches. Supply a follow-up prompt on resume. Wait through classification using sequential list launches. Non-target Models get the mock’s fixed answer. Compare only Model selection here. Keep AC3 on the original cold-launch fixture.
 
 The family spec's Testing decisions, by the seam of each criterion: AS1 for the refusals on a pipe, AS2 on conhost for the screens, and AS3 at the recording Provider endpoint for the requests, with the service running in a temporary profile and repository.
 
@@ -56,8 +62,8 @@ The family spec's Testing decisions, by the seam of each criterion: AS1 for the 
 ## Scope
 
 Owns: background-launch-requests, and the state and proof of the ledger rows of R52, R55.
-Touches shared: the settings reader (one key acted on), the `--bg` launch path of 16 (one gate before it starts the service), the agent view of 19 and `/background` of 20 (one gate each).
-Out of scope: the service itself (16), and the agent view and `/background` themselves (19, 20).
+Touches shared: the settings reader (one key acted on), the `--bg` launch path of 16 (one gate before it starts the service), the agent view of 67 and `/background` of 20 (one gate each).
+Out of scope: the service itself (16), and the agent view and `/background` themselves (67, 20).
 
 ## Hints (may be stale)
 

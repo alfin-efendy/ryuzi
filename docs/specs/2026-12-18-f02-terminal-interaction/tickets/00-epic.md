@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: sixth ticket pass after spike 88, mermaid code fences: ADR 0087, decision D28, requirements R82 to R86, tickets 89 to 96, 2026-12-21)"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: the mermaid ADR renumbered 0087 to 0089 because main took 0087; no other content changed)"
 approved_digest: "sha256:c28bac51477968073bb01a0b788d1845bef3f66f1a06ef811d996799dc712130"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:87664785a757793094eb261ec36b4ba894564ffeee83df987793e16fb7dffbcc"
+spec_digest: "sha256:304cdda1bf66911fa786b6b962d89d61b32661594cd3ccfbea8217f4783feaa2"
 method: flow
 tracker: local
 tracker_container: ""
