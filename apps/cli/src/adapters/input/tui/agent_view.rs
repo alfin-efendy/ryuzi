@@ -94,7 +94,10 @@ impl Row {
         let idle = job["state"] == "working"
             && job["tempo"] == "blocked"
             && entry["status"] != "waiting"
-            && matches!(job["needs"].as_str(), None | Some("send a prompt to start"));
+            && matches!(
+                job["needs"].as_str(),
+                None | Some("" | "send a prompt to start")
+            );
         let section = match entry["state"].as_str() {
             Some("blocked") if idle => Section::Working,
             Some("blocked") => Section::NeedsInput,
@@ -120,10 +123,12 @@ impl Row {
             let name = prompt_name(&plain(
                 prompt.or(entry["name"].as_str()).unwrap_or_default(),
             ));
-            if name.is_empty() && job["template"] == "bg" && job["state"] == "working" {
+            if !name.is_empty() {
+                name
+            } else if job["template"] == "bg" && job["state"] == "working" {
                 "new session".to_owned()
             } else {
-                name
+                plain(job["template"].as_str().unwrap_or_default())
             }
         };
         Row {
@@ -433,6 +438,16 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
 fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: char) -> String {
     let age = row.age(now);
     let names = names.min(width.saturating_sub(6 + age.len()));
+    if names == 0 {
+        // Even an ellipsis would push the age past the edge. Keep as much of
+        // the single-cell prefix as fits before it.
+        return format!("{mark}{}   ", row.glyph(frame))
+            .chars()
+            .take(width.saturating_sub(age.len()))
+            .chain(age.chars())
+            .take(width)
+            .collect();
+    }
     let name = view::cut(&row.name, names);
     let padding = " ".repeat(names.saturating_sub(wrap::cells(&name)));
     let left = format!("{mark}{} {name}{padding}  ", row.glyph(frame));
@@ -953,6 +968,17 @@ mod tests {
     }
 
     #[test]
+    fn the_age_fits_even_when_no_cells_remain_for_the_name() {
+        let mut view = view();
+        view.update(filtered(false));
+        for width in 6..=10 {
+            let rows = screen(&view, width, 14, 114_000, Instant::now());
+            assert_eq!(wrap::cells(&rows[6]), width, "{}", rows[6]);
+            assert!(rows[6].ends_with("6s"));
+        }
+    }
+
+    #[test]
     fn a_prompt_without_a_label_uses_three_words_and_at_most_25_cells() {
         let entry =
             serde_json::json!({"id":"12345678","state":"working","name":"one two three four"});
@@ -974,6 +1000,24 @@ mod tests {
         assert_eq!(row.section, Section::Working);
         assert_eq!(row.name, "new session");
         job["needs"] = "Allow this action?".into();
+        assert_eq!(Row::of(&entry, &job).section, Section::NeedsInput);
+    }
+
+    #[test]
+    fn stopping_a_session_without_a_prompt_shows_its_template() {
+        let job = serde_json::json!({"state":"stopped","template":"bg","tempo":"idle",
+            "intent":"","name":null,"detail":"stopped"});
+        let entry = serde_json::json!({"id":"12345678","state":"stopped"});
+        assert_eq!(Row::of(&entry, &job).name, "bg");
+    }
+
+    #[test]
+    fn an_empty_need_is_not_a_question_but_a_waiting_registration_is() {
+        let job = serde_json::json!({"state":"working","template":"bg","tempo":"blocked",
+            "intent":"","needs":""});
+        let mut entry = serde_json::json!({"id":"12345678","state":"blocked","status":"idle"});
+        assert_eq!(Row::of(&entry, &job).section, Section::Working);
+        entry["status"] = "waiting".into();
         assert_eq!(Row::of(&entry, &job).section, Section::NeedsInput);
     }
 
