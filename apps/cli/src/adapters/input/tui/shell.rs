@@ -760,6 +760,18 @@ impl Shell<'_> {
         {
             focused.push(Context::Scroll);
         }
+        // The /powerup list is a Select in a dialog, a lesson the dialog alone (powerup.rs).
+        if let Some(contexts) = self
+            .conversation
+            .powerup_contexts()
+            .filter(|_| self.export.is_none())
+        {
+            for context in contexts {
+                if !focused.contains(context) {
+                    focused.push(*context);
+                }
+            }
+        }
         focused
     }
 
@@ -790,7 +802,8 @@ impl Shell<'_> {
             key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
         let focused = self.focused_contexts();
-        if !focused.contains(&Context::Chat) {
+        // The /powerup panel's chords are its own (list-bindings-120x40.json, select:accept).
+        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() {
             self.composer.cancel_chord();
         }
         // Ctrl+C copies a selection and clears it, and arms no exit
@@ -818,7 +831,16 @@ impl Shell<'_> {
         }
         // The dialog is read first: the resolved binding borrows the composer's table.
         let dialog = self.dismissal();
-        let resolved = self.composer.bind(&focused, decoded, read);
+        // The /powerup panel reads the bindings profile and passes over the actions it does
+        // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
+        let resolved = match self.conversation.powerup() {
+            Some(panel) if self.export.is_none() => {
+                panel.bind(self.composer.list_table());
+                self.composer
+                    .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
+            }
+            _ => self.composer.bind(&focused, decoded, read),
+        };
         if self.selection.shown()
             && !selection::kept_by(decoded)
             && !matches!(
@@ -903,6 +925,12 @@ impl Shell<'_> {
         read: Instant,
         now: Instant,
     ) -> Ran {
+        if self
+            .conversation
+            .powerup_action(action, &mut self.transcript)
+        {
+            return Ran::Done;
+        }
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
@@ -1235,7 +1263,12 @@ impl Shell<'_> {
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Mcp => self.conversation.show_mcp(&self.workspace),
-                Effect::Powerup => self.conversation.show_powerup(),
+                Effect::Powerup => {
+                    self.conversation.show_powerup();
+                    if let Some(panel) = self.conversation.powerup() {
+                        panel.bind(self.composer.list_table());
+                    }
+                }
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
@@ -1293,6 +1326,12 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
+        // The picker reads the profile's bindings as the composer does, on a copy of its own.
+        let mut keybindings = self
+            .composer
+            .keybindings
+            .as_ref()
+            .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
             self.boot,
@@ -1301,6 +1340,7 @@ impl Shell<'_> {
                 .as_ref()
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
+            keybindings.as_mut(),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1726,7 +1766,11 @@ impl Shell<'_> {
             self.scroll = 0;
         }
         self.tick_skills(now);
-        if self.conversation.modal() || running != self.conversation.turn_running() {
+        // The /powerup panel waits for its own chords (list-bindings-120x40.json).
+        let panel_chord = self.conversation.powerup_open();
+        if (self.conversation.modal() && !panel_chord)
+            || running != self.conversation.turn_running()
+        {
             self.composer.cancel_chord();
         }
         took
@@ -1969,7 +2013,11 @@ impl Shell<'_> {
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
         self.conversation.show_waiting_prompt();
-        if self.conversation.modal() || console.take_resize() {
+        if self.conversation.modal() {
+            if !self.conversation.powerup_open() {
+                self.composer.cancel_chord();
+            }
+        } else if console.take_resize() {
             self.composer.cancel_chord();
         }
         if self.export.is_none()

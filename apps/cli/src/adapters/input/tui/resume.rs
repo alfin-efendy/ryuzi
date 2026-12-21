@@ -3,7 +3,7 @@
 
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::draft::Draft;
-use super::keybindings::{self, Context};
+use super::keybindings::{self, file::Profile, Chords, Context, Resolved};
 use super::shell::backend;
 use super::{conversation, process, profile, settings, terminal, view, wrap};
 use super::{
@@ -17,7 +17,7 @@ use crate::domain::journal::{Record, Reopened};
 use crate::domain::session::Message;
 use std::io;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 pub(super) fn pick(
     console: &mut Console,
@@ -40,6 +40,7 @@ pub(super) fn pick(
         workspace,
         store.map(|store| (store, chat.credential_mask())),
         None,
+        Profile::in_profile().as_mut(),
         |saved| preview_model(chat, Some(&sources), saved),
         |rows, _| {
             terminal.draw(|frame| {
@@ -91,17 +92,20 @@ pub(super) fn choose(
         workspace,
         store.map(|s| (s, &mask)),
         current,
+        None,
         model,
         draw,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn choose_masked(
     console: &mut Console,
     boot: &super::Boot,
     workspace: &Path,
     project: Option<(&Projects, &CredentialMask)>,
     current: Option<&str>,
+    mut keybindings: Option<&mut Profile>,
     model: impl Fn(&Reopened) -> Option<String>,
     mut draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
 ) -> io::Result<Option<Saved>> {
@@ -123,8 +127,16 @@ pub(super) fn choose_masked(
     let mut preview = None;
     let mut scroll: usize = 0;
     let mut cancellation = Cancellation::default();
+    let mut chords = Chords::default();
     let mut first = true;
     loop {
+        if let Some(file) = keybindings.as_deref_mut() {
+            file.refresh(SystemTime::now());
+        }
+        let table = match keybindings.as_deref() {
+            Some(file) => file.bindings(),
+            None => keybindings::table(),
+        };
         let query = search.draft.text().to_lowercase();
         if !query.is_empty() || scope.all || scope.branch.is_some() {
             loaded.extend(pages.by_ref().flatten());
@@ -160,8 +172,22 @@ pub(super) fn choose_masked(
                 None,
                 None,
             );
-            preview_rows(header, saved, items[focus], width, height, &mut scroll)
+            let back = keybindings::hint_keys(table, "confirm:no", Context::Confirmation)
+                .unwrap_or_else(|| "Esc".into());
+            preview_rows(
+                header,
+                saved,
+                items[focus],
+                width,
+                height,
+                &mut scroll,
+                &back,
+            )
         } else {
+            let keys = ListKeys {
+                accept: keybindings::hint_keys(table, "select:accept", Context::Select),
+                close: keybindings::hint_keys(table, "select:cancel", Context::Select),
+            };
             list_rows(
                 &items,
                 focus,
@@ -170,18 +196,28 @@ pub(super) fn choose_masked(
                 width,
                 height,
                 current.is_some(),
+                &keys,
             )
         };
         if let Some(draft) = &rename {
+            // The field starts empty with the Session's name as its placeholder
+            // (chunk-a0n7jvjg.js E0o: Ctrl+R sets the value to ""; list-bindings-120x40.json).
+            let shown = if draft.is_empty() {
+                items[focus].name.clone()
+            } else {
+                draft.text()
+            };
+            let cancel = keybindings::hint_keys(table, "confirm:no", Context::Settings)
+                .map_or_else(String::new, |keys| format!(" · {keys} to cancel"));
             rows.truncate(5);
             rows.extend([
                 String::new(),
                 "  New session name".into(),
-                format!("  > {}", view::cut(&draft.text(), width.saturating_sub(4))),
+                format!("  > {}", view::cut(&shown, width.saturating_sub(4))),
                 String::new(),
                 error
                     .take()
-                    .unwrap_or_else(|| "  Enter to save · Esc to cancel".into()),
+                    .unwrap_or_else(|| format!("  Enter to save{cancel}")),
             ]);
         }
         let dialog = if current.is_some() && preview.is_none() {
@@ -219,29 +255,80 @@ pub(super) fn choose_masked(
             cancellation.expire(now);
             continue;
         };
+        // A change to the bindings file is read at the next key, as the composer reads it.
+        if let Some(file) = keybindings.as_deref_mut() {
+            file.refresh(SystemTime::now());
+        }
+        let table = match keybindings.as_deref() {
+            Some(file) => file.bindings(),
+            None => keybindings::table(),
+        };
         let key = match input {
             Input::Key(key) => {
-                let focused = [Context::Global, Context::Confirmation];
-                let action = key
-                    .decoded()
-                    .and_then(|key| keybindings::lookup(keybindings::table(), &focused, key));
-                match action.and_then(Action::from_binding) {
-                    Some(action @ (Action::Interrupt | Action::Exit)) => {
-                        if cancellation
-                            .resolve(dialog, action, console.last_read)
-                            .is_some()
-                        {
-                            return Ok(None);
-                        }
-                        continue;
+                // Each view reads the context it registers (chunk-a0n7jvjg.js): the list is a
+                // Select (`dn` renders `bt`), the rename field takes `confirm:no` of Settings
+                // (`E0o`) and the preview the Confirmation keys (`Gn`). The search field reads
+                // its keys by name (`vx`). Every view has the Global keys.
+                let focused: &[Context] = if rename.is_some() {
+                    &[Context::Global, Context::Settings]
+                } else if preview.is_some() {
+                    &[Context::Global, Context::Confirmation]
+                } else if search.editing {
+                    &[Context::Global]
+                } else {
+                    &[Context::Global, Context::Select]
+                };
+                let resolved = key.decoded().map_or(Resolved::Unbound, |decoded| {
+                    chords.press(table, focused, decoded, console.last_read)
+                });
+                let action = match resolved {
+                    Resolved::Started | Resolved::Cancelled => continue,
+                    Resolved::Action { action, .. } => Some(action),
+                    Resolved::Unbound => None,
+                };
+                if let Some(action @ (Action::Interrupt | Action::Exit)) =
+                    action.and_then(Action::from_binding)
+                {
+                    if cancellation
+                        .resolve(dialog, action, console.last_read)
+                        .is_some()
+                    {
+                        return Ok(None);
                     }
-                    Some(Action::No) => {
+                    continue;
+                }
+                let bound = match (focused.get(1), action) {
+                    (Some(Context::Settings | Context::Confirmation), Some("confirm:no"))
+                    | (Some(Context::Select), Some("select:cancel")) => Some(Key::Esc),
+                    (Some(Context::Confirmation), Some("confirm:yes"))
+                    | (Some(Context::Select), Some("select:accept")) => Some(Key::Enter),
+                    (Some(Context::Select), Some("select:previous")) => Some(Key::Up),
+                    (Some(Context::Select), Some("select:next")) => Some(Key::Down),
+                    (Some(Context::Select), Some("select:first")) => Some(Key::Home),
+                    (Some(Context::Select), Some("select:last")) => Some(Key::End),
+                    _ => None,
+                };
+                match bound {
+                    Some(Key::Esc) => {
                         cancellation = Cancellation::default();
                         Key::Esc
                     }
-                    _ if matches!(key, Key::Other(_) | Key::Esc) => continue,
-                    _ if search.editing => key.search_key(),
-                    _ => key.unbound(),
+                    Some(key) => key,
+                    None if matches!(key, Key::Other(_)) => continue,
+                    None if search.editing => key.search_key(),
+                    // Outside the search field these keys act only through their bindings; the
+                    // rename field edits with every other key.
+                    None => match key.unbound() {
+                        Key::Esc => continue,
+                        key if rename.is_some() => key,
+                        Key::Enter if !items.is_empty() => continue,
+                        Key::Up | Key::Down | Key::Home | Key::End
+                            if preview.is_none() && !items.is_empty() =>
+                        {
+                            continue
+                        }
+                        key => key,
+                    },
                 }
             }
             Input::Paste(text) => {
@@ -262,6 +349,9 @@ pub(super) fn choose_masked(
         if let Some(draft) = &mut rename {
             match key {
                 Key::Esc => rename = None,
+                Key::CtrlU => {
+                    draft.kill_to_row_start(usize::MAX);
+                }
                 Key::Enter => {
                     let name = draft.text().trim().to_owned();
                     if name.is_empty() {
@@ -353,10 +443,10 @@ pub(super) fn choose_masked(
                     .get(focus)
                     .is_some_and(|item| item.other_project.is_none()) =>
             {
-                let mut draft = Draft::default();
-                draft.set(&items[focus].name, true);
-                rename = Some(draft);
+                rename = Some(Draft::default());
             }
+            Key::Home => focus = 0,
+            Key::End => focus = items.len().saturating_sub(1),
             Key::Up if focus == 0 => search.editing = true,
             Key::Up => focus -= 1,
             Key::Down => {
@@ -431,6 +521,14 @@ struct Scope<'a> {
     branch: Option<String>,
 }
 
+/// The keys the list's hint names for its accept and close actions (chunk-a0n7jvjg.js `E0o`:
+/// `Do` and `Qq("select:cancel")`), from the bindings profile.
+struct ListKeys {
+    accept: Option<String>,
+    close: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn list_rows(
     items: &[&Choice],
     focus: usize,
@@ -439,6 +537,7 @@ fn list_rows(
     width: usize,
     height: usize,
     in_shell: bool,
+    keys: &ListKeys,
 ) -> Vec<String> {
     let mut rows = vec![
         String::new(),
@@ -478,6 +577,10 @@ fn list_rows(
         "only show current branch"
     };
     let shortcuts = format!("ctrl+a to {projects} · ctrl+b to {branches}");
+    let close = keys
+        .close
+        .as_ref()
+        .map_or_else(String::new, |keys| format!(" · {keys} to close"));
     let hint = if in_shell && search.editing && items.is_empty() && !search.draft.is_empty() {
         "Esc to clear".to_owned()
     } else if search.editing && !search.draft.is_empty() {
@@ -485,11 +588,13 @@ fn list_rows(
     } else if search.editing {
         "↓ to navigate · Esc to go back".to_owned()
     } else if items.is_empty() {
-        format!("{shortcuts} · Esc to close")
+        format!("{shortcuts}{close}")
     } else {
-        format!(
-            "Space to preview · Enter to resume · {shortcuts} · ctrl+r to rename · Esc to close"
-        )
+        let accept = keys
+            .accept
+            .as_ref()
+            .map_or_else(String::new, |keys| format!(" · {keys} to resume"));
+        format!("Space to preview{accept} · {shortcuts} · ctrl+r to rename{close}")
     };
     let footer = wrap::words(&hint, width.saturating_sub(4));
     if items.is_empty() && !search.draft.text().trim().is_empty() {
@@ -584,6 +689,7 @@ fn preview_rows(
     width: usize,
     height: usize,
     scroll: &mut usize,
+    back: &str,
 ) -> Vec<String> {
     let count = saved
         .records
@@ -619,7 +725,7 @@ fn preview_rows(
     rows.extend([
         "─".repeat(width),
         format!("  {} · {count} {noun} · {}", age(item, true), item.branch),
-        "  ↑/↓ to scroll · Enter to resume · Esc to go back".into(),
+        format!("  ↑/↓ to scroll · Enter to resume · {back} to go back"),
     ]);
     rows
 }
@@ -1092,7 +1198,202 @@ mod tests {
                 bytes: 0,
             },
         };
-        let rows = preview_rows(Vec::new(), &saved(), &item, 120, 40, &mut 0);
+        let rows = preview_rows(Vec::new(), &saved(), &item, 120, 40, &mut 0, "Esc");
         assert!(rows[rows.len() - 2].ends_with(" · 2 messages · HEAD"));
+    }
+
+    /// list-bindings-120x40.json: the recorded profile `name`.
+    fn profile_text(name: &str) -> String {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/list-bindings-120x40.json"
+        ))
+        .unwrap();
+        fixture["profiles"][name].to_string()
+    }
+
+    /// Writes `text` as `path`, saved a second ago, so the next read takes it.
+    fn save_profile(path: &Path, text: &str) {
+        fs::write(path, text).unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(1))
+            .unwrap();
+    }
+
+    /// The picker over ALPHA, BRAVO and CHARLIE (newest), with the keybindings file `profile`
+    /// (none when `None`); `between(frame, path)` runs after frame `frame` is drawn. The frames'
+    /// rows and the chosen Session's first record.
+    fn bound_picker(
+        keys: &str,
+        profile: Option<&str>,
+        mut between: impl FnMut(usize, &Path),
+    ) -> (Vec<Vec<String>>, Option<String>) {
+        use crate::adapters::output::journal::Entrypoint;
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new(&format!("bound-{:?}", std::thread::current().id()));
+        let store = Projects {
+            data: scratch.0.join("profile"),
+            workspace: scratch.0.join("ws"),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        for (seconds, name) in [(10, "ALPHA"), (20, "BRAVO"), (30, "CHARLIE")] {
+            store
+                .create(name)
+                .append(&Record::Message(Message::User(name.into())))
+                .unwrap();
+            let path = store.find(name).unwrap().location;
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+        }
+        let path = scratch.0.join("keybindings.json");
+        if let Some(text) = profile {
+            save_profile(&path, text);
+        }
+        let mut file = Profile::open(path.clone());
+        let mask = CredentialMask::default();
+        let mut frames = Vec::new();
+        let selected = choose_masked(
+            &mut terminal::scripted(keys),
+            &super::super::Boot::default(),
+            &store.workspace,
+            Some((&store, &mask)),
+            None,
+            Some(&mut file),
+            |_| None,
+            |rows, _| {
+                frames.push(rows);
+                between(frames.len() - 1, &path);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let first = selected.map(|saved| {
+            let reopened = store.preview(&saved).unwrap();
+            format!("{:?}", reopened.records.first())
+        });
+        (frames, first)
+    }
+
+    fn focused(rows: &[String]) -> &str {
+        rows.iter()
+            .find_map(|row| row.strip_prefix("  ❯ "))
+            .unwrap_or("")
+    }
+
+    /// The frames without a frame equal to the one before it.
+    fn distinct(frames: &[Vec<String>]) -> Vec<Vec<String>> {
+        let mut out: Vec<Vec<String>> = Vec::new();
+        for rows in frames {
+            if out.last() != Some(rows) {
+                out.push(rows.clone());
+            }
+        }
+        out
+    }
+
+    fn holding<'a>(rows: &'a [String], words: &str) -> Vec<&'a str> {
+        rows.iter()
+            .filter(|row| row.contains(words))
+            .map(String::as_str)
+            .collect()
+    }
+
+    // list-bindings-120x40.json, resume-select: Down unbound does nothing, Ctrl+N (select:previous)
+    // on the first row opens the search and the search field's Ctrl+N leaves it, Ctrl+P does
+    // nothing in the search and moves down in the list (select:next), and Ctrl+K Ctrl+E resumes
+    // the focused Session.
+    #[test]
+    fn select_profile_moves_and_accepts_the_list() {
+        let keys = "\x1b[B\x0e\x10\x0e\x10\x0b\x05";
+        let (frames, chosen) = bound_picker(keys, Some(&profile_text("select")), |_, _| {});
+        let frames = distinct(&frames);
+        assert_eq!(frames.len(), 4, "{frames:#?}");
+        assert_eq!(focused(&frames[0]), "CHARLIE");
+        assert_eq!(holding(&frames[1], "Esc to go back").len(), 1);
+        assert_eq!(frames[2], frames[0]);
+        assert_eq!(focused(&frames[3]), "BRAVO");
+        assert_eq!(
+            holding(&frames[3], "to resume"),
+            ["  Space to preview · ctrl+k ctrl+e to resume · ctrl+a to show all projects · ctrl+b to only show current branch ·"]
+        );
+        assert!(chosen.unwrap().contains("BRAVO"));
+    }
+
+    // list-bindings-120x40.json, resumekeys-default: j, k, Home, End, Ctrl+N and Ctrl+P read the
+    // Select bindings.
+    #[test]
+    fn default_profile_moves_with_every_select_key() {
+        let keys = "jk\x1b[F\x1b[H\x0e\x10\x1b\0";
+        let (frames, _) = bound_picker(keys, None, |_, _| {});
+        let shown: Vec<&str> = frames[1..7].iter().map(|rows| focused(rows)).collect();
+        assert_eq!(
+            shown,
+            ["BRAVO", "CHARLIE", "ALPHA", "CHARLIE", "BRAVO", "CHARLIE"]
+        );
+    }
+
+    // list-bindings-120x40.json, resume-confirm: rename reads confirm:no of Settings and starts
+    // empty with the name as placeholder; Esc unbound does nothing and Ctrl+U deletes the typed
+    // text there. The preview reads the Confirmation keys: Esc and Ctrl+E do nothing, Ctrl+U goes
+    // back and Ctrl+K Ctrl+E resumes.
+    #[test]
+    fn rename_and_preview_read_settings_and_confirmation() {
+        let keys = "\x12_X\x1b\0\x15\x05 \x1b\0\x05\x15 \x0b\x05";
+        let (frames, chosen) = bound_picker(keys, Some(&profile_text("confirm")), |_, _| {});
+        let frames = distinct(&frames);
+        assert_eq!(frames.len(), 9, "{frames:#?}");
+        assert_eq!(holding(&frames[1], "> "), ["  > CHARLIE"]);
+        assert_eq!(
+            holding(&frames[1], "Enter to save"),
+            ["  Enter to save · ctrl+e to cancel"]
+        );
+        assert_eq!(holding(&frames[2], "> "), ["  > _"]);
+        assert_eq!(holding(&frames[3], "> "), ["  > _X"]);
+        assert_eq!(frames[4], frames[1]);
+        assert_eq!(frames[5], frames[0]);
+        let back = ["  ↑/↓ to scroll · Enter to resume · ctrl+u to go back"];
+        assert_eq!(holding(&frames[6], "to go back"), back);
+        assert_eq!(frames[7], frames[0]);
+        assert_eq!(holding(&frames[8], "to go back"), back);
+        assert!(chosen.unwrap().contains("CHARLIE"));
+    }
+
+    // AC4: a profile saved while the picker is open is read at the next key, and its deletion
+    // brings the defaults back at the key after it.
+    #[test]
+    fn live_profile_change_then_deletion() {
+        let select = profile_text("select");
+        let keys = "\x1b[B\x1b[B\x10\x1b[B\x1b\0";
+        let (frames, _) = bound_picker(keys, None, |frame, path| match frame {
+            1 => save_profile(path, &select),
+            3 => fs::remove_file(path).unwrap(),
+            _ => {}
+        });
+        let shown: Vec<&str> = frames[1..5].iter().map(|rows| focused(rows)).collect();
+        assert_eq!(shown, ["BRAVO", "BRAVO", "ALPHA", "CHARLIE"]);
+    }
+
+    // list-bindings-120x40.json, resume-interrupt: Global app:interrupt on Ctrl+Q arms and confirms
+    // the exit as Ctrl+C does.
+    #[test]
+    fn ctrl_q_pair_cancels_with_the_interrupt_profile() {
+        let (frames, chosen) =
+            bound_picker("\x11\x11", Some(&profile_text("interrupt")), |_, _| {});
+        assert_eq!(frames[1].last().unwrap(), "  Press Ctrl-C again to exit");
+        assert_eq!(frames.len(), 2);
+        assert!(chosen.is_none());
+    }
+
+    // The rename field keeps its editing keys although Settings binds them to Select actions:
+    // j and k type, Home moves to the start, Enter saves.
+    #[test]
+    fn rename_edits_with_the_keys_settings_binds() {
+        let keys = "\x12jk\x1b[Hx\r\x1b\0";
+        let (frames, _) = bound_picker(keys, None, |_, _| {});
+        let frames = distinct(&frames);
+        assert_eq!(holding(&frames[3], "> "), ["  > jk"]);
+        assert_eq!(holding(&frames[4], "> "), ["  > xjk"]);
+        assert_eq!(focused(&frames[5]), "xjk");
     }
 }
