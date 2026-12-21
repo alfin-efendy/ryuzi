@@ -2816,9 +2816,11 @@ mod tests {
         done
     }
 
-    fn profile_dialog(keys: &str) -> (Dialog, keybindings::file::Profile) {
+    /// A dialog over the profile `keys` writes. `name` is the caller's own: a scratch folder is
+    /// one per process and name, and the tests of one process run side by side.
+    fn profile_dialog(name: &str, keys: &str) -> (Dialog, keybindings::file::Profile) {
         use crate::adapters::output::profile::tests::Scratch;
-        let dir = Scratch::new("question-select");
+        let dir = Scratch::new(name);
         let path = dir.0.join("keybindings.json");
         std::fs::write(&path, keys).unwrap();
         let profile = keybindings::file::Profile::open(path);
@@ -2831,6 +2833,7 @@ mod tests {
     #[test]
     fn select_profile_letters_move_on_options_and_type_in_other() {
         let (mut dialog, profile) = profile_dialog(
+            "question-select-letters",
             r#"{"bindings":[{"context":"Select","bindings":{"down":null,"x":"select:next"}}]}"#,
         );
         let at = Instant::now();
@@ -2846,6 +2849,7 @@ mod tests {
     #[test]
     fn select_profile_first_and_last_reach_the_ends_of_the_list() {
         let (mut dialog, profile) = profile_dialog(
+            "question-select-ends",
             r#"{"bindings":[{"context":"Select","bindings":{
                 "home":null,"end":null,"ctrl+p":"select:first","ctrl+k ctrl+e":"select:last"
             }}]}"#,
