@@ -11,6 +11,8 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/worktree.rs"]
+mod worktree;
 
 use std::ffi::c_void;
 use std::fs;

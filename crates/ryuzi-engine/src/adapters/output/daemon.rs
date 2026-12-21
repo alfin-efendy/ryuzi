@@ -54,6 +54,9 @@ const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
 const REGISTRATION_LIMIT: u64 = 256 * 1024;
 /// The variable through which a worker tells the Session's process the short id of its job.
 pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
+/// What a waiting Session waits for while its permission prompt is open
+/// (fixtures/background/bg-worktree-permission.json, `waitingOnPermission.agentsJson`).
+const PERMISSION_PROMPT: &str = "permission prompt";
 
 /// The background files of one profile.
 pub struct Profile {
@@ -276,6 +279,28 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
         all,
         process::now_ms(),
     )
+}
+
+/// Records on the job `job` of the Session `session_id` the worktree that Session's process
+/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
+/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
+/// The process writes this once, at its start: the service wrote the job before it let the
+/// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
+/// Best effort: a job that is missing, invalid or another Session's is left as it is.
+pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) {
+    let Some(profile) = Profile::current() else {
+        return;
+    };
+    let Some(mut record) = profile.job_record(job) else {
+        return;
+    };
+    if record["sessionId"] != session_id {
+        return;
+    }
+    record["worktreePath"] = path.to_string_lossy().into();
+    record["worktreeBranch"] = branch.into();
+    record["updatedAt"] = process::now_ms().into();
+    let _ = write_json(&profile.job(job).join("state.json"), &record);
 }
 
 /// The profile's other Sessions that take messages from local peers: each live registration of
@@ -632,14 +657,23 @@ impl Registration {
         self.inbox.as_ref()
     }
 
-    /// Records whether the Session is `busy` and which Session it is, when that changed.
-    pub fn update(&mut self, busy: bool, session_id: &str) {
+    /// Records whether the Session is `busy`, or `asking` at its permission prompt, and which
+    /// Session it is, when that changed. A Session that asks is `waiting`, for its permission
+    /// prompt (fixtures/background/bg-worktree-permission.json, `waitingOnPermission`).
+    pub fn update(&mut self, busy: bool, asking: bool, session_id: &str) {
         if let Some(inbox) = &self.inbox {
             inbox.update(busy, session_id);
         }
-        if self.record["status"] != status(busy) || self.record["sessionId"] != session_id {
-            self.record["status"] = status(busy).into();
+        let status = if asking { "waiting" } else { status(busy) };
+        if self.record["status"] != status || self.record["sessionId"] != session_id {
+            self.record["status"] = status.into();
             self.record["sessionId"] = session_id.into();
+            if let Some(record) = self.record.as_object_mut() {
+                match asking {
+                    true => record.insert("waitingFor".into(), PERMISSION_PROMPT.into()),
+                    false => record.remove("waitingFor"),
+                };
+            }
             let _ = publish(&self.path, &self.record);
         }
     }

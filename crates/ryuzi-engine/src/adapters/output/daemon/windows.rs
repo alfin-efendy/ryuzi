@@ -1205,9 +1205,7 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    if !launch.options.is_empty() {
-        return Err("background Session options are not supported yet".into());
-    }
+    background::session_options(&launch.options)?;
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
         return Err("the Workspace is not trusted".into());
