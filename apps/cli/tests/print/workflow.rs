@@ -75,7 +75,10 @@ impl Run {
 /// The recorded case `name` run by Ryuzi: its argv, its local permission rules and its queue
 /// (the Workflow call, the reply after it and, when the case has one, the notification's).
 fn replay(name: &str) -> Run {
-    let case = case(name);
+    run_case(case(name))
+}
+
+fn run_case(case: Value) -> Run {
     let permissions = match &case["localSettings"] {
         Value::Null => json!({}),
         settings => settings["permissions"].clone(),
@@ -427,6 +430,57 @@ fn a_deny_rule_takes_workflow_away() {
     assert_eq!(run.tool_result(1)["content"], recorded["content"]);
     let tools = run.bodies[0]["tools"].as_array().unwrap();
     assert!(tools.iter().all(|tool| tool["name"] != "Workflow"));
+}
+
+/// Source-only modes (chunk-8d7sd4x9.js checkPermissions and chunk-apeq4vjx.js RVt).
+/// An ordinary inline review is bypassed or refused according to the mode.
+#[test]
+fn the_mode_decides_an_inline_review_without_a_rule() {
+    for (mode, launched) in [("bypassPermissions", true), ("dontAsk", false)] {
+        let mut input = case("wf-quick");
+        input["localSettings"] = Value::Null;
+        input["argv"]
+            .as_array_mut()
+            .unwrap()
+            .extend([json!("--permission-mode"), json!(mode)]);
+        let run = run_case(input);
+        assert_eq!(run.bodies.len(), if launched { 3 } else { 2 }, "{mode}");
+        let records = run.records();
+        let result = run.tool_result(1);
+        assert_eq!(result["is_error"], !launched);
+        if launched {
+            assert_eq!(tag(run.last_prompt(2), "result"), Some("7"));
+        } else {
+            // The mode's first sentence, as in authorization/dont-ask-and-bypass-print.json.
+            assert!(result["content"].as_str().unwrap().starts_with(
+                "Permission to use Workflow has been denied because Ryuzi is running in don't ask mode. "
+            ));
+            assert!(!records
+                .iter()
+                .any(|r| r["tool_use_result"].get("taskId").is_some()));
+        }
+    }
+}
+
+/// Until the delegation tickets land, the script catches both Errors and chooses its
+/// own result. The only requests are the launch, its reply and its notification.
+#[test]
+fn unavailable_callbacks_send_no_provider_request_and_the_script_can_recover() {
+    let mut input = case("wf-quick");
+    input["queuedToolUse"]["input"]["script"] = json!(
+        "export const meta = {name:'catch', description:'Catch errors'};\n\
+         let caught = 0;\n\
+         try { await agent('x'); } catch (e) { if (e instanceof Error) caught++; }\n\
+         try { await workflow('y'); } catch (e) { if (e instanceof Error) caught++; }\n\
+         return caught;"
+    );
+    let run = run_case(input);
+    assert_eq!(run.bodies.len(), 3);
+    assert_eq!(run.tool_result(1)["is_error"], false);
+    let notice = run.last_prompt(2);
+    assert_eq!(tag(notice, "status"), Some("completed"));
+    assert_eq!(tag(notice, "result"), Some("2"));
+    assert_eq!(results(&run.records()).len(), 2);
 }
 
 // AC4: the checks before any launch.

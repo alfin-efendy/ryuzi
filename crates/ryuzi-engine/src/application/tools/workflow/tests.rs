@@ -2,6 +2,7 @@
 //! and the notification of the run's end (fixtures/background/workflow-inline-print.json).
 
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -204,8 +205,8 @@ fn agent_and_workflow_calls_fail_at_once_and_can_be_caught() {
         &mut runs,
         json!({"script": "export const meta = { name: 'c', description: 'Catch' };\n\
                const said = [];\n\
-               try { await agent('x'); } catch (error) { said.push(error.message); }\n\
-               try { await workflow('y'); } catch (error) { said.push(error.message); }\n\
+               try { await agent('x'); } catch (error) { said.push(error instanceof Error && error.message); }\n\
+               try { await workflow('y'); } catch (error) { said.push(error instanceof Error && error.message); }\n\
                return said;"}),
     );
     let end = end_of(&mut runs);
@@ -265,4 +266,181 @@ fn names_files_and_resume_are_refused_until_built() {
         check(json!({"script": "s", "resumeFromRunId": "wf_12345678-abc"})),
         Err(NO_RESUME.into())
     );
+}
+
+#[test]
+fn the_inline_schema_counts_utf16_units_before_validation() {
+    let at = "🚀".repeat(SCRIPT_BYTES / 2);
+    assert!(input_text(json!({"script": at})).is_ok());
+    assert_eq!(input_text(json!({"script": format!("{at}x")})), Err(None));
+}
+
+/// A pending callback need never supply its answer. The Session must be able to stop
+/// and join the script worker itself, including while a timer is pending.
+#[test]
+fn the_session_joins_the_script_thread_without_waiting_for_an_agent_answer() {
+    struct Pending(Sender<(thread::ThreadId, Answer)>);
+    impl Callbacks for Pending {
+        fn agent(&self, _: AgentCall, answer: Answer) {
+            self.0.send((thread::current().id(), answer)).unwrap();
+        }
+        fn child(&self, _: &Reference, _: Resolution) {
+            unreachable!()
+        }
+        fn progress(&self, _: Progress) {}
+        fn spent(&self) -> u64 {
+            0
+        }
+    }
+    let (send, receive) = mpsc::channel();
+    let runner = runner();
+    let host = Globals::new(
+        Arc::new(Pending(send)),
+        runner.clone(),
+        Arc::new(Wall::default()),
+        None,
+    );
+    let script = "export const meta = {name:'held', description:'Held'};\n\
+                  setTimeout(() => {}, 2147483647); await agent('wait');";
+    let validated = validation::validate(script, Origin::Inline, runner.as_ref()).unwrap();
+    let run = new_run(&validated, "held", PathBuf::new(), None);
+    let mut runs = Runs::default();
+    runs.launch(runner, host, &validated, None, run).unwrap();
+    let (worker, answer) = receive.recv_timeout(WATCHDOG).unwrap();
+    let joined = runs.list()[0].thread.as_ref().unwrap().thread().id();
+    runs.stop();
+    assert_eq!(joined, worker);
+    assert!(runs.list().is_empty());
+    answer.value(None);
+    assert!(runs.next_end().is_none());
+}
+
+#[test]
+fn leaving_a_session_discards_running_and_finished_workflows_and_their_notifications() {
+    use super::super::tests::{places, Memory};
+    use super::super::{Actions, Policy};
+
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    for body in [
+        "return 1;",
+        "while (true) {}",
+        "await new Promise(done => setTimeout(done, 2147483647));",
+    ] {
+        let script = format!("export const meta = {{name:'a', description:'A'}};\n{body}");
+        assert!(!launched(&mut actions.workflows, json!({"script": script})).error);
+    }
+    assert!(end_of(&mut actions.workflows).completed);
+    assert_eq!(actions.workflow_runs().len(), 3);
+    assert!(actions.running());
+    // Print mode stops polling on Ctrl+C. No further Turn picks up a stopped run.
+    assert!(actions.notification(Some(&|| true)).is_none());
+    actions.leave_session();
+    assert!(!actions.running());
+    assert!(actions.workflow_runs().is_empty());
+    assert!(actions.notification(None).is_none());
+}
+
+#[test]
+fn the_monitor_wait_ceiling_does_not_cut_off_a_workflow() {
+    use super::super::tests::{monitor, places, start_monitor, Memory};
+    use super::super::{Actions, Policy};
+
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    start_monitor(&mut actions, &monitor("m1", "echo hi"), 0, 10_000.0);
+    assert!(actions.only_monitors_running());
+    launched(
+        &mut actions.workflows,
+        json!({
+            "script": "export const meta = {name:'a', description:'A'};\nreturn 1;"
+        }),
+    );
+    assert!(!actions.only_monitors_running());
+    assert!(end_of(&mut actions.workflows).completed);
+    assert!(actions.only_monitors_running());
+}
+
+#[test]
+fn workflow_needs_a_runner_and_the_print_entrypoint() {
+    use super::super::tests::{places, Memory};
+    use super::super::{Actions, ClientCapabilities, Entrypoint, Policy};
+
+    let mut memory = Memory::default();
+    let offered = |actions: &Actions<&mut Memory>| {
+        actions.offered().iter().any(|tool| tool.name == "Workflow")
+    };
+    assert!(!offered(&Actions::new(
+        Policy::default(),
+        places(),
+        &mut memory
+    )));
+    memory.workflows = true;
+    let actions = Actions::new(Policy::default(), places(), &mut memory);
+    assert!(offered(&actions));
+    assert!(!offered(
+        &actions.for_client(ClientCapabilities::none(), Entrypoint::Shell)
+    ));
+}
+
+/// Count actual runs as well as the requests and denials. Even a compilation failure
+/// names a Task in the stream, but the Session must never own one for that call.
+#[test]
+fn only_an_approved_valid_script_adds_a_run_to_the_session() {
+    use super::super::tests::{places, reply, run_turn, Memory};
+    use super::super::{Actions, Answer, Cancel, Content, Message, Policy, Rule, Source};
+    use crate::domain::permission::Kind;
+
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../../tests/fixtures/background/workflow-inline-print.json"
+    ))
+    .unwrap();
+    for case in recorded["cases"].as_array().unwrap() {
+        let name = case["case"].as_str().unwrap();
+        let mut policy = Policy::default();
+        for kind in [Kind::Allow, Kind::Ask, Kind::Deny] {
+            let rules = &case["localSettings"]["permissions"][kind.name()];
+            for rule in rules.as_array().into_iter().flatten() {
+                policy.add(
+                    kind,
+                    Rule::parse(rule.as_str().unwrap()).unwrap(),
+                    Source::Local,
+                );
+            }
+        }
+        let mut memory = Memory::default();
+        memory.workflows = true;
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let call = workflow(case["queuedToolUse"]["input"].clone());
+        let mut replies = vec![
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+            reply(vec![Content::ToolUse(call)], "tool_use"),
+        ];
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Run the workflow.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert!(replies.is_empty(), "{name}");
+        let expected = &case["expect"];
+        let denials = expected["resultRecords"][0]["permission_denials"]
+            .as_array()
+            .unwrap();
+        assert_eq!(turn.denials.len(), denials.len(), "{name}");
+        let launched = expected["taskRecords"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|record| record["subtype"] == "task_started");
+        assert_eq!(
+            actions.workflow_runs().len(),
+            usize::from(launched),
+            "{name}"
+        );
+    }
 }

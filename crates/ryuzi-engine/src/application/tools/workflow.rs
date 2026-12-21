@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -32,7 +32,7 @@ use crate::application::workflow::globals::{
 };
 use crate::application::workflow::validation::{self, Origin, Validated};
 use crate::application::workflow::{
-    Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
+    overlong_script, Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
 };
 use crate::domain::action::ToolUse;
 
@@ -156,6 +156,9 @@ pub(super) fn input(call: &ToolUse) -> Result<Input, Option<String>> {
     };
     text("description")?;
     text("title")?;
+    if input.script.as_deref().and_then(overlong_script).is_some() {
+        return Err(None);
+    }
     if input.script.as_deref().is_some_and(hidden_control) {
         return Err(Some(CONTROL.into()));
     }
@@ -274,9 +277,10 @@ impl Runs {
 
     /// Starts `validated` with `args` on a thread of its own, run by `runner`, as the task and run
     /// `run` names; its end goes to [`Runs::ended`].
-    pub(super) fn launch(
+    fn launch(
         &mut self,
         runner: Arc<dyn Runner + Send + Sync>,
+        host: Globals,
         validated: &Validated,
         args: Option<Value>,
         mut run: Run,
@@ -286,21 +290,14 @@ impl Runs {
             args,
         };
         let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
-        let thread = thread::Builder::new()
-            .name("workflow run".into())
-            .spawn(move || {
-                let host = Globals::new(
-                    Arc::new(Offline),
-                    runner.clone(),
-                    Arc::new(Wall::default()),
-                    None,
-                );
-                let started = Instant::now();
-                let outcome = runner.run(&script, Box::new(host), &stop);
-                let took = started.elapsed();
-                // The Session may have ended: then nobody takes the end up.
-                let _ = sender.send(Ended { id, outcome, took });
-            })
+        let started = run.started;
+        let ended = move |outcome| {
+            let took = started.elapsed();
+            // The Session may have ended: then nobody takes the end up.
+            let _ = sender.send(Ended { id, outcome, took });
+        };
+        let thread = runner
+            .start(script, Box::new(host), stop, Box::new(ended))
             .map_err(|error| error.to_string())?;
         run.thread = Some(thread);
         self.list.push(run);
@@ -326,14 +323,13 @@ impl Runs {
         for run in &self.list {
             run.stop.stop();
         }
-        for run in &mut self.list {
-            if let Some(thread) = run.thread.take() {
+        for run in self.list.drain(..) {
+            if let Some(thread) = run.thread {
                 let _ = thread.join();
             }
-            if run.state == State::Running {
-                run.state = State::Failed;
-            }
         }
+        // Even an interrupted run sends an end. No sender can add another after the joins.
+        self.ends.try_iter().for_each(drop);
     }
 }
 
@@ -481,7 +477,13 @@ pub(super) fn launch(
     run.file = output(&run.task)?;
     let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
-    runs.launch(runner, &validated, input.args, run)?;
+    let host = Globals::new(
+        Arc::new(Offline),
+        runner.clone(),
+        Arc::new(Wall::default()),
+        None,
+    );
+    runs.launch(runner, host, &validated, input.args, run)?;
     Ok(Launch {
         text,
         error: false,

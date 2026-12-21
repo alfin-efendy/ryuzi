@@ -223,7 +223,9 @@ impl<E: Effects> Actions<E> {
     /// A background Bash has its own deadline. Print mode's idle ceiling
     /// applies when only monitors remain (chunk-jweyq8hm.js, Hv.park and RD).
     pub fn only_monitors_running(&self) -> bool {
-        !self.tasks.is_empty() && self.tasks.iter().all(|task| task.watch.is_some())
+        !self.tasks.is_empty()
+            && !self.workflows.running()
+            && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
     /// Stop without scheduling another Turn, as for an explicit TaskStop.

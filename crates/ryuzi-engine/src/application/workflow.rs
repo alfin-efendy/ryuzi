@@ -45,27 +45,43 @@ pub struct Copies(AtomicUsize);
 
 impl Copies {
     /// Takes `bytes` more, or nothing when the sum would pass [`HELD_BYTES`].
-    pub fn take(&self, bytes: usize) -> bool {
+    pub(crate) fn take(self: &Arc<Self>, bytes: usize) -> Option<Held> {
         let mut held = self.0.load(Ordering::SeqCst);
         loop {
-            let Some(more) = held.checked_add(bytes).filter(|more| *more <= HELD_BYTES) else {
-                return false;
-            };
+            let more = held.checked_add(bytes).filter(|more| *more <= HELD_BYTES)?;
             match (self.0).compare_exchange(held, more, Ordering::SeqCst, Ordering::SeqCst) {
-                Ok(_) => return true,
+                Ok(_) => {
+                    return Some(Held {
+                        copies: self.clone(),
+                        bytes: Arc::new(AtomicUsize::new(bytes)),
+                    })
+                }
                 Err(now) => held = now,
             }
         }
     }
 
-    /// Gives back `bytes` taken before.
-    pub fn give(&self, bytes: usize) {
-        self.0.fetch_sub(bytes, Ordering::SeqCst);
-    }
-
     /// The bytes held now.
-    pub fn held(&self) -> usize {
+    #[cfg(test)]
+    fn held(&self) -> usize {
         self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// The answer and the waiting promise each hold a handle. Whichever ends first releases
+/// the charge, even if a timer is cancelled or a late reply outlives the run.
+#[derive(Clone)]
+pub(crate) struct Held {
+    copies: Arc<Copies>,
+    bytes: Arc<AtomicUsize>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let bytes = self.bytes.swap(0, Ordering::SeqCst);
+        if bytes != 0 {
+            self.copies.0.fetch_sub(bytes, Ordering::SeqCst);
+        }
     }
 }
 
@@ -173,6 +189,7 @@ pub enum Settlement {
 pub struct Answer {
     id: u64,
     slot: Arc<Mutex<Slot>>,
+    pub(crate) held: Option<Held>,
 }
 
 /// Where an answer goes: kept for the runner while the call lasts, sent to the run once the call
@@ -195,6 +212,7 @@ impl Answer {
     }
 
     fn settle(self, settlement: Settlement) {
+        drop(self.held);
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *slot {
             Slot::During(during) => *during = Some(settlement),
@@ -217,6 +235,7 @@ impl Call {
         let answer = Answer {
             id,
             slot: slot.clone(),
+            held: None,
         };
         (Call { slot }, answer)
     }
@@ -296,6 +315,16 @@ pub struct Diagnostic {
 
 /// The port: runs a body in a context of its own.
 pub trait Runner {
+    /// Starts a background script on its engine thread. The Session owns the handle
+    /// and joins it after the outcome arrives or it stops the run.
+    fn start(
+        &self,
+        script: Script,
+        host: Box<dyn Host>,
+        stop: Stop,
+        ended: Box<dyn FnOnce(Outcome) + Send>,
+    ) -> std::io::Result<std::thread::JoinHandle<()>>;
+
     /// Runs `script` until its body settles, a bound ends it or `stop` is set, and holds the
     /// calling thread until then.
     fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome;

@@ -3463,6 +3463,7 @@ mod tests {
     /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     pub(super) struct Memory {
+        pub(super) workflows: bool,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3485,6 +3486,13 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn workflow_runner(
+            &self,
+        ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+            self.workflows
+                .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
         fn has_shell(&self) -> bool {
             !self.no_shell
         }

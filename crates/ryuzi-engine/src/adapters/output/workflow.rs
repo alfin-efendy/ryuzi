@@ -52,8 +52,8 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Runtime, Value};
 
 use crate::application::workflow::{
-    overlong_script, too_large, too_much_held, Bound, Bounds, Call, Copies, Host, Outcome, Refusal,
-    Returns, Runner, Script, Settlement, Stop, BOUNDS, VALUE_BYTES,
+    overlong_script, too_large, too_much_held, Bound, Bounds, Call, Copies, Held, Host, Outcome,
+    Refusal, Returns, Runner, Script, Settlement, Stop, BOUNDS, VALUE_BYTES,
 };
 
 /// The built-ins of a run's context. `Eval` lets the runner compile the body; the script itself
@@ -102,13 +102,24 @@ impl Default for QuickJs {
 }
 
 impl Runner for QuickJs {
+    fn start(
+        &self,
+        script: Script,
+        host: Box<dyn Host>,
+        stop: Stop,
+        ended: Box<dyn FnOnce(Outcome) + Send>,
+    ) -> std::io::Result<thread::JoinHandle<()>> {
+        let bounds = self.bounds;
+        thread::Builder::new()
+            .name("workflow".into())
+            .stack_size(2 * bounds.stack)
+            .spawn(move || ended(run(bounds, &script, host, &stop)))
+    }
+
     /// Runs the body on a thread of its own, whose stack is twice the stack bound: QuickJS
     /// counts its bound from where the runtime starts, and the host functions the deepest call
     /// reaches still need room below it.
     fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome {
-        if let Some(units) = overlong_script(&script.body) {
-            return Outcome::Refused(Refusal::TooLarge { units });
-        }
         let bounds = self.bounds;
         thread::scope(|scope| {
             let running = thread::Builder::new()
@@ -131,6 +142,9 @@ impl Runner for QuickJs {
 
 /// One run on the calling thread.
 fn run(bounds: Bounds, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome {
+    if let Some(units) = overlong_script(&script.body) {
+        return Outcome::Refused(Refusal::TooLarge { units });
+    }
     let ends = Rc::new(Ends {
         meter: Meter::new(bounds.memory),
         clock: Clock::new(bounds.stretch),
@@ -326,26 +340,8 @@ impl Clock {
 struct Calls<'js> {
     host: Box<dyn Host>,
     next: u64,
-    waiting: HashMap<u64, (Function<'js>, Function<'js>)>,
+    waiting: HashMap<u64, (Function<'js>, Function<'js>, Option<Held>)>,
     copies: Option<Arc<Copies>>,
-    held: HashMap<u64, usize>,
-}
-
-impl Calls<'_> {
-    /// The call `id` was answered, or will never be: its bytes go back to the count.
-    fn release(&mut self, id: u64) {
-        if let (Some(bytes), Some(copies)) = (self.held.remove(&id), &self.copies) {
-            copies.give(bytes);
-        }
-    }
-
-    /// The run ends: every waiting call's bytes go back.
-    fn release_all(&mut self) {
-        let ids: Vec<u64> = self.held.keys().copied().collect();
-        for id in ids {
-            self.release(id);
-        }
-    }
 }
 
 /// One run in its context.
@@ -370,7 +366,6 @@ impl<'a, 'js> Run<'a, 'js> {
                 next: 0,
                 waiting: HashMap::new(),
                 copies,
-                held: HashMap::new(),
             })),
             later,
             answers,
@@ -382,10 +377,7 @@ impl<'a, 'js> Run<'a, 'js> {
         let outcome = self.prepare(script).and_then(|main| self.drive(main));
         // A waiting promise's resolving functions belong to the context, which ends with the run:
         // release them here, while it lives, and the text their calls held with them.
-        let mut calls = self.calls.borrow_mut();
-        calls.waiting.clear();
-        calls.release_all();
-        drop(calls);
+        self.calls.borrow_mut().waiting.clear();
         outcome.unwrap_or_else(|outcome| outcome)
     }
 
@@ -442,39 +434,28 @@ impl<'a, 'js> Run<'a, 'js> {
             // A call that waits holds its text until its answer: the host's count takes it
             // before the text is parsed, or the call is refused.
             let copies = calls.borrow().copies.clone();
-            let bytes = match (&crossing, returns, &copies) {
+            let held = match (&crossing, returns, &copies) {
                 (Crossing::Text(text), Returns::Promise | Returns::Deferred, Some(copies)) => {
-                    if !copies.take(text.len()) {
+                    let Some(held) = copies.take(text.len()) else {
                         let message = too_much_held(text.len());
                         return Err(Exception::from_message(ctx.clone(), &message)?.throw());
-                    }
-                    text.len()
+                    };
+                    Some(held)
                 }
-                _ => 0,
+                _ => None,
             };
-            let arguments = match crossing.parse() {
-                Ok(arguments) => arguments,
-                Err(error) => {
-                    if let Some(copies) = copies.filter(|_| bytes > 0) {
-                        copies.give(bytes);
-                    }
-                    return Err(Exception::throw_type(&ctx, &error.to_string()));
-                }
-            };
+            let arguments = crossing
+                .parse()
+                .map_err(|error| Exception::throw_type(&ctx, &error.to_string()))?;
             let (id, call) = {
                 let mut calls = calls.borrow_mut();
                 let id = calls.next;
                 calls.next += 1;
-                if bytes > 0 {
-                    calls.held.insert(id, bytes);
-                }
-                let (call, answer) = Call::new(id);
+                let (call, mut answer) = Call::new(id);
+                answer.held = held.clone();
                 calls.host.call(&named, arguments, answer);
                 (id, call)
             };
-            if returns == Returns::Value {
-                calls.borrow_mut().release(id);
-            }
             match returns {
                 Returns::Value => match call.returned(None) {
                     None => Ok(Value::new_undefined(ctx.clone())),
@@ -487,11 +468,13 @@ impl<'a, 'js> Run<'a, 'js> {
                     let (promise, resolve, reject) = ctx.promise()?;
                     match call.returned(Some(&later)) {
                         Some(settlement) if returns == Returns::Promise => {
-                            calls.borrow_mut().release(id);
                             settle(&ctx, &resolve, &reject, settlement)?;
                         }
                         answer => {
-                            calls.borrow_mut().waiting.insert(id, (resolve, reject));
+                            calls
+                                .borrow_mut()
+                                .waiting
+                                .insert(id, (resolve, reject, held));
                             if let Some(settlement) = answer {
                                 // The run owns the receiver until it finishes driving this body.
                                 let _ = later.send((id, settlement));
@@ -540,12 +523,8 @@ impl<'a, 'js> Run<'a, 'js> {
             }
             let (id, settlement) = self.answer()?;
             self.ends.clock.start();
-            let waiting = {
-                let mut calls = self.calls.borrow_mut();
-                calls.release(id);
-                calls.waiting.remove(&id)
-            };
-            if let Some((resolve, reject)) = waiting {
+            let waiting = self.calls.borrow_mut().waiting.remove(&id);
+            if let Some((resolve, reject, _)) = waiting {
                 settle(self.ctx, &resolve, &reject, settlement)
                     .map_err(|error| self.failed(error))?;
             }

@@ -333,6 +333,7 @@ impl Manual {
 
 /// A run on a thread of its own, stopped and waited for when the test lets it go.
 struct Run {
+    copies: Arc<super::Copies>,
     recorder: Arc<Recorder>,
     clock: Manual,
     stop: Stop,
@@ -361,6 +362,7 @@ impl Run {
             total,
         );
         let lineup = globals.lineup();
+        let copies = globals.copies().unwrap();
         let script = Script {
             body: body.into(),
             args: None,
@@ -373,6 +375,7 @@ impl Run {
             })
         };
         Run {
+            copies,
             recorder: recorder.clone(),
             clock,
             stop,
@@ -400,6 +403,7 @@ impl Run {
             .recorder
             .wait("the run's end", |state| state.outcome.clone());
         self.worker.take().unwrap().join().unwrap();
+        assert_eq!(self.copies.held(), 0, "an ended run holds no arguments");
         outcome
     }
 
@@ -2603,6 +2607,21 @@ fn start_wide(recorder: &Arc<Recorder>, body: &str) -> Run {
     Run::launch(recorder, body, None, BOUNDS, Stop::default())
 }
 
+#[test]
+fn a_cleared_timer_releases_its_arguments_while_the_script_is_still_running() {
+    let recorder = Recorder::new();
+    let mut run = Run::start(
+        &recorder,
+        "clearTimeout(setTimeout(() => {}, 99999));
+         return await agent('held');",
+    );
+    recorder.until_running(&["held"]);
+    assert_eq!(run.clock.pending(), 0);
+    assert_eq!(run.copies.held(), r#"["held",null]"#.len());
+    recorder.answer("held").value(Some(json!(42)));
+    assert_eq!(run.returned(), json!(42));
+}
+
 /// A child body of `units` UTF-16 code units of non-ASCII text runs at the bound, and one unit
 /// more is refused with a message that names the unit it counts and the length, not its bytes.
 #[test]
@@ -2644,13 +2663,14 @@ fn a_call_crosses_with_at_most_four_mib_of_json_text() {
     let fits = VALUE_BYTES - 14;
     let recorder = Recorder::new().reply("p", Ok(json!("answered")));
     let body = format!(
-        "const at = await agent('p', {{ s: 'x'.repeat({fits}) }});
+        "const under = await agent('p', {{ s: 'x'.repeat({fits} - 1) }});
+         const at = await agent('p', {{ s: 'x'.repeat({fits}) }});
          const said = [];
          try {{ await agent('q', {{ s: 'x'.repeat({}) }}); said.push('ran'); }}
-         catch (error) {{ said.push(error.message); }}
+         catch (error) {{ said.push(error instanceof Error && error.message); }}
          try {{ log('x'.repeat({VALUE_BYTES})); said.push('ran'); }}
-         catch (error) {{ said.push(error.message); }}
-         return [at, said];",
+         catch (error) {{ said.push(error instanceof Error && error.message); }}
+         return [under, at, said];",
         fits + 1
     );
     let value = start_wide(&recorder, &body).returned();
@@ -2658,16 +2678,13 @@ fn a_call_crosses_with_at_most_four_mib_of_json_text() {
         value,
         json!([
             "answered",
+            "answered",
             [too_large(VALUE_BYTES + 1), too_large(VALUE_BYTES + 4)]
         ])
     );
     let agents = recorder.agents();
-    assert_eq!(
-        agents.len(),
-        1,
-        "only the call at the bound reached the application"
-    );
-    assert_eq!(agents[0].prompt, "p");
+    assert_eq!(agents.len(), 2);
+    assert!(agents.iter().all(|call| call.prompt == "p"));
     assert_eq!(recorder.logs(), Vec::<String>::new());
 }
 
@@ -2676,38 +2693,35 @@ fn a_call_crosses_with_at_most_four_mib_of_json_text() {
 #[test]
 fn a_childs_arguments_cross_with_at_most_four_mib_of_json_text() {
     let recorder = Recorder::new().child(named("count"), "count", "return args.length;");
+    // Each lookup in this script has a single-digit id.
+    let fits = VALUE_BYTES - r#"[1,{"args":""}]"#.len();
     let body = format!(
-        "const under = await workflow('count', 'x'.repeat({}));
-         try {{ await workflow('count', 'x'.repeat({VALUE_BYTES})); return [under, 'ran']; }}
-         catch (error) {{ return [under, error.message]; }}",
-        VALUE_BYTES - 64
+        "const under = await workflow('count', 'x'.repeat({fits} - 1));
+         const at = await workflow('count', 'x'.repeat({fits}));
+         try {{ await workflow('count', 'x'.repeat({fits} + 1)); return 'ran'; }}
+         catch (error) {{ return [under, at, error instanceof Error && error.message]; }}"
     );
     let value = start_wide(&recorder, &body).returned();
-    assert_eq!(value[0], json!(VALUE_BYTES - 64));
-    // `[id,{"args":"…"}]`: the text is the string and a few bytes around it.
-    let refused = value[1].as_str().unwrap();
-    let bytes: usize = (VALUE_BYTES + 10..VALUE_BYTES + 32)
-        .find(|bytes| refused == too_large(*bytes))
-        .unwrap_or_else(|| panic!("not the bound's refusal: {refused:.80}"));
-    assert!(bytes > VALUE_BYTES);
+    assert_eq!(value, json!([fits - 1, fits, too_large(VALUE_BYTES + 1)]));
     let started = recorder
         .seen()
         .into_iter()
         .filter(|seen| matches!(seen, Seen::Progress(Progress::ChildStarted { .. })))
         .count();
-    assert_eq!(started, 1);
+    assert_eq!(started, 2);
 }
 
 /// A run's result of 4 MiB of JSON text is returned; one byte more ends the run as failed with
 /// a message that names the limit.
 #[test]
 fn a_runs_result_crosses_with_at_most_four_mib_of_json_text() {
-    let recorder = Recorder::new();
     // The JSON text of a string is the string and its two quotes.
-    let at = format!("return 'x'.repeat({});", VALUE_BYTES - 2);
-    match start_wide(&recorder, &at).outcome() {
-        Outcome::Returned(Some(Value::String(text))) => assert_eq!(text.len(), VALUE_BYTES - 2),
-        other => panic!("expected the string, got {other:?}"),
+    for size in [VALUE_BYTES - 1, VALUE_BYTES] {
+        let body = format!("return 'x'.repeat({});", size - 2);
+        match start_wide(&Recorder::new(), &body).outcome() {
+            Outcome::Returned(Some(Value::String(text))) => assert_eq!(text.len(), size - 2),
+            other => panic!("expected the string, got {other:?}"),
+        }
     }
     let over = format!("return 'x'.repeat({});", VALUE_BYTES - 1);
     match start_wide(&Recorder::new(), &over).outcome() {
@@ -2749,6 +2763,7 @@ fn waiting_calls_hold_at_most_sixty_four_mib_of_json_text_in_sum() {
     let message = too_much_held(each(fit));
     recorder.until_logged(&format!("refused {}", json!([fit, message])));
     assert_eq!(recorder.running().len(), fit);
+    assert_eq!(run.copies.held(), (0..fit).map(each).sum::<usize>());
     recorder.answer("a0").value(Some(json!("first")));
     recorder.answer("again").value(Some(json!("again")));
     assert_eq!(run.returned(), json!(["first", "again"]));
