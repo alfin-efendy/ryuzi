@@ -63,7 +63,7 @@ fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
     if repository {
         setup.files.push(("ws/.git/HEAD", "ref: refs/heads/main\n"));
     }
-    // A sub-agent launched in the background runs beside the main conversation (ADR 0090):
+    // A sub-agent launched in the background runs beside the main conversation (ADR 0091):
     // its reply goes to the request that does not hold the main prompt, once the main
     // conversation's Turn has ended, as the recording's came (its notes: entry 2).
     let background = BACKGROUND.contains(&name);

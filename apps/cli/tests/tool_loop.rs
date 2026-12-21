@@ -15,6 +15,8 @@ mod agent;
 mod agent_gates;
 #[path = "tool_loop/agent_members.rs"]
 mod agent_members;
+#[path = "tool_loop/agent_model.rs"]
+mod agent_model;
 #[path = "tool_loop/agent_options.rs"]
 mod agent_options;
 #[path = "tool_loop/agent_types.rs"]
@@ -9911,7 +9913,7 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
             .push(("ws/note.txt".to_owned(), b"NOTE-SEVENTEEN\n".to_vec()));
         let argv = fixture["argv"].strings();
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        // A background sub-agent runs beside the main conversation (ADR 0090): its replies go
+        // A background sub-agent runs beside the main conversation (ADR 0091): its replies go
         // to the request whose body does not hold the main prompt, the others to the main
         // conversation's, so that the order in which they arrive does not matter; its last
         // reply comes once the main conversation's Turn has ended, as the recording's did.

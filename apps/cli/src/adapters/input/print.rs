@@ -126,6 +126,24 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
     }
 }
 
+/// How a sub-agent's chosen Model is resolved: as `--model` is, against the run's Providers
+/// (ADR 0036). Its requests stay with the Provider of the run's Model `model`; a Model of another
+/// Provider would need consent, which print mode cannot give (ADR 0010).
+fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
+    let resolve = chat.resolver();
+    let provider = model.provider.clone();
+    let names = chat.providers();
+    Arc::new(move |selected| match resolve(selected) {
+        Ok(model) if model.provider == provider => Ok(model.id),
+        Ok(model) => {
+            let name = names.iter().find(|(id, _)| *id == model.provider);
+            let name = name.map(|(_, name)| name.clone()).unwrap_or_default();
+            Err(selection::refused(&Refused::Consent { model, name }))
+        }
+        Err(why) => Err(selection::unresolved(&why)),
+    })
+}
+
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
 /// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
 /// once, before the run's first request, and the run's one interrupt, which print mode passes
@@ -816,6 +834,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            actions.resolve_subagent_models(subagent_models(&run.session.chat, &run.model));
             if let Some(schema) = &options.limits.json_schema {
                 actions.set_structured_output(schema.clone());
             }
@@ -2145,7 +2164,7 @@ fn result(
     session: &str,
 ) -> String {
     let reply = &turn.reply;
-    // The run's usage counts the background sub-agents' replies (ADR 0090).
+    // The run's usage counts the background sub-agents' replies (ADR 0091).
     let spent = turn.spent() + turn.stats.usage.clone();
     let result = Turn {
         stats: turn.stats.clone(),

@@ -17,7 +17,7 @@ use super::{
 };
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
-use crate::domain::agent::{normalized, tool_name, Agent, Tools};
+use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
@@ -404,6 +404,10 @@ pub struct Runner {
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
     pub(super) live: Option<SharedJudgement>,
+    /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
+    defaults: Defaults,
+    /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
+    models: Option<Models>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -627,6 +631,8 @@ pub struct Launched {
     pub denials: Vec<ToolUse>,
     /// Once it ended on a thread of its own: the usage of every reply it got.
     pub usage: Usage,
+    /// The Model ID its requests name when its call, type or the environment chose one.
+    pub model: Option<String>,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -724,6 +730,7 @@ impl Child {
                 progress: Vec::new(),
                 denials: Vec::new(),
                 usage: Usage::default(),
+                model: self.turn.model().map(str::to_owned),
             }),
             owner: None,
         }
@@ -896,6 +903,100 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+/// Resolves the Model a sub-agent's call, type or environment names to the Model ID its requests
+/// name, or gives the refusal that `--model` gives for it (ADR 0036).
+pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and
+/// RYUZI_SUBAGENT_EFFORT, the comparator's CLAUDE_CODE_SUBAGENT_MODEL,
+/// CLAUDE_CODE_SUBAGENT_MODEL_FORCE and CLAUDE_CODE_SUBAGENT_EFFORT (ADR 0004). Its
+/// CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS acts only in a launch its host manages, which Ryuzi has
+/// not, so RYUZI_SUBAGENT_NO_SMALL_MODELS changes nothing (subagent-model-print.json, the n and
+/// h cases).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Defaults {
+    pub model: Option<String>,
+    pub force: bool,
+    pub effort: Option<String>,
+}
+
+impl Defaults {
+    /// The values the variables `var` gives: an empty one is unset, and FORCE is set by any
+    /// value but an empty one.
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        Defaults {
+            model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
+            force: value("RYUZI_SUBAGENT_MODEL_FORCE").is_some(),
+            effort: value("RYUZI_SUBAGENT_EFFORT").map(|effort| effort.trim().to_owned()),
+        }
+    }
+}
+
+/// The Model and the effort a sub-agent asks for, as the comparator chooses them
+/// (subagent-model-print.json): the call's model, else its type's, else RYUZI_SUBAGENT_MODEL,
+/// `inherit` naming the Turn's Model where a type or the variable gives it; with
+/// RYUZI_SUBAGENT_MODEL_FORCE only the variable. The call's effort, else its type's, else
+/// RYUZI_SUBAGENT_EFFORT. None leaves the Turn's Model, or the level in force for the Model.
+fn chosen(
+    call: &ToolUse,
+    defined: Option<&Definition>,
+    defaults: &Defaults,
+) -> (Option<String>, Option<String>) {
+    let named = |model: &&str| !model.eq_ignore_ascii_case("inherit");
+    let variable = defaults.model.as_deref().filter(named);
+    let model = match (defaults.force, call.text("model")) {
+        (true, _) => variable,
+        (false, Some(model)) => Some(model),
+        (false, None) => match defined.and_then(|defined| defined.model.as_deref()) {
+            Some(model) => Some(model).filter(named),
+            None => variable,
+        },
+    };
+    let effort = (call.text("effort"))
+        .or_else(|| defined.and_then(|defined| defined.effort.as_deref()))
+        .or(defaults.effort.as_deref());
+    (model.map(str::to_owned), effort.map(str::to_owned))
+}
+
+/// The Agent tool `spec` without its model member, as RYUZI_SUBAGENT_MODEL_FORCE offers it
+/// (subagent-model-print.json, the f cases, request 1). Each schema is made once.
+fn forced(spec: ToolSpec) -> ToolSpec {
+    static MADE: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let schema = match made.iter().find(|(from, _)| *from == spec.schema) {
+        Some((_, schema)) => *schema,
+        None => {
+            let schema: &str = Box::leak(spec.schema.replacen(MODEL_MEMBER, "", 1).into());
+            made.push((spec.schema, schema));
+            schema
+        }
+    };
+    ToolSpec { schema, ..spec }
+}
+
+/// The model member of the Agent tool's schema in print mode.
+const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"#;
+
+impl<E: Effects> Actions<E> {
+    /// Takes the sub-agent variables `defaults` up, once the types are enabled: with
+    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member.
+    pub fn set_subagent_defaults(&mut self, defaults: Defaults) {
+        if defaults.force {
+            let mut judged = self.judged();
+            judged.agent_spec = Some(forced(judged.agent_spec.unwrap_or(SPEC)));
+        }
+        self.agents.defaults = defaults;
+    }
+
+    /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
+    pub fn resolve_subagent_models(&mut self, models: Models) {
+        self.agents.models = Some(models);
+    }
+}
+
 /// The type `given` names: the type of exactly that name, or else the one type whose normalized
 /// name is that of `given`. Otherwise the refusal: no such type, with the types there are, or
 /// several, with their names.
@@ -1004,7 +1105,8 @@ pub(super) fn valid(call: &ToolUse) -> bool {
                 value.is_string()
             }
             "model" => one_of(value, &["sonnet", "opus", "haiku", "fable"]),
-            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max"]),
+            // x-e-c-lower is accepted outside the offer. The Model keeps its own level.
+            "effort" => one_of(value, &["low", "medium", "high", "xhigh", "max", "lower"]),
             "isolation" => one_of(value, &["worktree", "remote"]),
             "run_in_background" => value.is_boolean(),
             _ => false,
@@ -1234,7 +1336,18 @@ fn prepare<E: Effects>(
             actions, id, started, named, prompt, messages, model,
         ));
     }
-    let turn = AgentTurn::new(id);
+    let (model, effort) = chosen(call, defined.map(|d| &**d), &actions.agents.defaults);
+    let model = match (model, actions.agents.models.clone()) {
+        (Some(selected), Some(models)) => match models(&selected) {
+            Ok(id) => Some(id),
+            Err(text) => {
+                actions.agents.stats.failed += 1;
+                return Err(text);
+            }
+        },
+        (model, _) => model,
+    };
+    let turn = AgentTurn::chosen(id, model, effort);
     child.mcp_tools.clear();
     if let Some(file) = &file {
         if let Err(text) = restrict(&mut child, file, shell) {
@@ -2170,5 +2283,113 @@ mod tests {
             tools(&["Agent"]).unwrap_err(),
             refusal("not available to subagents [Agent]")
         );
+    }
+
+    fn agent_call(input: &str) -> ToolUse {
+        ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(input).unwrap(),
+        }
+    }
+
+    /// The order of subagent-model-print.json: the call, else the type, else the variable;
+    /// `inherit` is the Turn's Model; with FORCE only the variable.
+    #[test]
+    fn a_sub_agent_chooses_its_model_and_effort_in_the_recorded_order() {
+        let call = agent_call(r#"{"model":"sonnet","effort":"high"}"#);
+        let bare = agent_call("{}");
+        let defined = Definition {
+            model: Some("haiku".into()),
+            effort: Some("low".into()),
+            ..Definition::default()
+        };
+        let inherit = Definition {
+            model: Some("inherit".into()),
+            ..Definition::default()
+        };
+        let variable = Defaults {
+            model: Some("claude-probe-env-04".into()),
+            force: false,
+            effort: Some("xhigh".into()),
+        };
+        let forced = Defaults {
+            force: true,
+            ..variable.clone()
+        };
+        let none = Defaults::default();
+        let pick = |call: &ToolUse, defined: Option<&Definition>, defaults: &Defaults| {
+            let (model, effort) = chosen(call, defined, defaults);
+            (model.unwrap_or_default(), effort.unwrap_or_default())
+        };
+        let both = |model: &str, effort: &str| (model.to_owned(), effort.to_owned());
+        assert_eq!(
+            pick(&call, Some(&defined), &variable),
+            both("sonnet", "high")
+        );
+        assert_eq!(pick(&bare, Some(&defined), &variable), both("haiku", "low"));
+        assert_eq!(
+            pick(&bare, None, &variable),
+            both("claude-probe-env-04", "xhigh")
+        );
+        assert_eq!(pick(&bare, Some(&inherit), &variable), both("", "xhigh"));
+        assert_eq!(pick(&bare, None, &none), both("", ""));
+        assert_eq!(
+            pick(&call, Some(&defined), &forced),
+            both("claude-probe-env-04", "high")
+        );
+        let forced_alone = Defaults {
+            force: true,
+            ..Defaults::default()
+        };
+        assert_eq!(pick(&call, Some(&defined), &forced_alone).0, "");
+        let inherited = Defaults {
+            model: Some("inherit".into()),
+            ..forced
+        };
+        assert_eq!(pick(&call, None, &inherited).0, "");
+    }
+
+    #[test]
+    fn the_variables_are_read_under_ryuzi_names() {
+        let defaults = Defaults::from_env(|name| match name {
+            "RYUZI_SUBAGENT_MODEL" => Some(" haiku ".into()),
+            "RYUZI_SUBAGENT_MODEL_FORCE" => Some("1".into()),
+            "RYUZI_SUBAGENT_EFFORT" => Some("".into()),
+            _ => None,
+        });
+        assert_eq!(
+            defaults,
+            Defaults {
+                model: Some("haiku".into()),
+                force: true,
+                effort: None,
+            }
+        );
+    }
+
+    /// With FORCE the Agent tool loses its model member alone (subagent-model-print.json,
+    /// f cases, request 1).
+    #[test]
+    fn force_takes_the_model_member_out_of_each_agent_schema() {
+        for spec in [
+            SPEC,
+            WITHOUT_FORK,
+            APART,
+            REQUIRED[0],
+            REQUIRED[1],
+            REQUIRED[2],
+        ] {
+            assert!(spec.schema.contains(MODEL_MEMBER));
+            let mut schema: Value = serde_json::from_str(spec.schema).unwrap();
+            schema["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("model");
+            let made = forced(spec);
+            assert_eq!(serde_json::from_str::<Value>(made.schema).unwrap(), schema);
+            assert_eq!(forced(spec).schema.as_ptr(), made.schema.as_ptr());
+            assert_eq!(made.description, spec.description);
+        }
     }
 }

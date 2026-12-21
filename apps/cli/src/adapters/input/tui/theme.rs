@@ -360,6 +360,7 @@ fn custom_palette(theme: &Custom) -> Palette {
             }
             "text" => palette.text = colour,
             "userMessageBackground" => palette.submitted = colour,
+            "userMessageBackgroundHover" => palette.opened = colour,
             "success" => palette.success = colour,
             "error" => palette.custom_error = Some(colour),
             "suggestion" => palette.suggestion = colour,
@@ -464,6 +465,8 @@ pub struct Palette {
     text: Color,
     /// The background of a submitted line's row.
     submitted: Color,
+    /// userMessageBackgroundHover, behind a group opened by a click.
+    opened: Color,
     /// A successful tool call's '●' and the picker's check mark.
     success: Color,
     /// The override of the base theme's error colour for misspelled words.
@@ -650,6 +653,7 @@ const DARK: Palette = Palette {
     subtle: fg(rgb(0x999999)),
     text: rgb(0xffffff),
     submitted: rgb(0x373737),
+    opened: rgb(0x464646),
     success: rgb(0x4eba65),
     custom_error: None,
     suggestion: rgb(0xb1b9f9),
@@ -677,6 +681,7 @@ const LIGHT: Palette = Palette {
     subtle: fg(rgb(0x666666)),
     text: rgb(0x000000),
     submitted: rgb(0xf0f0f0),
+    opened: rgb(0xfcfcfc),
     success: rgb(0x2c7a39),
     custom_error: None,
     suggestion: rgb(0x5769f7),
@@ -735,6 +740,7 @@ const DARK_DALTONIZED: Palette = Palette {
 
 const LIGHT_DALTONIZED: Palette = Palette {
     submitted: rgb(0xdcdcdc),
+    opened: rgb(0xe8e8e8),
     success: rgb(0x006699),
     suggestion: rgb(0x3366ff),
     session: [
@@ -774,6 +780,7 @@ const DARK_ANSI: Palette = Palette {
     subtle: fg(Color::Indexed(7)),
     text: Color::Indexed(15),
     submitted: Color::Indexed(8),
+    opened: Color::Indexed(0),
     success: Color::Indexed(10),
     custom_error: None,
     suggestion: Color::Indexed(12),
@@ -794,6 +801,7 @@ const LIGHT_ANSI: Palette = Palette {
     subtle: fg(Color::Indexed(8)),
     text: Color::Indexed(0),
     submitted: Color::Indexed(7),
+    opened: Color::Indexed(15),
     success: Color::Indexed(2),
     custom_error: None,
     suggestion: Color::Indexed(4),
@@ -1339,6 +1347,9 @@ pub(super) enum Role {
     SuccessfulCall,
     /// Other tool call rows and their results, and the completion row.
     Calls,
+    /// A grouped entry, by transcript index, collapsed or opened by a click.
+    Group(usize),
+    Opened(usize),
     /// A possible diff row, by transcript entry and offset, before clipping the frame.
     CallResult(usize, usize),
     /// A row of an Edit result's diff, with the index of its cells' marks.
@@ -1530,6 +1541,15 @@ fn paint_roles(
         }
         match role {
             Role::Plain => {}
+            Role::Group(_) => {
+                // result-clicks-120x40.json, colour close: the counts are bold.
+                set(2, cells.len(), palette.secondary);
+                for (x, cell) in cells.iter().enumerate() {
+                    if cell.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                        set(x, x + 1, Style::new().add_modifier(Modifier::BOLD));
+                    }
+                }
+            }
             Role::Header(index) => {
                 for (x, cell) in cells.iter().enumerate().take(MARK) {
                     if cell != " " {
@@ -1587,10 +1607,15 @@ fn paint_roles(
                     }
                 }
             }
-            Role::SuccessfulCall | Role::Calls | Role::CallResult(..) => {
+            Role::SuccessfulCall | Role::Calls | Role::CallResult(..) | Role::Opened(_) => {
+                if matches!(role, Role::Opened(_)) {
+                    set(0, cells.len(), Style::new().bg(palette.opened));
+                }
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
-                    if *role == Role::SuccessfulCall {
+                    if matches!(role, Role::Opened(_)) {
+                        set(0, 2, fg(palette.success));
+                    } else if *role == Role::SuccessfulCall {
                         set(0, 1, fg(palette.success));
                     }
                 } else if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {

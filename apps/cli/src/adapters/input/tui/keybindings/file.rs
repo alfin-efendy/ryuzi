@@ -74,6 +74,13 @@ impl Profile {
         profile
     }
 
+    /// The profile's keybindings.json, for a screen the shell shows before its composer or
+    /// beside it: the onboarding offer and the resume picker.
+    pub fn in_profile() -> Option<Self> {
+        crate::adapters::output::profile::data_dir()
+            .map(|dir| Self::open(dir.join("keybindings.json")))
+    }
+
     pub fn bindings(&self) -> &[Binding] {
         self.loaded
             .as_ref()
@@ -263,13 +270,12 @@ impl Loaded {
             if chord.len() != entry.keys.split(' ').count() {
                 continue;
             }
+            // A later entry of the same keys shadows the earlier, and is the later binding
+            // (chunk-xp3vtj82.js `fn`).
             let same = |other: &Binding| other.context == entry.context && other.chord() == chord;
-            if let Some(previous) = user.iter_mut().find(|b| same(b)) {
-                *previous = entry;
-            } else {
-                self.bindings.retain(|b| !same(b));
-                user.push(entry);
-            }
+            user.retain(|b| !same(b));
+            self.bindings.retain(|b| !same(b));
+            user.push(entry);
         }
         self.bindings.extend(user);
     }

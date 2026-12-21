@@ -654,10 +654,14 @@ impl Inventory {
 /// The agent owns its turn across tool rounds. Its parent supplies the Session on first send.
 /// A fork's requests carry its parent's context (fixtures/background/subagent-types-print.json,
 /// fork-unset, request 2).
+/// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
+/// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
 pub struct AgentTurn {
     pub id: String,
     turn: OnceLock<Arc<RequestTurn>>,
     fork: bool,
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 impl AgentTurn {
@@ -666,6 +670,18 @@ impl AgentTurn {
             id,
             turn: OnceLock::new(),
             fork: false,
+            model: None,
+            effort: None,
+        }
+    }
+
+    /// A sub-agent whose requests go to the Model ID `model` and ask for the effort `effort`,
+    /// each when given, on the Provider of the Turn that started it.
+    pub fn chosen(id: String, model: Option<String>, effort: Option<String>) -> Self {
+        Self {
+            model,
+            effort,
+            ..Self::new(id)
         }
     }
 
@@ -674,6 +690,11 @@ impl AgentTurn {
             fork: true,
             ..Self::new(id)
         }
+    }
+
+    /// The Model ID chosen for its requests, if any ([`AgentTurn::chosen`]).
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 }
 
@@ -814,7 +835,8 @@ impl Outgoing {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
-        model.clone_into(&mut request.model);
+        let chosen = agent.and_then(|agent| agent.model.as_deref());
+        chosen.unwrap_or(model).clone_into(&mut request.model);
         if agent.is_some_and(|agent| agent.fork) {
             request.context = self.request.context.clone();
         }
@@ -825,7 +847,8 @@ impl Outgoing {
                     .as_ref()
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
-                    Arc::new(RequestTurn::child(parent, &format!("agent:{}", agent.id)))
+                    let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
+                    Arc::new(turn.asking(agent.effort.clone()))
                 });
                 Some(turn.clone())
             }
@@ -1765,6 +1788,28 @@ impl Chat {
     pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
         let active = self.session.active().map(|model| model.provider.as_str());
         SelectedModel::parse(selected).resolve(active, &self.offers())
+    }
+
+    /// [`Chat::resolve`] as the chat stands now, for a caller that resolves later on another
+    /// thread: a sub-agent's Model in print mode, whose run keeps its Providers.
+    pub fn resolver(&self) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
+        let active = self.session.active().map(|model| model.provider.clone());
+        let offers: Vec<(String, Option<Vec<String>>, bool)> = (self.offers().iter())
+            .map(|offer| {
+                let models = offer.models.map(<[String]>::to_vec);
+                (offer.provider.to_owned(), models, offer.connected)
+            })
+            .collect();
+        move |selected| {
+            let offers: Vec<Offer> = (offers.iter())
+                .map(|(provider, models, connected)| Offer {
+                    provider,
+                    models: models.as_deref(),
+                    connected: *connected,
+                })
+                .collect();
+            SelectedModel::parse(selected).resolve(active.as_deref(), &offers)
+        }
     }
 
     /// Before restoring history, reuse a prompt's qualified Model only while its Provider

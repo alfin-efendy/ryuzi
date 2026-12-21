@@ -448,7 +448,7 @@ fn main() -> ExitCode {
             }
             (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
-            // own (ADR 0090).
+            // own (ADR 0091).
             (assembled.turns).start_agents_at_launch(
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),

@@ -720,6 +720,64 @@ fn subagent_run() {
     }
 }
 
+/// The detailed transcript stamps an Agent call as it stamps the reply after it: the configured
+/// `timeFormat` and `timeZone` at the instant, then the Model, at the right edge (ticket 73's
+/// clock cases: Europe/Dublin in winter and summer, the UTC override and an unknown zone).
+#[test]
+fn agent_and_reply_stamps_share_the_clock() {
+    use crate::adapters::output::settings::transcript::Preferences;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/subagent-run-120x40.json"
+    ))
+    .unwrap();
+    let queue = &fixture["launches"][0]["queue"];
+    let summer = 1_784_161_800_000; // 2026-07-16T00:30Z
+    for (format, zone, ms, stamp) in [
+        (
+            "%Y-%m-%d %H:%M",
+            "Europe/Dublin",
+            1_768_478_400_000, // 2026-01-15T12:00Z
+            "2026-01-15 12:00",
+        ),
+        ("", "Europe/Dublin", summer, "01:30 AM"),
+        ("24-hour-utc", "Europe/Dublin", summer, "00:30Z"),
+        // The system zone reads 13:05 under unit tests.
+        ("24-hour", "Nowhere/Land", summer, "13:05"),
+    ] {
+        let turns = vec![
+            queued(&queue[0]["queuedToolUse"]),
+            text(queue[2]["text"].as_str().unwrap()),
+            text(queue[1]["text"].as_str().unwrap()),
+        ];
+        let mut boot = Boot::default();
+        let (mut shell, record) =
+            agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+        shell.conversation.preferences = Preferences::stopped(format, zone, ms);
+        shell.enter("Run the agent.");
+        shell.wait(|s| !s.conversation.busy());
+        let model = record.provider.requests()[0].model.clone();
+        let expected = format!("{stamp} {model}");
+        let labels: Vec<&str> = (shell.transcript.iter())
+            .filter_map(|entry| match entry {
+                Entry::Agent { label, .. }
+                | Entry::Reply {
+                    label: Some(label), ..
+                } => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels, [&expected, &expected], "{format:?} {zone:?}");
+        // The reply right after the Agent's rows draws no stamp of its own.
+        shell.key(Key::CtrlO);
+        let screen = shell.screen();
+        assert_eq!(
+            screen[13],
+            format!("{expected:>119}"),
+            "{format:?} {zone:?}"
+        );
+    }
+}
+
 #[test]
 fn subagent_bash() {
     let fixture: Value = serde_json::from_str(include_str!(

@@ -702,7 +702,7 @@ fn resume_after_a_launch() {
     assert_eq!(replay[6]["content"][0]["text"].str(), "NOTIFIED");
 }
 
-/// The sub-agent starts at its call, beside the Turn that launched it (ADR 0090): with the
+/// The sub-agent starts at its call, beside the Turn that launched it (ADR 0091): with the
 /// follow-up held until both requests arrive, its request arrives before the main conversation's follow-up
 /// has its last event.
 #[test]
