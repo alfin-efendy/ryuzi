@@ -81,11 +81,8 @@ fn agents(words: &[(&str, &str)]) -> String {
         json!({"type":"message_stop"}),
     ]);
     let sse = |event: &Value| {
-        let text = event.to_string().replace("\"{{model}}\"", "\"{{model}}\"");
-        format!(
-            "event: {}\ndata: {text}\n\n",
-            event["type"].as_str().unwrap()
-        )
+        let kind = event["type"].as_str().unwrap();
+        format!("event: {kind}\ndata: {event}\n\n")
     };
     events.iter().map(sse).collect()
 }
