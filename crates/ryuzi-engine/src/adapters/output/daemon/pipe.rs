@@ -206,11 +206,11 @@ pub fn read_line<R: Read + AsRawHandle>(reader: &mut R, deadline: Instant) -> io
         let read = read_before(reader, &mut buffer, deadline)?;
         let end = buffer[..read].iter().position(|&byte| byte == b'\n');
         line.extend_from_slice(&buffer[..end.unwrap_or(read)]);
-        if end.is_some() {
-            return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
-        }
         if line.len() > LONGEST {
             return Err(ErrorKind::InvalidData.into());
+        }
+        if end.is_some() {
+            return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
         }
     }
 }
@@ -286,5 +286,33 @@ mod tests {
                 started: started - 1
             })
             .is_err());
+    }
+
+    /// A line of exactly the longest length is read; one byte more is refused, wherever its end
+    /// falls among the reads.
+    #[test]
+    fn a_line_one_byte_past_the_longest_is_refused() {
+        for (length, accepted) in [(LONGEST, true), (LONGEST + 1, false)] {
+            let name = name();
+            let mut listener = Listener::bind(&name).unwrap();
+            let client = Connection::connect(&name, Instant::now() + Duration::from_secs(5));
+            let mut client = client.unwrap();
+            let mut server = listener.accept().unwrap();
+            let writer = thread::spawn(move || {
+                let mut line = vec![b'a'; length];
+                line.push(b'\n');
+                // The write fails once the reader has refused the line and closed.
+                let _ = client.0.write_all(&line);
+            });
+            let read =
+                (server.receive(Instant::now() + Duration::from_secs(30))).map(|line| line.len());
+            if accepted {
+                assert_eq!(read.unwrap(), LONGEST);
+            } else {
+                assert_eq!(read.unwrap_err().kind(), ErrorKind::InvalidData);
+            }
+            drop(server);
+            writer.join().unwrap();
+        }
     }
 }

@@ -418,12 +418,11 @@ impl Service {
             "sessionId": launch.session_id,
             "pid": worker_pid,
         });
+        // A test holds the answer until it writes `release` or ends the service, however slowly
+        // it runs; the bound only frees this thread after a test that failed.
         #[cfg(feature = "testing")]
         if fault("before-ack") {
-            let deadline = Instant::now() + LINE_WAIT;
-            while !self.profile.root.join("release").exists() && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(10));
-            }
+            held_while(|| !self.profile.root.join("release").exists());
         }
         let client = connection.client();
         if client.is_err() || reply(&mut connection, &answer).is_err() {
@@ -445,6 +444,9 @@ impl Service {
             };
         }
         drop(connection);
+        // A test keeps the acknowledged Session suspended while `hold-<short>` exists.
+        #[cfg(feature = "testing")]
+        held_while(|| self.profile.root.join(format!("hold-{short}")).exists());
         self.start(&short);
         // This dispatch thread owns the child handle. Wait outside the workers lock so other
         // Sessions and requests keep running. The job survives the worker (ADR 0089).
@@ -468,8 +470,16 @@ impl Service {
     /// `resize`: gives the terminal of the Session `short` names `cols` by `rows`.
     fn resize(&self, connection: &mut Connection, request: &Value) {
         // chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt.
+        // A whole number written with a fraction (`80.0`) is an integer there too.
         let size = |key: &str| {
+            let whole = |value: &f64| value.fract() == 0.0 && (1.0..=10_000.0).contains(value);
             (request[key].as_u64())
+                .or_else(|| {
+                    request[key]
+                        .as_f64()
+                        .filter(whole)
+                        .map(|value| value as u64)
+                })
                 .and_then(|value| u16::try_from(value).ok())
                 .filter(|value| (1..=10_000).contains(value))
         };
@@ -717,6 +727,15 @@ fn end(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Waits while `holding`, for a minute at most: a test's gate in the service.
+#[cfg(feature = "testing")]
+fn held_while(holding: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while holding() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn write_text(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
@@ -782,6 +801,120 @@ mod tests {
             json!({"ok":false,"code":"EUNKNOWN","error":"unknown op"})
         );
         serving.join().unwrap();
+    }
+
+    /// `resize` as the reference validates it (chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt): an
+    /// 8-digit lowercase hex short and whole numbers from 1 to 10,000, a whole number written
+    /// with a fraction included. Anything else is malformed and reaches no worker; a well-formed
+    /// short the service does not hold is ENOJOB. The fake worker's frames show what reached it.
+    #[test]
+    fn resize_passes_only_well_formed_sizes_to_the_worker() {
+        use std::io::Read;
+        let scratch = Scratch::new("resize");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let name = keys.pipe("pty-0c12c12c");
+        let mut worker_end = Listener::bind(&name).unwrap();
+        let (frames, received) = std::sync::mpsc::channel();
+        let read_frame = |file: &mut File| -> io::Result<(u8, Vec<u8>)> {
+            let mut head = [0; 5];
+            file.read_exact(&mut head)?;
+            let mut payload =
+                vec![0; u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize];
+            file.read_exact(&mut payload)?;
+            Ok((head[0], payload))
+        };
+        let worker = thread::spawn(move || {
+            let mut connections = Vec::new();
+            for role in [b'o', b'i'] {
+                let mut file = worker_end.accept().unwrap().into_file();
+                assert_eq!(read_frame(&mut file).unwrap().1[0], role);
+                file.write_all(&[b'h', 1, 0, 0, 0, role]).unwrap();
+                connections.push(file);
+            }
+            let mut input = connections.pop().unwrap();
+            while let Ok(frame) = read_frame(&mut input) {
+                frames.send(frame).unwrap();
+            }
+        });
+        let terminal = Terminal::connect(&name, std::process::id(), &keys.control).unwrap();
+        let control = keys.pipe("control");
+        let auth = keys.control.clone();
+        let service = Service {
+            log: Log(profile.log()),
+            profile,
+            keys,
+            pid: std::process::id(),
+            started: 0,
+            workers: Mutex::new(BTreeMap::new()),
+        };
+        let worker_entry = Worker {
+            session_pid: 0,
+            input: None,
+            terminal,
+            entry: json!({}),
+        };
+        service.workers().insert("0c12c12c".into(), worker_entry);
+        let mut listener = Listener::bind(&control).unwrap();
+        let mut ask = |short: Value, cols: Value, rows: Value| -> Value {
+            let request =
+                json!({"proto":1,"op":"resize","auth":auth,"short":short,"cols":cols,"rows":rows});
+            let mut client = Connection::connect(&control, Instant::now() + LINE_WAIT).unwrap();
+            let connection = listener.accept().unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| service.serve(connection));
+                client.send(&request).unwrap();
+                serde_json::from_str(&client.receive(Instant::now() + LINE_WAIT).unwrap()).unwrap()
+            })
+        };
+        let held = json!("0c12c12c");
+        for short in [
+            json!("0C12C12C"),
+            json!("0c12c12"),
+            json!("0c12c12g"),
+            json!(12345678),
+            Value::Null,
+        ] {
+            let answer = ask(short, json!(80), json!(24));
+            assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+        }
+        for bad in [
+            json!(0),
+            json!(-1),
+            json!(10_001),
+            json!(65_536),
+            json!("80"),
+            json!(1.5),
+            Value::Null,
+        ] {
+            for answer in [
+                ask(held.clone(), bad.clone(), json!(24)),
+                ask(held.clone(), json!(80), bad.clone()),
+            ] {
+                assert_eq!(answer["ok"], false, "{answer}");
+                assert_eq!(answer["code"], "EUNKNOWN", "{answer}");
+                assert!(answer["error"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("malformed request: "));
+            }
+        }
+        assert_eq!(
+            ask(json!("00000000"), json!(80), json!(24)),
+            json!({"ok":false,"code":"ENOJOB","error":ENDED})
+        );
+        let resized = json!({"ok":true,"op":"resize"});
+        assert_eq!(ask(held.clone(), json!(120.0), json!(40)), resized);
+        assert_eq!(ask(held, json!(10_000), json!(1)), resized);
+        drop(service);
+        worker.join().unwrap();
+        let frames: Vec<_> = received.try_iter().collect();
+        assert_eq!(
+            frames,
+            [(b'r', vec![120, 0, 40, 0]), (b'r', vec![0x10, 0x27, 1, 0])]
+        );
     }
 
     #[test]

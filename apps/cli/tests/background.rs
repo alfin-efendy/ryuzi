@@ -292,20 +292,6 @@ fn longest_rule(text: &str) -> usize {
         .unwrap_or(0)
 }
 
-/// How many rows the longest full clear in `output` erases: from the home position, erased rows
-/// joined by line feeds.
-fn cleared_rows(output: &str) -> usize {
-    let row = "\u{1b}[K\r\n";
-    (output.match_indices("\u{1b}[H"))
-        .map(|(at, home)| {
-            let rest = &output[at + home.len()..];
-            let feeds = rest.len() - rest.trim_start_matches(row).len();
-            feeds / row.len() + usize::from(rest[feeds..].starts_with("\u{1b}[K"))
-        })
-        .max()
-        .unwrap_or(0)
-}
-
 /// The Model the Turn's requests name (bg-launch-piped.json, conditions).
 const MAIN_MODEL: &str = "claude-opus-5-5";
 
@@ -486,6 +472,48 @@ mod processes {
         let ok =
             unsafe { GetProcessTimes(handle.0, &mut creation, &mut exit, &mut kernel, &mut user) };
         (ok != 0).then_some((handle, creation))
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtQueryInformationProcess(
+            process: *mut c_void,
+            class: u32,
+            information: *mut c_void,
+            length: u32,
+            returned: *mut u32,
+        ) -> i32;
+    }
+
+    /// The command line of the running process `pid` that started at `started`.
+    pub fn command_line(pid: u32, started: u64) -> Option<String> {
+        const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+        let (handle, _) = open(pid).filter(|(_, start)| *start == started)?;
+        // A UNICODE_STRING (length, capacity, pointer) followed by its characters.
+        let mut buffer = vec![0u64; 8192];
+        let mut returned = 0;
+        // SAFETY: the handle is open and the buffer holds the length given.
+        let status = unsafe {
+            NtQueryInformationProcess(
+                handle.0,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                buffer.as_mut_ptr().cast(),
+                (buffer.len() * 8) as u32,
+                &mut returned,
+            )
+        };
+        if status < 0 {
+            return None;
+        }
+        // SAFETY: on success the buffer starts with the string's header, whose pointer names
+        // characters inside the buffer.
+        unsafe {
+            let length = usize::from(*buffer.as_ptr().cast::<u16>()) / 2;
+            let text = *buffer.as_ptr().cast::<u8>().add(8).cast::<*const u16>();
+            Some(String::from_utf16_lossy(std::slice::from_raw_parts(
+                text, length,
+            )))
+        }
     }
 
     /// When the ended process `child` exited, in milliseconds since the epoch.
@@ -1540,7 +1568,9 @@ fn ending_the_client_before_acknowledgement_withdraws_the_session() {
 }
 
 /// Keep a real control connection open after delivery. Ownership already passed, but the
-/// Session is still suspended. A second dispatch cannot claim its journal.
+/// Session is still suspended: the service holds it while `hold-<short>` exists, so the test
+/// does not race the service's five-second wait for the dispatcher. A second dispatch cannot
+/// claim its journal.
 #[test]
 fn ending_the_service_after_acknowledgement_releases_the_suspended_session() {
     let probe = Probe::seeded();
@@ -1555,6 +1585,7 @@ fn ending_the_service_after_acknowledgement_releases_the_suspended_session() {
     let short = &id[..8];
     let request = json!({"op":"dispatch","d":{"proto":1,"short":short,"sessionId":id,
         "cwd":probe.workspace,"prompt":"Say hello.","options":[],"createdAt":1,"source":"shell"}});
+    fs::write(probe.profile.join(format!("hold-{short}")), "").unwrap();
     let (answer, connection) = probe.control_open(request.clone());
     assert_eq!(answer["ok"], true, "{answer}");
     let suspended = Tree::record(&probe, short, &mut owned);
@@ -1679,11 +1710,16 @@ fn the_worker_accepts_only_one_connection_per_role_and_bounds_partial_frames() {
             let ok = pipe.read_exact(&mut reply).is_ok();
             let _ = send.send((pipe, ok.then_some(reply)));
         });
+        // The read ends when the worker answers or closes; the worker closes an incomplete
+        // frame after five seconds, and the figure here is only the upper bound of that wait.
         receive
-            .recv_timeout(Duration::from_secs(12))
+            .recv_timeout(Duration::from_secs(30))
             .expect("worker stuck on a partial frame")
     };
     for bad in [
+        // A peer that connects and sends nothing, and one that sends a single byte.
+        vec![],
+        vec![b'h'],
         hello(b'?', &key),
         hello(b'o', &"z".repeat(32)),
         vec![b'?', 0, 0, 0, 0],
@@ -1877,6 +1913,11 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
         assert_eq!(record["sessionId"], session);
         assert_eq!(record["kind"], "bg");
         assert_eq!(record["name"], short.as_str());
+        // The worker made the console 200 columns by 50 rows, as the recording's headless
+        // console host shows (expected.processes[1]).
+        let console = processes::command_line(beneath[0].pid, beneath[0].started).unwrap();
+        assert!(console.contains(" --headless "), "{console}");
+        assert!(console.contains(" --width 200 --height 50 "), "{console}");
         for process in [pid, beneath[0].pid, beneath[1].pid] {
             assert_eq!(
                 processes::visible_windows(process),
@@ -1885,8 +1926,9 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
             );
         }
     }
-    // Each console starts at 200 columns by 50 rows: its composer's rules span 200 columns, and
-    // its first frame clears 50 rows, each but the last followed by a line feed.
+    // Each Session's shell draws for 200 columns: its composer's rules span them. (Whether the
+    // console host paints a blank frame of all 50 rows before the first one depends on its
+    // timing, so the rows are read from its command line above.)
     for short in &shorts {
         wait_for(
             Duration::from_secs(30),
@@ -1898,7 +1940,6 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
     let second = settled_output(&probe, &shorts[1]);
     for output in [&first, &second] {
         assert_eq!(longest_rule(&text_of(output)), 200);
-        assert_eq!(cleared_rows(output), 50, "{output:?}");
     }
     let resized =
         probe.control(json!({"op": "resize", "short": shorts[0], "cols": 120, "rows": 40}));

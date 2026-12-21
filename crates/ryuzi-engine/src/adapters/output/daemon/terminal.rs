@@ -457,6 +457,37 @@ mod tests {
         }
     }
 
+    /// A worker that takes the service's hello and then answers nothing, or only the first byte
+    /// of its own, fails the connection at the service's deadline instead of holding it.
+    #[test]
+    fn the_service_gives_up_on_a_silent_or_cut_answer() {
+        for answer in [vec![], vec![HELLO]] {
+            let name = format!(
+                r"\\.\pipe\ryuzi-test-{}",
+                crate::adapters::output::history::new_session_id()
+            );
+            let mut listener = Listener::bind(&name).unwrap();
+            let worker = thread::spawn(move || {
+                let mut file = listener.accept().unwrap().into_file();
+                assert_eq!(read_frame(&mut file).unwrap(), (HELLO, vec![READS, b'k']));
+                file.write_all(&answer).unwrap();
+                // Hold the connection until the service closes it.
+                let _ = file.read_to_end(&mut Vec::new());
+            });
+            let (done, wait) = mpsc::channel();
+            thread::spawn(move || {
+                let connected = Terminal::connect(&name, std::process::id(), "k");
+                let _ = done.send(connected.map(|_| ()));
+            });
+            // The connection ends at its own deadline; the figure is only the upper bound.
+            let connected = wait
+                .recv_timeout(CONNECT_WAIT * 6)
+                .expect("the service hung");
+            assert_eq!(connected.unwrap_err().kind(), io::ErrorKind::TimedOut);
+            worker.join().unwrap();
+        }
+    }
+
     #[test]
     fn the_terminal_checks_the_worker_pid_before_sending_a_hello() {
         let name = format!(
