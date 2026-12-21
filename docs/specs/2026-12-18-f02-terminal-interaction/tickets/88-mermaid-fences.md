@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/88
 type: spike
 title: "Determine how Ryuzi draws Mermaid fences in replies"
-status: needs-decision
+status: done
 blocked_by: []
 covers: [R82]
 areas: []
@@ -44,3 +44,9 @@ The owner or delegated orchestrator decides the extent and implementation after 
 - Record the default path and, if the stock harness can enable drawing, the enabled path in `mermaid-fences-120x40.json`. Use conhost at 120x40 with a mock Provider (ADRs 0001 and 0083). Submit a prompt with Enter for each supported kind, an unsupported kind, malformed input and an over-wide diagram. Compare fullscreen, classic and `--ax-screen-reader`. Capture settings, inputs, original fences, resulting labels, cells and fallback text. Save build, cases and evidence id under `tests/fixtures/terminal/`. Explain each unreachable case in `coverage` with file and symbol. Never infer enabled output from a disabled run.
 - Follow recordings over findings and flag differences for regression tests. Refer disagreements with source, unresolved alternatives and any required ADR change to the decider. Propose AS2 checks and the `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` controls for every change to transcript output.
 - Put the evidence and recommendation in the family's `research` folder. Propose exact requirement rows and build tickets, each at most M, with dependencies, examples and proof targets. Revisit draft 89 against the fallback cases. Record the ruling in the spec's decision log after review and identify the R82 ledger and ticket changes it requires. This spike builds nothing.
+
+## Answer
+
+On 2026-12-21 the orchestrator ruled under the owner's delegation that Ryuzi follows the enabled reference in fullscreen and classic ([D28](../spec.md#decision-log), following D27). A new Session draws supported flowcharts and sequence diagrams where the reference's fresh profile keeps source. Keep source in screen-reader mode and whenever parsing, limits or fit prevent drawing. Add no command, setting, variable or remote switch.
+
+[Mermaid fences](../research/mermaid-fences.md) explains how a script reached the drawing and why the change affects only display. The [recording](../../../../tests/fixtures/terminal/mermaid-fences-120x40.json) preserves both conditions. Sections 3–6 give the rules and cost of an independent Rust implementation in the terminal adapter. Tickets 89–96 cover the baseline, drawing and final comparison for R82–R86.
