@@ -1,0 +1,79 @@
+{
+  "case": "agents-cwd-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "2c669f1b-9653-4789-92e3-e2ac69fd256d",
+  "platform": "Windows",
+  "comparator": "the reference build 2.1.337 (pin 22c67de30d21ccd5), measured through the comparator harness, case file driver/f12_17_cwd.py, case agents-cwd",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, each command in a hidden console and a kill-on-close job of its own, started from {ws}",
+  "conditions": [
+    "a fresh run root {parent} per run: it is the home folder and holds the profile {parent}\\profile, the Workspace {ws} = {parent}\\ws, a sibling folder {sibling} = {parent}\\ws-sib and a nested folder {nested} = {ws}\\sub. The run root is on drive D:",
+    "the profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the approved tail of a dummy key and hasTrustDialogAccepted true for {ws}; ANTHROPIC_MODEL claude-opus-5-5; the Provider is a loopback mock that answers the Session's Turn with 'Hello from the mock.' and every other request (title, label) with 'ok'; both proxies name a dead loopback port; no non-loopback connection was recorded",
+    "`--bg \"Say hello.\"` started the service and the one Session; the commands below ran one at a time once the Session's registration said idle, in the order of expected.listings, then stop, then the listings after stop, then `stop {short4}` while the service still ran and `stop {short}` after it had exited",
+    "the label request named the Session 'ok' after its Turn, so every listed entry has name 'ok' ({label})"
+  ],
+  "argv": ["agents", "--json", "--cwd", "{ws}"],
+  "stdinUtf8": "",
+  "summary": "`agents --json --cwd <path>` lists only the sessions whose directory is <path> or below it: the Workspace, `.`, the Workspace in another letter case or with forward slashes and a trailing slash, the parent and `..` list the session; a sibling, a folder inside the Workspace, a missing folder and another drive list none. --all adds the stopped session under the same filter. `stop` takes a unique prefix of the id and ignores extra operands with a warning; `agents` refuses an operand and a --cwd without a value in commander's words.",
+  "expected": {
+    "running": {
+      "entry": { "pid": "{sessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "{label}", "status": "idle", "state": "working" },
+      "note": "the session idle after its Turn; {sessionStartMs} is its registration's startedAt, 1.48 s after the job's createdAt in run 2"
+    },
+    "stopped": {
+      "entry": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "{label}", "state": "stopped" },
+      "note": "after stop: no pid and no status, startedAt is the job's createdAt"
+    },
+    "format": "a listing that lists the session prints a JSON array of the one entry, indented by two spaces, then a newline; one that lists nothing prints '[]' and a newline; stderr empty, exit 0 for every listing",
+    "listings": [
+      { "when": "running", "argv": ["agents", "--json"], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{ws}"], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{parent}"], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{sibling}"], "lists": false },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{nested}"], "lists": false },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "."], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", ".."], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{WS}"], "lists": true, "note": "{WS} is {ws} in upper case" },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{wsForward}/"], "lists": true, "note": "{wsForward} is {ws} with forward slashes" },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "{parent}\\no-such-folder"], "lists": false },
+      { "when": "running", "argv": ["agents", "--json", "--cwd", "C:\\"], "lists": false, "note": "a drive other than the run root's" },
+      { "when": "running", "argv": ["agents", "--json", "--all", "--cwd", "{ws}"], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--all", "--cwd", "{parent}"], "lists": true },
+      { "when": "running", "argv": ["agents", "--json", "--all", "--cwd", "{sibling}"], "lists": false },
+      { "when": "stopped", "argv": ["agents", "--json"], "lists": false },
+      { "when": "stopped", "argv": ["agents", "--json", "--cwd", "{ws}"], "lists": false },
+      { "when": "stopped", "argv": ["agents", "--json", "--all", "--cwd", "{ws}"], "lists": true },
+      { "when": "stopped", "argv": ["agents", "--json", "--all", "--cwd", "{parent}"], "lists": true },
+      { "when": "stopped", "argv": ["agents", "--json", "--all", "--cwd", "{sibling}"], "lists": false },
+      { "when": "stopped, the service gone", "argv": ["agents", "--json", "--all"], "lists": true }
+    ],
+    "stop": { "argv": ["stop", "{short}"], "exitCode": 0, "stdoutUtf8": "stopped {short}\n", "stderrUtf8": "" },
+    "stopWithExtraOperand": {
+      "argv": ["stop", "{short}", "extra"],
+      "exitCode": 0,
+      "stdoutUtf8": "stopped {short}\n",
+      "stderrUtf8": "warning: extra arguments ignored: extra\n",
+      "note": "run 1 ran it while the session was running and it stopped the session; run 2 ran it right after `stop {short}`"
+    },
+    "stopByPrefix": {
+      "argv": ["stop", "{short4}"],
+      "when": "the session stopped, the service still running",
+      "exitCode": 0,
+      "stdoutUtf8": "stopped {short}\n",
+      "stderrUtf8": "",
+      "note": "{short4} is the first four characters of {short}"
+    },
+    "stopWithoutService": { "argv": ["stop", "{short}"], "exitCode": 0, "stdoutUtf8": "stopped {short}\n", "stderrUtf8": "" },
+    "service": "daemon.log: 'bg settled {short} (killed)', then 'idle 5s with no clients — exiting' 5.002 s later and 'shutting down (cause=idle_exit, uptime=16s, leases=0, live_workers=0)'. The service process was gone 5.064 s (run 1) and 5.067 s (run 2) after the stopping command returned, with the listings and stops in between (observed by its pid with 15 ms polling, not compared); daemon.lock, daemon.status.json and daemon/pty-pids/{short}.pid were removed and jobs/{short}/state.json kept: {state 'stopped', detail 'stopped', tempo 'idle', firstTerminalAt, lastTerminalAt}"
+  },
+  "negativePaths": [
+    { "argv": ["agents", "--json", "--cwd"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "error: option '--cwd <path>' argument missing\n" },
+    { "argv": ["agents", "extra"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "error: too many arguments for 'agents'. Expected 0 arguments but got 1.\n" },
+    { "argv": ["stop", "--bogus"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "unknown option '--bogus'\nUsage: claude stop <id>\n" }
+  ],
+  "static": "The filter is `u` in chunk-2jcy6e18.js: the --cwd path resolved and made real, then a session is kept when path.relative(filter, its directory) is not absolute and its first component is not '..'. A job's directory is its originCwd or its cwd above a .claude/worktrees folder; an interactive or background registration without a job uses its cwd. `stop` resolves a unique id prefix among the job folders (chunk-06334fgv.js, `Fe`).",
+  "normalizations": [
+    "{parent}, {ws}, {sibling} and {nested} are the run's folders, written with backslashes, and doubled in JSON strings; {WS} and {wsForward} are spellings of {ws} given as arguments. {short}, {short4}, {S}, {sessionPid}, {sessionStartMs}, {jobCreatedMs} and {label} are substituted; values are compared after substitution, key order included."
+  ],
+  "coverage": "Two runs agreed on every command's exit status, stdout and stderr after substitution, apart from the place of the extra-operand stop, which run 1 made while the session ran and run 2 after it had stopped. Not covered: a session started in a folder whose name begins with two dots, a job under a worktree, interactive (non-background) sessions, several sessions, and the agent view on a terminal."
+}

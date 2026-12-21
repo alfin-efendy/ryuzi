@@ -693,13 +693,11 @@ impl<E: Effects> Actions<E> {
             let undeclared = undeclared
                 || (name == monitor::SPEC.name
                     && !judged.agents.omits(name)
-                    && judged.entrypoint == Entrypoint::Print
                     && self.effects.has_shell()
                     && judged.policy.disables("Bash", None)
                     && !judged.policy.disables(name, None));
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
-                && (name != monitor::SPEC.name || judged.entrypoint == Entrypoint::Print)
                 && (name != agent::SPEC.name || judged.entrypoint == Entrypoint::Print)
                 && (name != plan::SPEC.name || judged.capabilities.plan_approval)
                 && (name != plan::ENTER.name || judged.capabilities.plan_approval)
@@ -802,7 +800,7 @@ impl<E: Effects> Actions<E> {
         let mut bash_asks = false;
         self.asks_as_bash = false;
         if name == monitor::SPEC.name {
-            match monitor::input(&call.input) {
+            match monitor::input(&call.input, judged.entrypoint) {
                 Ok(_) => {}
                 Err(Some(text)) => return refused(text),
                 Err(None) => return invalid(),

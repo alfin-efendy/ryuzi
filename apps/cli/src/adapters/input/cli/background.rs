@@ -1,12 +1,15 @@
-//! `--bg`: a new Session handed to the profile's background service, and the service's own roles
-//! in the one executable (ADR 0089). What the launch prints follows the recording
-//! (fixtures/background/bg-launch-piped.json) with Ryuzi's name (ADR 0003); the faults no
-//! recording shows are reported in Ryuzi's words.
+//! `--bg`: a new Session handed to the profile's background service, the service's own roles in
+//! the one executable (ADR 0089), and `agents` and `stop`, which list and stop the profile's
+//! Sessions. What they print follows the recordings (fixtures/background/bg-launch-piped.json,
+//! agents-list-piped.json, agents-cwd-piped.json and stop-and-kill.json) with Ryuzi's name
+//! (ADR 0003); the faults no recording shows are reported in Ryuzi's words.
 
 use std::env;
+use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
 
-use super::{answer, refuse, report, unsupported, Invocation, UsageError};
+use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, settings};
 use crate::domain::background::{self, ColdStart, Launch, IDLE_DETAIL};
 
@@ -18,15 +21,41 @@ const SESSION_ID_IGNORED: &str = "warning: --bg manages the session id; ignoring
 const STARTING: &str = "Starting background service…";
 /// A platform without the background service.
 const UNSUPPORTED: &str = "Background sessions are not available on this platform yet.";
+/// `agents` without `--json` with stdout not on a terminal (chunk-6cmfpxzf.js).
+const AGENTS_PIPED: &str = "'ryuzi agents' requires an interactive terminal (output is piped or redirected) — use 'ryuzi agents --json' for a machine-readable list.";
+/// The options of `agents` that take a value, as their signatures (chunk-sk23fbq3.js).
+static AGENTS_VALUES: [&str; 13] = [
+    "--setting-sources <sources>",
+    "--cwd <path>",
+    "--add-dir <directory>",
+    "--plugin-dir <path>",
+    "--plugin-dir-no-mcp <path>",
+    "--settings <file-or-json>",
+    "--managed-settings <json>",
+    "--mcp-config <config>",
+    "--permission-mode <mode>",
+    "--inherit-permission-mode <mode>",
+    "--model <model>",
+    "--effort <level>",
+    "--agent <agent>",
+];
+/// The options of `agents` that take none (chunk-sk23fbq3.js).
+static AGENTS_FLAGS: [&str; 6] = [
+    "--strict-mcp-config",
+    "--restricted",
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+    "--json",
+    "--all",
+];
+/// The usage line of `stop` and `kill` (chunk-06334fgv.js `Fe`).
+const STOP_USAGE: &str = "Usage: ryuzi stop <id>";
 
 /// A launch with `--bg` or `--background` before any `--`, or `None` for any other launch.
 /// `--print` conflicts with it, `--session-id` and its value are ignored, and the prompt is the
 /// one operand, or the words after `--`. A launch that asks for help or the version is left to
 /// the root, and any other option is not built yet.
 pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
-    if !daemon::ENABLED {
-        return None;
-    }
     let (head, tail) = match args.iter().position(|word| *word == "--") {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
         None => (args, None),
@@ -79,9 +108,6 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
 /// `--bg-pty-host <pipe> <columns> <rows> -- <command>`, the worker of one Session, and the
 /// Session's own process its worker starts.
 pub(super) fn role(args: &[&str]) -> Option<Invocation> {
-    if !daemon::ENABLED {
-        return None;
-    }
     match args {
         ["daemon", "run", "--origin", origin, "--spawned-by", spawned_by] => {
             Some(Invocation::Service {
@@ -234,6 +260,175 @@ pub fn shell(session_id: String) -> Invocation {
     }
 }
 
+/// `agents` and `stop` (alias `kill`), or `None` for any other command line.
+pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    match args {
+        ["agents", rest @ ..] => Some(agents_options(rest)),
+        ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop {
+            words: rest.iter().map(|word| (*word).to_owned()).collect(),
+        })),
+        _ => None,
+    }
+}
+
+/// The options of `agents` as commander reads them (chunk-sk23fbq3.js): each value option takes
+/// the next word, whatever it is, or the text after `=`; the first unknown option is refused and
+/// ends the reading, and an operand is one too many. The agent view's own options are taken and
+/// left unused; help is not built.
+fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
+    let (mut json, mut all, mut cwd, mut operands) = (false, false, None, 0);
+    let signature = |name: &str| -> Option<&'static str> {
+        (AGENTS_VALUES.iter().copied()).find(|signature| signature.split(' ').next() == Some(name))
+    };
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "--json" => json = true,
+            "--all" => all = true,
+            "--help" | "-h" => return Ok(Invocation::Unsupported),
+            "--" => {
+                operands += words.len();
+                break;
+            }
+            flag if AGENTS_FLAGS.contains(&flag) => {}
+            option if let Some(signature) = signature(option) => {
+                let Some(value) = words.next() else {
+                    return Err(UsageError::MissingValue(signature));
+                };
+                if option == "--cwd" {
+                    cwd = Some((*value).to_owned());
+                }
+            }
+            option
+                if option
+                    .split_once('=')
+                    .is_some_and(|(name, _)| signature(name).is_some()) =>
+            {
+                if let Some(path) = option.strip_prefix("--cwd=") {
+                    cwd = Some(path.to_owned());
+                }
+            }
+            option if option.len() > 1 && option.starts_with('-') => {
+                let names = (AGENTS_VALUES.iter().copied())
+                    .map(|signature| signature.split(' ').next().unwrap_or_default())
+                    .chain(AGENTS_FLAGS.iter().copied())
+                    .chain(["--help"]);
+                return Err(UsageError::UnknownOption {
+                    option: option.to_owned(),
+                    suggestions: suggest::closest(option, names),
+                });
+            }
+            _ => operands += 1,
+        }
+    }
+    if operands > 0 {
+        return Ok(Invocation::Refused {
+            message: format!(
+                "error: too many arguments for 'agents'. Expected 0 arguments but got {operands}."
+            ),
+            status: 1,
+            set_up: false,
+        });
+    }
+    Ok(Invocation::Agents { json, all, cwd })
+}
+
+/// `agents`: with `json`, the profile's Sessions as a JSON array indented by two spaces, the
+/// ended ones too with `all`, only those under `cwd` with it (chunk-2jcy6e18.js). Without
+/// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; the agent view
+/// on a terminal is not built yet.
+pub fn agents(json: bool, all: bool, cwd: Option<String>) -> ExitCode {
+    if !json {
+        return match io::stdout().is_terminal() {
+            true => unsupported(),
+            false => refuse(AGENTS_PIPED, 1),
+        };
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    let filter = match cwd {
+        Some(cwd) => match env::current_dir() {
+            Ok(here) => Some(here.join(cwd)),
+            Err(_) => return unsupported(),
+        },
+        None => None,
+    };
+    let entries = daemon::agents(&profile, filter.as_deref().map(Path::new), all);
+    match serde_json::to_string_pretty(&entries) {
+        Ok(text) => answer(&format!("{text}\n")),
+        Err(_) => unsupported(),
+    }
+}
+
+/// `stop <id>` and `kill <id>` (chunk-06334fgv.js): the Session of the job whose id starts with
+/// `<id>` is stopped and its conversation kept. Words after the id are ignored with a warning,
+/// and a missing id or an option is refused with the usage line. Help is not built.
+pub fn stop(words: &[String]) -> ExitCode {
+    let extra = ignored(words.get(1..).unwrap_or_default());
+    if !extra.is_empty() {
+        report(format!(
+            "warning: extra arguments ignored: {}",
+            extra.join(" ")
+        ));
+    }
+    let id = words.first().map(String::as_str).unwrap_or_default();
+    match id {
+        "--help" | "-h" => return unsupported(),
+        "" => return refuse(STOP_USAGE, 1),
+        option if option.starts_with('-') => {
+            return refuse(&format!("unknown option '{option}'\n{STOP_USAGE}"), 1)
+        }
+        _ => {}
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    match daemon::stop(&profile, id) {
+        daemon::Stop::Stopped(short) => answer(&format!("stopped {short}\n")),
+        daemon::Stop::NoMatch => refuse(
+            &format!("No session matching '{id}'. Run 'ryuzi agents' to list running sessions."),
+            1,
+        ),
+        daemon::Stop::Ambiguous(shorts) => refuse(
+            &format!(
+                "'{id}' matches more than one session: {}",
+                shorts.join(", ")
+            ),
+            1,
+        ),
+        daemon::Stop::Unconfirmed(short, reason) => {
+            let reason = reason.unwrap_or_else(|| {
+                "the background service may be restarting. Try again in a moment.".into()
+            });
+            refuse(
+                &format!("couldn't confirm {short} was stopped — {reason}"),
+                1,
+            )
+        }
+    }
+}
+
+/// The words after a command's operand that it ignores (chunk-06334fgv.js `It`): all of them
+/// but the debug options and `--setting-sources` with its value.
+fn ignored(rest: &[String]) -> Vec<&str> {
+    let mut ignored = Vec::new();
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--debug" | "-d" | "--debug-to-stderr" | "-d2e" => {}
+            "--debug-file" | "--setting-sources" => {
+                words.next();
+            }
+            word if word.starts_with("--debug=")
+                || word.starts_with("--debug-file=")
+                || word.starts_with("--setting-sources=") => {}
+            word => ignored.push(word),
+        }
+    }
+    ignored
+}
+
 /// `daemon run`: the profile's background service.
 pub fn serve(origin: &str, spawned_by: &str) -> ExitCode {
     ExitCode::from(daemon::supervise(origin, spawned_by))
@@ -382,6 +577,108 @@ mod tests {
             hosted(&["--session-id", id, "Say hello."], Some("deadbeef")),
             None
         );
+    }
+
+    fn listing(args: &[&str]) -> Result<(bool, bool, Option<String>), String> {
+        match command(args) {
+            Some(Ok(Invocation::Agents { json, all, cwd })) => Ok((json, all, cwd)),
+            Some(Ok(Invocation::Refused { message, .. })) => Err(message),
+            Some(Err(error)) => Err(error.to_string()),
+            _ => panic!("{args:?} is no agents command"),
+        }
+    }
+
+    /// chunk-sk23fbq3.js: `agents` takes its registered options, each value option with its
+    /// value or after `=`, and no operand; commander's messages refuse the rest
+    /// (agents-cwd-piped.json `negativePaths`, agents-list-piped.json `negativePaths[1]`).
+    #[test]
+    fn agents_takes_its_options_and_refuses_operands_in_commanders_words() {
+        let cwd = |path: &str| Ok((true, false, Some(path.to_owned())));
+        assert_eq!(listing(&["agents"]), Ok((false, false, None)));
+        assert_eq!(listing(&["agents", "--json"]), Ok((true, false, None)));
+        assert_eq!(
+            listing(&["agents", "--all", "--json", "--cwd", r"D:\a b"]),
+            Ok((true, true, Some(r"D:\a b".into())))
+        );
+        assert_eq!(listing(&["agents", "--json", "--cwd=.."]), cwd(".."));
+        assert_eq!(
+            listing(&["agents", "--cwd", "--json"]),
+            Ok((false, false, Some("--json".into())))
+        );
+        assert_eq!(
+            listing(&[
+                "agents",
+                "--json",
+                "--model",
+                "m",
+                "--restricted",
+                "--cwd",
+                "x"
+            ]),
+            cwd("x")
+        );
+        assert_eq!(
+            listing(&["agents", "--json", "--cwd"]),
+            Err("error: option '--cwd <path>' argument missing".into())
+        );
+        assert_eq!(
+            listing(&["agents", "--json", "--bogus"]),
+            Err("error: unknown option '--bogus'".into())
+        );
+        assert_eq!(
+            listing(&["agents", "--bogus", "--cwd"]),
+            Err("error: unknown option '--bogus'".into())
+        );
+        for (args, got) in [
+            (&["agents", "extra"][..], 1),
+            (&["agents", "a", "--json", "b"], 2),
+        ] {
+            assert_eq!(
+                listing(args),
+                Err(format!(
+                    "error: too many arguments for 'agents'. Expected 0 arguments but got {got}."
+                ))
+            );
+        }
+    }
+
+    /// `stop` and `kill` hand their words to the command, which checks them itself.
+    #[test]
+    fn stop_and_kill_keep_their_words() {
+        for name in ["stop", "kill"] {
+            match command(&[name, "0c12", "extra"]) {
+                Some(Ok(Invocation::Stop { words })) => assert_eq!(words, ["0c12", "extra"]),
+                _ => panic!("{name} is no stop command"),
+            }
+            assert!(matches!(
+                command(&[name]),
+                Some(Ok(Invocation::Stop { words })) if words.is_empty()
+            ));
+        }
+        assert!(command(&["stopped"]).is_none());
+    }
+
+    /// chunk-06334fgv.js `It`: the words after the operand, without the debug options and
+    /// `--setting-sources` with its value, are ignored with a warning.
+    #[test]
+    fn the_words_after_the_operand_are_ignored_but_the_debug_options() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        assert_eq!(ignored(&words(&["extra"])), ["extra"]);
+        assert_eq!(
+            ignored(&words(&[
+                "a",
+                "--debug",
+                "-d2e",
+                "--debug=api",
+                "--debug-file",
+                "log.txt",
+                "--setting-sources",
+                "user",
+                "b"
+            ])),
+            ["a", "b"]
+        );
+        assert!(ignored(&[]).is_empty());
     }
 
     /// chunk-06334fgv.js `pJt`: `padEnd(26)` after the identity substitution.

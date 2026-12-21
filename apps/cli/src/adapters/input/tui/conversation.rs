@@ -76,7 +76,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, Denied, Message};
+use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -754,8 +754,10 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && matches!(called.call.name.as_str(), "Read" | "Bash" | "Grep")
-                {
+                    && matches!(
+                        called.call.name.as_str(),
+                        "Read" | "Bash" | "Grep" | "Monitor"
+                    ) {
                     called.result.content
                 } else {
                     content

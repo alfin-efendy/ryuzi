@@ -195,6 +195,14 @@ fn struck(level: Level, var: impl Fn(&str) -> Option<String>) -> bool {
 }
 
 impl Theme {
+    #[cfg(test)]
+    pub(super) fn true_colour() -> Self {
+        Self {
+            level: Level::TrueColour,
+            ..Self::default()
+        }
+    }
+
     /// The theme `setting` names, in the launch's environment.
     pub fn from_environment(setting: Option<String>) -> Theme {
         let var = |name: &str| env::var(name).ok();
@@ -1349,7 +1357,12 @@ pub(super) enum Role {
     Calls,
     /// A grouped entry, by transcript index, collapsed or opened by a click.
     Group(usize),
+    HoveredGroup,
+    LeftGroup,
+    Write(usize),
+    HoveredWrite,
     Opened(usize),
+    Jump(usize, usize, bool),
     /// A possible diff row, by transcript entry and offset, before clipping the frame.
     CallResult(usize, usize),
     /// A row of an Edit result's diff, with the index of its cells' marks.
@@ -1536,14 +1549,32 @@ fn paint_roles(
             .iter()
             .rposition(|cell| cell != " ")
             .map_or(0, |at| at + 1);
-        if *role != Role::Calls {
+        if !matches!(
+            role,
+            Role::Calls | Role::Write(_) | Role::HoveredWrite | Role::Opened(_)
+        ) {
             written = false;
         }
         match role {
             Role::Plain => {}
-            Role::Group(_) => {
+            Role::Jump(start, end, hovered) => {
+                let bg = if *hovered {
+                    palette.opened
+                } else {
+                    palette.submitted
+                };
+                set(*start, *end, fg(palette.text).bg(bg));
+            }
+            Role::Group(_) | Role::HoveredGroup | Role::LeftGroup => {
                 // result-clicks-120x40.json, colour close: the counts are bold.
-                set(2, cells.len(), palette.secondary);
+                if *role != Role::HoveredGroup {
+                    let to = if *role == Role::LeftGroup {
+                        end + 1
+                    } else {
+                        cells.len()
+                    };
+                    set(2, to, palette.secondary);
+                }
                 for (x, cell) in cells.iter().enumerate() {
                     if cell.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                         set(x, x + 1, Style::new().add_modifier(Modifier::BOLD));
@@ -1607,7 +1638,12 @@ fn paint_roles(
                     }
                 }
             }
-            Role::SuccessfulCall | Role::Calls | Role::CallResult(..) | Role::Opened(_) => {
+            Role::SuccessfulCall
+            | Role::Calls
+            | Role::CallResult(..)
+            | Role::Opened(_)
+            | Role::Write(_)
+            | Role::HoveredWrite => {
                 if matches!(role, Role::Opened(_)) {
                     set(0, cells.len(), Style::new().bg(palette.opened));
                 }
@@ -1619,8 +1655,23 @@ fn paint_roles(
                         set(0, 1, fg(palette.success));
                     }
                 } else if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {
-                    set(0, 5, palette.secondary);
+                    if *role != Role::HoveredWrite {
+                        set(0, 5, palette.secondary);
+                    }
                     written = false;
+                    if matches!(role, Role::Opened(_)) {
+                        if let Some(count) = rest
+                            .strip_prefix("Read ")
+                            .and_then(|r| r.split_whitespace().next())
+                            .filter(|n| n.bytes().all(|c| c.is_ascii_digit()))
+                        {
+                            set(
+                                10,
+                                10 + count.len(),
+                                Style::new().add_modifier(Modifier::BOLD),
+                            );
+                        }
+                    }
                     if let Some((count, file)) = wrote(rest.trim_end()) {
                         let bold = Style::new().add_modifier(Modifier::BOLD);
                         let count_at = 5 + "Wrote ".len();
@@ -1628,9 +1679,24 @@ fn paint_roles(
                         set(end - file, end, bold);
                         written = true;
                     }
+                } else if matches!(role, Role::Write(_) | Role::HoveredWrite)
+                    && text.starts_with("     … +")
+                {
+                    if *role != Role::HoveredWrite {
+                        set(5, end + 1, palette.secondary);
+                    }
                 } else if written {
                     if let Some(digits) = content_row(&text) {
-                        set(digits.0 - 1, digits.1 + 1, palette.gutter);
+                        if matches!(role, Role::Write(_) | Role::HoveredWrite | Role::Opened(_)) {
+                            if matches!(role, Role::Opened(_)) {
+                                if let Some(colour) = palette.preview.added.fg {
+                                    set(5, cells.len(), fg(colour));
+                                }
+                            }
+                            set(5, digits.1 + 1, palette.gutter);
+                        } else {
+                            set(digits.0 - 1, digits.1 + 1, palette.gutter);
+                        }
                         set(digits.1 + 1, end, palette.content);
                     } else {
                         written = false;
