@@ -2903,6 +2903,16 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn leading_rename_does_not_select_the_shell_request_path() {
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.chat.append_local(Message::UserBlocks(vec![Content::Text(
+            "<command-name>/rename</command-name>".into(),
+        )]));
+        assert!(!view.only_local_commands());
+    }
+
+    #[test]
     fn combo_shell_keeps_one_refusal_notice_after_an_answer() {
         use crate::adapters::output::recording::Recording;
         use crate::application::combo::parse_combos;

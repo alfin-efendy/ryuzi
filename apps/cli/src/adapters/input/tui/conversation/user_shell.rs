@@ -177,7 +177,7 @@ impl Conversation {
     }
 
     /// Before the first Turn, the history can already hold local commands
-    /// (including just the caveat of a stopped command), and the lines of slash commands such as
+    /// (including just the caveat of a stopped command), and the lines of
     /// /subtask (fixtures/background/subtask-command-120x40.json, subtask-first: the
     /// notification's request carries the date).
     pub(super) fn only_local_commands(&self) -> bool {
@@ -186,7 +186,7 @@ impl Conversation {
                 if matches!(blocks.first(), Some(Content::Text(text))
                     if text == bash::LOCAL_CAVEAT
                         || text.starts_with("<bash-input>")
-                        || text.starts_with("<command-name>")))
+                        || text.starts_with("<command-name>/subtask</command-name>")))
         })
     }
 
