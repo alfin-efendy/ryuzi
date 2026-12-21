@@ -75,7 +75,7 @@ fn background_response(
 ) -> Option<Value> {
     began
         .filter(|began| print_main && call.name == "Bash" && began.launched.is_none())
-        .map(|began| start_record(call, began, model))
+        .map(|began| start_record(call, began, model, Entrypoint::Print))
 }
 
 pub fn delivered_prompt(text: &str) -> Option<&str> {
