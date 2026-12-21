@@ -44,6 +44,8 @@ mod worktree;
 #[cfg(windows)]
 #[path = "print/worktree_tools.rs"]
 mod worktree_tools;
+#[path = "print/yield_poll.rs"]
+mod yield_poll;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
