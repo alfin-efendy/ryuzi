@@ -349,6 +349,8 @@ struct Service {
     started: u64,
     log: Log,
     workers: Mutex<BTreeMap<String, Worker>>,
+    /// Wakes every Client waiting for a worker to leave the roster.
+    unregistered: Condvar,
     /// The lock, removed when the service exits on its own.
     lock: Mutex<Option<File>>,
     /// What keeps the service: its launches and Sessions.
@@ -366,6 +368,8 @@ struct Activity {
     live: usize,
     /// Whether a Session has ever started.
     had_client: bool,
+    /// When the last launch or Session left, even if the idle thread missed both wakes.
+    idle_since: Option<Instant>,
     /// Whether the service is exiting, so it takes no further launch.
     exiting: bool,
 }
@@ -375,7 +379,11 @@ struct Live<'a>(&'a Service);
 
 impl Drop for Live<'_> {
     fn drop(&mut self) {
-        self.0.activity().live -= 1;
+        let mut activity = self.0.activity();
+        activity.live -= 1;
+        if activity.live == 0 {
+            activity.idle_since = Some(Instant::now());
+        }
         self.0.changed.notify_all();
     }
 }
@@ -396,6 +404,7 @@ impl Service {
             started,
             log,
             workers: Mutex::new(BTreeMap::new()),
+            unregistered: Condvar::new(),
             lock: Mutex::new(lock),
             activity: Mutex::new(Activity::default()),
             changed: Condvar::new(),
@@ -436,16 +445,21 @@ impl Service {
                 true => IDLE_GRACE,
                 false => STARTUP_IDLE_GRACE,
             };
-            let deadline = Instant::now() + grace;
-            while activity.live == 0 && Instant::now() < deadline {
-                let left = deadline.saturating_duration_since(Instant::now());
-                activity = (self.changed.wait_timeout(activity, left))
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            }
-            if activity.live == 0 {
+            let deadline = activity.idle_since.unwrap_or(self.began) + grace;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 activity.exiting = true;
                 break grace;
+            }
+            activity = (self.changed.wait_timeout(activity, left))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            // Model an idle thread that doesn't run between the two notifications.
+            #[cfg(feature = "testing")]
+            if fault("slow-idle") {
+                drop(activity);
+                held_while(|| !self.profile.root.join("release").exists());
+                activity = self.activity();
             }
         };
         drop(activity);
@@ -453,6 +467,10 @@ impl Service {
             "idle {}s with no clients — exiting",
             grace.as_secs()
         ));
+        #[cfg(feature = "testing")]
+        if fault("exiting") {
+            held_while(|| !self.profile.root.join("release").exists());
+        }
         let _ = fs::remove_file(self.profile.status());
         self.log.line(&format!(
             "shutting down (cause=idle_exit, uptime={}s, leases=0, live_workers=0)",
@@ -593,13 +611,17 @@ impl Service {
             ));
             return;
         }
-        // The Client closes the pipe before it prints the block. Wait for its actual exit,
-        // bounded by the same five seconds for a dispatcher that stays alive.
+        self.activity().had_client = true;
+        // The Client closes the pipe before it prints the block. Wait for its actual exit
+        // unless a stop has already ended the suspended worker.
         if let Ok(client) = client {
-            // SAFETY: this handle belongs to the process that opened the pipe.
+            let handles = [client.as_raw_handle(), child.as_raw_handle()];
+            // SAFETY: both process handles remain open through the wait.
             unsafe {
-                windows_sys::Win32::System::Threading::WaitForSingleObject(
-                    client.as_raw_handle(),
+                windows_sys::Win32::System::Threading::WaitForMultipleObjects(
+                    2,
+                    handles.as_ptr(),
+                    0,
                     LINE_WAIT.as_millis() as u32,
                 )
             };
@@ -607,18 +629,27 @@ impl Service {
         drop(connection);
         // A test keeps the acknowledged Session suspended while `hold-<short>` exists.
         #[cfg(feature = "testing")]
-        held_while(|| self.profile.root.join(format!("hold-{short}")).exists());
+        held_while(|| {
+            self.profile.root.join(format!("hold-{short}")).exists()
+                && self
+                    .workers()
+                    .get(&short)
+                    .is_some_and(|worker| worker.killed.is_none())
+        });
         self.start(&short);
-        self.activity().had_client = true;
         // This dispatch thread owns the child handle. Wait outside the workers lock so other
         // Sessions and requests keep running. The job survives the worker (ADR 0089).
         match self.wait(&short, &mut child) {
             Ok(()) => {
-                if self.unregister(&short) {
+                if self.unregister(&short, true) {
                     self.log.line(&format!("bg settled {short} (killed)"));
                 }
             }
-            Err(error) => self.log.line(&format!("bg {short} wait failed: {error}")),
+            Err(error) => {
+                self.log.line(&format!("bg {short} wait failed: {error}"));
+                end(&mut child);
+                self.unregister(&short, false);
+            }
         }
     }
 
@@ -652,8 +683,9 @@ impl Service {
     }
 
     /// `kill`: stops the Session `short` names (chunk-1wrt1neb.js): its worker's input closes,
-    /// so the worker ends and its pseudo-console and the Session's process with it, and its job
-    /// is stopped before the answer. A Session the service does not hold is `ENOJOB`.
+    /// so the worker ends and its pseudo-console and the Session's process with it. Wait for
+    /// the dispatch thread to reap it and save the job before confirming, leaving the workers
+    /// lock free for other requests. A Session the service does not hold is `ENOJOB`.
     fn kill(&self, connection: &mut Connection, request: &Value) {
         let Some(short) = requested_short(request) else {
             return refuse(
@@ -673,16 +705,27 @@ impl Service {
         };
         worker.killed.get_or_insert_with(Instant::now);
         drop(worker.input.take());
+        let (workers, _) = self
+            .unregistered
+            .wait_timeout_while(workers, KILL_WAIT * 2, |workers| {
+                workers.contains_key(short)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        let pending = workers.contains_key(short);
         drop(workers);
-        let path = self.profile.job(short).join("state.json");
-        let job =
-            (fs::read(&path).ok()).and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        if let Some(job) = job.filter(|job| !background::settled(job)) {
-            let stopped = background::stopped(&job, process::now_ms());
-            if let Err(error) = write_json(&path, &stopped) {
-                self.log
-                    .line(&format!("bg {short} stop not recorded on its job: {error}"));
-            }
+        if pending {
+            return refuse(connection, "EKILL", "its worker did not confirm the stop");
+        }
+        if !self
+            .profile
+            .job_record(short)
+            .is_some_and(|job| background::settled(&job))
+        {
+            return refuse(
+                connection,
+                "EJOB",
+                "the stop could not be recorded on its job",
+            );
         }
         let _ = reply(connection, &json!({"ok": true, "op": "kill"}));
     }
@@ -690,6 +733,12 @@ impl Service {
     /// Lets the Session of `short` run, now that the service owns it.
     fn start(&self, short: &str) {
         let mut workers = self.workers();
+        if workers
+            .get(short)
+            .is_some_and(|worker| worker.killed.is_some())
+        {
+            return;
+        }
         let started = (workers.get_mut(short))
             .and_then(|worker| worker.input.as_mut())
             .map(|input| input.write_all(b"start\n").and_then(|()| input.flush()));
@@ -774,18 +823,33 @@ impl Service {
 
     /// Ends the worker of `short` and removes its job and registration.
     fn withdraw(&self, short: &str, child: &mut Child) {
-        self.unregister(short);
+        self.unregister(short, false);
         end(child);
         let _ = fs::remove_dir_all(self.profile.job(short));
     }
 
     /// Removes the worker of `short`; whether a client had asked to stop it.
-    fn unregister(&self, short: &str) -> bool {
+    fn unregister(&self, short: &str, acknowledged: bool) -> bool {
         let mut workers = self.workers();
         let Some(worker) = workers.remove(short) else {
             return false;
         };
         let killed = worker.killed.is_some();
+        // Only the dispatch thread writes the job, once, after the worker has ended.
+        if acknowledged && killed {
+            if let Some(job) = self
+                .profile
+                .job_record(short)
+                .filter(|job| !background::settled(job))
+            {
+                let path = self.profile.job(short).join("state.json");
+                let stopped = background::stopped(&job, process::now_ms());
+                if let Err(error) = write_json(&path, &stopped) {
+                    self.log
+                        .line(&format!("bg {short} stop not recorded on its job: {error}"));
+                }
+            }
+        }
         // A normal shell removes its own registration. A hard stop bypasses Drop. Check the
         // Session id before deleting a file whose process id could have been reused.
         let path = self
@@ -793,9 +857,7 @@ impl Service {
             .root
             .join("sessions")
             .join(format!("{}.json", worker.session_pid));
-        if fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        if super::read_record(&path, super::REGISTRATION_LIMIT)
             .is_some_and(|record| record["sessionId"] == worker.entry["sessionId"])
         {
             let _ = fs::remove_file(path);
@@ -806,6 +868,7 @@ impl Service {
             self.log
                 .line(&format!("could not restore registrations: {error}"));
         }
+        self.unregistered.notify_all();
         killed
     }
 

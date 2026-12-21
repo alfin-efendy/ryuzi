@@ -596,6 +596,14 @@ mod tests {
             !within(ws, r"D:\run\ws\..\ws-sib"),
             "a directory that leaves"
         );
+        let share = r"\\server\share\run";
+        assert!(within(r"\\SERVER\SHARE\run\", share));
+        assert!(within(r"\\server\share", share));
+        assert!(within(share, "//Server/share/run/sub/../child/"));
+        assert!(!within(share, r"\\server\share\run\..\other"));
+        assert!(!within(share, r"\\server\other\run"));
+        assert!(!within(share, r"\\other\share\run"));
+        assert!(!within(share, ws));
     }
 
     /// chunk-06334fgv.js `Fe`: the job folders named by 8 lowercase hexadecimal digits that start

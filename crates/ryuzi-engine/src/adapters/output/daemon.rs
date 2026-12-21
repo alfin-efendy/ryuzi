@@ -41,12 +41,32 @@ pub const COLD_WAIT: Duration = Duration::from_secs(30);
 pub const ACKNOWLEDGEMENT_WAIT: Duration = Duration::from_secs(6);
 /// How long the service waits for a new worker to register.
 const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
+/// Maximum Session registration size (chunk-xpddsh3c.js Hqn).
+const REGISTRATION_LIMIT: u64 = 256 * 1024;
 /// The variable through which a worker tells the Session's process the short id of its job.
 pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
 
 /// The background files of one profile.
 pub struct Profile {
     root: PathBuf,
+}
+
+/// Read a bounded profile record. Check the open file, including a file that grows
+/// after the metadata check, and accept only JSON objects.
+fn read_record(path: &Path, limit: u64) -> Option<Value> {
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > limit {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > limit {
+        return None;
+    }
+    let record: Value = serde_json::from_slice(&bytes).ok()?;
+    record.is_object().then_some(record)
 }
 
 impl Profile {
@@ -89,10 +109,16 @@ impl Profile {
         self.root.join("sessions")
     }
 
-    /// The record of the job `short`, when it can be read.
+    /// Only regular job records up to 8 MiB (chunk-fhsb242g.js). A launch can have a
+    /// directory before it has a record. Don't turn missing or invalid data into job state.
     fn job_record(&self, short: &str) -> Option<Value> {
-        let bytes = fs::read(self.job(short).join("state.json")).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        let job = read_record(&self.job(short).join("state.json"), 8 * 1024 * 1024)?;
+        (job["short"] == short
+            && job["sessionId"].is_string()
+            && job["cwd"].is_string()
+            && job["state"].is_string()
+            && job["createdAt"].is_u64())
+        .then_some(job)
     }
 
     /// The names of the profile's job folders, in order.
@@ -119,18 +145,18 @@ impl Profile {
         let mut live = Vec::new();
         for entry in entries {
             let path = entry.path();
-            if path.extension().is_none_or(|extension| extension != "json") {
-                continue;
-            }
-            let Some(record) = (fs::read(&path).ok())
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            // The decimal file name identifies the process (chunk-cappy2yf.js v and q).
+            let Some(pid) = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.parse::<u32>().ok())
             else {
                 continue;
             };
-            let Some(pid) = record["pid"]
-                .as_u64()
-                .and_then(|pid| u32::try_from(pid).ok())
-            else {
+            if entry.file_name() != format!("{pid}.json").as_str() {
+                continue;
+            }
+            let Some(mut record) = read_record(&path, REGISTRATION_LIMIT) else {
                 continue;
             };
             if process::gone(pid) {
@@ -142,6 +168,7 @@ impl Profile {
                 None => true,
             };
             if same {
+                record["pid"] = pid.into();
                 live.push(record);
             }
         }
@@ -212,10 +239,9 @@ pub enum Stop {
 }
 
 /// `stop <id>` (chunk-06334fgv.js, the stop handler, and chunk-yw9syv6a.js `Olt`): the job whose
-/// id starts with `id`, its Session ended by the service that holds it. Without a service, or
-/// when it holds no worker for the job, the stop is confirmed only when nothing runs for the
-/// job: no live registration names it and no live worker, and without a service the job had
-/// ended already, or its worker is gone. A confirmed stop leaves the job stopped.
+/// id starts with `id`, its Session ended by the service that holds it. Only the service
+/// writes the job. Without a worker to confirm, only a repeat stop of an already settled job
+/// can succeed. A stale pid or roster entry cannot confirm a stop.
 pub fn stop(profile: &Profile, id: &str) -> Stop {
     let names = profile.job_names();
     let found = background::matching(names.iter().map(String::as_str), id);
@@ -226,40 +252,25 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
     };
     let unconfirmed =
         |reason: Option<&str>| Stop::Unconfirmed(short.clone(), reason.map(str::to_owned));
-    let session_runs =
-        || (profile.live_registrations().iter()).any(|record| record["jobId"] == short.as_str());
     match kill(profile, &short) {
-        Some(answer) if answer["ok"] == true => {}
-        Some(answer) if answer["code"] == "ENOJOB" => {
-            if session_runs() {
-                return unconfirmed(None);
-            }
-        }
-        Some(answer) => return unconfirmed(Some(answer["error"].as_str().unwrap_or_default())),
-        None => {
-            let roster: Option<Value> = (fs::read(profile.roster()).ok())
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-            let worker = roster.as_ref().map(|roster| &roster["workers"][&short]);
-            // A worker the roster names must be gone; without one, the job must have ended.
-            let unsure = match worker.filter(|worker| !worker.is_null()) {
-                Some(worker) => worker_runs(worker),
-                None => !profile
-                    .job_record(&short)
-                    .is_some_and(|job| background::settled(&job)),
-            };
-            if unsure || session_runs() {
-                return unconfirmed(None);
+        Some(answer) if answer["ok"] == true && answer["op"] == "kill" => Stop::Stopped(short),
+        Some(answer) if answer["code"] != "ENOJOB" => unconfirmed(answer["error"].as_str()),
+        _ => {
+            if profile
+                .job_record(&short)
+                .is_some_and(|job| background::settled(&job))
+                && !profile.roster_workers().contains(&short)
+                && !profile
+                    .live_registrations()
+                    .iter()
+                    .any(|record| record["jobId"] == short)
+            {
+                Stop::Stopped(short)
+            } else {
+                unconfirmed(None)
             }
         }
     }
-    if let Some(job) = profile
-        .job_record(&short)
-        .filter(|job| !background::settled(job))
-    {
-        let stopped = background::stopped(&job, process::now_ms());
-        let _ = write_json(&profile.job(&short).join("state.json"), &stopped);
-    }
-    Stop::Stopped(short)
 }
 
 /// Why a launch was not handed to the service.
