@@ -2319,7 +2319,8 @@ mod tests {
             Ok(())
         }
         fn exists(&self, path: &Path) -> bool {
-            self.repository && path.ends_with(".git")
+            // The agent's worktree folder is there until a removal succeeds.
+            (self.repository && path.ends_with(".git")) || path == made().path
         }
         fn is_dir(&self, _: &Path) -> bool {
             false
