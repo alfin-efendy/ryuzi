@@ -446,7 +446,11 @@ fn main() -> ExitCode {
             {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
-            (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            {
+                let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
+                actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                (assembled.chat).offer(&actions);
+            }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
             // own (ADR 0091).
             (assembled.turns).start_agents_at_launch(

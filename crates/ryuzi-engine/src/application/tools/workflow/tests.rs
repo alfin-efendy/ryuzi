@@ -340,6 +340,38 @@ fn leaving_a_session_discards_running_and_finished_workflows_and_their_notificat
     assert!(actions.notification().is_none());
 }
 
+/// The wait can poll before any Turn has taken up the ends. Completions already in the
+/// channel are waiting together too (chunk-7pst6nva.js, p1l).
+#[test]
+fn workflow_ends_already_in_the_channel_share_one_notification_turn() {
+    use super::super::tests::{places, Memory};
+    use super::super::{Actions, Policy};
+
+    let mut memory = Memory::default();
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    for name in ["first", "second"] {
+        let script =
+            format!("export const meta = {{name:'{name}', description:'Quick'}}; return 1;");
+        assert!(!launched(&mut actions.workflows, json!({"script": script})).error);
+    }
+    let deadline = Instant::now() + WATCHDOG;
+    for run in actions.workflow_runs() {
+        while !run.thread.as_ref().unwrap().is_finished() {
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
+        }
+    }
+    let batch = actions.notification_batch();
+    assert_eq!(batch.len(), 2);
+    assert_ne!(batch[0].ended.task.id, batch[1].ended.task.id);
+    assert!(actions.notification_batch().is_empty());
+    assert!(actions.stop_workflows().is_empty());
+    assert!(actions
+        .workflow_runs()
+        .iter()
+        .all(|r| r.state == State::Completed));
+}
+
 /// Print mode's wait ceiling counts a running workflow as it counts a monitor or a sub-agent,
 /// and stops it with them: the reference sweeps every running task but a script's once the
 /// ceiling passed (chunk-jweyq8hm.js, `Hv.park`: `jwe`, `oWe`, `vD`), and lists it as `workflow`

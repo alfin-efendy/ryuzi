@@ -1075,11 +1075,8 @@ fn agent_and_workflow(agent: &str, word: &str, workflow: &str) -> String {
 }
 
 /// Ticket 43: a workflow's end and a sub-agent's end that wait together when the Turn ends are
-/// each told once, each as the prompt of a Turn of its own, in either order; a workflow's end is
-/// never batched with a sub-agent's (not recorded). The sub-agent's reply is held until the
-/// follow-up is out and the follow-up's until the sub-agent ended; the script returns at once.
-/// The replies go to the main conversation or the sub-agent by content, whichever end comes
-/// first.
+/// each told once in one request, in either order. Both are ordinary completions of the same
+/// Turn (chunk-7pst6nva.js, p1l and Yp, source only). Hold the main reply until both have ended.
 #[test]
 fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
     let dirs = FreshDirs::new();
@@ -1092,8 +1089,8 @@ fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
             text("msg_f43_main", "MAIN-DONE"),
         ),
         held_child("ALPHA", &child_gate, "msg_f43_alpha", "ALPHA-DONE"),
-        routed(&[main_only()], text("msg_f43_one", "TOLD-ONE")),
-        routed(&[main_only()], text("msg_f43_two", "TOLD-TWO")),
+        routed(&[main_only()], text("msg_f43_note", "NOTIFIED")),
+        routed(&[main_only()], text("msg_f43_extra", "EXTRA")),
     ];
     let case = Case::new(dirs, &queue);
     let allowed = json!({"permissions": {"allow": ["Workflow"]}});
@@ -1101,29 +1098,32 @@ fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
     case.release_child_after_follow_up();
     case.child_answered("ALPHA");
     case.logged("[engine] background sub-agent ended", 1);
+    case.logged("[engine] workflow ended", 1);
     case.open("main");
     let ran = running.finish();
     ran.succeeded();
     let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
-    assert_eq!(
-        results,
-        [json!("MAIN-DONE"), json!("TOLD-ONE"), json!("TOLD-TWO")]
-    );
+    assert_eq!(results, [json!("MAIN-DONE"), json!("NOTIFIED")]);
+    let kinds = ran.kinds();
+    let first = kinds.iter().position(|k| k == "result/success").unwrap();
+    let last_init = kinds.iter().rposition(|k| k == "system/init").unwrap();
+    assert!(first > last_init, "held for the workflow: {kinds:?}");
     let bodies = bodies(case);
     assert_eq!(
         bodies.len(),
-        5,
-        "the launch, the follow-up, the sub-agent, two notifications"
+        4,
+        "the launch, the follow-up, the sub-agent, one notification request"
     );
     assert_eq!(bodies.iter().filter(|body| is_child(body)).count(), 1);
     let (agent, agent_at) = notified(&bodies, "toolu_f43_agent");
     let (workflow, workflow_at) = notified(&bodies, "toolu_f43_wf");
     assert_eq!((agent, workflow), (1, 1), "each told once");
-    let mut at = [agent_at.unwrap(), workflow_at.unwrap()];
-    at.sort_unstable();
-    assert_eq!(at, [3, 4], "each in a Turn of its own");
-    for body in &bodies[3..] {
-        let added = added_text(body);
-        assert_eq!(added.matches("<task-notification>").count(), 1, "{added}");
+    assert_eq!((agent_at, workflow_at), (Some(3), Some(3)));
+    let messages = bodies[3]["messages"].as_array().unwrap();
+    let blocks = messages.last().unwrap()["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    for block in blocks {
+        let text = block["text"].as_str().unwrap();
+        assert_eq!(text.matches("<task-notification>").count(), 1, "{text}");
     }
 }

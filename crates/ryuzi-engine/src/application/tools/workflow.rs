@@ -4,7 +4,7 @@
 //! the input schema, then validation ([`validation::validate`]), then the permission decision,
 //! then compilation at launch ([`validation::compile`]); a failure at any of them starts no run.
 //! A run executes on a thread of its own with the workflow globals ([`Globals`]); its end is the
-//! notification of a Turn of its own, as a background sub-agent's is. The Session's run list
+//! prompt of a later Turn, possibly with other completions. The Session's run list
 //! holds each run's ID, title and state.
 //!
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
@@ -253,6 +253,7 @@ pub struct Runs {
     list: Vec<Run>,
     sender: Sender<Ended>,
     ends: Receiver<Ended>,
+    pub(super) on_end: fn(),
 }
 
 impl Default for Runs {
@@ -262,6 +263,7 @@ impl Default for Runs {
             list: Vec::new(),
             sender,
             ends,
+            on_end: || {},
         }
     }
 }
@@ -293,10 +295,13 @@ impl Runs {
         };
         let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
         let started = run.started;
+        let on_end = self.on_end;
         let ended = move |outcome| {
             let took = started.elapsed();
             // The Session may have ended: then nobody takes the end up.
-            let _ = sender.send(Ended { id, outcome, took });
+            if sender.send(Ended { id, outcome, took }).is_ok() {
+                on_end();
+            }
         };
         let thread = runner
             .start(script, Box::new(host), stop, Box::new(ended))

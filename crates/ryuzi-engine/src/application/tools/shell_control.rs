@@ -34,8 +34,7 @@ pub struct Notification {
     pub code: i32,
     pub ended: Background,
     pub agent: bool,
-    /// The end of a workflow run: told in a Turn of its own after the Turn that runs, as a
-    /// background sub-agent's end is (workflow-inline-print.json, wf-quick).
+    /// A workflow end waits until after the running Turn (workflow-inline-print.json, wf-quick).
     pub workflow: bool,
 }
 
@@ -146,6 +145,11 @@ impl<E: Effects> Actions<E> {
     /// The Session's workflow runs: each one's ID, title and state.
     pub fn workflow_runs(&self) -> &[workflow::Run] {
         self.workflows.list()
+    }
+
+    /// Notify the client's debug log once a workflow thread has sent its end.
+    pub fn on_workflow_end(&mut self, log: fn()) {
+        self.workflows.on_end = log;
     }
 
     pub fn shell_count(&self) -> usize {
@@ -371,17 +375,31 @@ impl<E: Effects> Actions<E> {
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
     }
 
-    /// Agent completions already waiting together form a single notification Turn.
-    /// Do not cross a command notification or wait for an unfinished agent.
+    /// Adjacent sub-agent and workflow completions can share a Turn (chunk-7pst6nva.js,
+    /// p1l and Yp). Do not cross a command notification or wait for unfinished work.
     pub fn notification_batch(&mut self) -> Vec<Notification> {
         let Some(first) = self.notification() else {
             return Vec::new();
         };
         let mut batch = vec![first];
-        if batch[0].ended.launched.is_some() {
-            while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
-                batch.push(next);
+        let completion = |n: &Notification| n.workflow || n.ended.launched.is_some();
+        if !completion(&batch[0]) {
+            return batch;
+        }
+        while let Some(end) = self.workflows.next_end() {
+            self.taken.push_back(self.workflow_notification(end));
+        }
+        // The reference limits the notices held for a following request to f1l UTF-16
+        // units. Only the task markup counts, before adding the Model's reminder.
+        let mut held = 0;
+        while self.taken.front().is_some_and(completion) {
+            let notice = &batch.last().unwrap().notice;
+            let start = notice.find("<task-notification>").unwrap_or(0);
+            held += bash::utf16_len(&notice[start..]);
+            if held > 100_000 {
+                break;
             }
+            batch.push(self.taken.pop_front().unwrap());
         }
         batch
     }
