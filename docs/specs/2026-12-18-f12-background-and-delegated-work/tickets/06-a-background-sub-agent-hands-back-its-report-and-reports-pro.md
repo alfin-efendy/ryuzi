@@ -1,13 +1,13 @@
 ---
 id: f12-background-and-delegated-work/06
 type: story
-title: "A background sub-agent hands back its report and reports progress"
-status: draft
-blocked_by: [02]
-covers: [R17, R22]
-areas: [agent-handback]
+title: "Print mode reports background sub-agent progress"
+status: ready-for-agent
+blocked_by: [02, 39]
+covers: [R22]
+areas: [agent-progress]
 size: M
-risk: low
+risk: high
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -15,47 +15,44 @@ tracker_url: ""
 pr: ""
 ---
 
-# 06: A background sub-agent hands back its report and reports progress
+# 06: Print mode reports background sub-agent progress
 
 ## Outcome
 
-A sub-agent delivers its final report through the SubagentHandback tool, and a background sub-agent reports progress summaries. Demo path: run a background sub-agent and read its SubagentHandback result and a progress summary.
+A long-running sub-agent can supply a short label for its Task. Demo path: enable summaries and watch a held print run past the first tick.
 
 ## Why
 
-The open work of R17 and R22. Spec: f12-background-and-delegated-work R17, R22.
+A user can see the current activity before the final result arrives. Spec: f12-background-and-delegated-work R22.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The background sub-agent, its notification Turn and the foreground hand-back text `[Subagent hand-back]` (existing; the tests of ledger rows R2 and R3 name them).
-- `ledger rows R3, R6, R23 of the family are delivered` (from 02)
+- `nested launches with parent metadata, depth and concurrency checks and explicit stall timeout` (from 02)
+- `print mode runs background agents during the launching Turn and delivers each completion once` (from 39)
 Produces (exact, because later tickets and the ledger build on it):
-- `RYUZI_DISABLE_SUBAGENT_HANDBACK`, `RYUZI_AGENT_PROGRESS_SUMMARIES` and `RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES` are read from the environment (the reference's `CLAUDE_CODE_` names, renamed by ADR 0004)
-- `ledger rows R17, R22 of the family are delivered`
+- `background Agent progress labels on the running Task`
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a sub-agent and `RYUZI_DISABLE_SUBAGENT_HANDBACK` unset, then the sub-agent delivers its final report through the SubagentHandback tool, and with the variable set it does not. Verify: an AS3 test with the mock Provider that compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds, taken with `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` unset and set (ADR 0004: the recording sets the reference's name, Ryuzi's test sets Ryuzi's). This criterion waits for the open question below.
-- [ ] AC2 Given `RYUZI_AGENT_PROGRESS_SUMMARIES` set and a background sub-agent that runs on, then the main conversation and the stream records carry the progress summary that the new recording shows, and with `RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES` set they carry none. Verify: an AS3 test with the mock Provider against a new recording of the reference that this ticket adds, taken with `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`.
-- [ ] AC3 The ledger rows of R17 and R22 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC1 Record print stream-json with both switches unset, with `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES=1` and with `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` added. Opt in with `RYUZI_AGENT_PROGRESS_SUMMARIES` and give `RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES` precedence at setup and each tick. Verify: AS3 compare the presence and timing of the extra request and the absence of labels by default and when disabled (`chunk-sk23fbq3.js` `pvr` and `chunk-4zpg8dzx.js` `Sa`).
+- [ ] AC2 Every 30 seconds check for at least three messages and changed transcript or notes. Match any full-mode wait for an outstanding response, rechecking every two seconds up to five minutes. Stop on cancellation or completion. Verify: controlled clock tests for two messages, three, unchanged input, new activity, the response hold and both end states (`Sa`, `Pd`, `ir`, `ma`).
+- [ ] AC3 Build the mode observed on loopback. Full uses a one-Turn fork on the child's Model with tools denied and stops on tool use. Short sends notes to the summary Model at low effort without caching, with 2108 output tokens and a 20-second timeout. Verify: AS3 compare Model, tool availability, context, limits and request count with the capture. Check guidance asks for a short current activity label, respects previous progress and treats transcript text as data (`chunk-4zpg8dzx.js`, `agent_summary`, `Ta`, `$d`, `Ud`).
+- [ ] AC4 Put the returned label on the running Task's `progress.summary` and supply it to the existing event path. Verify: compare the Task row and any `task_progress.summary` to the enabled recording and confirm it disappears from the disabled case. Use `chunk-60gqakxs.js` `j3l` and `chunk-hh90ry20.js` `qSe` for the handoff to F01.
+- [ ] AC5 Leave R22 partial with 06, the tests, the other summary mode, unmeasured interactive fork and coordinator gates and any missing f01/R32 record support. If neither mode appears, report it and name both modes in the gap without guessing. Verify: commit the regenerated index and run `make docs-check`.
 
 ## Test seam
 
-The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records.
+Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079).
+
+Use a mock Provider and a child that completes a tool round before the first tick. Hold a subsequent reply with `b2.held` beyond 30 seconds. Set `timeout` above 30 seconds plus the hold and any response wait. Every target Model request to `/v1/messages` takes a shared queue entry, even before the mock checks streaming. Make the main follow-up and first child replies interchangeable. Verify request roles and order in the mock log. For a full summary on the child’s target Model (`chunk-4zpg8dzx.js`, `Sa`), put a short label reply at the summary position after the held entry. A different Model gets the fixed `ok` label. Account for any intervening target requests. Capture mock requests, the label and stream output. If holding the reply suppresses a full-mode request, record a slow tool round after three messages instead. Flag a shell command for the outside-sandbox run. Include a short run with insufficient messages. The shell gate in `chunk-g998fret.js` (`enableSummarization`) remains unmeasured.
 
 ## Scope
 
-Owns: agent-handback, and the state and proof of the ledger rows of R17 and R22.
-Touches shared: the Agent tool's code in the engine, after 02.
-Out of scope: the record shapes (F01).
-
-## Hints (may be stale)
-
-- Fixtures of these rows: none yet; the ticket records the reference first. `tests/fixtures/background/subagent-run-print.json` records the foreground hand-back text, which is R2's.
-- The reference's hand-back tool: `chunk-dy1shxyf.js` (`searchHint:"deliver your final report to the agent that spawned you"`); its offer rule: `chunk-hqqbswma.js` (`H3a`) and `chunk-4zpg8dzx.js` (the reason `spawner_mode`).
-- The items of these rows are listed in `research/surface.md` of the family folder.
+Owns: agent-progress.
+Touches shared: launcher lifetime, Task progress and Session usage.
+Out of scope: SubagentHandback (37), Workflow agents, shell activation and F01 record shapes.
 
 ## Open questions
 
-- AC1 cannot be recorded or built as written. The reference offers SubagentHandback only to a sub-agent whose parent runs in auto permission mode (`chunk-hqqbswma.js`: `H3a(e)` is `e.mode==="auto"` and the variable is off, and the offer's refusal reason for any other mode is `spawner_mode` in `chunk-4zpg8dzx.js`). No recording of a default-mode sub-agent lists the tool. Ryuzi offers no auto mode (ADR 0025) and the harness cannot reach the reference's hosted check for it. The family spec's R17 needs the owner's decision (for example deferred like R69, to the phase that starts with auto mode). Until then the ticket stays a draft.
+None.

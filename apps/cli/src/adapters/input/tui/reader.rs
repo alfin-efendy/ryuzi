@@ -7,8 +7,12 @@
 
 use std::time::{Duration, Instant};
 
+use super::grouped::{self, Folded, Kind};
+use super::markdown;
+use super::theme::Level;
 use super::view::{Entry, Frame, COMMAND, PRODUCT, VERSION};
 use super::wrap;
+use crate::application::tools::bash::NO_OUTPUT;
 
 /// The first frame waits this long after the banner unless a key comes first.
 const STARTUP_QUIET: Duration = Duration::from_millis(3_000);
@@ -121,6 +125,14 @@ pub(super) struct Extra<'a> {
     pub(super) permission: bool,
     /// The draft's text and the cursor's place in it, in cells.
     pub(super) draft: (String, usize),
+    /// An open question's own flat lines and the caret's column on the last, which stand for
+    /// the panel's rows.
+    pub(super) question: Option<(Vec<String>, usize)>,
+    /// The running call's group once the call ran, as the classic renderer draws it while it is
+    /// active, and whether a call of it failed.
+    pub(super) group: Option<(Vec<String>, bool)>,
+    /// The running call once it ran without joining a group, as the transcript will hold it.
+    pub(super) ran: Vec<Entry>,
 }
 
 /// The frame's flat lines on a screen `width` columns wide, and the caret, when the frame puts
@@ -141,18 +153,40 @@ pub(super) fn lines(
     {
         lines.extend(text.lines().filter_map(flat));
     }
+    let code = markdown::Code {
+        theme: (!frame.plain_code).then(|| frame.colours.theme_name()),
+        level: Level::None,
+    };
     for entry in frame.transcript {
-        lines.extend(entry_lines(entry, width));
+        lines.extend(entry_lines(entry, width, code));
     }
-    match &extra.call {
-        Some((call, state)) => {
+    // A running group is read as one call: its count and hint, `tool error:` once a call of it
+    // failed (screen-reader-questions-and-groups-120x40.json, r1-active and r3-active).
+    match (&extra.group, &extra.call) {
+        (Some((rows, failed)), _) => {
+            let mut rows = rows.iter().filter_map(|row| flat(row));
+            lines.extend(rows.next().map(|row| format!("{} {row}", label(*failed))));
+            lines.extend(rows);
+        }
+        (None, _) if !extra.ran.is_empty() => {
+            lines.extend(
+                extra
+                    .ran
+                    .iter()
+                    .flat_map(|entry| entry_lines(entry, width, code)),
+            );
+        }
+        (None, Some((call, state))) => {
             lines.push(format!("tool: {call}"));
             lines.push((*state).to_owned());
         }
-        None => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
+        (None, None) => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
     }
     let mut caret = None;
-    if let Some(panel) = &frame.panel {
+    if let Some((rows, column)) = &extra.question {
+        caret = Some((lines.len() + rows.len().saturating_sub(1), *column));
+        lines.extend(rows.iter().cloned());
+    } else if let Some(panel) = &frame.panel {
         let (rows, answer) = panel_lines(panel, extra);
         caret = answer.map(|(row, column)| (lines.len() + row, column));
         lines.extend(rows);
@@ -186,10 +220,12 @@ pub(super) fn lines(
     (wrapped, caret)
 }
 
-/// The lines of an entry of the transcript: the prompt after `you:`, the reply after the
-/// command's name, a tool call after `tool:` with its state, and every other row without its
-/// glyph.
-fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
+/// The lines of an entry of the transcript: the prompt after `you:`, the reply's Markdown rows
+/// without colours after the command's name, a tool call after `tool:` with its state, and every
+/// other row without its glyph. A reply keeps its blank rows and draws a fence as the reply
+/// renderer does, its language name on a row of its own when `code` finds no grammar for it
+/// (fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-*` and `default-reader-*`).
+fn entry_lines(entry: &Entry, width: usize, code: markdown::Code) -> Vec<String> {
     match entry {
         Entry::Submitted { line, result } => {
             let mut lines: Vec<String> = line
@@ -203,15 +239,23 @@ fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
             lines.extend(result.iter().filter_map(|row| flat(row)));
             lines
         }
-        Entry::Reply { text, .. } => text
-            .split('\n')
-            .filter(|line| !line.trim().is_empty())
+        Entry::Reply { text, .. } => markdown::marked_with(text, width, width, false, code)
+            .0
+            .into_iter()
             .enumerate()
             .map(|(index, line)| match index {
-                0 => format!("{COMMAND}: {line}"),
+                0 => format!("{COMMAND}: {}", line.trim_end()),
                 _ => line.trim_end().to_owned(),
             })
             .collect(),
+        Entry::Tool {
+            summary,
+            title,
+            result,
+            ..
+        } if title.starts_with("● Bash(") => {
+            call_lines(title, result, summary.ends_with(" failed"))
+        }
         Entry::Tool { title, .. } => vec![format!("tool: {}", call(title)), "Done".into()],
         Entry::SuccessfulCall(rows) => {
             let mut rows = rows.iter();
@@ -224,25 +268,76 @@ fn entry_lines(entry: &Entry, width: usize) -> Vec<String> {
             lines.extend(rows.filter_map(|row| flat(row)));
             lines
         }
-        // The calls a group folds into one row are read one by one, each as the call it was
-        // (fixtures/terminal/screen-reader-120x40.json: `tool: Bash (mkdir made)`, `Done`).
-        Entry::Group(members)
-            if members
-                .iter()
-                .all(|member| !member.failed && member.detail.is_some()) =>
-        {
-            members
-                .iter()
-                .filter_map(|member| member.detail.as_ref())
-                .flat_map(|(title, _)| [format!("tool: {}", call(title)), "Done".into()])
-                .collect()
-        }
+        Entry::Group(members) => group_lines(members),
+        // A question's answers keep their bullets (screen-reader-questions-and-groups-120x40.json,
+        // q-done and e-esc).
+        Entry::Answered { row, result } => flat(row)
+            .into_iter()
+            .chain(
+                (result.iter().flat_map(|line| line.lines()))
+                    .map(|line| line.trim().to_owned())
+                    .filter(|line| !line.is_empty()),
+            )
+            .collect(),
         entry => entry
             .rows(width)
             .iter()
             .filter_map(|row| flat(row))
             .collect(),
     }
+}
+
+/// The first word of a call's lines: `tool error:` for a call that failed, `tool:` otherwise
+/// (chunk-cmp2kfjv.js, `Ipe`).
+fn label(failed: bool) -> &'static str {
+    match failed {
+        true => "tool error:",
+        false => "tool:",
+    }
+}
+
+/// A call read on its own: `tool: Bash (printf hello)` and its output, or `Done` when it had
+/// none; a failed one after `tool error:` with its error (screen-reader-120x40.json and
+/// screen-reader-questions-and-groups-120x40.json, b1, b2 and o1).
+fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
+    let mut lines = vec![format!("{} {}", label(failed), call(title))];
+    let output: Vec<String> = match result {
+        [only] if only == NO_OUTPUT => Vec::new(),
+        // expanded_result holds the command's own lines, without any UI markers.
+        _ => result.to_vec(),
+    };
+    match output.is_empty() && !failed {
+        true => lines.push("Done".into()),
+        false => lines.extend(output),
+    }
+    lines
+}
+
+/// A group as the screen-reader mode reads it once it ended: each run of reads, searches and
+/// listings as its count with `(ctrl+o to expand)` and any failures, and a shell command between
+/// them as its own call (chunk-xghz0rbr.js, `SCe` without `gm`; screen-reader-questions-and-
+/// groups-120x40.json, r1 to r4 and b3).
+fn group_lines(members: &[Folded]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut run: Vec<Folded> = Vec::new();
+    let flush = |run: &mut Vec<Folded>, lines: &mut Vec<String>| {
+        if !run.is_empty() {
+            let summary = grouped::summary(run);
+            lines.push(format!("{} (ctrl+o to expand)", summary.trim()));
+            run.clear();
+        }
+    };
+    for member in members {
+        match (&member.detail, member.kind) {
+            (Some((title, result)), Kind::Command) => {
+                flush(&mut run, &mut lines);
+                lines.extend(call_lines(title, result, member.failed));
+            }
+            _ => run.push(member.clone()),
+        }
+    }
+    flush(&mut run, &mut lines);
+    lines
 }
 
 /// A tool call's title row, `● Bash(mkdir made)`, as `Bash (mkdir made)`.
@@ -921,6 +1016,102 @@ mod tests {
     }
 
     #[test]
+    fn bash_output_is_content_even_when_it_looks_like_a_marker() {
+        assert_eq!(
+            call_lines("● Bash(printf '*')", &["*".into()], false),
+            ["tool: Bash (printf '*')", "*"]
+        );
+    }
+
+    fn member(kind: Kind, path: Option<&str>, failed: bool) -> Folded {
+        Folded {
+            kind,
+            path: path.map(str::to_owned),
+            failed,
+            detail: None,
+        }
+    }
+
+    /// fixtures/terminal/screen-reader-questions-and-groups-120x40.json: a group that ended is
+    /// read as its counts with `(ctrl+o to expand)` and any failures, a shell command between its
+    /// reads as its own call (r3, b3); a call on its own as `tool:` with its output or `Done`, a
+    /// failed one as `tool error:` with its error (b1, b2, o1).
+    #[test]
+    fn calls_and_groups_are_read_as_recorded() {
+        let read = |path, failed| member(Kind::Read, path, failed);
+        assert_eq!(
+            group_lines(&[
+                read(Some("sample.txt"), false),
+                read(Some("missing.txt"), true)
+            ]),
+            ["Read 2 files · 1 failed (ctrl+o to expand)"]
+        );
+        let shell = Folded {
+            detail: Some(("● Bash(mkdir third)".into(), vec![NO_OUTPUT.into()])),
+            ..member(Kind::Command, None, false)
+        };
+        assert_eq!(
+            group_lines(&[
+                read(None, false),
+                shell,
+                read(Some("sample.txt"), false),
+                member(Kind::Search, None, false),
+            ]),
+            [
+                "Read 1 file (ctrl+o to expand)",
+                "tool: Bash (mkdir third)",
+                "Done",
+                "Searched for 1 pattern, read 1 file (ctrl+o to expand)",
+            ]
+        );
+        let entry = |summary: &str, title: &str, result: &[&str]| Entry::Tool {
+            summary: summary.into(),
+            title: title.into(),
+            result: result.iter().map(|row| (*row).to_owned()).collect(),
+            loaded: Vec::new(),
+        };
+        let code = markdown::Code {
+            theme: Some("dark"),
+            level: Level::None,
+        };
+        assert_eq!(
+            entry_lines(
+                &entry("  Ran 1 shell command", "● Bash(mkdir made)", &[NO_OUTPUT]),
+                120,
+                code
+            ),
+            ["tool: Bash (mkdir made)", "Done"]
+        );
+        assert_eq!(
+            entry_lines(
+                &entry("  Ran 1 shell command", "● Bash(printf hello)", &["hello"]),
+                120,
+                code
+            ),
+            ["tool: Bash (printf hello)", "hello"]
+        );
+        assert_eq!(
+            entry_lines(
+                &entry(
+                    "  Ran 1 shell command · 1 failed",
+                    "● Bash(mkdir made)",
+                    &[
+                        "Error: Exit code 1",
+                        "mkdir: cannot create directory 'made': File exists"
+                    ]
+                ),
+                120,
+                code
+            ),
+            [
+                "tool error: Bash (mkdir made)",
+                "Error: Exit code 1",
+                "mkdir: cannot create directory 'made': File exists",
+            ]
+        );
+    }
+
+    #[test]
     fn a_resize_writes_every_line_again_from_the_cursor() {
         let now = Instant::now();
         let mut writer = writer(on(), now);
@@ -929,5 +1120,42 @@ mod tests {
             writer.render(owned(&["a", "$"]), None, (80, 24), now).text,
             "a\r\n$\x1b[2G"
         );
+    }
+
+    /// fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-120` and `default-reader-120`:
+    /// a reply keeps its blank rows, a fence no grammar answers to shows its language name on a
+    /// row of its own and the JavaScript fence only its code, without delimiters or margins.
+    #[test]
+    fn a_reply_is_read_as_its_markdown_rows() {
+        let code = markdown::Code {
+            theme: Some("dark"),
+            level: Level::None,
+        };
+        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code);
+        assert_eq!(
+            read("Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"),
+            [
+                format!("{COMMAND}: Before flow"),
+                String::new(),
+                "mermaid".into(),
+                "flowchart LR".into(),
+                "A --> B".into(),
+                String::new(),
+                "After flow".into(),
+            ]
+        );
+        assert_eq!(
+            read("Before ordinary\n\n```js\nconst answer = 42;\n```\n\nAfter ordinary"),
+            [
+                format!("{COMMAND}: Before ordinary"),
+                String::new(),
+                "const answer = 42;".into(),
+                String::new(),
+                "After ordinary".into(),
+            ]
+        );
+        let rows = read(&format!("Wide\n\n```mermaid\nA[{}]\n```", "W".repeat(121)));
+        assert_eq!(rows[3], format!("A[{}", "W".repeat(118)));
+        assert_eq!(rows[4], "WWW]");
     }
 }

@@ -798,15 +798,24 @@ impl Conversation {
         matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.on_other())
     }
 
-    /// The action the key table gives `key` in the question dialog's Other input, which takes
-    /// images (fixtures/terminal/question-attachments-120x40.json).
+    /// What the bindings `table` make of `key`, read at `at`, in the question dialog
+    /// (fixtures/terminal/question-attachments-120x40.json, question-bindings-120x40.json).
     pub(in super::super) fn question_action(
-        &self,
-        key: super::super::keys::Decoded,
-    ) -> Option<&'static str> {
-        match &self.panel {
-            Some(Panel::Collect(dialog)) => dialog.input_action(key),
+        &mut self,
+        table: &[super::super::keybindings::Binding],
+        key: Key,
+        at: std::time::Instant,
+    ) -> Option<super::super::question::Route> {
+        match &mut self.panel {
+            Some(Panel::Collect(dialog)) => dialog.input_action(table, key, at),
             _ => None,
+        }
+    }
+
+    /// Gives the question dialog's hints the keys the composer's bindings profile binds.
+    pub(in super::super) fn question_bindings(&mut self, composer: &mut super::super::Composer) {
+        if let Some(Panel::Collect(dialog)) = &mut self.panel {
+            dialog.set_bindings(composer.key_table());
         }
     }
 

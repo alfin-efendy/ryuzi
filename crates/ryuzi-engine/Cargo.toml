@@ -41,6 +41,9 @@ http = "1.6.0"
 htmd = "0.7.0"
 # Bounded decoding for WebFetch responses with Content-Encoding: compress.
 oxiarc-lzw.workspace = true
+# QuickJS for workflow scripts (ADR 0088), at the version and with the features of the shell's
+# highlighter (ADR 0085), which keeps an engine of its own.
+rquickjs = "0.15.0"
 
 [target.'cfg(unix)'.dependencies]
 # Poll and count raw terminal bytes at a screen handoff.

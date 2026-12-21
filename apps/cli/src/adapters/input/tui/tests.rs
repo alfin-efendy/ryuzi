@@ -71,6 +71,7 @@ mod lifecycle_hooks;
 mod mcp_recordings;
 mod mention_recordings;
 mod menu_recordings;
+mod mermaid;
 mod model_picker;
 mod panel;
 mod permission_recordings;
@@ -86,6 +87,7 @@ mod skill_tool;
 mod slash_recordings;
 mod status;
 mod subagent_recordings;
+mod vim_turn_keys;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

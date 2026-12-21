@@ -24,7 +24,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     cell_styles, exit_by_ctrl_c_twice, header_row, keys, resize, row, substitute, text, wait_for,
-    wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -2511,4 +2511,513 @@ fn command_line_ends_survive_a_resize() {
             "{step}: rows and background ends"
         );
     }
+}
+
+/// The recording of Mermaid fences in replies, fixtures/terminal/mermaid-fences-120x40.json
+/// (research/mermaid-fences.md, section 1; R82, R83 and D28).
+fn mermaid_fixture() -> Json {
+    common::fixture("terminal/mermaid-fences-120x40.json")
+}
+
+/// How a launch of the Mermaid recording drew: `full` leaves `tui` unset, `classic` sets it to
+/// `default`, `reader` adds `--ax-screen-reader`; the controls are fullscreen launches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MermaidRenderer {
+    Fullscreen,
+    Classic,
+    Reader,
+}
+
+/// The renderer and the screen size (columns, rows) of the recorded launch `launch`: a name
+/// ending in `-80` was resized to 80x24 before its first prompt, every other one stayed 120x40.
+fn mermaid_mode(launch: &str) -> (MermaidRenderer, (usize, usize)) {
+    let renderer = if launch.contains("classic") {
+        MermaidRenderer::Classic
+    } else if launch.contains("reader") {
+        MermaidRenderer::Reader
+    } else {
+        MermaidRenderer::Fullscreen
+    };
+    let size = match launch.ends_with("-80") {
+        true => (80, 24),
+        false => SIZE,
+    };
+    (renderer, size)
+}
+
+/// One recorded reply of a launch of the Mermaid recording.
+struct MermaidReplay {
+    /// The prompt the recording typed and submitted with Enter.
+    prompt: String,
+    /// The reply the mock Provider streamed; the next main request carries it unchanged.
+    reply: String,
+    /// The reply's visible rows, from `Before <case>` (or screen row zero when clipped) to
+    /// `After <case>` inclusive, with the reply margins and blank rows, trailing blanks omitted,
+    /// in Ryuzi's identity (the reader's `claude: ` label is `ryuzi: `, ADR 0001 and ADR 0003).
+    rows: Vec<String>,
+    /// Each visible row's cells, as many as the screen has columns: the recorded attributes,
+    /// spaces included ("" for the default style).
+    cells: Vec<Vec<String>>,
+    /// The top of the reply scrolled out of the snapshot: `rows` begin at screen row zero.
+    clipped: bool,
+    /// The screen's width in the launch.
+    columns: usize,
+}
+
+/// The recorded reply of `case` in the recorded launch `launch` (`seed-full-120`,
+/// `default-reader-80`, `stock`, `more-classic-80` and so on): the launch's block keys paired
+/// with its named input list in order, and the shared block resolved by its key. Tickets 90 to
+/// 96 replay the other cases through it.
+fn mermaid_replay(launch: &str, case: &str) -> MermaidReplay {
+    let fixture = mermaid_fixture();
+    let expected = &fixture["expected"][launch];
+    let inputs = fixture["inputs"][expected["inputs"].str()].array();
+    let keys = expected["blocks"].array();
+    assert_eq!(inputs.len(), keys.len(), "{launch}: inputs and blocks");
+    let (input, key) = inputs
+        .iter()
+        .zip(keys)
+        .find(|(input, _)| input["case"].str() == case)
+        .unwrap_or_else(|| panic!("{launch}: no case {case}"));
+    let block = &fixture["blocks"][key.str()];
+    let columns = mermaid_mode(launch).1 .0;
+    let mut rows = block["rows"].strings();
+    let mut cells = vec![vec![String::new(); columns]; rows.len()];
+    for run in block["styles"].array() {
+        let row = run[0].integer() as usize;
+        let (start, end) = (run[1].integer() as usize, run[2].integer() as usize);
+        cells[row][start..end].fill(run[3].str().to_owned());
+    }
+    if let Some(rest) = rows
+        .first()
+        .and_then(|first| first.strip_prefix("claude: "))
+    {
+        assert!(
+            cells[0].iter().all(String::is_empty),
+            "{launch} {case}: a styled reader label"
+        );
+        rows[0] = format!("{COMMAND}: {rest}");
+    }
+    MermaidReplay {
+        prompt: input["prompt"].str().to_owned(),
+        reply: input["reply"].str().to_owned(),
+        rows,
+        cells,
+        clipped: block.get("clipped").is_some_and(Json::bool),
+        columns,
+    }
+}
+
+/// The cells of `row` on `screen`, every attribute kept, spaces included.
+fn every_cell(screen: &Json, row: usize) -> Vec<String> {
+    let columns = screen["size"]["columns"].integer() as usize;
+    let mut cells = vec![String::new(); columns];
+    for run in screen["styles"].array() {
+        if run[0].integer() as usize == row {
+            cells[run[1].integer() as usize..run[2].integer() as usize]
+                .fill(run[3].str().to_owned());
+        }
+    }
+    cells
+}
+
+/// The synthetic prompt after the last recorded case, and its reply: the recording's last input
+/// has no successor, so this request is the one that carries the last case's reply.
+const MERMAID_FOLLOW_UP: (&str, &str) = ("Show follow-up.", "After follow-up");
+
+/// Ryuzi launched as the recorded launch `launch` was: a fresh trusted Workspace, the dark theme
+/// and true colour, a mock Provider that streams each case's reply, the renderer and the screen
+/// size of [`mermaid_mode`]. Each of `cases` is typed and submitted with Enter, and its snapshot
+/// (labelled with the case's name) taken once `After <case>` is shown. A synthetic last prompt,
+/// [`MERMAID_FOLLOW_UP`], makes the request that carries the last case's reply. Returns the
+/// capture, the bodies of the main requests and the composer row before the first prompt.
+fn mermaid_launch(launch: &str, cases: &[&str]) -> (Capture, Vec<Json>, String) {
+    let replays: Vec<MermaidReplay> = cases
+        .iter()
+        .map(|case| mermaid_replay(launch, case))
+        .collect();
+    mermaid_launch_replies(launch, cases, &replays)
+}
+
+fn mermaid_launch_replies(
+    launch: &str,
+    cases: &[&str],
+    replays: &[MermaidReplay],
+) -> (Capture, Vec<Json>, String) {
+    let (renderer, size) = mermaid_mode(launch);
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(match renderer {
+        MermaidRenderer::Classic => {
+            "{\n  \"theme\": \"dark\",\n  \"disableAutoMode\": \"disable\",\n  \"tui\": \"default\"\n}"
+        }
+        _ => "{\n  \"theme\": \"dark\",\n  \"disableAutoMode\": \"disable\"\n}",
+    });
+    let root = probe.dir("mock");
+    let mut args: Vec<String> = ["--reply", "ok", "--target-model", MODEL]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let replies = replays
+        .iter()
+        .map(|replay| replay.reply.as_str())
+        .chain([MERMAID_FOLLOW_UP.1]);
+    for (n, reply) in replies.enumerate() {
+        let path = root.join(format!("reply-{n}.sse"));
+        fs::write(&path, text_script(&format!("msg_mermaid_{n}"), reply)).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    if renderer != MermaidRenderer::Reader {
+        steps.push(wait_for("start", "? for shortcuts"));
+    }
+    if size != SIZE {
+        steps.push(resize("resize", size.0, size.1));
+    }
+    steps.push(wait_for("ready", &format!("{PRODUCT} v{VERSION}")));
+    let prompts = cases
+        .iter()
+        .zip(replays)
+        .map(|(case, replay)| (*case, replay.prompt.as_str()))
+        .chain([("follow-up", MERMAID_FOLLOW_UP.0)]);
+    for (case, prompt) in prompts {
+        steps.extend([
+            text(&format!("type-{case}"), prompt),
+            wait_for(&format!("typed-{case}"), prompt),
+            keys(&format!("send-{case}"), &["Enter"]),
+            wait_for(case, &format!("After {case}")),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut flags = Vec::new();
+    if renderer == MermaidRenderer::Reader {
+        flags.push("--ax-screen-reader");
+    }
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ("COLORTERM", "truecolor".to_owned()),
+        ("FORCE_COLOR", "3".to_owned()),
+    ];
+    let capture = probe.launch_coloured(&flags, &ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0, "{launch}");
+    let requests = mock
+        .finish()
+        .iter()
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == MODEL)
+        .collect();
+    let composer = composer_row(capture.screen("ready"), renderer);
+    (capture, requests, composer)
+}
+
+/// The composer's input row: the last row that starts with the prompt mark.
+fn composer_row(screen: &Json, renderer: MermaidRenderer) -> String {
+    let mark = match renderer {
+        MermaidRenderer::Reader => "$",
+        _ => "❯",
+    };
+    let rows = screen["rows"].array().len();
+    (0..rows)
+        .rev()
+        .map(|index| row(screen, index))
+        .find(|text| text.starts_with(mark))
+        .unwrap_or_else(|| {
+            panic!(
+                "no composer row in\n{}",
+                screen["rows"].strings().join("\n")
+            )
+        })
+}
+
+/// Conhost can retain a foreground on a space from an earlier frame (R4). Pin the two
+/// observed differences, including their exact styles, without dropping other attributes.
+fn mermaid_cell_matches(replay: &MermaidReplay, row: usize, column: usize, drawn: &str) -> bool {
+    let wanted = &replay.cells[row][column];
+    if compared(drawn, false) == compared(wanted, false) {
+        return true;
+    }
+    match (row, column, wanted.as_str(), drawn) {
+        (0, 1, "fg=#d77757", "fg=#ffffff") => replay.rows[row].starts_with("● "),
+        (2, 7, "", "fg=12") => replay.rows[row].starts_with("  const "),
+        _ => false,
+    }
+}
+
+#[test]
+fn mermaid_spaces_keep_their_recorded_styles() {
+    // The spaces inside the flowchart label are dim, unlike the space after the label.
+    let flow = mermaid_replay("seed-full-120", "flow");
+    assert!(!mermaid_cell_matches(&flow, 2, 9, ""));
+    assert!(!mermaid_cell_matches(&flow, 2, 21, "fg=12"));
+    let ordinary = mermaid_replay("seed-classic-80", "ordinary");
+    assert!(!mermaid_cell_matches(&ordinary, 0, 1, "fg=#ffffff,dim"));
+    assert!(!mermaid_cell_matches(&ordinary, 2, 7, "fg=12,bg=2"));
+}
+
+/// A controlled input to Markdown, to check the space after the bullet on conhost. The mock
+/// Provider supplies the first fence already drawn. This does not exercise flowchart layout.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_mixed_at_the_markdown_boundary_80() {
+    let launch = "more-full-80";
+    let mut mixed = mermaid_replay(launch, "mixed");
+    mixed.reply = mixed.reply.replace(
+        "```mermaid\ngraph LR\nA --> B\n```",
+        "```mermaid · flowchart\n┌───┐   ┌───┐\n│ A ├──▶│ B │\n└───┘   └───┘\n```",
+    );
+    let (capture, requests, composer) =
+        mermaid_launch_replies(launch, &["mixed"], std::slice::from_ref(&mixed));
+    assert_mermaid_reply(&capture, launch, "mixed", &composer);
+    assert_eq!(requests.len(), 2);
+    let previous = requests[1]["messages"]
+        .array()
+        .iter()
+        .find(|message| message["role"].str() == "assistant")
+        .unwrap();
+    assert_eq!(message_text(previous), mixed.reply);
+}
+
+/// The snapshot of `case` in Ryuzi's `capture` against the recorded launch `launch`: the reply's
+/// visible rows, aligned on its first row (or on screen row zero when the recording was
+/// clipped), with their wrapping, each cell's foreground, background and attributes including
+/// spaces, and the composer row as it was before the first prompt.
+fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &str) {
+    let replay = mermaid_replay(launch, case);
+    let screen = capture.screen(case);
+    let shown = || screen["rows"].strings().join("\n");
+    assert_eq!(
+        screen["size"]["columns"].integer() as usize,
+        replay.columns,
+        "{launch} {case}: columns"
+    );
+    let height = screen["rows"].array().len();
+    let first = match replay.clipped {
+        true => 0,
+        false => (0..height)
+            .rev()
+            .find(|&index| row(screen, index) == replay.rows[0])
+            .unwrap_or_else(|| {
+                panic!(
+                    "{launch} {case}: no row {:?} in\n{}",
+                    replay.rows[0],
+                    shown()
+                )
+            }),
+    };
+    let mut differences = Vec::new();
+    for (offset, (expected, cells)) in replay.rows.iter().zip(&replay.cells).enumerate() {
+        let index = first + offset;
+        let context = format!("{launch} {case} row {offset}");
+        assert_eq!(
+            row(screen, index),
+            expected.trim_end_matches(' '),
+            "{context}\n{}",
+            shown()
+        );
+        for (column, (drawn, wanted)) in every_cell(screen, index).iter().zip(cells).enumerate() {
+            if !mermaid_cell_matches(&replay, offset, column, drawn) {
+                differences.push(format!(
+                    "{context} column {column}: recorded {wanted:?}, drawn {drawn:?}"
+                ));
+            } else if drawn != wanted {
+                eprintln!("{context} column {column}: recorded {wanted:?}, drawn {drawn:?}");
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{differences:#?}\n{}", shown());
+    let renderer = mermaid_mode(launch).0;
+    assert_eq!(
+        composer_row(screen, renderer),
+        composer,
+        "{launch} {case}: the composer\n{}",
+        shown()
+    );
+}
+
+/// The text of a message's content: a string, or its text blocks joined.
+fn message_text(message: &Json) -> String {
+    match &message["content"] {
+        Json::String(text) => text.clone(),
+        Json::Array(blocks) => blocks
+            .iter()
+            .filter(|block| block["type"].str() == "text")
+            .map(|block| block["text"].str())
+            .collect(),
+        other => panic!("content {other:?}"),
+    }
+}
+
+/// Every main request carries each earlier reply of the launch unchanged, in order, as the
+/// assistant's messages, and its last user message holds its own prompt (the next-request check,
+/// section 1): the Session keeps the original reply, whatever the screen drew.
+fn assert_original_replies(requests: &[Json], launch: &str, cases: &[&str]) {
+    let replays: Vec<MermaidReplay> = cases
+        .iter()
+        .map(|case| mermaid_replay(launch, case))
+        .collect();
+    let prompts: Vec<&str> = replays
+        .iter()
+        .map(|replay| replay.prompt.as_str())
+        .chain([MERMAID_FOLLOW_UP.0])
+        .collect();
+    assert_eq!(requests.len(), prompts.len(), "{launch}: main requests");
+    for (n, (request, prompt)) in requests.iter().zip(&prompts).enumerate() {
+        let messages = request["messages"].array();
+        let replies: Vec<String> = messages
+            .iter()
+            .filter(|message| message["role"].str() == "assistant")
+            .map(message_text)
+            .collect();
+        let expected: Vec<&str> = replays[..n]
+            .iter()
+            .map(|replay| replay.reply.as_str())
+            .collect();
+        assert_eq!(replies, expected, "{launch}: replies in request {n}");
+        let last = messages
+            .iter()
+            .rev()
+            .find(|message| message["role"].str() == "user")
+            .unwrap();
+        assert!(
+            message_text(last).contains(prompt),
+            "{launch}: request {n} ends with {prompt:?}: {:?}",
+            message_text(last)
+        );
+    }
+}
+
+/// The cases every visual arm draws as source, with or without the Mermaid switch.
+const MERMAID_SOURCE_CASES: [&str; 4] = ["unsupported", "malformed", "wide", "ordinary"];
+
+/// Ticket 89, AC1 and AC2 (R82, R83): the unsupported, malformed and too wide fences stay in the
+/// ordinary reply renderer, label, code and both paragraphs in their recorded cells, and so does
+/// the ordinary JavaScript control, against the seeded and the fresh-profile launch of
+/// `renderer` at `columns` (the two recordings agree there); the composer is unchanged and each
+/// next request carries the original reply.
+fn mermaid_source_arm(renderer: &str, columns: usize) {
+    let seeded = format!("seed-{renderer}-{columns}");
+    let fresh = format!("default-{renderer}-{columns}");
+    let (capture, requests, composer) = mermaid_launch(&seeded, &MERMAID_SOURCE_CASES);
+    for case in MERMAID_SOURCE_CASES {
+        assert_mermaid_reply(&capture, &seeded, case, &composer);
+        assert_mermaid_reply(&capture, &fresh, case, &composer);
+    }
+    assert_original_replies(&requests, &seeded, &MERMAID_SOURCE_CASES);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_fallback_fullscreen_120() {
+    mermaid_source_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_fallback_fullscreen_80() {
+    mermaid_source_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_fallback_classic_120() {
+    mermaid_source_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_fallback_classic_80() {
+    mermaid_source_arm("classic", 80);
+}
+
+/// The cases the reader arms replay: the four source cases, and a flowchart and a sequence
+/// diagram, which screen-reader mode keeps as source too (D28).
+const MERMAID_READER_CASES: [&str; 6] = [
+    "flow",
+    "sequence",
+    "unsupported",
+    "malformed",
+    "wide",
+    "ordinary",
+];
+
+/// Ticket 89, AC1 (R82): with `--ax-screen-reader` every fence stays source, flat at column zero
+/// with the reply label in Ryuzi's identity, against the seeded and the fresh-profile reader
+/// launch at `columns`, each compared on its own; the next requests carry the original replies.
+fn mermaid_reader_arm(columns: usize) {
+    let seeded = format!("seed-reader-{columns}");
+    let fresh = format!("default-reader-{columns}");
+    let (capture, requests, composer) = mermaid_launch(&seeded, &MERMAID_READER_CASES);
+    for case in MERMAID_READER_CASES {
+        assert_mermaid_reply(&capture, &seeded, case, &composer);
+        assert_mermaid_reply(&capture, &fresh, case, &composer);
+    }
+    assert_original_replies(&requests, &seeded, &MERMAID_READER_CASES);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_reader_keeps_source_120() {
+    mermaid_reader_arm(120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_reader_keeps_source_80() {
+    mermaid_reader_arm(80);
+}
+
+/// Ticket 89, AC1 (R82, D28): the `stock` control, a fresh profile in fullscreen at 120x40,
+/// shows the drawable `flow` fence as source through the ordinary reply renderer. Since ticket 90
+/// a reply passes the Mermaid rewrite, whose flowchart still declines, so the screen shows the
+/// source. Once ticket 93 draws `flow`, this screen shows the drawing (`seed-full-120`), and the
+/// source baseline stays at the ordinary Markdown boundary:
+/// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_stock_control_shows_source() {
+    let (capture, requests, composer) = mermaid_launch("stock", &["flow"]);
+    assert_mermaid_reply(&capture, "stock", "flow", &composer);
+    assert_original_replies(&requests, "stock", &["flow"]);
+}
+
+/// The Mermaid reader pairs each launch's block keys with its named inputs in order, resolves
+/// shared blocks by key, and gives the visible rows, the cells and the clipping recorded.
+#[test]
+fn the_mermaid_reader_pairs_blocks_with_inputs() {
+    let flow = mermaid_replay("seed-full-120", "flow");
+    assert_eq!(flow.prompt, "Show flow.");
+    assert!(flow.reply.starts_with("Before flow\n\n```mermaid\n"));
+    assert_eq!(flow.rows[2], "  mermaid · flowchart");
+    assert_eq!(flow.cells[0][0], "fg=#ffffff");
+    assert_eq!(flow.cells[0][1], "");
+    assert_eq!(flow.cells[2][2..21], vec!["dim".to_owned(); 19][..]);
+    assert_eq!(flow.cells[2][21], "");
+    assert!(!flow.clipped);
+    assert_eq!(flow.columns, 120);
+    // `ordinary` is the eleventh input and the eleventh block key of the classic arm at 80.
+    let ordinary = mermaid_replay("seed-classic-80", "ordinary");
+    assert_eq!(ordinary.rows[2], "  const answer = 42;");
+    assert_eq!(ordinary.cells[0][1], "fg=#d77757");
+    assert_eq!(ordinary.columns, 80);
+    assert_eq!(ordinary.cells[0].len(), 80);
+    let reader = mermaid_replay("default-reader-80", "wide");
+    assert_eq!(reader.rows[0], format!("{COMMAND}: Before wide"));
+    assert_eq!(reader.rows[4].chars().count(), 80);
+    let clipped = mermaid_replay("seed-full-80", "exchange");
+    assert!(clipped.clipped);
+    assert_eq!(clipped.rows.last().unwrap(), "  After exchange");
+    let stock = mermaid_replay("stock", "flow");
+    assert_eq!(stock.rows[2], "  mermaid");
+    assert_eq!(mermaid_mode("stock"), (MermaidRenderer::Fullscreen, SIZE));
+    assert_eq!(
+        mermaid_mode("more-classic-80"),
+        (MermaidRenderer::Classic, (80, 24))
+    );
+    assert_eq!(
+        mermaid_replay("more-full-120", "notes").prompt,
+        "Show notes."
+    );
 }

@@ -1,4 +1,4 @@
-# 0087. Draw mermaid code fences as the reference does with its switch on
+# 0089. Draw mermaid code fences as the reference does with its switch on
 
 - Status: accepted
 - Date: 2026-12-21
@@ -39,7 +39,7 @@ Rationale: the owner asked for the drawing. The enabled behaviour is recorded an
 ## Consequences
 
 - For a drawable fence a new Ryuzi Session differs from a fresh profile of the reference. Both states stay in the recording: tests compare Ryuzi with `seed-*` and with both reader arms, and `default-*` stays as the evidence of the difference.
-- R82 is `in; Deviates: ADR 0087`. R83 to R86 describe the enabled behaviour itself and deviate from nothing.
+- R82 is `in; Deviates: ADR 0089`. R83 to R86 describe the enabled behaviour itself and deviate from nothing.
 - The recording was taken on the inbox console host ([ADR 0001](0001-parity-contract.md), [ADR 0083](0083-keep-ryuzis-terminal-test-harness.md)). Streaming redraws, a resize while a drawing is shown and Windows Terminal are not measured.
 - Ryuzi ships none of the reference's module. The drawing is Ryuzi's own code in the terminal adapter, built by the tickets 89 to 96 of f02-terminal-interaction.
 

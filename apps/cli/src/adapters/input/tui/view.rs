@@ -16,6 +16,7 @@ use super::grouped;
 use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
+use super::mermaid;
 use super::selection::{self, Cell};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
@@ -1132,13 +1133,13 @@ pub fn export(
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
         };
+        // File and clipboard exports keep the redacted Markdown source of a diagram.
+        let rendered = match &entry {
+            Entry::Reply { text, .. } => markdown_rows(text, WIDTH, MAX_PROSE_WIDTH.get()),
+            _ => entry.rows(WIDTH),
+        };
         rows.push(String::new());
-        rows.extend(
-            entry
-                .rows(WIDTH)
-                .iter()
-                .map(|row| row.trim_end().to_owned()),
-        );
+        rows.extend(rendered.iter().map(|row| row.trim_end().to_owned()));
     }
     while rows.last().is_some_and(String::is_empty) {
         rows.pop();
@@ -1243,10 +1244,162 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
 /// prose in at most `max_prose` cells of it, the smaller of the two (chunk-jqy333nh.js,
 /// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
-/// the others.
+/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]).
 fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
+    let text = mermaid::shown(text, Some(width));
+    markdown_rows(&text, width, max_prose)
+}
+
+fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
     let column = width.saturating_sub(2);
     bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
+}
+
+/// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
+/// frame draws, the bullet, a dim language name and highlighted code in `colours`, each style
+/// written with SGR (fixtures/terminal/mermaid-fences-120x40.json: `seed-classic-*` and
+/// `default-classic-*` draw the rows and cells of `seed-full-*`), its Mermaid fences drawn at
+/// `width` columns as the frame draws them. Without colours the rows are plain text.
+pub(super) fn classic_reply_rows(
+    text: &str,
+    width: usize,
+    colours: Colours,
+    plain_code: bool,
+) -> Vec<String> {
+    let column = width.saturating_sub(2);
+    let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+    let code = markdown::Code {
+        theme: (!plain_code).then(|| colours.theme_name()),
+        level: colours.level,
+    };
+    let text = mermaid::shown(text, Some(width));
+    let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
+    let Ok(columns) = u16::try_from(width) else {
+        return bulleted(rows);
+    };
+    let area = Rect::new(0, 0, columns, 1);
+    let mut seen_diagram = false;
+    bulleted(rows)
+        .into_iter()
+        .zip(marks)
+        .enumerate()
+        .map(|(index, (row, runs))| {
+            // One row at a time, as the frame paints it: the bullet, then the marks two cells in.
+            let mut buf = Buffer::empty(area);
+            buf.set_string(0, 0, &row, Style::default());
+            let role = match index {
+                0 => Role::Reply(0),
+                _ => Role::Prose(0),
+            };
+            let runs: Vec<Marked> = runs
+                .into_iter()
+                .map(|(from, to, mark)| (from + 2, to + 2, mark))
+                .collect();
+            let diagram_label = matches!(text, std::borrow::Cow::Owned(_))
+                && runs
+                    .iter()
+                    .any(|&(_, _, mark)| mark == markdown::Mark::Language)
+                && matches!(
+                    row.strip_prefix("● ").unwrap_or(&row).trim(),
+                    "mermaid · flowchart" | "mermaid · sequence diagram"
+                );
+            theme::paint(&mut buf, area, &[role], &[runs], colours, None);
+            // In classic, only the first diagram label dims its spaces (pair and twice).
+            if diagram_label {
+                if seen_diagram {
+                    for cell in &mut buf.content {
+                        if cell.symbol() == " " {
+                            cell.modifier.remove(Modifier::DIM);
+                        }
+                    }
+                }
+                seen_diagram = true;
+            }
+            styled_row(&row, &buf)
+        })
+        .collect()
+}
+
+/// `text`, the first row of `buf`, with each grapheme in the style of its first cell there, a
+/// change of style written as a reset and the new style's SGR, and a reset at the end.
+fn styled_row(text: &str, buf: &Buffer) -> String {
+    let mut out = String::new();
+    let mut current = Style::default();
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let shown = |colour: Color| (colour != Color::Reset).then_some(colour);
+        let style = u16::try_from(used)
+            .ok()
+            .filter(|&x| x < buf.area.width)
+            .map_or(Style::default(), |x| {
+                let cell = &buf[(x, 0)];
+                Style {
+                    fg: shown(cell.fg),
+                    bg: shown(cell.bg),
+                    add_modifier: cell.modifier,
+                    ..Style::default()
+                }
+            });
+        if style != current {
+            out.push_str("\x1b[0m");
+            out.push_str(&full_sgr(style));
+            current = style;
+        }
+        out.push_str(grapheme);
+        used += wrap::cells(grapheme);
+    }
+    if current != Style::default() {
+        out.push_str("\x1b[0m");
+    }
+    out
+}
+
+/// The SGR sequence of `style`'s attributes, foreground and background.
+fn full_sgr(style: Style) -> String {
+    let mut codes: Vec<String> = [
+        (Modifier::BOLD, "1"),
+        (Modifier::DIM, "2"),
+        (Modifier::ITALIC, "3"),
+        (Modifier::UNDERLINED, "4"),
+        (Modifier::REVERSED, "7"),
+        (Modifier::CROSSED_OUT, "9"),
+    ]
+    .into_iter()
+    .filter(|(modifier, _)| style.add_modifier.contains(*modifier))
+    .map(|(_, code)| code.to_owned())
+    .collect();
+    for (colour, base) in [(style.fg, 38), (style.bg, 48)] {
+        match colour {
+            Some(Color::Rgb(r, g, b)) => codes.push(format!("{base};2;{r};{g};{b}")),
+            Some(Color::Indexed(index)) => codes.push(format!("{base};5;{index}")),
+            Some(Color::Reset) | None => {}
+            Some(named) => {
+                let index = [
+                    Color::Black,
+                    Color::Red,
+                    Color::Green,
+                    Color::Yellow,
+                    Color::Blue,
+                    Color::Magenta,
+                    Color::Cyan,
+                    Color::Gray,
+                    Color::DarkGray,
+                    Color::LightRed,
+                    Color::LightGreen,
+                    Color::LightYellow,
+                    Color::LightBlue,
+                    Color::LightMagenta,
+                    Color::LightCyan,
+                    Color::White,
+                ]
+                .iter()
+                .position(|known| *known == named)
+                .unwrap_or_default();
+                codes.push(format!("{base};5;{index}"));
+            }
+        }
+    }
+    codes.iter().map(|code| format!("\x1b[{code}m")).collect()
 }
 
 /// The first visible row and number of entries when the reader left the bottom.
@@ -1869,12 +2022,14 @@ impl Frame<'_> {
                         let padding = width.saturating_sub(1 + wrap::cells(label));
                         above.push(format!("{}{label}", " ".repeat(padding)));
                     }
-                    // A reply's rows with the marks of their cells, two cells in; with hidden
-                    // characters shown, each as its marker in inverse video.
+                    // A reply's rows with the marks of their cells, two cells in, its Mermaid
+                    // drawings in place; with hidden characters shown, each as its marker in
+                    // inverse video.
+                    let shown = mermaid::shown(text, Some(width));
                     let width = width.saturating_sub(2);
                     let prose = MAX_PROSE_WIDTH.get().unwrap_or(width);
-                    let revealed = reveal.then(|| hidden::reveal(text));
-                    let text = revealed.as_deref().unwrap_or(text);
+                    let revealed = reveal.then(|| hidden::reveal(&shown));
+                    let text = revealed.as_deref().unwrap_or(&shown);
                     let code = markdown::Code {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
@@ -4471,5 +4626,47 @@ pub(super) mod tests {
         assert_eq!((shown, hidden), (panel(&["c", " ↑ 2 more lines"]), 3));
         let (shown, hidden) = fitted(panel(&["", "a", "b", "c"]), 1);
         assert_eq!((shown, hidden), (panel(&[" ↑ 3 more lines"]), 4));
+    }
+
+    /// fixtures/terminal/mermaid-fences-120x40.json, `seed-classic-120`: the classic renderer
+    /// prints a reply in the styles the frame draws it in, the bullet in the theme's text colour,
+    /// a dim language name and the JavaScript tokens in their colours; without colours, plain.
+    #[test]
+    fn classic_reply_rows_carry_the_frames_styles() {
+        let mut colours = theme::Theme::from_environment(Some("dark".into())).colours(None);
+        colours.level = theme::Level::TrueColour;
+        let rows = classic_reply_rows(
+            "Before unsupported\n\n```mermaid\npie\n\"one\" : 1\n```\n\nAfter unsupported",
+            120,
+            colours,
+            false,
+        );
+        assert_eq!(
+            rows,
+            [
+                "\x1b[0m\x1b[38;2;255;255;255m●\x1b[0m Before unsupported",
+                "  ",
+                "  \x1b[0m\x1b[2mmermaid\x1b[0m",
+                "  pie",
+                "  \"one\" : 1",
+                "  ",
+                "  After unsupported",
+            ]
+        );
+        let rows = classic_reply_rows(
+            "Before ordinary\n\n```js\nconst answer = 42;\n```\n\nAfter ordinary",
+            80,
+            colours,
+            false,
+        );
+        assert!(
+            rows[2].starts_with("  \x1b[0m\x1b[38;5;12mconst"),
+            "{:?}",
+            rows[2]
+        );
+        assert!(rows[2].contains("\x1b[38;5;2m42\x1b[0m;"), "{:?}", rows[2]);
+        colours.level = theme::Level::None;
+        let plain = classic_reply_rows("Before\n\n```mermaid\npie\n```", 120, colours, false);
+        assert_eq!(plain, ["● Before", "  ", "  mermaid", "  pie"]);
     }
 }
