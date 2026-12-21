@@ -2724,12 +2724,35 @@ fn composer_row(screen: &Json, renderer: MermaidRenderer) -> String {
         })
 }
 
+/// Conhost can retain a foreground on a space from an earlier frame (R4). Pin the two
+/// observed differences, including their exact styles, without dropping other attributes.
+fn mermaid_cell_matches(replay: &MermaidReplay, row: usize, column: usize, drawn: &str) -> bool {
+    let wanted = &replay.cells[row][column];
+    if compared(drawn, false) == compared(wanted, false) {
+        return true;
+    }
+    match (row, column, wanted.as_str(), drawn) {
+        (0, 1, "fg=#d77757", "fg=#ffffff") => replay.rows[row].starts_with("● "),
+        (2, 7, "", "fg=12") => replay.rows[row].starts_with("  const "),
+        _ => false,
+    }
+}
+
+#[test]
+fn mermaid_spaces_keep_their_recorded_styles() {
+    // The spaces inside the flowchart label are dim, unlike the space after the label.
+    let flow = mermaid_replay("seed-full-120", "flow");
+    assert!(!mermaid_cell_matches(&flow, 2, 9, ""));
+    assert!(!mermaid_cell_matches(&flow, 2, 21, "fg=12"));
+    let ordinary = mermaid_replay("seed-classic-80", "ordinary");
+    assert!(!mermaid_cell_matches(&ordinary, 0, 1, "fg=#ffffff,dim"));
+    assert!(!mermaid_cell_matches(&ordinary, 2, 7, "fg=12,bg=2"));
+}
+
 /// The snapshot of `case` in Ryuzi's `capture` against the recorded launch `launch`: the reply's
 /// visible rows, aligned on its first row (or on screen row zero when the recording was
-/// clipped), with their wrapping, and each cell's foreground, background and attributes; a
-/// blank cell by its background and inverse video, as [`compared`] reads it, since conhost
-/// leaves on a blank the foreground of the frames before (R4); and the composer row as it was
-/// before the first prompt. The raw differences on blank cells are printed.
+/// clipped), with their wrapping, each cell's foreground, background and attributes including
+/// spaces, and the composer row as it was before the first prompt.
 fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &str) {
     let replay = mermaid_replay(launch, case);
     let screen = capture.screen(case);
@@ -2763,16 +2786,13 @@ fn assert_mermaid_reply(capture: &Capture, launch: &str, case: &str, composer: &
             "{context}\n{}",
             shown()
         );
-        let text: Vec<char> = expected.chars().collect();
         for (column, (drawn, wanted)) in every_cell(screen, index).iter().zip(cells).enumerate() {
-            let blank = matches!(text.get(column), None | Some(' '));
-            if compared(drawn, false) != compared(wanted, false) {
-                eprintln!("{context} column {column}: recorded {wanted:?}, drawn {drawn:?}");
-            }
-            if compared(drawn, blank) != compared(wanted, blank) {
+            if !mermaid_cell_matches(&replay, offset, column, drawn) {
                 differences.push(format!(
                     "{context} column {column}: recorded {wanted:?}, drawn {drawn:?}"
                 ));
+            } else if drawn != wanted {
+                eprintln!("{context} column {column}: recorded {wanted:?}, drawn {drawn:?}");
             }
         }
     }
