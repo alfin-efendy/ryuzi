@@ -169,37 +169,60 @@ struct Registration {
     managed: bool,
 }
 
+/// A linked worktree as git lists it, before its folder is looked at.
+struct Listed {
+    path: PathBuf,
+    branch: Option<String>,
+    head: Option<String>,
+    lock: Option<String>,
+}
+
 impl Git {
+    fn linked(&self) -> Result<Vec<Listed>, String> {
+        let listed = self.run(&self.root, &["worktree", "list", "--porcelain", "-z"])?;
+        // Git lists the main checkout first. It is never a target for these tools.
+        let linked = listed.split("\0\0").skip(1).filter_map(|entry| {
+            let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
+            Some(Listed {
+                path: PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR)),
+                branch: field("branch refs/heads/").map(str::to_owned),
+                head: field("HEAD ").map(str::to_owned),
+                lock: field("locked ").map(str::to_owned),
+            })
+        });
+        Ok(linked.collect())
+    }
+
     fn registered(&self, path: &Path) -> Result<Option<Registration>, String> {
         let wanted = fs::canonicalize(path).map_err(|e| e.to_string())?;
         let root = fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
         let managed = root.join(".ryuzi/worktrees");
-        let listed = self.run(&self.root, &["worktree", "list", "--porcelain", "-z"])?;
-        // Git lists the main checkout first. It is never a target for these tools.
-        Ok(listed.split("\0\0").skip(1).find_map(|entry| {
-            let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
-            let path = PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR));
-            if fs::canonicalize(&path).ok()? != wanted {
+        Ok(self.linked()?.into_iter().find_map(|entry| {
+            if fs::canonicalize(&entry.path).ok()? != wanted {
                 return None;
             }
             Some(Registration {
-                managed: wanted == managed.join(path.file_name()?),
-                path,
-                branch: field("branch refs/heads/").map(str::to_owned),
-                head: field("HEAD ")?.to_owned(),
-                lock: field("locked ").map(str::to_owned),
+                managed: wanted == managed.join(entry.path.file_name()?),
+                path: entry.path,
+                branch: entry.branch,
+                head: entry.head?,
+                lock: entry.lock,
             })
         }))
     }
 
-    /// A path or a branch name alone is not proof of ownership.
+    /// A path or a branch name alone is not proof of ownership. Git records the real path, which
+    /// the Session may spell otherwise (letter case, a linked folder above the repository): the
+    /// folders are compared resolved, and the folder name must be the one the Session made.
     fn held(&self, session: &worktree::Session) -> Result<Option<Registration>, String> {
         let Some(lock) = &session.lock else {
             return Ok(None);
         };
         let listed = self.registered(&session.path)?;
         Ok(listed.filter(|entry| {
-            entry.managed && entry.path == session.path && entry.lock.as_ref() == Some(lock)
+            entry.managed
+                && entry.path.file_name() == session.path.file_name()
+                && entry.lock.as_ref() == Some(lock)
         }))
     }
 
@@ -209,14 +232,18 @@ impl Git {
     }
 }
 
-/// Keeping or switching away never releases another owner's lock.
+/// Keeping or switching away never releases another owner's lock. The Session's lock names its
+/// worktree and process, and is released where git lists it, also when the folder is gone.
 pub fn unlock(session: &worktree::Session) -> Result<(), String> {
-    if session.lock.is_none() {
+    let Some(lock) = &session.lock else {
         return Ok(());
-    }
+    };
     let git = Git::at(&session.repository).ok_or("git was not found on PATH")?;
-    if git.held(session)?.is_some() {
-        git.unlock(&session.path)?;
+    let ours = git.linked()?.into_iter().find(|entry| {
+        entry.lock.as_ref() == Some(lock) && entry.path.file_name() == session.path.file_name()
+    });
+    if let Some(entry) = ours {
+        git.unlock(&entry.path)?;
     }
     Ok(())
 }

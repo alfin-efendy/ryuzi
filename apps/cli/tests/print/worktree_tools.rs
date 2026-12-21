@@ -160,6 +160,11 @@ fn replay(name: &str) {
 }
 
 fn launch(dirs: &FreshDirs, name: &str, case: &Value, recorded: &Value) -> Run {
+    launch_in(dirs, &dirs.workspace, name, case, recorded)
+}
+
+/// [`launch`] with `dir` as the Session's working directory.
+fn launch_in(dirs: &FreshDirs, dir: &Path, name: &str, case: &Value, recorded: &Value) -> Run {
     let ws = dirs.workspace.to_string_lossy().into_owned();
 
     let mut mock_args = Vec::new();
@@ -190,6 +195,7 @@ fn launch(dirs: &FreshDirs, name: &str, case: &Value, recorded: &Value) -> Run {
         .map(|arg| arg.as_str().unwrap())
         .collect();
     let mut command = dirs.command(&argv);
+    command.current_dir(dir);
     // Ryuzi has no built-in Model (ADR 0020): the recording's target Model is named.
     let model = recorded["provider"]["targetModel"].as_str().unwrap();
     command
@@ -1086,6 +1092,11 @@ fn worktree_tools_exit_remove_commit() {
 /// Additional ownership and working directory checks in the same disposable repositories.
 /// The offer case supplies the select call and the final reply.
 fn exercise(dirs: &FreshDirs, args: &[&str], calls: &[(&str, Value)]) -> Run {
+    exercise_in(dirs, &dirs.workspace, args, calls)
+}
+
+/// [`exercise`] with `dir` as the Session's working directory.
+fn exercise_in(dirs: &FreshDirs, dir: &Path, args: &[&str], calls: &[(&str, Value)]) -> Run {
     fs::write(state_file(dirs), trust_record(dirs)).unwrap();
     let recorded = recording();
     let mut case = recorded["cases"]["offer"].clone();
@@ -1101,7 +1112,7 @@ fn exercise(dirs: &FreshDirs, args: &[&str], calls: &[(&str, Value)]) -> Run {
         );
     }
     events.push(end);
-    let run = launch(dirs, "ownership", &case, &recorded);
+    let run = launch_in(dirs, dir, "ownership", &case, &recorded);
     assert_eq!(run.status, Some(0), "{}", run.stderr);
     run
 }
@@ -1418,4 +1429,80 @@ fn worktree_tools_remove_checks_the_registered_branch() {
         git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("branch refs/heads/renamed")
     );
     assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
+}
+
+/// Git records a worktree under its real path. A working directory spelled in other letter case
+/// names the same folders, so the Session still owns, keeps and removes what it made.
+#[test]
+fn worktree_tools_own_worktree_under_another_spelling() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let folder = ws.file_name().unwrap().to_string_lossy().to_uppercase();
+    let spelled = ws.parent().unwrap().join(folder);
+    assert_ne!(&spelled, ws);
+    let run = exercise_in(
+        &dirs,
+        &spelled,
+        &[],
+        &[
+            ("EnterWorktree", json!({"name":"kept"})),
+            ("ExitWorktree", json!({"action":"keep"})),
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            ("ExitWorktree", json!({"action":"remove"})),
+        ],
+    );
+    for n in 0..4 {
+        assert_ne!(
+            result(&run, n)["is_error"],
+            true,
+            "{}",
+            content(result(&run, n))
+        );
+    }
+    let listed = git(&dirs, ws, &["worktree", "list", "--porcelain"]);
+    assert!(!listed.contains("locked"), "{listed}");
+    assert!(folders_path(&dirs, "kept").join("README.md").is_file());
+    assert!(!folders_path(&dirs, "c12wt").exists());
+    assert_eq!(
+        git(&dirs, ws, &["branch", "--list"]),
+        "* main\n+ worktree-kept\n"
+    );
+}
+
+/// A worktree removed behind the Session's back holds no lock to release: keep still brings the
+/// Session back to where it started. A PreToolUse hook removes it with git itself, which leaves
+/// the worktree before deleting it (git's launcher and Bash's would hold the folder open).
+#[test]
+fn worktree_tools_keep_after_the_worktree_is_gone() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let program = git(&dirs, ws, &["--exec-path"]);
+    let program = Path::new(program.trim()).join("git.exe");
+    let folder = folders_path(&dirs, "c12wt");
+    let remove = json!({"type":"command","command":program,"args":[
+        "-C", ws, "worktree", "remove", "-f", "-f", folder,
+    ]});
+    let hooks = json!({"hooks":{"PreToolUse":[{"matcher":"ExitWorktree","hooks":[remove]}]}});
+    fs::write(dirs.dir("config").join("settings.json"), hooks.to_string()).unwrap();
+    let run = exercise(
+        &dirs,
+        &[],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            ("ExitWorktree", json!({"action":"keep"})),
+        ],
+    );
+    assert!(!folder.exists());
+    assert_ne!(
+        result(&run, 1)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 1))
+    );
+    assert_eq!(
+        answer("ownership", &run.records, "toolu_check_1")["tool_use_result"]["restoredCwd"],
+        json!(ws)
+    );
 }
