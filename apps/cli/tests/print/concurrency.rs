@@ -20,10 +20,6 @@ const MODEL: &str = "claude-opus-5-5";
 const CHILD: &str = "You are a sub-agent:";
 /// The longest a case waits for what it holds a reply for: a request, a response, a marker.
 const BOUND: Duration = Duration::from_secs(60);
-/// How long a released sub-agent's end takes at most to reach the main conversation once its
-/// reply was written: its thread ends and hands its end over.
-const HANDOVER: Duration = Duration::from_millis(3000);
-
 /// The recording this file replays.
 fn recording() -> Value {
     serde_json::from_str(include_str!(
@@ -183,6 +179,17 @@ impl Case {
 
     /// The run of `argv` with `stdin`, under the user settings `settings`.
     fn run(&self, argv: &[&str], stdin: &str, settings: Option<Value>) -> Running {
+        self.run_with(argv, stdin, true, settings, |_| {})
+    }
+
+    fn run_with(
+        &self,
+        argv: &[&str],
+        stdin: &str,
+        close: bool,
+        settings: Option<Value>,
+        configure: impl FnOnce(&mut Command),
+    ) -> Running {
         fs::write(state_file(&self.dirs), trust_record(&self.dirs)).unwrap();
         if let Some(settings) = settings {
             let file = self.dirs.dir("config").join("settings.json");
@@ -190,11 +197,22 @@ impl Case {
         }
         let mut command = self.dirs.command(argv);
         command
+            .arg("--debug-file")
+            .arg(self.dirs.harness().join("engine.log"));
+        configure(&mut command);
+        command
             .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", self.mock.base_url())
             .envs(self.dirs.git_guard());
-        Running::start(command, stdin, self.dirs.harness())
+        Running::start(command, stdin, close, self.dirs.harness())
+    }
+
+    fn logged(&self, marker: &str, count: usize) {
+        self.until(marker, |case| {
+            fs::read_to_string(case.dirs.harness().join("engine.log"))
+                .is_ok_and(|log| log.matches(marker).count() >= count)
+        });
     }
 }
 
@@ -215,7 +233,7 @@ struct Ran {
 }
 
 impl Running {
-    fn start(mut command: Command, stdin: &str, harness: &Path) -> Running {
+    fn start(mut command: Command, stdin: &str, close: bool, harness: &Path) -> Running {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -223,8 +241,11 @@ impl Running {
             .spawn()
             .expect("launch the packaged binary");
         let mut pipe = child.stdin.take().unwrap();
-        let _ = pipe.write_all(stdin.as_bytes());
-        drop(pipe);
+        pipe.write_all(stdin.as_bytes()).unwrap();
+        child.stdin = Some(pipe);
+        if close {
+            drop(child.stdin.take());
+        }
         let read = |mut stream: Box<dyn Read + Send>| {
             thread::spawn(move || {
                 let mut bytes = Vec::new();
@@ -252,6 +273,7 @@ impl Running {
             }
             if started.elapsed() > BOUND {
                 let _ = child.kill();
+                let _ = child.wait();
                 panic!("the run did not end");
             }
             thread::sleep(Duration::from_millis(20));
@@ -274,14 +296,8 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            if let Ok(gates) = fs::read_dir(&self.harness) {
-                for gate in gates.flatten() {
-                    let path = gate.path();
-                    if path.extension().is_some_and(|ext| ext == "sse") {
-                        let opened = path.with_extension("gate");
-                        let _ = fs::write(opened, "");
-                    }
-                }
+            for name in ["main", "child", "alpha"] {
+                let _ = fs::write(self.harness.join(format!("{name}.gate")), "");
             }
             let _ = child.kill();
             let _ = child.wait();
@@ -432,7 +448,7 @@ fn a_sub_agent_ending_within_its_turn_is_told_there_and_in_a_turn_of_its_own() {
     let running = case.run(&PROMPT, "", None);
     case.release_child_after_follow_up();
     case.child_answered("ALPHA");
-    thread::sleep(HANDOVER);
+    case.logged("[engine] background sub-agent ended", 1);
     case.open("main");
     let ran = running.finish();
     ran.succeeded();
@@ -496,7 +512,7 @@ fn a_sub_agent_ending_before_a_later_request_of_its_turn_is_told_by_that_request
     let running = case.run(&PROMPT, "", None);
     case.release_child_after_follow_up();
     case.child_answered("ALPHA");
-    thread::sleep(HANDOVER);
+    case.logged("[engine] background sub-agent ended", 1);
     case.open("main");
     let ran = running.finish();
     ran.succeeded();
@@ -577,11 +593,24 @@ fn a_sub_agent_running_when_its_turn_ends_holds_the_result_but_not_its_time() {
         ];
         let case = Case::new(dirs, &queue);
         let marker = case.dirs.harness().join("stops.txt");
+        let started = Instant::now();
         let running = case.run(&PROMPT, "", Some(stop_hook(&case, &marker, false)));
         case.until("the launching Turn's Stop hook", |_| stops(&marker) == 1);
+        case.until("the held sub-agent", |case| {
+            !case.requests(&[CHILD]).is_empty()
+        });
         let child = case.requests(&[CHILD]);
         assert_eq!(child.len(), 1);
         assert!(case.at("response", child[0]).is_none(), "held at Stop");
+        case.logged("[engine] waiting for background tasks", 1);
+        let until_wait = started.elapsed().as_millis() as u64;
+        // Hold only after the launching result has been built. Make even the
+        // longer hold distinguishable from a slow startup under load.
+        let hold_ms = if hold_ms == 3000 {
+            hold_ms.max(until_wait + 1)
+        } else {
+            hold_ms
+        };
         thread::sleep(Duration::from_millis(hold_ms));
         case.open("child");
         let ran = running.finish();
@@ -602,10 +631,7 @@ fn a_sub_agent_running_when_its_turn_ends_holds_the_result_but_not_its_time() {
         assert_eq!(first["modelUsage"][MODEL]["inputTokens"], 48);
         // The recording: 269 ms with a 2 s hold, 213 ms with an 8 s hold.
         let duration = first["duration_ms"].as_u64().unwrap();
-        assert!(
-            hold_ms < 3000 || duration < hold_ms,
-            "{duration} ms, held {hold_ms} ms"
-        );
+        assert!(duration <= until_wait, "{duration} ms, held {hold_ms} ms");
         let bodies = bodies(case);
         assert_eq!(bodies.len(), 4);
         assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(3)));
@@ -633,12 +659,15 @@ fn a_blocking_stop_hook_sends_its_request_before_a_held_sub_agent_ends() {
     let blocked = case.requests(&["KEEP-GOING"]);
     assert_eq!(blocked.len(), 1, "the block's request went out");
     assert!(case.at("response", blocked[0]).is_some());
+    case.until("the held sub-agent", |case| {
+        !case.requests(&[CHILD]).is_empty()
+    });
     let child = case.requests(&[CHILD]);
     assert!(
         case.at("response", child[0]).is_none(),
         "the sub-agent still held"
     );
-    thread::sleep(Duration::from_millis(500));
+    case.logged("[engine] waiting for background tasks", 1);
     case.open("child");
     let ran = running.finish();
     ran.succeeded();
@@ -662,7 +691,7 @@ fn two_sub_agents_of_one_reply_run_at_the_same_time() {
         agents(&[("toolu_f39_a", "ALPHA"), ("toolu_f39_b", "BRAVO")]),
         routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
         held_child("ALPHA", &alpha_gate, "msg_f39_alpha", "ALPHA-DONE"),
-        routed(&child_only("BRAVO"), text("msg_f39_bravo", "BRAVO-DONE")),
+        held_child("BRAVO", &alpha_gate, "msg_f39_bravo", "BRAVO-DONE"),
         routed(&[main_only()], text("msg_f39_note1", "NOTIFIED-1")),
         routed(&[main_only()], text("msg_f39_note2", "NOTIFIED-2")),
     ];
@@ -672,15 +701,25 @@ fn two_sub_agents_of_one_reply_run_at_the_same_time() {
     case.until("BRAVO's request while ALPHA's reply is held", |case| {
         let alpha = case.requests(&[CHILD, "Say the word ALPHA."]);
         let bravo = case.requests(&[CHILD, "Say the word BRAVO."]);
-        !alpha.is_empty() && !bravo.is_empty() && case.at("held", alpha[0]).is_some()
+        !alpha.is_empty()
+            && !bravo.is_empty()
+            && case.at("held", alpha[0]).is_some()
+            && case.at("held", bravo[0]).is_some()
     });
     case.open("alpha");
     let ran = running.finish();
     ran.succeeded();
     let alpha = case.requests(&[CHILD, "Say the word ALPHA."])[0];
     let bravo = case.requests(&[CHILD, "Say the word BRAVO."])[0];
-    assert!(case.at("request", bravo).unwrap() < case.at("released", alpha).unwrap());
-    assert!(case.at("request", alpha).unwrap() < case.at("response", bravo).unwrap());
+    // Log order also distinguishes events within one millisecond.
+    let log = case.log();
+    let at = |kind: &str, seq: u64| {
+        log.iter()
+            .position(|r| r["type"] == kind && r["seq"] == seq)
+            .unwrap()
+    };
+    assert!(at("request", bravo) < at("released", alpha));
+    assert!(at("request", alpha) < at("released", bravo));
     let kinds = ran.kinds();
     let told = kinds.iter().filter(|k| *k == "system/task_notification");
     assert_eq!(told.count(), 2);
@@ -721,7 +760,7 @@ fn two_ends_waiting_together_start_one_turn() {
     case.release_child_after_follow_up();
     case.child_answered("ALPHA");
     case.child_answered("BRAVO");
-    thread::sleep(HANDOVER);
+    case.logged("[engine] background sub-agent ended", 2);
     case.open("main");
     let ran = running.finish();
     ran.succeeded();
@@ -807,7 +846,7 @@ fn a_queued_record_comes_before_a_held_sub_agents_notification() {
             .filter(|seq| case.at("response", **seq).is_some());
         answered.count() > 0
     });
-    thread::sleep(Duration::from_millis(500));
+    case.logged("[engine] waiting for background tasks", 1);
     case.open("child");
     let ran = running.finish();
     ran.succeeded();
@@ -830,7 +869,9 @@ fn a_queued_record_comes_before_a_held_sub_agents_notification() {
     let bodies = bodies(case);
     assert_eq!(bodies.len(), 5);
     assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(4)));
-    assert!(last_text(&bodies[3]).contains("Then this."));
+    assert!(
+        last_text(bodies.iter().filter(|b| !is_child(b)).nth(2).unwrap()).contains("Then this.")
+    );
 }
 
 /// AC4, the sub-agent ending within the launching Turn while a record waits
@@ -855,7 +896,7 @@ fn a_queued_record_comes_before_a_notification_waiting_with_it() {
     let running = case.run(&PIPED, &piped(), None);
     case.release_child_after_follow_up();
     case.child_answered("ALPHA");
-    thread::sleep(HANDOVER);
+    case.logged("[engine] background sub-agent ended", 1);
     case.open("main");
     let ran = running.finish();
     ran.succeeded();
@@ -869,7 +910,9 @@ fn a_queued_record_comes_before_a_notification_waiting_with_it() {
     );
     let bodies = bodies(case);
     assert_eq!(bodies.len(), 5);
-    assert!(last_text(&bodies[3]).contains("Then this."));
+    assert!(
+        last_text(bodies.iter().filter(|b| !is_child(b)).nth(2).unwrap()).contains("Then this.")
+    );
     assert_eq!(notified(&bodies, "toolu_f39_a"), (1, Some(4)));
 }
 
@@ -911,6 +954,89 @@ fn a_turn_reaching_the_budget_stops_the_sub_agents_still_running() {
         panic!("one result");
     };
     assert_eq!(result["subtype"], "error_max_budget_usd");
+    assert_eq!(result["subagent_stats"]["killed"]["system"], 1);
     let bodies = bodies(case);
     assert_eq!(bodies.iter().filter(|body| !is_child(body)).count(), 2);
+}
+
+fn held_launch() -> Case {
+    let dirs = FreshDirs::new();
+    let child = Case::gate(&dirs, "child");
+    Case::new(
+        dirs,
+        &[
+            agent("toolu_f39_a", "ALPHA"),
+            routed(&[main_only()], text("msg_f39_main", "MAIN-DONE")),
+            held_child("ALPHA", &child, "msg_f39_child", "CHILD-DONE"),
+            routed(&[main_only()], text("msg_f39_note", "NOTIFIED")),
+        ],
+    )
+}
+
+/// budget-after. The two main replies cost $0.000296. The child brings the total
+/// to $0.000444 before the notification Turn can send a request.
+#[test]
+fn a_notification_over_budget_sends_no_request() {
+    let case = held_launch();
+    let mut argv = PROMPT.to_vec();
+    argv.extend(["--max-budget-usd", "0.0004"]);
+    let pricing = json!({"modelPricing":{"anthropic::claude-opus-5-5":
+        {"inputUsdPerMillion":4,"outputUsdPerMillion":20}}});
+    let running = case.run(&argv, "", Some(pricing));
+    case.logged("[engine] waiting for background tasks", 1);
+    case.open("child");
+    let ran = running.finish();
+    assert_eq!(case.requests(&[]).len(), 3);
+    assert_eq!(ran.kinds(), recorded_kinds("budget-after"));
+    assert_eq!(ran.code, Some(1));
+    assert_eq!(ran.stderr, "");
+    let results = ran.results();
+    assert_eq!(results[0]["modelUsage"][MODEL]["inputTokens"], 36);
+    assert_eq!(results[1]["usage"]["input_tokens"], 0);
+    assert_eq!(results[1]["num_turns"], 1);
+    assert_eq!(results[1]["origin"]["kind"], "task-notification");
+    assert_eq!(results[1]["total_cost_usd"], json!(0.000444));
+}
+
+/// D22. A local agent is subject to the wait ceiling (Hv.park, bD), unlike Bash.
+#[test]
+fn the_print_wait_ceiling_stops_a_held_sub_agent() {
+    let case = held_launch();
+    let running = case.run_with(&PROMPT, "", true, None, |command| {
+        command.env("RYUZI_PRINT_BG_WAIT_CEILING_MS", "500");
+    });
+    let ran = running.finish();
+    assert_eq!(ran.code, Some(0));
+    assert!(
+        ran.stderr
+            .contains(r#"(subagent "Say ALPHA"); stopping them."#),
+        "{}",
+        ran.stderr
+    );
+    assert_eq!(ran.results().len(), 1);
+    assert_eq!(ran.results()[0]["result"], "MAIN-DONE");
+    let notices: Vec<_> = ran
+        .records
+        .iter()
+        .filter(|r| r["subtype"] == "task_notification")
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["status"], "stopped");
+}
+
+#[test]
+fn an_open_input_pipe_does_not_strand_an_arrived_notification() {
+    let case = held_launch();
+    let line = format!("{}\n", piped().lines().next().unwrap());
+    let mut running = case.run_with(&PIPED, &line, false, None, |_| {});
+    case.logged("[engine] turn 1 end", 1);
+    case.open("child");
+    case.until("notification before stdin closes", |case| {
+        !case.requests(&["<task-notification>"]).is_empty()
+    });
+    drop(running.child.as_mut().unwrap().stdin.take());
+    let ran = running.finish();
+    ran.succeeded();
+    assert_eq!(ran.results().len(), 2);
+    assert_eq!(notified(&bodies(case), "toolu_f39_a"), (1, Some(3)));
 }

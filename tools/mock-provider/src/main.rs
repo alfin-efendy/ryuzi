@@ -657,18 +657,26 @@ fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<St
         delay: value("@delay").and_then(|ms| ms.parse().ok()),
         status: value("@status").and_then(|code| code.parse().ok()),
     };
-    let events = script
-        .into_iter()
-        .filter(|block| !block.starts_with('@'))
-        .collect();
+    let mut events = script;
+    if directives(&events).next().is_some() {
+        events.remove(0);
+    }
     Some((events, answer))
 }
 
-/// The directive lines of a queued script's opening blocks, as name and value.
+/// Only an opening block made entirely of known directives controls the script.
+/// All other blocks pass through as raw events.
 fn directives(script: &[String]) -> impl Iterator<Item = (&str, &str)> {
-    script
-        .iter()
-        .take_while(|block| block.starts_with('@'))
+    let opening = script.first().filter(|block| {
+        block.lines().all(|line| {
+            matches!(
+                line.split_once(' '),
+                Some(("@match" | "@unless" | "@hold" | "@delay" | "@status", _))
+            )
+        })
+    });
+    opening
+        .into_iter()
         .flat_map(|block| block.lines())
         .filter_map(|line| line.split_once(' '))
 }
@@ -1605,6 +1613,20 @@ mod tests {
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(text.contains("event: message_start") && !text.contains("content_block_start"));
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    #[test]
+    fn plain_event_blocks_are_not_queue_directives() {
+        for text in [
+            "@other value\n\nevent: reply",
+            "event: reply\n\n@hold text",
+            "@match text\ndata: reply",
+        ] {
+            let original = split_events(text);
+            let mut queue = VecDeque::from([original.clone()]);
+            let (events, _) = take_script(&mut queue, "body").expect("an ordinary reply");
+            assert_eq!(events, original);
+        }
     }
 
     #[test]

@@ -35,23 +35,19 @@ const COMMON: [&str; 3] = ["uuid", "session_id", "written_at"];
 
 /// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
 const CHILD: &str = "You are a sub-agent:";
-/// How long the sub-agent's reply waits so that it ends after the launching Turn, which runs
-/// beside it (fixtures/background/print-concurrency-print.json, after-short: held 2 s).
-const AFTER_TURN_MS: u64 = 1500;
-
 /// `script` for a request of the main conversation (tools/mock-provider/README.md, `@unless`).
 fn main_reply(script: String) -> String {
     format!("@unless {CHILD}\n\n{script}")
 }
 
-/// `script` for the sub-agent's request, sent `delay_ms` after it arrived.
-fn child_reply(delay_ms: u64, script: String) -> String {
-    format!("@match {CHILD}\n@delay {delay_ms}\n\n{script}")
+/// Release the child only once the main conversation waits for its end.
+fn child_reply(script: String) -> String {
+    format!("@match {CHILD}\n@hold {{gates}}/waiting\n\n{script}")
 }
 
 /// The sub-agent's request answered with an API error of `status`, after the launching Turn.
 fn child_refused(status: u16) -> String {
-    format!("@match {CHILD}\n@delay {AFTER_TURN_MS}\n@status {status}\n")
+    format!("@match {CHILD}\n@hold {{gates}}/waiting\n@status {status}\n")
 }
 
 /// The mock script of an Agent call without the run_in_background member.
@@ -115,14 +111,16 @@ fn launch_in(dirs: FreshDirs, rest: &[&str], mock: &[&str], queue: &[String]) ->
 /// One run of `argv` with `stdin` in `dirs`, against a mock of its own started with `mock` that
 /// answers with `queue` in order.
 fn fed(dirs: FreshDirs, argv: &[&str], stdin: &str, mock: &[&str], queue: &[String]) -> Run {
-    let mock = provider(&dirs, mock, queue);
+    let mut queue = queue.to_vec();
+    let gates = super::agent_gates::Gates::prepare(dirs.harness(), &mut queue);
+    let mock = provider(&dirs, mock, &queue);
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .envs(dirs.git_guard());
-    let output = feed(&mut command, stdin);
+    let output = gates.run(&mut command, |command| feed(command, stdin));
     assert_eq!(dirs.ssh_log(), "", "git tried ssh");
     Run {
         output,
@@ -159,7 +157,7 @@ fn measured_queue() -> [String; 4] {
     [
         agent(),
         main_reply(text(2, "MAIN_SAYS")),
-        child_reply(AFTER_TURN_MS, text(3, "CHILD_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
         main_reply(text(4, "NOTIFIED")),
     ]
 }
@@ -478,8 +476,8 @@ fn a_background_sub_agents_denied_call_is_in_the_result_after_its_end() {
     let queue = [
         agent(),
         main_reply(text(2, "MAIN_SAYS")),
-        child_reply(AFTER_TURN_MS, bash),
-        child_reply(0, text(4, "CHILD_SAYS")),
+        child_reply(bash),
+        child_reply(text(4, "CHILD_SAYS")),
         main_reply(text(5, "NOTIFIED")),
     ];
     let run = launch(&STREAM, &[], &queue);
@@ -554,7 +552,7 @@ fn a_refused_notification_turn_follows_the_held_result() {
     let queue = [
         agent(),
         main_reply(text(2, "MAIN_SAYS")),
-        child_reply(AFTER_TURN_MS, text(3, "CHILD_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
         format!("@unless {CHILD}\n@status 400\n"),
     ];
     let run = launch(&STREAM, &[], &queue);
@@ -623,7 +621,7 @@ fn stream_json_input_runs_the_notification_turn_of_a_launched_sub_agent() {
     let queue = [
         agent(),
         main_reply(text(2, "MAIN_SAYS")),
-        child_reply(3000, text(3, "CHILD_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
         main_reply(text(4, "SECOND_SAYS")),
         main_reply(text(5, "NOTIFIED")),
     ];
@@ -636,7 +634,12 @@ fn stream_json_input_runs_the_notification_turn_of_a_launched_sub_agent() {
     sequence.extend(["result/success"; 3]);
     assert_eq!(kinds(&records), sequence);
     assert!(run.last_prompt(4).contains("<result>CHILD_SAYS</result>"));
-    let messages = run.bodies[3]["messages"].as_array().unwrap();
+    let queued = run
+        .bodies
+        .iter()
+        .find(|body| body["messages"].to_string().contains("Then this."))
+        .unwrap();
+    let messages = queued["messages"].as_array().unwrap();
     let [.., said, queued] = &messages[..] else {
         panic!("{messages:?}");
     };

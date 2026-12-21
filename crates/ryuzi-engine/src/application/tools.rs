@@ -4438,13 +4438,13 @@ mod tests {
                     assert!(turn.messages.contains(&within));
                     assert!(recorded.contains(&within));
                     assert!(!actions.running());
-                    assert_eq!(actions.notification(None), None);
+                    assert_eq!(actions.notification(), None);
                 }
                 true => {
                     assert_eq!(result_of(sent[2].last().unwrap()), "t2");
                     assert!(!recorded.contains(&within));
                     assert!(actions.running());
-                    let later = actions.notification(None).unwrap();
+                    let later = actions.notification().unwrap();
                     assert_eq!(later.notice, notice);
                     assert_eq!(later.prompt, bash::notification(&notice));
                 }
@@ -4512,7 +4512,7 @@ mod tests {
     }
 
     pub(super) fn notifications(actions: &mut Actions<&mut Memory>) -> Vec<Notification> {
-        std::iter::from_fn(|| actions.notification(None)).collect()
+        std::iter::from_fn(|| actions.notification()).collect()
     }
 
     /// Monitor is a deferred tool of print mode's main conversation
@@ -4925,7 +4925,7 @@ mod tests {
             assert!(last.ended.running.is_empty());
             assert_eq!(actions.effects.stops, ["b1"]);
             assert!(!actions.running());
-            assert_eq!(actions.notification(None), None);
+            assert_eq!(actions.notification(), None);
         }
         // A command that ended before the stop reached it ends by itself.
         let mut memory = Memory::default();
@@ -5000,7 +5000,7 @@ mod tests {
         );
         assert_eq!(actions.effects.stops, ["b1"]);
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// The notice of the event `text` of the monitor `b1`, described as `m`.
@@ -5052,7 +5052,7 @@ mod tests {
         assert!(last.ended.running.is_empty());
         assert_eq!(actions.effects.stops, ["b1"]);
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
 
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -5409,7 +5409,7 @@ mod tests {
         assert_eq!(actions.effects.stops, ["b1", "b2"]);
         assert!(!actions.running());
         // A stopped command sends no notification, and a second stop finds no task.
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
         let again = task_stop(r#"{"task_id":"b1"}"#);
         assert_eq!(
             actions.check(&again),
@@ -5632,7 +5632,7 @@ mod tests {
         assert!(notice.contains("<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>"));
         assert!(notice.contains("Background command \"BK_QUICK\" completed (exit code 0)"));
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// A background command that ends after the last event of the reply that holds a TaskStop
@@ -5770,7 +5770,7 @@ mod tests {
         assert!(actions.running());
         actions.leave_session();
         assert!(!actions.running());
-        assert_eq!(actions.notification(None), None);
+        assert_eq!(actions.notification(), None);
     }
 
     /// r-home-unset has a Windows profile but no explicit HOME for Bash.

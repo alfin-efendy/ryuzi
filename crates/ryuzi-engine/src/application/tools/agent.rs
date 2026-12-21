@@ -1,5 +1,5 @@
 //! A sub-agent reuses the Turn loop, with its own messages and tool discovery: in the foreground
-//! within its Agent call, or in the background once the Turn that launched it has ended.
+//! within its Agent call, or in the background on its own worker.
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -32,7 +32,7 @@ pub(super) const SHELL: ToolSpec = ToolSpec {
 
 pub(super) const SPEC: ToolSpec = ToolSpec {
     name: "Agent",
-    description: r#"Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look. The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose. With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."#,
+    description: r#"Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look. The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose. With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes in a notification when the sub-agent finishes. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."#,
     schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Three to five words that name the task"},"prompt":{"type":"string","description":"The task for the sub-agent, complete in itself"},"subagent_type":{"type":"string","description":"The agent type to start, as listed; general-purpose when left out"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"],"description":"How much the sub-agent reasons before it answers. Leave it out for the effort its agent type names or, without one, this conversation's effort"},"run_in_background":{"type":"boolean","description":"false: the call waits for the sub-agent, and its result holds the answer. true or left out: the call returns at once, and a notification brings the answer later"},"isolation":{"type":"string","enum":["worktree","remote"],"description":"This build cannot create a worktree. In a git repository both worktree and remote are refused. Outside a repository remote runs locally and worktree is refused."}},"required":["description","prompt"],"additionalProperties":false}"#,
 };
 
@@ -93,6 +93,7 @@ pub struct Stats {
     pub launched: usize,
     pub completed: usize,
     pub failed: usize,
+    pub stopped_by_system: usize,
     /// The launches of each type, in the order of the types' first launches
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
@@ -182,13 +183,6 @@ impl<E: Effects> Actions<E> {
     /// order they came ([`Actions::finish_agent`]).
     pub(super) fn take_arrivals(&mut self) {
         while let Ok(arrived) = self.arrivals.1.try_recv() {
-            self.take_arrival(arrived);
-        }
-    }
-
-    /// Waits up to `wait` for a background sub-agent's end to arrive, and takes it up.
-    pub(super) fn wait_arrival(&mut self, wait: std::time::Duration) {
-        if let Ok(arrived) = self.arrivals.1.recv_timeout(wait) {
             self.take_arrival(arrived);
         }
     }
@@ -642,7 +636,7 @@ fn hand_back(text: &str, id: &str, tokens: u64, calls: usize, started: Instant) 
 /// a transcript in the file, which Ryuzi does not have.
 fn launch_text(id: &str, file: &Path) -> String {
     format!(
-        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended, after this turn at the earliest. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
+        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
         file.display()
     )
 }
@@ -835,8 +829,8 @@ type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
 /// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
-/// ended. `apart` says that it runs once the Turn that launched it has ended, not within its
-/// call. The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
+/// ended. `apart` says that it runs on its own worker.
+/// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
 #[allow(clippy::too_many_arguments)]
@@ -1192,15 +1186,10 @@ fn delegated<E: Effects>(
     Some(child.task(&call.id, description, file, None))
 }
 
-/// Runs the background sub-agents queued in `actions`: in a worker's Actions the one it holds
-/// ([`Actions::run_agent`]); in Actions whose client neither starts a launch at its call nor
-/// takes it over after the Turn, those the Turn launched, once its last reply is recorded. Each
-/// runs to its end, in launch order, with the given `send`, `cancel` and `before`, its denied
-/// calls joining `denials`. Each one's end is told to `observe` and its notification queued in
-/// `actions` ([`Actions::notification`]). A sub-agent that an interrupt or a refused call stopped
-/// is dropped without a notification, and so are those behind it.
+/// Runs the background sub-agent handed to a worker, leaving its notification
+/// in the worker's Actions unless the sub-agent was stopped.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run_launched<E: Effects>(
+fn run_launched<E: Effects>(
     actions: &mut Actions<E>,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,
@@ -1369,18 +1358,13 @@ mod tests {
     #[test]
     fn a_launch_names_the_sub_agent_and_its_output_file() {
         let file = Path::new(r"D:\t\a1.output");
-        assert_eq!(
-            launch_text("a1", file),
-            "Async agent launched successfully.\n\
-             agentId: a1\n\
-             The sub-agent works apart from this conversation. A notification will bring its \
-             result when it has ended, after this turn at the earliest. Until then you know \
-             nothing of its result: do not report, assume or guess it. Go on with other work or \
-             answer the user, and do not do its work a second time.\n\
-             output_file: D:\\t\\a1.output\n\
-             This file stays empty: do not read it to follow the sub-agent. Show neither it nor \
-             the ID to the user."
-        );
+        // Delivery can happen on a later request of this same Turn (in-turn-tool).
+        let launch = launch_text("a1", file);
+        assert!(!SPEC.description.contains("after your turn"));
+        assert!(!launch.contains("after this turn"));
+        assert!(launch.starts_with("Async agent launched successfully.\nagentId: a1\n"));
+        assert!(launch.contains("\noutput_file: D:\\t\\a1.output\n"));
+        assert!(launch.contains("notification") && launch.contains("Go on"));
         let task = Task {
             id: "a1".to_owned(),
             file: file.to_owned(),

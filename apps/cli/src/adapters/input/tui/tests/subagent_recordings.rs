@@ -918,7 +918,7 @@ fn subagent_detailed_transcript() {
         ])
         .gated(&[scripts[2]["text"].as_str().unwrap()]);
     let mut boot = Boot::default();
-    let (mut shell, record) = agent_shell(&mut boot, provider, Policy::default());
+    let (mut shell, record) = background_shell(&mut boot, provider);
     let steps = &run["steps"];
     shell.enter(steps[0]["input"][0]["text"].as_str().unwrap());
     shell.wait(|_| record.provider.requests().len() == 3);
@@ -944,7 +944,7 @@ fn subagent_detailed_transcript() {
             assert_eq!(screen[14], rows["14"]);
             assert_eq!(screen[39], view::DETAILED_FOOTER);
         } else {
-            assert_eq!(screen[9], "  ⎿ \u{a0}Backgrounded agent (ctrl+o to expand)");
+            assert_eq!(screen[9], rows["9"]);
             assert_eq!(screen[11], rows["11"]);
         }
     }

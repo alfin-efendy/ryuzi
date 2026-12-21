@@ -63,14 +63,14 @@ fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
     if repository {
         setup.files.push(("ws/.git/HEAD", "ref: refs/heads/main\n"));
     }
-    // A sub-agent launched in the background runs beside the main conversation (ADR 0088):
+    // A sub-agent launched in the background runs beside the main conversation (ADR 0090):
     // its reply goes to the request that does not hold the main prompt, once the main
     // conversation's Turn has ended, as the recording's came (its notes: entry 2).
     let background = BACKGROUND.contains(&name);
     let prompt = ARGS[1];
     let route = move |n: usize, script: String| match (background, n) {
         (false, _) | (true, 0) => script,
-        (true, 2) => format!("@unless {prompt}\n@delay 1500\n\n{script}"),
+        (true, 2) => format!("@unless {prompt}\n@hold {{gates}}/waiting\n\n{script}"),
         (true, _) => format!("@match {prompt}\n\n{script}"),
     };
     ToolRun::new(ARGS, &setup, |ws| {

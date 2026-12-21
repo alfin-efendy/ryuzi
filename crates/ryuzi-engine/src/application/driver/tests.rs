@@ -1299,7 +1299,7 @@ fn a_free_sub_agents_follow_up_is_not_refused() {
 }
 
 /// a_sub_agent_ending_within_its_turn_is_told_there_and_in_a_turn_of_its_own: a sub-agent the
-/// Turn launches in the background runs from its call on, beside the Turn (ADR 0088), and spends
+/// Turn launches in the background runs from its call on, beside the Turn (ADR 0090), and spends
 /// apart from it: 24 input tokens in the Turn's usage, its own 12 charged to the Session's total
 /// and counted with its end once the main conversation took it up.
 #[test]
@@ -1316,7 +1316,7 @@ fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
     let ran = Ran::default();
     let actions = print_actions(&ran);
     handle.actions = Some(actions.clone());
-    handle.start_agents_at_launch(move || ran.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
     let (seen, result, spent, _) = limited(
         &mut handle,
         &mut chat,
@@ -3318,9 +3318,9 @@ fn print_can_leave_background_ends_until_after_the_stream_for_text_and_json() {
     assert_eq!(inner.requests().len(), 2);
     assert!(!seen.contains(&"Ended(b1)".to_owned()), "{seen:?}");
     let mut actions = actions.lock().unwrap();
-    let notification = actions.notification(None).unwrap();
+    let notification = actions.notification().unwrap();
     assert_eq!(notification.ended.call, "bg");
-    assert!(actions.notification(None).is_none());
+    assert!(actions.notification().is_none());
     let records = kept.0.lock().unwrap();
     assert!(
         matches!(

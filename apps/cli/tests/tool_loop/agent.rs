@@ -54,18 +54,14 @@ const CHILD: &str = "You are a sub-agent:";
 const MAIN: &str = "Run the sub-agent.";
 /// The prompt of [`unset`] and [`input`].
 const ALPHA: &str = "Say the word SUB_ALPHA.";
-/// How long a sub-agent's first reply waits, so that it ends after its launching Turn, beside
-/// which it runs (fixtures/background/print-concurrency-print.json, after-short).
-const AFTER_TURN_MS: u64 = 1500;
-
 /// `script` for a request of the main conversation (tools/mock-provider/README.md, `@match`).
 fn main_reply(script: String) -> String {
     format!("@match {MAIN}\n\n{script}")
 }
 
-/// `script` for a request of the sub-agent whose prompt is `prompt`, `delay_ms` after it arrived.
-fn child_reply(prompt: &str, delay_ms: u64, script: String) -> String {
-    format!("@unless {MAIN}\n@match {prompt}\n@delay {delay_ms}\n\n{script}")
+/// The sub-agent's request for `prompt`, held at `gate` until its replay reaches that state.
+fn child_reply(prompt: &str, gate: &str, script: String) -> String {
+    format!("@unless {MAIN}\n@match {prompt}\n@hold {{gates}}/{gate}\n\n{script}")
 }
 
 /// The index of request `n` of the main conversation, or with `child` of the sub-agents: the
@@ -116,18 +112,17 @@ fn offer() {
     assert_eq!(first["name"], "Agent");
     let description = first["description"].as_str().unwrap();
     assert!(description.starts_with("Starts a sub-agent:"));
-    // When the call returns and where the answer comes: Ryuzi's own words (ADR 0025).
-    assert!(
-        description.contains(
-            " or leave it out for general-purpose. With run_in_background false the call waits, \
-             and its result holds the sub-agent's final answer. Otherwise the call returns at \
-             once and the answer comes later in a notification, after your turn has ended at the \
-             earliest. The user sees neither: say what matters from the answer in your own \
-             reply, and check it before you rely on it. The sub-agent's tool calls fall under \
-             the same permission rules as yours."
-        ),
-        "{description}"
-    );
+    // The foreground call waits. Background launches return immediately, the
+    // answer arrives by notification and may reach this very Turn (in-turn-tool).
+    for fact in [
+        "run_in_background false the call waits",
+        "call returns at once",
+        "notification",
+        "same permission rules",
+    ] {
+        assert!(description.contains(fact), "{description}");
+    }
+    assert!(!description.contains("after your turn"));
     assert!(!description.contains("The call returns when the sub-agent has finished."));
     let schema = &first["input_schema"];
     assert_eq!(schema["type"], "object");
@@ -429,12 +424,6 @@ fn run_in_background_as_a_string_is_an_input_error() {
 /// its summary: Ryuzi's own words (ADR 0025).
 const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
 const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
-/// What a launch's result says after the sub-agent's ID and after its output file.
-const LAUNCHED: [&str; 2] = [
-    "The sub-agent works apart from this conversation. A notification will bring its result when it has ended, after this turn at the earliest. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.",
-    "This file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
-];
-
 /// A run whose main conversation launches one sub-agent with `input`, ends its Turn with
 /// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies,
 /// the first after the launching Turn has ended.
@@ -444,9 +433,10 @@ fn launched(argv: &[&str], setup: &Setup, input: Value, child: &[String]) -> Too
             delegate(input.clone()),
             main_reply(text_script("msg_main", "MAIN_DONE")),
         ];
-        for (n, reply) in child.iter().enumerate() {
-            let delay = if n == 0 { AFTER_TURN_MS } else { 0 };
-            scripts.push(format!("@unless {MAIN}\n@delay {delay}\n\n{reply}"));
+        for reply in child {
+            scripts.push(format!(
+                "@unless {MAIN}\n@hold {{gates}}/waiting\n\n{reply}"
+            ));
         }
         scripts.push(main_reply(text_script("msg_note", "NOTIFIED")));
         scripts
@@ -465,14 +455,19 @@ fn launch(run: &ToolRun, index: usize, at: usize) -> (String, String) {
     let id = lines[1].strip_prefix("agentId: a").unwrap();
     assert_eq!(id.len(), 16);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
-    assert_eq!(lines[2], LAUNCHED[0]);
+    // A notification reports the result. Continue without waiting, guessing or
+    // repeating the work. Neither the task id nor its empty file is for the user.
+    for fact in ["notification", "Go on", "guess", "a second time"] {
+        assert!(lines[2].contains(fact), "{}", lines[2]);
+    }
+    assert!(!lines[2].contains("after this turn"));
     let file = lines[3].strip_prefix("output_file: ").unwrap();
     assert!(
         Path::new(file).starts_with(run.dirs.dir("temp").join("ryuzi")),
         "{file}"
     );
     assert!(file.ends_with(&format!("\\tasks\\a{id}.output")), "{file}");
-    assert_eq!(lines[4], LAUNCHED[1]);
+    assert!(lines[4].contains("empty") && lines[4].contains("neither it nor the ID"));
     (format!("a{id}"), file.to_owned())
 }
 
@@ -548,7 +543,7 @@ fn run_1() {
         vec![
             delegate(call["input"].clone()),
             main_reply(text(1)),
-            child_reply(ALPHA, AFTER_TURN_MS, text(2)),
+            child_reply(ALPHA, "waiting", text(2)),
             main_reply(text(3)),
         ]
     });
@@ -655,28 +650,21 @@ fn background() {
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.
-fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
-    // Its prompts vary: a sub-agent's request is told by its instructions.
-    let main = |script: String| {
-        format!(
-            "@unless {CHILD}
-
-{script}"
-        )
-    };
-    let child = text_script("msg_sub", "SUB_ALPHA done");
-    let scripts = [
+fn launching_mock(dirs: &FreshDirs) -> (MockProvider, agent_gates::Gates<'_>) {
+    let mut scripts = [
         delegate(unset()),
-        main(text_script("msg_main", "MAIN_DONE")),
         format!(
-            "@match {CHILD}
-@delay {AFTER_TURN_MS}
-
-{child}"
+            "@unless {CHILD}\n@hold {{gates}}/both\n\n{}",
+            text_script("msg_main", "MAIN_DONE")
         ),
-        main(text_script("msg_note", "NOTIFIED")),
+        format!(
+            "@match {CHILD}\n@hold {{gates}}/waiting\n\n{}",
+            text_script("msg_sub", "SUB_ALPHA done")
+        ),
+        format!("@unless {CHILD}\n\n{}", text_script("msg_note", "NOTIFIED")),
     ];
-    let mut args: Vec<String> = options.iter().map(|option| option.to_string()).collect();
+    let gates = agent_gates::Gates::prepare(dirs.harness(), &mut scripts);
+    let mut args = Vec::new();
     for (n, script) in scripts.iter().enumerate() {
         let file = dirs.harness().join(format!("queue-{n}.sse"));
         fs::write(&file, script).unwrap();
@@ -684,7 +672,7 @@ fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
         args.push(file.to_string_lossy().into_owned());
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    MockProvider::start_with(dirs.harness(), &args)
+    (MockProvider::start_with(dirs.harness(), &args), gates)
 }
 
 /// A Session that launched a sub-agent in the background is reopened with the launch's result
@@ -692,9 +680,9 @@ fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
 #[test]
 fn resume_after_a_launch() {
     let dirs = FreshDirs::new();
-    let mock = launching_mock(&dirs, &[]);
+    let (mock, gates) = launching_mock(&dirs);
     let id = "b60c5a87-f1f9-438c-8fd0-c03fa96964fc";
-    print(&dirs, &mock, &["-p", "First", "--session-id", id]);
+    print_gated(&dirs, &mock, &["-p", "First", "--session-id", id], gates);
     print(&dirs, &mock, &["-p", "Next", "--resume", id]);
     let requests = mock.finish();
     assert_eq!(requests.len(), 5);
@@ -711,14 +699,14 @@ fn resume_after_a_launch() {
     assert_eq!(replay[6]["content"][0]["text"].str(), "NOTIFIED");
 }
 
-/// The sub-agent starts at its call, beside the Turn that launched it (ADR 0088): with each of
-/// the mock's events held 60 ms, its request arrives before the main conversation's follow-up
+/// The sub-agent starts at its call, beside the Turn that launched it (ADR 0090): with the
+/// follow-up held until both requests arrive, its request arrives before the main conversation's follow-up
 /// has its last event.
 #[test]
 fn a_launched_sub_agent_starts_at_its_call() {
     let dirs = FreshDirs::new();
-    let mock = launching_mock(&dirs, &["--tick-ms", "60"]);
-    let output = Json::parse(&print(&dirs, &mock, ARGS));
+    let (mock, gates) = launching_mock(&dirs);
+    let output = Json::parse(&print_gated(&dirs, &mock, ARGS, gates));
     assert_eq!(output["result"].str(), "NOTIFIED");
     let log = mock.finish_log();
     let requests: Vec<(usize, &Json)> = (log.iter().enumerate())
@@ -744,24 +732,17 @@ fn a_launched_sub_agent_starts_at_its_call() {
 /// failed: its notification gives the reason in the place of a result, and the run goes on.
 #[test]
 fn a_failed_background_sub_agent_notifies_with_its_reason() {
-    let dirs = FreshDirs::new();
-    let queue = dirs.harness().join("delegate.sse");
-    fs::write(&queue, delegate(unset())).unwrap();
-    let scripts = [
-        main_reply(text_script("msg_main", "MAIN_DONE")),
-        format!("@match {CHILD}\n@delay {AFTER_TURN_MS}\n@status 400\n"),
-        main_reply(text_script("msg_note", "NOTIFIED")),
-    ];
-    let mut args = vec!["--queue-events".to_owned(), queue.display().to_string()];
-    for (n, script) in scripts.iter().enumerate() {
-        let file = dirs.harness().join(format!("reply-{n}.sse"));
-        fs::write(&file, script).unwrap();
-        args.extend(["--queue-events".to_owned(), file.display().to_string()]);
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mock = MockProvider::start_with(dirs.harness(), &args);
-    let output = Json::parse(&print(&dirs, &mock, ARGS));
-    let requests = mock.finish();
+    let run = ToolRun::new(ARGS, &Setup::default(), |_| {
+        vec![
+            delegate(unset()),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
+            format!("@match {CHILD}\n@hold {{gates}}/waiting\n@status 400\n"),
+            main_reply(text_script("msg_note", "NOTIFIED")),
+        ]
+    });
+    assert_eq!(run.code(), Some(0));
+    let output = Json::parse(run.stdout());
+    let requests = run.requests;
     assert_eq!(requests.len(), 4);
     let children = requests
         .iter()
@@ -799,8 +780,12 @@ fn two_launches() {
         vec![
             script.clone(),
             main_reply(text_script("msg_main", "MAIN_DONE")),
-            child_reply(ALPHA, AFTER_TURN_MS, text_script("msg_a", "alpha")),
-            child_reply("Say the word BETA.", 4000, text_script("msg_b", "beta")),
+            child_reply(ALPHA, "both-waiting", text_script("msg_a", "alpha")),
+            child_reply(
+                "Say the word BETA.",
+                "second-turn",
+                text_script("msg_b", "beta"),
+            ),
             main_reply(text_script("msg_note_a", "NOTIFIED_A")),
             main_reply(text_script("msg_note_b", "NOTIFIED_B")),
         ]
@@ -856,9 +841,13 @@ fn a_notification_turn_with_a_tool_call_carries_another_sub_agents_end() {
         vec![
             script.clone(),
             main_reply(text_script("msg_main", "MAIN_DONE")),
-            child_reply(ALPHA, AFTER_TURN_MS, text_script("msg_a", "alpha")),
-            child_reply("Say the word BETA.", 2500, text_script("msg_b", "beta")),
-            format!("@unless {CHILD}\n@delay 3000\n\n{read}"),
+            child_reply(ALPHA, "both-waiting", text_script("msg_a", "alpha")),
+            child_reply(
+                "Say the word BETA.",
+                "read-request",
+                text_script("msg_b", "beta"),
+            ),
+            format!("@unless {CHILD}\n@hold {{gates}}/two-ends\n\n{read}"),
             main_reply(text_script("msg_note_a", "NOTIFIED_A")),
         ]
     });
@@ -899,10 +888,13 @@ fn a_foreground_sub_agent_runs_beside_a_launched_one() {
     let run = ToolRun::new(ARGS, &Setup::default(), |_| {
         vec![
             script.clone(),
-            child_reply(ALPHA, 0, text_script("msg_a", "alpha")),
+            format!(
+                "@unless {MAIN}\n@match {ALPHA}\n\n{}",
+                text_script("msg_a", "alpha")
+            ),
             child_reply(
                 "Say the word BETA.",
-                AFTER_TURN_MS,
+                "one-end",
                 text_script("msg_b", "beta"),
             ),
             main_reply(text_script("msg_main", "MAIN_DONE")),
@@ -1136,6 +1128,20 @@ fn two_calls() {
 }
 
 fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
+    print_gated(
+        dirs,
+        mock,
+        args,
+        agent_gates::Gates::prepare(dirs.harness(), &mut []),
+    )
+}
+
+fn print_gated(
+    dirs: &FreshDirs,
+    mock: &MockProvider,
+    args: &[&str],
+    gates: agent_gates::Gates<'_>,
+) -> String {
     let mut command = dirs.command(args);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
@@ -1143,7 +1149,7 @@ fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
         .env("ANTHROPIC_MODEL", MODEL)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .envs(dirs.git_guard());
-    let output = feed(&mut command);
+    let output = gates.run(&mut command, feed);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }

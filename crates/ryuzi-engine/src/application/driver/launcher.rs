@@ -111,7 +111,7 @@ pub struct Launcher<E: Effects> {
 /// Turn runs (print mode, [`Actions::arrival`]).
 enum Parent<E: Effects> {
     Locked(Weak<Mutex<Actions<E>>>),
-    Arriving(Sender<Arrived>),
+    Arriving(Sender<Arrived>, fn()),
 }
 
 impl<E: Effects + Send + 'static> Launcher<E> {
@@ -130,11 +130,12 @@ impl<E: Effects + Send + 'static> Launcher<E> {
     /// A launcher whose sub-agents' ends arrive on `arrival` ([`Actions::arrival`]).
     pub(super) fn arriving(
         arrival: Sender<Arrived>,
+        arrived: fn(),
         outgoing: Arc<Outgoing>,
         session: Arc<SessionState>,
     ) -> Self {
         Self {
-            parent: Parent::Arriving(arrival),
+            parent: Parent::Arriving(arrival, arrived),
             outgoing,
             session,
         }
@@ -150,6 +151,16 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         ask: Sender<Asked>,
         cancel: Cancel,
     ) -> (String, Receiver<Completion>) {
+        let (id, completion, _) = self.spawn(child, ask, cancel);
+        (id, completion)
+    }
+
+    fn spawn(
+        &self,
+        child: ChildRequest<E>,
+        ask: Sender<Asked>,
+        cancel: Cancel,
+    ) -> (String, Receiver<Completion>, thread::JoinHandle<()>) {
         let ChildRequest {
             task,
             mut worker,
@@ -160,12 +171,12 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let (done, completion) = mpsc::channel();
         let parent = match &self.parent {
             Parent::Locked(parent) => Parent::Locked(parent.clone()),
-            Parent::Arriving(arrival) => Parent::Arriving(arrival.clone()),
+            Parent::Arriving(arrival, arrived) => Parent::Arriving(arrival.clone(), *arrived),
         };
         let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
@@ -247,18 +258,20 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     let outcome = outcome(&end);
                     let _ = done.send(Completion { usage, outcome });
                 }
-                Parent::Arriving(arrival) => {
+                Parent::Arriving(arrival, arrived) => {
                     let end = end.filter(|_| !cancel.is_cancelled());
                     let outcome = outcome(&end);
                     let then = Box::new(move || {
                         let _ = done.send(Completion { usage, outcome });
                     });
                     // Actions that are gone take up nothing.
-                    let _ = arrival.send(Arrived { id, end, then });
+                    if arrival.send(Arrived { id, end, then }).is_ok() {
+                        arrived();
+                    }
                 }
             }
         });
-        (id, completion)
+        (id, completion, worker)
     }
 }
 
@@ -303,6 +316,7 @@ pub(super) struct Launching {
 pub(super) struct Starting<E> {
     pub(super) session: Arc<SessionState>,
     pub(super) arrival: Sender<Arrived>,
+    pub(super) arrived: fn(),
     pub(super) effects: Box<dyn Fn() -> E + Send>,
 }
 
@@ -323,9 +337,49 @@ pub(super) fn start<E: Effects + Send + 'static>(
         None => return,
     };
     let session = starting.session.clone();
-    let launcher = Launcher::arriving(starting.arrival.clone(), outgoing, session);
+    let launcher = Launcher::arriving(
+        starting.arrival.clone(),
+        starting.arrived,
+        outgoing,
+        session,
+    );
     while let Some((child, cancel)) = ChildRequest::next(parent, &starting.effects) {
         let (ask, _) = mpsc::channel();
-        launcher.launch(child.with_hooks(hooks.clone()), ask, cancel);
+        let mut workers = lock(&starting.session.workers);
+        if workers.closed {
+            drop(workers);
+            cancel.stop();
+            return;
+        }
+        workers.active.retain(|(_, thread)| !thread.is_finished());
+        let (_, _, worker) = launcher.spawn(child.with_hooks(hooks.clone()), ask, cancel.clone());
+        workers.active.push((cancel, worker));
+    }
+}
+
+/// Print mode owns the workers even after TaskStop removes a task from Actions.
+#[derive(Default)]
+pub(super) struct Workers {
+    closed: bool,
+    active: Vec<(Cancel, thread::JoinHandle<()>)>,
+}
+
+/// Prevent new launches before cancelling all remaining work. No Session or
+/// Actions lock is held while a worker finishes its request and drops its Effects.
+pub(super) fn shutdown(session: &SessionState) {
+    let active = {
+        let mut workers = lock(&session.workers);
+        workers.closed = true;
+        std::mem::take(&mut workers.active)
+    };
+    for (cancel, _) in &active {
+        cancel.stop();
+    }
+    for (_, worker) in active {
+        if let Err(panic) = worker.join() {
+            if !thread::panicking() {
+                std::panic::resume_unwind(panic);
+            }
+        }
     }
 }

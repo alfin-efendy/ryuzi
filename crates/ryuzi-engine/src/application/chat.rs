@@ -765,7 +765,7 @@ impl Outgoing {
     /// Provider, account and Model that answer the Turn now, under the Turn's ID, with no Combo
     /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
     /// None before a Combo's first answer.
-    pub fn launching(&self) -> Option<Outgoing> {
+    pub(super) fn launching(&self) -> Option<Outgoing> {
         let (provider, credential, model) = match &self.attempts {
             Some(attempts) => attempts.responding()?,
             None => (
@@ -786,7 +786,9 @@ impl Outgoing {
                 model,
                 messages: Vec::new(),
                 tools: Vec::new(),
-                context: Arc::default(),
+                // A fork inherits the answering Turn's context. Other sub-agents
+                // supply their own context to isolated.
+                context: self.request.context.clone(),
             },
         })
     }

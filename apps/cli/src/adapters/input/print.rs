@@ -1158,15 +1158,17 @@ type NotificationTurn<'a, P, E, T> =
 /// Actions the Turn takes next and the source of the key it is sent with.
 type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
+const WAIT_STEP: Duration = Duration::from_millis(50);
+
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
 }
 
-/// A monitor as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
+/// A task as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
 /// description in quotes, without colour sequences or control characters, its white space as
 /// single spaces, cut to 60 UTF-16 units without splitting a character; `monitor` alone when
 /// nothing of the description is left (chunk-wpg1dt0m.js `Uj`).
-fn listed(description: &str) -> String {
+fn listed(kind: &str, description: &str) -> String {
     let mut plain = String::new();
     let mut chars = description.chars().peekable();
     while let Some(c) = chars.next() {
@@ -1193,8 +1195,8 @@ fn listed(description: &str) -> String {
         shown.push(c);
     }
     match shown.is_empty() {
-        true => "monitor".into(),
-        false => format!("monitor \"{shown}\""),
+        true => kind.into(),
+        false => format!("{kind} \"{shown}\""),
     }
 }
 
@@ -1218,33 +1220,49 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(env::var("RYUZI_PRINT_BG_WAIT_CEILING_MS").ok().as_deref());
     while completed(&outcome) && awaited(&run.actions()) {
-        // No Turn runs while print mode waits: the wait holds the Actions.
-        let mut actions = run.actions();
         let idle = Instant::now();
-        let limited = !ceiling.is_zero() && actions.only_monitors_running();
-        let expired = || limited && idle.elapsed() >= ceiling;
-        let Some(notification) = actions.notification(Some(&|| interrupt.is_set() || expired()))
-        else {
-            if !interrupt.is_set() && expired() {
-                *stopped = actions.stop_monitors();
+        let mut waiting = false;
+        let told = loop {
+            if interrupt.is_set() {
+                return Ok(outcome);
+            }
+            let mut actions = run.actions();
+            let told = actions.notification_batch();
+            if !told.is_empty() {
+                break told;
+            }
+            if !awaited(&actions) {
+                return Ok(outcome);
+            }
+            if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
+                stopped.extend(actions.stop_monitors());
+                stopped.extend(actions.stop_agents());
+                drop(actions);
                 if !stopped.is_empty() {
                     let tasks = stopped
                         .iter()
-                        .map(|task| listed(&task.shell.description))
+                        .map(|task| {
+                            let kind = if task.launched.is_some() {
+                                "subagent"
+                            } else {
+                                "monitor"
+                            };
+                            listed(kind, &task.shell.description)
+                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
+                return Ok(outcome);
             }
-            break;
+            drop(actions);
+            if !waiting {
+                debug::log(Level::Debug, "[engine] waiting for background tasks");
+                waiting = true;
+            }
+            std::thread::sleep(WAIT_STEP);
         };
-        // Background sub-agents' ends already waiting behind it go with it, in one Turn.
-        let mut told = vec![notification];
-        if told[0].ended.launched.is_some() {
-            told.extend(actions.agent_ends_waiting());
-        }
-        drop(actions);
         let outgoing = run
             .submit_told(&told)
             .map_err(|denied| refused(&denied, output))?;
@@ -1512,45 +1530,43 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Ok(pending) => pending,
             Err(code) => return code,
         };
-        let outcome = records.turn(&mut run, pending, started, None);
+        let mut outcome = records.turn(&mut run, pending, started, None);
         index += 1;
-        // A record already waiting was read before any end the Turn left behind.
-        if matches!(outcome, Ok(End::Completed(_))) {
-            if let Some(waiting) = input.waiting() {
-                next = Some(waiting);
-                continue;
+        loop {
+            let closed = input.closed();
+            if matches!(outcome, Ok(End::Completed(_))) {
+                if let Some(waiting) = input.waiting() {
+                    next = Some(waiting);
+                    break;
+                }
             }
-        }
-        let output = options.output;
-        // A result held while a sub-agent runs stays held once stdin has ended
-        // (chunk-f1eyh2mj.js, `ZOl`: inputClosed).
-        let release = !input.closed();
-        let told = told_turns(
-            &mut run,
-            session,
-            &mut records,
-            output,
-            outcome,
-            (release, false),
-        );
-        let outcome = match told {
-            Ok(end) => Ok(end),
-            Err(code) => return code,
-        };
-        next = input.next();
-        if next.is_none() {
-            // Once stdin has ended, the sub-agents still running are waited for.
-            let told = told_turns(
+            // Keep reading while a sub-agent runs. A blocking stdin read would
+            // leave its notification waiting until the next prompt or EOF.
+            if !closed {
+                let mut actions = run.actions();
+                if actions.agents.active().next().is_some() {
+                    actions.take_up_ends();
+                }
+            }
+            outcome = match told_turns(
                 &mut run,
                 session,
                 &mut records,
-                output,
+                options.output,
                 outcome,
-                (true, true),
-            );
-            if let Err(code) = told {
-                return code;
+                closed,
+            ) {
+                Ok(end) => Ok(end),
+                Err(code) => return code,
+            };
+            if closed || run.interrupt.is_set() {
+                return ExitCode::SUCCESS;
             }
+            if run.actions().agents.active().next().is_none() {
+                next = input.next();
+                break;
+            }
+            std::thread::sleep(WAIT_STEP);
         }
     }
     ExitCode::SUCCESS
@@ -1559,15 +1575,14 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
 /// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
 /// the background sub-agents' ends already taken up start; once stdin has ended (`last`), also
 /// those of the sub-agents still running, waited for. A result still held when the wait ends is
-/// written then, when `release` says so or for the `last` wait. Gives the last Turn's outcome,
-/// or the exit code that ends the run.
+/// written then. Gives the last Turn's outcome or the exit code that ends the run.
 fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
     run: &mut Configured<P, E>,
     session: &mut Held<'_>,
     records: &mut Records,
     output: OutputFormat,
     outcome: Result<End, ExitCode>,
-    (release, last): (bool, bool),
+    last: bool,
 ) -> Result<End, ExitCode> {
     let awaited: fn(&Actions<E>) -> bool = match last {
         true => |actions| actions.awaits_agent_turn() || actions.agents.active().next().is_some(),
@@ -1598,9 +1613,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
         records.stopped(task);
     }
     // A result still held when the wait ends, whatever ended it, is written now.
-    if release {
-        records.release(&run.session.turns, &run.actions().agents.stats);
-    }
+    records.release(&run.session.turns, &run.actions().agents.stats);
     match outcome {
         Ok(Ok(end)) => Ok(end),
         Ok(Err(code)) | Err(code) => Err(code),
@@ -2132,7 +2145,7 @@ fn result(
     session: &str,
 ) -> String {
     let reply = &turn.reply;
-    // The run's usage counts the background sub-agents' replies (ADR 0088).
+    // The run's usage counts the background sub-agents' replies (ADR 0090).
     let spent = turn.spent() + turn.stats.usage.clone();
     let result = Turn {
         stats: turn.stats.clone(),
@@ -2530,7 +2543,14 @@ fn subagent_stats(stats: &agent::Stats) -> String {
         ("spawned_by_subagents", zero()),
         ("completed", stats.completed.to_string()),
         ("failed", stats.failed.to_string()),
-        ("killed", object(&zeros(&["parent", "user", "system"]))),
+        (
+            "killed",
+            object(&[
+                ("parent", zero()),
+                ("user", zero()),
+                ("system", stats.stopped_by_system.to_string()),
+            ]),
+        ),
         (
             "refused",
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
@@ -2637,17 +2657,26 @@ mod tests {
     /// kind alone without a description (chunk-jweyq8hm.js `Nv`, chunk-wpg1dt0m.js `Uj`).
     #[test]
     fn the_ceiling_warning_lists_a_monitor_on_one_short_line() {
-        assert_eq!(listed("watch"), r#"monitor "watch""#);
+        assert_eq!(listed("monitor", "watch"), r#"monitor "watch""#);
         let long = "a".repeat(70);
-        assert_eq!(listed(&long), format!("monitor \"{}\"", "a".repeat(60)));
         assert_eq!(
-            listed("two\n  lines\t here "),
+            listed("monitor", &long),
+            format!("monitor \"{}\"", "a".repeat(60))
+        );
+        assert_eq!(
+            listed("monitor", "two\n  lines\t here "),
             r#"monitor "two lines here""#
         );
-        assert_eq!(listed("\u{1b}[31mred\u{1b}[0m\u{7}"), r#"monitor "red""#);
+        assert_eq!(
+            listed("monitor", "\u{1b}[31mred\u{1b}[0m\u{7}"),
+            r#"monitor "red""#
+        );
         let pair = format!("{}\u{1f600}", "a".repeat(59));
-        assert_eq!(listed(&pair), format!("monitor \"{}\"", "a".repeat(59)));
-        assert_eq!(listed(" \n "), "monitor");
+        assert_eq!(
+            listed("monitor", &pair),
+            format!("monitor \"{}\"", "a".repeat(59))
+        );
+        assert_eq!(listed("monitor", " \n "), "monitor");
     }
 
     /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.

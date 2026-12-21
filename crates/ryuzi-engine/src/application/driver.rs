@@ -198,6 +198,7 @@ pub struct Options {
 struct SessionState {
     spending: Mutex<Spending>,
     launching: Mutex<Option<launcher::Launching>>,
+    workers: Mutex<launcher::Workers>,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -1278,6 +1279,37 @@ fn run<E: Effects>(
                             added,
                             save_compaction,
                         ) => {
+                            // A background reply can exhaust the Session budget between
+                            // Turns. The notification still gets its result, with zero
+                            // usage and one prevented round (budget-after).
+                            if print && !sent_main {
+                                if let Some(limit) =
+                                    options.budget.filter(|limit| spending().total >= *limit)
+                                {
+                                    let now = Instant::now();
+                                    let reply = Reply {
+                                        model: outgoing.model().id,
+                                        text: String::new(),
+                                        stop_reason: None,
+                                        usage: Usage::default(),
+                                        timeline: turn::Timeline {
+                                            sent: now,
+                                            first_event: now,
+                                            first_text: None,
+                                            finished: now,
+                                        },
+                                        requests: 1,
+                                        content: Vec::new(),
+                                    };
+                                    reached = Some((
+                                        reply,
+                                        added.to_vec(),
+                                        denials.to_vec(),
+                                        Ending::Budget(limit),
+                                    ));
+                                    return Err(TurnError::Invalid(exceeded(limit)));
+                                }
+                            }
                             count_saved(&outgoing, counts, &ended);
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
@@ -2326,7 +2358,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// `effects` (print mode): it sends on the Provider, account and Model that answer the Turn
     /// then, and its end arrives for the Session's Actions to take up between their own steps,
     /// while a Turn runs or while the client waits ([`Actions::notification`]).
-    pub fn start_agents_at_launch(&self, effects: impl Fn() -> E + Send + 'static) {
+    pub fn start_agents_at_launch(&self, effects: impl Fn() -> E + Send + 'static, arrived: fn()) {
         let Some(actions) = &self.actions else {
             return;
         };
@@ -2334,6 +2366,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let starting = launcher::Starting {
             session: self.owner.session.clone(),
             arrival: actions.arrival(),
+            arrived,
             effects: Box::new(effects),
         };
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
@@ -2397,6 +2430,7 @@ impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;
+        launcher::shutdown(&self.owner.session);
     }
 }
 

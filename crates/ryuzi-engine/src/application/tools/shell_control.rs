@@ -2,9 +2,6 @@
 
 use super::*;
 
-/// How long a wait for a background command's end goes before it looks again whether to stop.
-const WAIT_STEP: Duration = Duration::from_millis(50);
-
 /// What the call that started the background command `began` gives besides its result text, in
 /// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
 /// monitor's. An Agent call that launched a sub-agent gives, in the stream alone, the launch's
@@ -215,10 +212,11 @@ impl<E: Effects> Actions<E> {
         true
     }
 
-    /// A background Bash has its own deadline. Print mode's idle ceiling
-    /// applies when only monitors remain (chunk-jweyq8hm.js, Hv.park and RD).
-    pub fn only_monitors_running(&self) -> bool {
-        !self.tasks.is_empty() && self.tasks.iter().all(|task| task.watch.is_some())
+    /// A Bash Task has its own deadline. Print mode's wait ceiling applies
+    /// when the remaining work consists of monitors and background sub-agents.
+    pub fn wait_ceiling_applies(&self) -> bool {
+        (!self.tasks.is_empty() || !self.agents.active.is_empty())
+            && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
     /// Stops every background sub-agent still running, as print mode does once a Turn reached
@@ -231,6 +229,7 @@ impl<E: Effects> Actions<E> {
         ids.iter()
             .filter_map(|id| {
                 let mut task = self.agents.stop(id)?;
+                self.agents.stats.stopped_by_system += 1;
                 task.running = self.running_tasks();
                 Some(task)
             })
@@ -332,18 +331,10 @@ impl<E: Effects> Actions<E> {
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
     }
 
-    /// The ends of background sub-agents already waiting, which go in one Turn with the one just
-    /// given ([`Actions::notification`]): those that arrived by now, up to the first end of
-    /// another kind (fixtures/background/print-concurrency-print.json, two-held).
-    pub fn agent_ends_waiting(&mut self) -> Vec<Notification> {
-        self.take_arrivals();
-        std::iter::from_fn(|| self.taken.pop_front_if(|n| n.ended.launched.is_some())).collect()
-    }
-
-    /// Agent completions already waiting together form a single shell Turn.
+    /// Agent completions already waiting together form a single notification Turn.
     /// Do not cross a command notification or wait for an unfinished agent.
     pub fn notification_batch(&mut self) -> Vec<Notification> {
-        let Some(first) = self.notification(None) else {
+        let Some(first) = self.notification() else {
             return Vec::new();
         };
         let mut batch = vec![first];
@@ -355,16 +346,10 @@ impl<E: Effects> Actions<E> {
         batch
     }
 
-    /// The notification of a background command that ended: the prompt its end sends, and its
-    /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
-    /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
-    /// the Actions. The ends taken up already ([`Actions::take_up_ends`]) come first.
-    pub fn notification(&mut self, stop: Option<&dyn Fn() -> bool>) -> Option<Notification> {
-        let stopped = || stop.is_some_and(|stop| stop());
+    /// Takes the next notification without blocking. Clients wait between
+    /// polls after releasing the Session's Actions.
+    pub fn notification(&mut self) -> Option<Notification> {
         loop {
-            if stopped() {
-                return None;
-            }
             self.take_arrivals();
             if let Some(taken) = self.taken.pop_front() {
                 return Some(taken);
@@ -372,27 +357,10 @@ impl<E: Effects> Actions<E> {
             if self.watch(Instant::now()) {
                 continue;
             }
-            let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
-            if wait.is_some() && self.tasks.is_empty() {
-                // Only background sub-agents run: wait for one's end to arrive.
-                self.wait_arrival(WAIT_STEP);
-                continue;
-            }
-            let Some((id, code)) = self.effects.ended_task(wait) else {
-                match wait {
-                    Some(_) => continue,
-                    None => return None,
-                }
-            };
+            let (id, code) = self.effects.ended_task(None)?;
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
             };
-            // The interrupt reaches the console's background commands too, which may end
-            // before the wait sees it.
-            if stopped() {
-                self.tasks.remove(at);
-                return None;
-            }
             // A monitor's end comes after the events that were still due, and carries the lines
             // that waited when its command ended; its notice holds its summary as an event's
             // holds its description (fixtures/background/bg-monitor-print.json).
@@ -600,7 +568,7 @@ impl<E: Effects> Actions<E> {
         // The ends of sub-agents that arrived since are new ends here too
         // ([`Actions::notification`] takes them up).
         let mut taken = std::mem::take(&mut self.taken);
-        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
+        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification()).collect();
         if self.judged().entrypoint == Entrypoint::Print {
             // A monitor's event ends nothing: it is delivered, and no end is told for it.
             let ends = ended.iter().filter(|ended| ended.told != Told::Event);
