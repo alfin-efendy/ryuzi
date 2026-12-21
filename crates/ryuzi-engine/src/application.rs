@@ -12,4 +12,5 @@ pub mod pricing;
 pub mod retry;
 pub mod session;
 pub mod tools;
+pub mod workflow;
 pub mod workspace;

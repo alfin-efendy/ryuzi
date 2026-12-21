@@ -67,7 +67,7 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R63 | unmeasured | gap: no recording of a teammate process | f12-background-and-delegated-work/27 |
 | R64 | unmeasured | gap: no recording of observer agents | f12-background-and-delegated-work/28 |
 | R65 | unmeasured | gap: no recording of coordinator mode | f12-background-and-delegated-work/29 |
-| R66 | unmeasured | gap: no recording of the Workflow tool, and Ryuzi has none | f12-background-and-delegated-work/30 |
+| R66 | unmeasured | gap: no recording of the Workflow tool, and Ryuzi has none. The bounded QuickJS context that will run its scripts exists behind an application port (ADR 0087, f12-background-and-delegated-work/30): it runs a body with its JSON arguments and host functions that answer now or later, and stops it at a bound or on request; the `meta` statement and the refusals (f12-background-and-delegated-work/41), the script's globals (f12-background-and-delegated-work/42) and the tool itself (f12-background-and-delegated-work/43, which records it) are not built | f12-background-and-delegated-work/30 |
 | R67 | unmeasured | gap: no recording of the workflow switches | f12-background-and-delegated-work/31 |
 | R68 | unmeasured | gap: no recording of the size guideline or warning | f12-background-and-delegated-work/31 |
 | R70 | unmeasured | gap: no recording of the `ultracode` keyword or setting | f12-background-and-delegated-work/31 |
