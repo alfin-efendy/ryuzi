@@ -101,11 +101,29 @@ type Ended = (String, i32);
 /// `kept`: the stop that comes later reports the keeper's.
 struct Running {
     id: String,
+    worktree_lock: Option<Arc<AgentLock>>,
     job: Arc<job::Job>,
     settled: Arc<AtomicBool>,
     kept: Arc<AtomicBool>,
     thread: JoinHandle<()>,
     sink: Sink,
+}
+
+/// A command's job is ended before its Running entry is dropped, on completion, stop and
+/// teardown alike. The last occupant releases the agent lock without removing the checkout.
+struct AgentLock(worktree::Session);
+
+impl Drop for AgentLock {
+    fn drop(&mut self) {
+        if let Err(error) = super::git::worktree::unlock(&self.0) {
+            // The Agent has already returned its result.
+            let _ = writeln!(
+                io::stderr(),
+                "Could not unlock {}: {error}",
+                self.0.path.display()
+            );
+        }
+    }
 }
 
 impl Local {
@@ -256,6 +274,7 @@ impl Local {
         });
         self.tasks.push(Running {
             id: task.id.clone(),
+            worktree_lock: None,
             job,
             settled,
             kept: Arc::default(),
@@ -908,6 +927,20 @@ impl Effects for Local {
 
     fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
         super::git::worktree::unlock(session)
+    }
+
+    fn defer_worktree_unlock(
+        &mut self,
+        session: &worktree::Session,
+        commands: &[&str],
+    ) -> Result<(), String> {
+        let lock = Arc::new(AgentLock(session.clone()));
+        for task in &mut self.tasks {
+            if commands.contains(&task.id.as_str()) {
+                task.worktree_lock = Some(lock.clone());
+            }
+        }
+        Ok(())
     }
 
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {

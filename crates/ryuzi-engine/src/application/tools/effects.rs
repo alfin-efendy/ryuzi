@@ -402,6 +402,14 @@ pub trait Effects {
     fn unlock_worktree(&mut self, _session: &worktree::Session) -> Result<(), String> {
         Ok(())
     }
+    /// Leave the checkout in place. Its lock belongs to the last of these running commands.
+    fn defer_worktree_unlock(
+        &mut self,
+        _session: &worktree::Session,
+        _commands: &[&str],
+    ) -> Result<(), String> {
+        Err("Cannot release the lock when the commands end".into())
+    }
     /// What removing the worktree at `path` would discard: its uncommitted files and the commits
     /// since `base`. None when that cannot be told.
     fn worktree_changes(&self, _path: &Path, _base: &str) -> Option<worktree::Changes> {
@@ -702,6 +710,13 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
         (**self).unlock_worktree(session)
+    }
+    fn defer_worktree_unlock(
+        &mut self,
+        session: &worktree::Session,
+        commands: &[&str],
+    ) -> Result<(), String> {
+        (**self).defer_worktree_unlock(session, commands)
     }
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
         (**self).worktree_changes(path, base)

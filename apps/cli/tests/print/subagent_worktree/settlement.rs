@@ -35,8 +35,10 @@ impl Held {
             tool_use_script("msg_a", "call", "Agent", &agent.to_string()),
         )
         .unwrap();
+        let held = dirs.harness().join("held");
+        fs::create_dir(&held).unwrap();
         let mock = MockProvider::start_with(
-            dirs.harness(),
+            &held,
             &[
                 "--manual-ticks",
                 "--queue-events",
@@ -428,6 +430,23 @@ fn process_exit_during_the_child_leaves_the_lock_and_checkout() {
     run.cli.kill().unwrap();
     run.cli.wait().unwrap();
     assert!(run.path.is_dir() && run.branches().contains(&run.branch));
+    assert_eq!(run.list(), list);
+
+    // A subsequent Session can visit it by path, but the old PID gives no removal rights.
+    let recorded = recording();
+    let mut case = recorded["cases"]["child-switch"].clone();
+    let search = case["queueEvents"][1].clone();
+    case["queueEvents"] = json!([
+        search,
+        {"queuedToolUse":{"id":"enter","name":"EnterWorktree","input":{"path":run.path}}},
+        {"queuedToolUse":{"id":"exit","name":"ExitWorktree","input":{"action":"remove"}}},
+        {"text":"Done."}
+    ]);
+    let later = launch(&run.dirs, &case, &recorded);
+    assert_eq!(later.status, Some(0), "{}", later.stderr);
+    assert!(!tool_result(&later.bodies, "enter").1);
+    let (refusal, error) = tool_result(&later.bodies, "exit");
+    assert!(error && refusal.contains("not the owner"), "{refusal}");
     assert_eq!(run.list(), list);
 }
 

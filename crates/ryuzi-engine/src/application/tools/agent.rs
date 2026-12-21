@@ -1251,6 +1251,7 @@ fn isolate<E: Effects>(
 /// otherwise release only our lock and name the checkout if it still exists.
 fn settle<E: Effects>(
     actions: &mut Actions<E>,
+    owner: &str,
     checkout: Option<Checkout>,
     ended: &mut Result<Ended, TurnError>,
 ) -> Option<(PathBuf, String)> {
@@ -1267,16 +1268,25 @@ fn settle<E: Effects>(
     };
     let base = made.made_from.as_deref().unwrap_or_default();
     let verified = verify(&made);
+    // A background command can outlive its agent. Git can delete individual files even
+    // when the busy directory prevents removal (chunk-g998fret.js, findOccupant).
+    let commands: Vec<_> = actions
+        .tasks
+        .iter()
+        .filter(|task| task.owner.as_ref().is_some_and(|agent| agent.id == owner))
+        .map(|task| task.task.id.as_str())
+        .collect();
     if !verified {
         warn(format!(
             "could not verify the original checkout at {} on branch {}.",
             made.path.display(),
             made.branch.as_deref().unwrap_or_default()
         ));
-    } else if actions
-        .effects
-        .worktree_changes(&made.path, base)
-        .is_some_and(|changes| !changes.any())
+    } else if commands.is_empty()
+        && actions
+            .effects
+            .worktree_changes(&made.path, base)
+            .is_some_and(|changes| !changes.any())
     {
         match actions.effects.remove_worktree(&made, false) {
             Ok(()) => return None,
@@ -1292,7 +1302,12 @@ fn settle<E: Effects>(
             }
         }
     }
-    if let Err(detail) = actions.effects.unlock_worktree(&made) {
+    let release = if commands.is_empty() {
+        actions.effects.unlock_worktree(&made)
+    } else {
+        actions.effects.defer_worktree_unlock(&made, &commands)
+    };
+    if let Err(detail) = release {
         warn(format!(
             "could not unlock {}: {detail}",
             made.path.display()
@@ -1632,7 +1647,7 @@ pub(super) fn run_with_questions<E: Effects>(
         &mut |_, _| Ok(()),
         observe,
     );
-    let kept = settle(actions, made, &mut ended);
+    let kept = settle(actions, &child.turn.id, made, &mut ended);
     let ended = ended?;
     let end = match &ended {
         Ended::Stopped => None,
@@ -1734,7 +1749,7 @@ pub(super) fn run_launched<E: Effects>(
                     record,
                     observe,
                 );
-                let kept = settle(actions, made, &mut ended);
+                let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
                 (ended, kept)
             }
             Err(reason) => {
@@ -2165,7 +2180,7 @@ mod tests {
                 session: made(),
                 verify: Box::new(|_| true),
             };
-            settle(&mut actions, Some(checkout), &mut Ok(Ended::Stopped))
+            settle(&mut actions, "a1", Some(checkout), &mut Ok(Ended::Stopped))
         };
         (kept, port)
     }

@@ -233,6 +233,72 @@ fn parent_interrupt_removes_the_clean_checkout() {
     );
 }
 
+/// The background command outlives its Agent reply (chunk-g998fret.js, findOccupant).
+/// Keep the checkout intact, even before the command writes anything. The worker stops
+/// its own job on drop as well as on the explicit stop below.
+#[test]
+fn a_running_command_keeps_the_checkout_intact() {
+    checkout(
+        "a_running_command_keeps_the_checkout_intact",
+        |root, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            {
+                let shared = parent.judgement();
+                let mut judged = tools::judged(&shared);
+                judged.background_agents = true;
+                judged.policy.mode = ryuzi_engine::domain::permission::Mode::BypassPermissions;
+            }
+            let mut calls = vec![agent("a", true)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let mut command = vec![call(
+                "hold",
+                "Bash",
+                json!({
+                    "command":"sleep 30", "run_in_background":true, "timeout":30000
+                }),
+            )];
+            let mut name = String::new();
+            let end = worker
+                .run_agent(
+                    &cancel,
+                    &mut |_, agent, _| {
+                        name = format!("agent-{}", agent.unwrap().id);
+                        Ok(reply(std::mem::take(&mut command)))
+                    },
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::Yes,
+                    &mut |_, _, _| None,
+                )
+                .unwrap();
+            let task = worker.shells().next().expect("live command").id.clone();
+            let lock = root.join(".git/worktrees").join(&name).join("locked");
+            let held = lock.exists();
+            assert!(worker.stop_shell(&task));
+            assert!(
+                held && !lock.exists(),
+                "release only once the last command ends"
+            );
+            let path = root.join(".ryuzi/worktrees").join(&name);
+            assert!(
+                path.join("README.md").is_file() && path.join(".git").is_file(),
+                "partial removal: {}",
+                end.notice
+            );
+            assert!(root
+                .join(".git/refs/heads")
+                .join(format!("worktree-{name}"))
+                .exists());
+            assert!(
+                end.notice.contains("<worktreePath>") && !end.notice.contains("could not remove")
+            );
+        },
+    );
+}
+
 fn failed_child(test: &str, limit: bool) {
     checkout(test, |root, parent| {
         let mut main = vec![agent("a", false)];
