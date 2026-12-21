@@ -1,7 +1,7 @@
 //! The tools Ryuzi offers, as the request names them (ADR 0025): each tool's name, input schema
 //! and description, a call's input as its schema orders it and as the history keeps it, and the
 //! results a refused, cancelled or unanswered call gets.
-use super::{agent, bash, monitor, plan, question, tasks, tool_search};
+use super::{agent, bash, monitor, plan, question, tasks, tool_search, worktree};
 use crate::domain::action::ToolUse;
 use serde_json::{Map, Value};
 
@@ -16,7 +16,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 21] = [
+pub const TOOLS: [ToolSpec; 23] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -70,7 +70,7 @@ pub const TOOLS: [ToolSpec; 21] = [
     ToolSpec {
         name: "NotebookEdit",
         description: "Changes one cell in a Jupyter notebook read in this session. Replace its \
-                      source, insert a cell after it, or delete it.",
+                      source, insert a cell after it, or remove it.",
         schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"ID of the cell to change or insert after. Where a cell has no ID, cell-N names the cell at position N, counted from 0. Omit it to insert at the start"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"],"description":"Required for an insert. On a replace it changes the cell's type"},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
     },
     question::SPEC,
@@ -96,6 +96,8 @@ pub const TOOLS: [ToolSpec; 21] = [
     tasks::UPDATE,
     bash::STOP,
     monitor::SPEC,
+    worktree::ENTER,
+    worktree::EXIT,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records

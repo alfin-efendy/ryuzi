@@ -58,11 +58,13 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(options)) => options.worktree.as_ref(),
         _ => None,
     };
-    if let Some(name) = worktree {
-        if let Err(code) = enter_worktree(name.as_deref()) {
-            return code;
-        }
-    }
+    let launched = match worktree
+        .map(|name| enter_worktree(name.as_deref()))
+        .transpose()
+    {
+        Ok(launched) => launched,
+        Err(code) => return code,
+    };
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -387,6 +389,10 @@ fn main() -> ExitCode {
                 Ok(opened) => opened,
                 Err(failure) => return cli::refuse(&failure.message, failure.code),
             };
+            if let Some(launched) = launched {
+                assembled.actions.lock().unwrap_or_else(PoisonError::into_inner)
+                    .started_in_worktree(launched);
+            }
             let notices = print::notices(
                 opened,
                 &profile::project_key(&key),
@@ -911,11 +917,12 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
 /// `-w, --worktree [name]`: makes the Session's git worktree with the `worktree` settings and
 /// makes it the current directory, or refuses with exit status 1 in the comparator's words
 /// (fixtures/background/worktree-print.json, nogit and backslash; ADR 0087).
-fn enter_worktree(name: Option<&str>) -> Result<(), ExitCode> {
+fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitCode> {
     let workspace = env::current_dir().unwrap_or_default();
     let settings = settings::worktree_settings(&workspace);
     match git::worktree::create(&workspace, name, &settings, std::process::id()) {
-        Ok(path) => env::set_current_dir(&path)
+        Ok(made) => env::set_current_dir(&made.path)
+            .map(|()| made.launched(workspace))
             .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
         Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
             &format!(
