@@ -4552,8 +4552,10 @@ mod tests {
         assert_eq!(decide(&policy), Decision::Allow(Grant::Rule(Source::Local)));
         policy.add(Kind::Ask, rule("Workflow"), Source::User);
         assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow));
-        let mut bypass = Policy::default();
-        bypass.mode = Mode::BypassPermissions;
+        let mut bypass = Policy {
+            mode: Mode::BypassPermissions,
+            ..Policy::default()
+        };
         assert_eq!(decide(&bypass), Decision::Allow(Grant::Mode));
         bypass.mode = Mode::DontAsk;
         assert_eq!(decide(&bypass), Decision::Deny(Denial::DontAsk));

@@ -13,7 +13,6 @@ use crate::common::OFFERED;
 use serde_json::{json, Value};
 use std::process::Output;
 
-const STREAM: [&str; 3] = ["--output-format", "stream-json", "--verbose"];
 /// The stream records Ryuzi does not write yet: the task records of F01's shapes (named in R66's
 /// gap).
 const TASK_RECORDS: [&str; 5] = [
@@ -59,8 +58,8 @@ impl Run {
     fn tool_result(&self, index: usize) -> &Value {
         let messages = self.bodies[index]["messages"].as_array().unwrap();
         let blocks = messages.iter().filter_map(|m| m["content"].as_array());
-        let results = blocks.flatten().filter(|b| b["type"] == "tool_result");
-        results.last().expect("a tool result")
+        let mut results = blocks.flatten().filter(|b| b["type"] == "tool_result");
+        results.next_back().expect("a tool result")
     }
 
     /// The text of the last user message of request `index`.
