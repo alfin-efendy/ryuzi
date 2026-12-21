@@ -23,6 +23,9 @@ use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 
+mod nesting;
+pub use nesting::Limits;
+
 /// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
 /// give property types and enums but only lengths for prose.
 pub(super) const SHELL: ToolSpec = ToolSpec {
@@ -371,7 +374,7 @@ pub const TERMINATED: &str = "Agent terminated early due to an API error: ";
 
 /// The calls counted by their run_in_background member (true, false, left out), the sub-agents
 /// launched in the background, and how the sub-agents that ended did.
-#[derive(Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Stats {
     pub background: usize,
     pub foreground: usize,
@@ -380,6 +383,12 @@ pub struct Stats {
     pub completed: usize,
     pub failed: usize,
     pub stopped_by_system: usize,
+    /// The deepest sub-agent launched, 1 for the main conversation's own, and the launches of
+    /// sub-agents by sub-agents (subagent-limits-print.json, nested-fg).
+    pub max_depth: usize,
+    pub by_subagents: usize,
+    /// The launches refused while as many sub-agents as the limit allows ran.
+    pub refused_concurrency: usize,
     /// The launches of each type, in the order of the types' first launches
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
@@ -408,6 +417,11 @@ pub struct Runner {
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
+    /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
+    /// running, and whether the background sub-agent these Actions run waited for its own.
+    limits: Limits,
+    running: nesting::Running,
+    parked: bool,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -485,6 +499,10 @@ impl<E: Effects> Actions<E> {
     /// running after it here, not in the sub-agent's own Actions
     /// (fixtures/background/print-concurrency-print.json, two-children).
     fn take_arrival(&mut self, arrived: super::Arrived) {
+        if let Some(active) = arrived.adopted {
+            self.agents.active.push(active);
+            return;
+        }
         let queued = self.taken.len();
         self.finish_agent(&arrived.id, arrived.end);
         if self.taken.len() > queued {
@@ -500,7 +518,9 @@ impl<E: Effects> Actions<E> {
         let queued = self.agents.queued.pop_front()?;
         let mut worker = Self::new(Default::default(), self.places(), effects());
         worker.judgement = queued.child.judgement.clone();
-        worker.agents.live = Some(self.judgement());
+        worker.agents = self.agents.for_worker();
+        // A nested sub-agent's calls are judged against the Session's live policy too.
+        worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
         worker.session.clone_from(&self.session);
         worker.timeouts = self.timeouts;
         worker.expand_skill = self.expand_skill;
@@ -529,6 +549,7 @@ impl<E: Effects> Actions<E> {
                 }
                 if let Some(launched) = &end.ended.launched {
                     stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
+                    stats.absorb(&launched.stats);
                 }
                 self.taken.push_back(end);
             }
@@ -576,6 +597,14 @@ impl<E: Effects> Actions<E> {
         if let Some(launched) = &mut end.ended.launched {
             launched.progress = progress;
             launched.denials = denials;
+            // What its own calls launched; its own end is counted where it is taken up.
+            let mut stats = std::mem::take(&mut self.agents.stats);
+            match &launched.end {
+                Some(Ok(_)) => stats.completed = stats.completed.saturating_sub(1),
+                Some(Err(_)) => stats.failed = stats.failed.saturating_sub(1),
+                None => {}
+            }
+            launched.stats = stats;
         }
         Some(end)
     }
@@ -605,6 +634,8 @@ struct Child {
     /// far, then the call's result and its directive, and that conversation's tools
     /// (subagent-types-print.json, fork-unset, request 2).
     fork: Option<(Vec<Message>, Vec<ToolSpec>)>,
+    /// Its depth, the sub-agent that launched it and its place among the sub-agents running.
+    place: nesting::Place,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -633,6 +664,12 @@ pub struct Launched {
     pub usage: Usage,
     /// The Model ID its requests name when its call, type or the environment chose one.
     pub model: Option<String>,
+    /// Its depth, 1 for the main conversation's, and the ID of the sub-agent that launched it
+    /// (fixtures/background/nested-agents-120x40.json, expected.files.metadata).
+    pub depth: usize,
+    pub parent: Option<String>,
+    /// Once it ended on a thread of its own: what its own calls launched, and how those ended.
+    pub stats: Stats,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -731,6 +768,9 @@ impl Child {
                 denials: Vec::new(),
                 usage: Usage::default(),
                 model: self.turn.model().map(str::to_owned),
+                depth: self.place.depth,
+                parent: self.place.parent.clone(),
+                stats: Stats::default(),
             }),
             owner: None,
         }
@@ -995,6 +1035,11 @@ impl<E: Effects> Actions<E> {
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
     }
+
+    /// Takes the limits on sub-agents up ([`Limits::from_env`]).
+    pub fn set_subagent_limits(&mut self, limits: Limits) {
+        self.agents.limits = limits;
+    }
 }
 
 /// The type `given` names: the type of exactly that name, or else the one type whose normalized
@@ -1077,9 +1122,14 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
         Tools::All => &file.disallowed_tools,
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
         Tools::Only(declared) => {
+            // A sub-agent's declared Agent resolves to nothing, as before it was offered one
+            // (ADR 0066).
+            let child_agent =
+                |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
             let inventory: Vec<_> = (child.offered(shell).iter())
                 .chain(&child.pool())
                 .map(|tool| tool.name)
+                .filter(|name| !child_agent(name))
                 .collect();
             child.agent_tools = Some(resolve(declared, &inventory));
             declared
@@ -1285,8 +1335,13 @@ fn prepare<E: Effects>(
             return Err(NO_REPOSITORY.to_owned());
         }
     }
+    if let Some(text) = nesting::refused(actions) {
+        return Err(text);
+    }
+    let place = nesting::place(actions);
     let apart = actions.agents.fork == Fork::Apart;
     let stats = &mut actions.agents.stats;
+    stats.launched_at(place.depth);
     // With every sub-agent in the background, the call's run_in_background counts as left out
     // (subagent-types-print.json, fork-set: false, counted unset).
     match call.input.get("run_in_background") {
@@ -1312,6 +1367,7 @@ fn prepare<E: Effects>(
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
     child.active_agent = Some(name.to_owned());
+    nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     if forked {
         let mut messages = history.to_vec();
         let mut blocks: Vec<Content> = (history.last().into_iter())
@@ -1332,9 +1388,14 @@ fn prepare<E: Effects>(
         messages.push(Message::UserBlocks(blocks));
         let description = call.text("description").unwrap_or_default();
         let named = (call.id.as_str(), name, description);
-        return Ok(fork_child(
-            actions, id, started, named, prompt, messages, model,
-        ));
+        let mut forked = fork_child(actions, id, started, named, prompt, messages, model);
+        nesting::limit_depth(
+            &mut judged(&forked.judgement),
+            place.depth,
+            &actions.agents.limits,
+        );
+        forked.place = place;
+        return Ok(forked);
     }
     let (model, effort) = chosen(call, defined.map(|d| &**d), &actions.agents.defaults);
     let model = match (model, actions.agents.models.clone()) {
@@ -1390,6 +1451,7 @@ fn prepare<E: Effects>(
             .any(|kind| kind.one_shot() && kind.name() == name),
         background: file.as_ref().is_some_and(|file| file.definition.background),
         fork: None,
+        place,
     })
 }
 
@@ -1451,6 +1513,7 @@ fn fork_child<E: Effects>(
         one_shot: false,
         background: false,
         fork: Some((messages, tools)),
+        place: nesting::Place::default(),
     }
 }
 
@@ -1548,6 +1611,8 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
 pub(super) struct Owner {
     pub(super) id: String,
     pub(super) foreground: bool,
+    /// The Agent's depth, 1 for the main conversation's.
+    pub(super) depth: usize,
 }
 
 type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
@@ -1575,6 +1640,7 @@ fn drive<E: Effects>(
     let parent_owner = actions.agent_owner.replace(Owner {
         id: child.turn.id.clone(),
         foreground: !apart,
+        depth: child.place.depth,
     });
     let (limit, shell) = (child.limit, child.shell);
     let (asked, entrypoint) = {
@@ -1611,108 +1677,137 @@ fn drive<E: Effects>(
     let mut calls = 0;
     let mut last = Usage::default();
     let mut terminated = false;
-    let result = run_with_hooks(
-        actions,
-        &match &child.fork {
-            Some((messages, _)) => messages.clone(),
-            None => vec![Message::User(child.prompt.clone())],
-        },
-        &mut |request| {
-            let conversation = matches!(request, TurnRequest::Conversation(..));
-            let (messages, tools, context, turn) = match request {
-                TurnRequest::Conversation(wire, ..) => {
-                    if limit == Some(rounds) {
-                        return Err(TurnError::Invalid(format!(
-                            "Error: Reached max turns ({rounds})"
-                        )));
+    let mut messages = match &child.fork {
+        Some((messages, _)) => messages.clone(),
+        None => vec![Message::User(child.prompt.clone())],
+    };
+    let result = loop {
+        let result = run_with_hooks(
+            actions,
+            &messages,
+            &mut |request| {
+                // A sub-agent this one runs within its call sends its own requests.
+                if let TurnRequest::Isolated(..) = request {
+                    return send(request);
+                }
+                let conversation = matches!(request, TurnRequest::Conversation(..));
+                let (messages, tools, context, turn) = match request {
+                    TurnRequest::Conversation(wire, ..) => {
+                        if limit == Some(rounds) {
+                            return Err(TurnError::Invalid(format!(
+                                "Error: Reached max turns ({rounds})"
+                            )));
+                        }
+                        rounds += 1;
+                        let mut inventory = judged(&inventory);
+                        let tools = match &child.fork {
+                            Some((_, tools)) => tools.clone(),
+                            None => inventory.offered(shell),
+                        };
+                        inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
+                        (
+                            wire.to_vec(),
+                            tools,
+                            child.context.clone(),
+                            Some(&child.turn),
+                        )
                     }
-                    rounds += 1;
-                    let mut inventory = judged(&inventory);
-                    let tools = match &child.fork {
-                        Some((_, tools)) => tools.clone(),
-                        None => inventory.offered(shell),
-                    };
-                    inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
-                    (
-                        wire.to_vec(),
-                        tools,
-                        child.context.clone(),
-                        Some(&child.turn),
-                    )
-                }
-                TurnRequest::WebFetch(prompt) => (
-                    vec![Message::User(prompt.into())],
-                    Vec::new(),
-                    Arc::default(),
-                    None,
-                ),
-                TurnRequest::Isolated(..) => unreachable!("Agent is absent in a child"),
-            };
-            let reply = send(TurnRequest::Isolated(
-                Request {
-                    model: String::new(),
-                    messages,
-                    tools,
-                    context,
-                },
-                turn,
-                apart,
-            ))
-            .map_err(|error| match error {
-                TurnError::Interrupted | TurnError::Failed(_) | TurnError::Invalid(_) => error,
-                // A failed request of the sub-agent's conversation ends the sub-agent. The
-                // foreground call returns an error result, and a background agent sends its
-                // failure notification (fixtures/background/failed-subagent-request.json).
-                _ if conversation => {
-                    terminated = true;
-                    TurnError::Failed(format!("{TERMINATED}{}", failure::reason(&error)))
-                }
-                _ => error,
-            })?;
-            last = reply.usage.clone();
-            let requested = reply.content.iter().filter_map(|content| match content {
-                Content::ToolUse(tool) if conversation && print => Some(tool),
-                _ => None,
-            });
-            for tool in requested {
-                uses += 1;
-                let progress = Progress {
-                    task: child.turn.id.clone(),
-                    call: call.to_owned(),
-                    kind: child.kind.clone(),
-                    tokens: tokens(&reply.usage),
-                    tool_uses: uses,
-                    duration_ms: child.started.elapsed().as_millis() as u64,
-                    tool: tool.clone(),
+                    TurnRequest::WebFetch(prompt) => (
+                        vec![Message::User(prompt.into())],
+                        Vec::new(),
+                        Arc::default(),
+                        None,
+                    ),
+                    TurnRequest::Isolated(..) => unreachable!("sent above"),
                 };
-                (observe.borrow_mut())(Step::Progress(&progress), Meta::Ordinary);
-            }
-            Ok(reply)
-        },
-        &mut |call, question| {
-            if asked {
-                ask(call, question)
-            } else {
-                Answer::Unanswerable
-            }
-        },
-        &mut |step, meta| match step {
-            Step::Began(_) | Step::Stopped(_) => (observe.borrow_mut())(step, meta),
-            Step::Answered(tool, result, report) => {
-                calls += 1;
-                if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
-                    denials.push(tool.clone());
+                let reply = send(TurnRequest::Isolated(
+                    Request {
+                        model: String::new(),
+                        messages,
+                        tools,
+                        context,
+                    },
+                    turn,
+                    apart,
+                ))
+                .map_err(|error| match error {
+                    TurnError::Interrupted | TurnError::Failed(_) | TurnError::Invalid(_) => error,
+                    // A failed request of the sub-agent's conversation ends the sub-agent. The
+                    // foreground call returns an error result, and a background agent sends its
+                    // failure notification (fixtures/background/failed-subagent-request.json).
+                    _ if conversation => {
+                        terminated = true;
+                        TurnError::Failed(format!("{TERMINATED}{}", failure::reason(&error)))
+                    }
+                    _ => error,
+                })?;
+                last = reply.usage.clone();
+                let requested = reply.content.iter().filter_map(|content| match content {
+                    Content::ToolUse(tool) if conversation && print => Some(tool),
+                    _ => None,
+                });
+                for tool in requested {
+                    uses += 1;
+                    let progress = Progress {
+                        task: child.turn.id.clone(),
+                        call: call.to_owned(),
+                        kind: child.kind.clone(),
+                        tokens: tokens(&reply.usage),
+                        tool_uses: uses,
+                        duration_ms: child.started.elapsed().as_millis() as u64,
+                        tool: tool.clone(),
+                    };
+                    (observe.borrow_mut())(Step::Progress(&progress), Meta::Ordinary);
                 }
-                if !apart {
-                    (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
+                Ok(reply)
+            },
+            &mut |call, question| {
+                if asked {
+                    ask(call, question)
+                } else {
+                    Answer::Unanswerable
                 }
+            },
+            &mut |step, meta| match step {
+                Step::Began(_) | Step::Stopped(_) => (observe.borrow_mut())(step, meta),
+                Step::Answered(tool, result, report) => {
+                    calls += 1;
+                    if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
+                        denials.push(tool.clone());
+                    }
+                    if !apart {
+                        (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
+                    }
+                }
+                _ => {}
+            },
+            cancel,
+            record,
+            before,
+        );
+        // The shell's background sub-agent waits for its own sub-agents once its Turn has ended, and
+        // hears of their ends in a Turn of its own (nested-agents-held-120x40.json).
+        let turn = match result {
+            Ok(turn)
+                if apart && !turn.stopped && !cancel.is_cancelled() && nesting::waits(actions) =>
+            {
+                turn
             }
-            _ => {}
-        },
-        cancel,
-        record,
-        before,
-    );
+            result => break result,
+        };
+        let Some(ends) = nesting::ends(actions, cancel) else {
+            break Ok(turn);
+        };
+        let prompt = nesting::told(&ends);
+        if let Err(why) = record(&prompt, None) {
+            break Err(TurnError::Failed(format!(
+                "the Session could not be recorded: {why}"
+            )));
+        }
+        actions.agents.parked = true;
+        messages.extend(turn.messages);
+        messages.push(prompt);
+    };
     // A foreground agent has no independent lifetime after its hand-back.
     // A background agent can have outstanding work (and in the comparator can
     // park and resume), so its commands are left to the background task loop.
@@ -1832,11 +1927,13 @@ pub(super) fn run_with_questions<E: Effects>(
         Ok(child) => child,
         Err(text) => return refused(text),
     };
-    if actions.judged().background_agents
-        || actions.agents.fork == Fork::Apart
-        || child.background
-        || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
-    {
+    let background = nesting::headless(actions, call, &child).unwrap_or_else(|| {
+        actions.judged().background_agents
+            || actions.agents.fork == Fork::Apart
+            || child.background
+            || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
+    });
+    if background {
         let description = call.text("description").unwrap_or_default();
         return match launch(actions, &call.id, description, child) {
             Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
@@ -1966,9 +2063,15 @@ fn run_launched<E: Effects>(
                 return;
             }
         };
+        // One that waited for its own sub-agents is told as the comparator tells a sub-agent
+        // that resumed: by no call (nested-agents-120x40.json, expected.notice).
+        let call = match std::mem::take(&mut actions.agents.parked) {
+            true => "",
+            false => queued.call.as_str(),
+        };
         let (notice, summary) = notice(
             &child.turn.id,
-            &queued.call,
+            call,
             &queued.file,
             &queued.description,
             &end,

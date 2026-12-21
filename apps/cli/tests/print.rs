@@ -19,6 +19,9 @@ mod concurrency;
 mod debug;
 #[path = "print/hooks.rs"]
 mod hooks;
+#[cfg(windows)]
+#[path = "print/limits.rs"]
+mod limits;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 #[cfg(windows)]

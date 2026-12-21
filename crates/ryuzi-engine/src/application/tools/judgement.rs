@@ -246,7 +246,9 @@ impl Judgement {
             false => model,
         };
         self.withheld_by_agent(name)
-            || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
+            // A sub-agent is offered Agent below the spawn depth limit, which its agent
+            // exclusions keep (subagent-limits-print.json, nested-fg and depth-fg).
+            || (name == agent::SPEC.name && self.agents == agent::Scope::Disabled)
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || (name == question::SPEC.name && !self.capabilities.user_question)
             || ((name == plan::SPEC.name || name == plan::ENTER.name)
@@ -278,7 +280,10 @@ impl Judgement {
     }
 
     pub(crate) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
-        let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
+        // A sub-agent's first request lists no agent types (subagent-limits-print.json,
+        // nested-fg, request 2).
+        let child = matches!(self.agents, agent::Scope::Child(_));
+        let agents = (self.places.root().is_some() && !child && !self.disabled(agent::SPEC.name))
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
         for text in [self.skill_listing(), agents, announcement]

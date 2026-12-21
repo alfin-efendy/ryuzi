@@ -1,19 +1,24 @@
 //! The shell's commands for sub-agents: /subtask sends a fork of the conversation off and its
 //! result comes back (tests/fixtures/background/subtask-command-120x40.json), /agents prints the
 //! notice that it was removed (agents-command-with-project-agent-120x40.json), and /bashes opens
-//! what /tasks opens (bashes-command-120x40.json, subagent-tasks-120x40.json).
+//! what /tasks opens (bashes-command-120x40.json, subagent-tasks-120x40.json). A background
+//! sub-agent launches one of its own and waits for its end (nested-agents-120x40.json).
 
 #![cfg(windows)]
 
 mod common;
 
 use common::json::Json;
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, keys, post, text, wait_for, wait_for_within, Capture, Probe,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const MODEL: &str = "claude-opus-5-5";
 /// Events of one reply of the mock: a tool use, or a text of one word; each further word of a
@@ -555,5 +560,301 @@ fn bashes_opens_what_tasks_opens() {
     let closed = step("bashes-esc-2");
     for n in [37, 39] {
         assert_eq!(row(&capture, "bashes-esc-2", n), recorded(&closed, n));
+    }
+}
+
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
+const CHILD: &str = "You are a sub-agent:";
+
+/// `script` for the requests whose bodies hold each of `matches` and none of `unless`, held until
+/// the file `hold` exists when given (tools/mock-provider/README.md, `@match`, `@unless`,
+/// `@hold`).
+fn routed(matches: &[&str], unless: &[&str], hold: Option<&Path>, script: String) -> String {
+    let mut rules: Vec<String> = matches.iter().map(|m| format!("@match {m}")).collect();
+    rules.extend(unless.iter().map(|u| format!("@unless {u}")));
+    rules.extend(hold.map(|gate| format!("@hold {}", gate.display())));
+    format!("{}\n\n{script}", rules.join("\n"))
+}
+
+/// The recorded script `n` of a launch as the mock's events.
+fn scripted(scripts: &Json, n: usize) -> String {
+    let script = &scripts[n];
+    match script.get("toolUse") {
+        Some(tool) => tool_use_script(
+            script["id"].str(),
+            tool["id"].str(),
+            tool["name"].str(),
+            &tool["input"].to_text(),
+        ),
+        None => text_script(script["id"].str(), script["text"].str()),
+    }
+}
+
+/// Opens the gate file `gate` once `ready` holds of the mock's log records, at most 90 s; stops
+/// looking once `done` is set.
+fn open_when(
+    log: PathBuf,
+    gate: PathBuf,
+    done: Arc<AtomicBool>,
+    ready: impl Fn(&[Value]) -> bool + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        while !done.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(90) {
+            let records: Vec<Value> = (fs::read_to_string(&log).unwrap_or_default().lines())
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect();
+            if ready(&records) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        fs::write(&gate, "").unwrap();
+    })
+}
+
+/// The conversation a request of the nested replay belongs to: main, outer or inner, by its
+/// first message.
+fn nested_conversation(body: &Value) -> &'static str {
+    let first = texts(&body["messages"][0]).join("\n");
+    if first.contains("Spawn a nested agent.") {
+        "outer"
+    } else if first.contains("Say NESTED_DONE.") {
+        "inner"
+    } else {
+        "main"
+    }
+}
+
+/// The text of the tool result of call `call` in request `body`.
+fn result_text(body: &Value, call: &str) -> String {
+    let messages = body["messages"].as_array().unwrap().iter();
+    let mut blocks = messages.filter_map(|m| m["content"].as_array()).flatten();
+    let result = (blocks.rfind(|b| b["type"] == "tool_result" && b["tool_use_id"] == call))
+        .unwrap_or_else(|| panic!("no result of {call}"));
+    match &result["content"] {
+        Value::String(text) => text.clone(),
+        content => texts(&json!({ "content": content })).join("\n"),
+    }
+}
+
+/// f12-background-and-delegated-work/02, AC1 to AC3 (fixtures/background/nested-agents-120x40.json,
+/// with the inner sub-agent's reply held as in nested-agents-held-120x40.json): the outer
+/// sub-agent is offered Agent, its call with run_in_background false is launched in the
+/// background, the inner sub-agent runs, and the outer one waits for it and hears of its end,
+/// with the inner call's ID, in a Turn of its own; the main transcript shows only the outer call
+/// and its completion, whose notification names no call; the inner sub-agent's metadata names
+/// the outer one as its parent at depth 2. Each reply goes to the request of its conversation by
+/// what only that request holds; the inner sub-agent's waits until the outer one's second reply
+/// is written.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
+    let fixture = common::fixture("background/nested-agents-120x40.json");
+    let run = &fixture["launches"][0];
+    let scripts = &run["provider"]["scripts"];
+    let expected = &fixture["expected"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock_dir = probe.dir("mock");
+    let gate = mock_dir.join("inner.gate");
+    let (outer, inner) = ("Spawn a nested agent.", "Say NESTED_DONE.");
+    let queue = [
+        routed(&[], &[CHILD, "toolu_ag_nest_1"], None, scripted(scripts, 0)),
+        routed(
+            &["toolu_ag_nest_1"],
+            &[CHILD, "NEST_LAUNCHED"],
+            None,
+            scripted(scripts, 1),
+        ),
+        routed(
+            &[CHILD, outer],
+            &["toolu_ag_nest_sub1"],
+            None,
+            scripted(scripts, 2),
+        ),
+        routed(
+            &[CHILD, outer, "toolu_ag_nest_sub1"],
+            &["NEST_R4"],
+            None,
+            scripted(scripts, 3),
+        ),
+        routed(&[CHILD, inner], &[outer], Some(&gate), scripted(scripts, 4)),
+        routed(&[CHILD, "NEST_R4"], &[], None, scripted(scripts, 5)),
+        routed(&["NEST_LAUNCHED"], &[CHILD], None, scripted(scripts, 6)),
+    ];
+    let mut args = Vec::new();
+    for (n, script) in queue.iter().enumerate() {
+        let file = probe.dir("queue").join(format!("{n}.sse"));
+        fs::write(&file, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(file.to_string_lossy().into_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&mock_dir, &args);
+    let done = Arc::new(AtomicBool::new(false));
+    let opener = open_when(mock_dir.join("mock.jsonl"), gate, done.clone(), |records| {
+        let second = records.iter().find(|r| {
+            let body = r["bodyUtf8"].as_str().unwrap_or_default();
+            r["type"] == "request"
+                && body.contains(CHILD)
+                && body.contains("Spawn a nested agent.")
+                && body.contains("toolu_ag_nest_sub1")
+        });
+        second.is_some_and(|second| {
+            (records.iter()).any(|r| r["type"] == "response" && r["seq"] == second["seq"])
+        })
+    });
+    let step = &run["steps"][0];
+    let prompt = step["input"][0]["text"].str();
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", prompt),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("after-nest", "NEST_R7", 60_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let requests = mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("after-nest"));
+
+    // AC2: the launch and its end in the main transcript; nothing of the inner call.
+    for n in [6, 8, 9, 11, 13, 17] {
+        assert_eq!(row(&capture, "after-nest", n), recorded(step, n), "row {n}");
+    }
+    let finished = recorded(step, 15);
+    let finished = finished.trim_end_matches(|c: char| c.is_ascii_digit() || c == 's');
+    assert!(row(&capture, "after-nest", 15).starts_with(finished));
+    let screen = capture.screen("after-nest")["rows"].strings();
+    assert!(!screen.iter().any(|row| row.contains("Inner agent")));
+
+    // AC1: the requests, in the recorded order but for the title request this build does not
+    // send; the outer sub-agent's second request and the inner one's first go out together.
+    let bodies: Vec<Value> = requests.iter().map(body).collect();
+    let order: Vec<&str> = bodies.iter().map(nested_conversation).collect();
+    let recorded_order: Vec<&str> = (expected["requests"]["order"].array().iter())
+        .skip(1)
+        .map(|line| line.str().split_whitespace().nth(1).unwrap())
+        .map(|word| word.trim_end_matches(','))
+        .collect();
+    assert_eq!(recorded_order.len(), 7);
+    let mut racing = order.clone();
+    if racing.len() == 7 && racing[3..5] == ["inner", "outer"] {
+        racing.swap(3, 4);
+    }
+    assert_eq!(racing, recorded_order, "{order:?}");
+    let of = |name: &str| -> Vec<&Value> {
+        (bodies.iter())
+            .filter(|body| nested_conversation(body) == name)
+            .collect()
+    };
+    let (main, outers, inners) = (of("main"), of("outer"), of("inner"));
+    let offered: Vec<String> = (outers[0]["tools"].as_array().unwrap().iter())
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    let subagent_tools: Vec<String> = (expected["requests"]["subagentTools"].array().iter())
+        .map(|name| name.str().to_owned())
+        .filter(|name| name != "DeferredToolPlaceholder")
+        .collect();
+    // Agent among the recorded tools. The shell offers its sub-agents AskUserQuestion besides,
+    // which the recording's do not have: not this replay's subject.
+    assert!(offered.contains(&"Agent".to_owned()));
+    for tool in &subagent_tools {
+        assert!(offered.contains(tool), "{tool} in {offered:?}");
+    }
+    assert!(result_text(outers[1], "toolu_ag_nest_sub1")
+        .starts_with("Async agent launched successfully."));
+    assert_eq!(inners.len(), 1);
+    let notice = |body: &Value| last_user_blocks(body).join("\n");
+    // The comparator's own words in a notice are Ryuzi's own in its notices (ADR 0025).
+    let own_words = "[SYSTEM NOTIFICATION - NOT USER INPUT]";
+    // The inner end in the outer sub-agent's next request, with the inner call's ID.
+    let inner_end = notice(outers[2]);
+    for marker in expected["notifications"][0]["markers"]
+        .array()
+        .iter()
+        .map(Json::str)
+    {
+        let marker = match marker {
+            _ if marker == own_words => continue,
+            "toolu_ag_nest_sub1" => "<tool-use-id>toolu_ag_nest_sub1</tool-use-id>".to_owned(),
+            "completed" => "<status>completed</status>".to_owned(),
+            other => other.to_owned(),
+        };
+        assert!(inner_end.contains(&marker), "{marker} in {inner_end}");
+    }
+    assert!(inner_end.contains("<result>NEST_R5</result>"));
+    // The outer end in the main conversation: no tool-use-id element.
+    let outer_end = notice(main[2]);
+    for marker in expected["notifications"][1]["markers"]
+        .array()
+        .iter()
+        .map(Json::str)
+    {
+        let marker = match marker {
+            _ if marker == own_words => continue,
+            "completed" => "<status>completed</status>".to_owned(),
+            other => other.to_owned(),
+        };
+        assert!(outer_end.contains(&marker), "{marker} in {outer_end}");
+    }
+    assert!(outer_end.contains("<result>NEST_R6</result>"));
+    assert!(!outer_end.contains("<tool-use-id>"), "{outer_end}");
+
+    // AC3: the metadata of both sub-agents.
+    let mut metadata = Vec::new();
+    let mut folders = vec![probe.profile.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if let Some(id) = name
+                .strip_prefix("agent-")
+                .and_then(|rest| rest.strip_suffix(".meta.json"))
+            {
+                let meta: Value =
+                    serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+                metadata.push((id.to_owned(), meta));
+            }
+        }
+    }
+    assert_eq!(metadata.len(), 2);
+    let find = |description: &str| {
+        (metadata.iter())
+            .find(|(_, meta)| meta["description"] == description)
+            .unwrap_or_else(|| panic!("the metadata of {description}"))
+    };
+    let (outer_id, _) = find("Outer agent");
+    for recorded_meta in expected["files"]["metadata"].array() {
+        let (_, meta) = find(recorded_meta["description"].str());
+        let Json::Object(members) = recorded_meta else {
+            unreachable!()
+        };
+        for (key, value) in members {
+            let expected_value = match key.as_str() {
+                "parentAgentId" => json!(outer_id),
+                _ => serde_json::from_str::<Value>(&value.to_text()).unwrap(),
+            };
+            assert_eq!(
+                meta[key], expected_value,
+                "{key} of {}",
+                meta["description"]
+            );
+        }
+        if recorded_meta.get("parentAgentId").is_none() {
+            assert!(meta.get("parentAgentId").is_none());
+        }
     }
 }

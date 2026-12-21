@@ -2558,8 +2558,8 @@ fn subagent_stats(stats: &agent::Stats) -> String {
             ]),
         ),
         ("started_in_background", stats.launched.to_string()),
-        ("max_depth", usize::from(spawned != 0).to_string()),
-        ("spawned_by_subagents", zero()),
+        ("max_depth", stats.max_depth.to_string()),
+        ("spawned_by_subagents", stats.by_subagents.to_string()),
         ("completed", stats.completed.to_string()),
         ("failed", stats.failed.to_string()),
         (
@@ -2570,9 +2570,15 @@ fn subagent_stats(stats: &agent::Stats) -> String {
                 ("system", stats.stopped_by_system.to_string()),
             ]),
         ),
+        // A sub-agent at the spawn depth limit is offered no Agent tool, so no launch is refused
+        // for its depth (fixtures/background/subagent-limits-print.json, depth-fg).
         (
             "refused",
-            object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
+            object(&[
+                ("depth_limit", zero()),
+                ("concurrency_limit", stats.refused_concurrency.to_string()),
+                ("budget", zero()),
+            ]),
         ),
         ("by_type", object(&by_type)),
     ])

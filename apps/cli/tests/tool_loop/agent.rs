@@ -223,7 +223,9 @@ fn run_2() {
         assert_eq!(request["messages"][1]["role"], "system");
     }
     assert_eq!(run.offered()[0], OFFERED);
-    assert_eq!(run.offered()[1], OFFERED[1..]);
+    // As recorded (subagent-run-print.json, run-2, request 2): Agent too, below the spawn depth
+    // limit (f12-background-and-delegated-work/02).
+    assert_eq!(run.offered()[1], OFFERED);
     assert_eq!(first["tools"], last["tools"]);
     assert_eq!(first["system"], last["system"]);
     assert!(child["system"][2]["text"]
@@ -383,13 +385,20 @@ fn deny_agent() {
         .contains("Agent is disabled for this session"));
 }
 
+/// A sub-agent at the spawn depth limit is not offered Agent, and its call of it is refused as a
+/// tool not available here (subagent-limits-print.json, depth-fg).
 #[test]
 fn forged_agent() {
-    let run = delegated_tool(&Setup::default(), "Agent", input());
+    let setup = Setup {
+        env: vec![("RYUZI_MAX_SUBAGENT_SPAWN_DEPTH", "1".into())],
+        ..Setup::default()
+    };
+    let run = delegated_tool(&setup, "Agent", input());
     assert_eq!(run.requests.len(), 4);
+    assert_eq!(run.offered()[1], OFFERED[1..]);
     assert_eq!(
         run.tool_results(2)[0]["content"].str(),
-        "<tool_use_error>Error: No such tool available: Agent</tool_use_error>"
+        not_offered("Agent")
     );
 }
 
@@ -565,7 +574,8 @@ fn run_1() {
         .as_str()
         .unwrap()
         .starts_with("You are a sub-agent:"));
-    assert_eq!(run.offered()[at[2]], OFFERED[1..]);
+    // As recorded (run-1, request 3): Agent too (f12-background-and-delegated-work/02).
+    assert_eq!(run.offered()[at[2]], OFFERED);
     assert_eq!(child["messages"].as_array().unwrap().len(), 2);
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
@@ -983,23 +993,47 @@ fn a_background_sub_agent_that_reaches_max_turns_has_failed() {
     check_output(&run, &json!({"result":"NOTIFIED","num_turns":1}));
 }
 
-/// A sub-agent has no Agent tool, so it launches nothing: its Agent call is refused as a tool
-/// that is not available, whatever its run_in_background member says.
+/// A background sub-agent's Agent call without run_in_background runs its own sub-agent within
+/// the call, as print mode's sub-agents do (subagent-limits-print.json, nested-fg; chunk-g998fret.js,
+/// `dr` with `callerIsHeadlessSubagent`): its next request carries the hand-back, and the result
+/// counts both, the second at depth 2 launched by a sub-agent.
 #[test]
-fn a_background_sub_agent_launches_none() {
-    let child = [
-        tool_use_script("msg_tool", "child_call", "Agent", &unset().to_string()),
-        text_script("msg_sub", "SUB_ALPHA done"),
-    ];
-    let run = launched(ARGS, &Setup::default(), unset(), &child);
-    assert_eq!(run.requests.len(), 5);
-    assert_eq!(
-        run.tool_results(nth(&run, true, 1))[0]["content"].str(),
-        "<tool_use_error>Error: No such tool available: Agent</tool_use_error>"
-    );
+fn a_background_sub_agents_call_runs_its_sub_agent_within_the_call() {
+    let prompt = "Say the word BETA.";
+    let run = ToolRun::new(ARGS, &Setup::default(), |_| {
+        vec![
+            delegate(unset()),
+            main_reply(text_script("msg_main", "MAIN_DONE")),
+            format!(
+                "@unless {MAIN}\n@match {ALPHA}\n@unless child_call\n@hold {{gates}}/waiting\n\n{}",
+                tool_use_script("msg_tool", "child_call", "Agent", &beta().to_string())
+            ),
+            format!(
+                "@unless {MAIN}\n@match {prompt}\n@unless {ALPHA}\n\n{}",
+                text_script("msg_beta", "BETA done")
+            ),
+            format!(
+                "@unless {MAIN}\n@match child_call\n\n{}",
+                text_script("msg_sub", "SUB_ALPHA done")
+            ),
+            main_reply(text_script("msg_note", "NOTIFIED")),
+        ]
+    });
+    assert_eq!(run.requests.len(), 6);
+    let outer = nth(&run, true, 2);
+    let handed = run.tool_results(outer)[0]["content"].str().to_owned();
+    assert!(handed.starts_with("[Subagent hand-back]"), "{handed}");
+    assert!(handed.contains("\n  BETA done\n"), "{handed}");
     let stats = stats(&run);
-    assert_eq!(stats["spawned"], 1);
+    assert_eq!(stats["spawned"], 2);
+    assert_eq!(
+        stats["requested"],
+        json!({"background":0,"foreground":0,"unset":2})
+    );
     assert_eq!(stats["started_in_background"], 1);
+    assert_eq!(stats["max_depth"], 2);
+    assert_eq!(stats["spawned_by_subagents"], 1);
+    assert_eq!(stats["completed"], 2);
 }
 
 /// A Turn that ends with an error result after a launch is not waited for: the run stops at
@@ -1431,7 +1465,10 @@ fn file_exclusions() {
         assert!(environment(&body(&run, 0))
             .contains("- probe-agent: Probe (Tools: All tools except Bash, Write)"));
         let child = body(&run, 1);
-        assert_eq!(tools_of(&child), OFFERED[2..8]);
+        // Agent too, as every recorded sub-agent below the spawn depth limit is offered it
+        // (f12-background-and-delegated-work/02).
+        assert_eq!(tools_of(&child)[0], "Agent");
+        assert_eq!(tools_of(&child)[1..], OFFERED[2..8]);
         assert!(!attributed(&child, "Say PROBE_OK."));
         // B5 for disallowedTools follows rule 9. This case was not measured.
         let result = &run.tool_results(2)[0];
@@ -1474,14 +1511,18 @@ fn exclusions_leave_nothing() {
     assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
     check_zero_tools(&run, "probe-agent");
 
-    // With no tools declaration the exclusions can also exhaust the ordinary child set.
+    // With no tools declaration the exclusions can also exhaust the ordinary child set, which
+    // holds Agent below the spawn depth limit (f12-background-and-delegated-work/02).
     let all =
         "Bash, Edit, Glob, Grep, Read, Skill, Write, NotebookEdit, TaskStop, WebFetch, WebSearch";
-    let setup = probe(&format!("disallowedTools: {all}"));
+    let setup = probe(&format!("disallowedTools: {all}, Agent"));
     let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
     assert_eq!(
         text,
-        zero_tools("probe-agent", &format!("unrecognized [{all}]"))
+        zero_tools(
+            "probe-agent",
+            &format!("unrecognized [{all}]; not available to subagents [Agent]")
+        )
     );
     check_zero_tools(&run, "probe-agent");
 }
@@ -1620,11 +1661,15 @@ fn cli_exclusions() {
     let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
     for (fields, expected) in [
         ("tools: Read, Bash", &["Read"][..]),
-        ("tools: \"*\"", &OFFERED[2..]),
+        ("tools: \"*\"", &OFFERED[..]),
     ] {
         let run = ToolRun::new(&args, &probe(fields), |_| {
             vec![delegate(typed("probe-agent")), text_script("msg_sub", "ok")]
         });
+        // All tools are Agent too (f12-background-and-delegated-work/02), less Bash.
+        let expected: Vec<&str> = (expected.iter().copied())
+            .filter(|tool| *tool != "Bash")
+            .collect();
         assert_eq!(tools_of(&body(&run, 1)), expected);
         assert_eq!(stats(&run)["completed"], 1);
     }
@@ -1825,7 +1870,7 @@ fn undeclared_tools_give_the_usual_offer() {
     let run = started(&files(&[PROBE, HELPER, SKILL]), typed("user-helper"), &[]);
     assert_eq!(run.requests.len(), 3);
     let child = body(&run, 1);
-    assert_eq!(tools_of(&child), OFFERED[1..]);
+    assert_eq!(tools_of(&child), OFFERED);
     assert_eq!(
         child["system"][2]["text"],
         format!("USER_HELPER_BODY\n\n{FRAME}")
@@ -1868,7 +1913,7 @@ fn star_declares_nothing() {
     let run = started(&files(&[star]), typed("star-agent"), &[]);
     let [first, child] = [0, 1].map(|i| body(&run, i));
     assert!(environment(&first).contains("- star-agent: STAR_DESC (Tools: All tools)"));
-    assert_eq!(tools_of(&child), OFFERED[1..]);
+    assert_eq!(tools_of(&child), OFFERED);
 }
 
 #[test]
