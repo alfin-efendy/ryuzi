@@ -131,9 +131,19 @@ pub enum Invocation {
         origin: String,
         spawned_by: String,
     },
-    /// `--bg-pty-host`: the worker of one background Session, with the Session's command.
+    /// `--bg-pty-host`: the worker of one background Session, with its terminal pipe, the size of
+    /// its pseudo-console and the Session's command.
     Worker {
+        pipe: String,
+        columns: u16,
+        rows: u16,
         session: Vec<String>,
+    },
+    /// `--session-id <id> [--] [prompt]` started by a background Session's worker: the shell of
+    /// that Session, which submits `prompt` at once (ADR 0089).
+    Hosted {
+        session_id: String,
+        prompt: Option<String>,
     },
     /// Not implemented yet; it must not report success.
     Unsupported,

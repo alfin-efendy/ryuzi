@@ -284,4 +284,13 @@ pub struct Launched {
     pub screen_reader: bool,
     /// The definitions of `--agents` and the agent the main conversation runs as.
     pub agents: crate::application::assembly::LaunchAgents,
+    /// The background job this shell is the Session of, when its worker started it.
+    pub hosted: Option<Hosted>,
+}
+
+/// A background Session's shell (ADR 0089): the short id of its job and the prompt it submits
+/// at once, if it was given one.
+pub struct Hosted {
+    pub job: String,
+    pub prompt: Option<String>,
 }

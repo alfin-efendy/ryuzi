@@ -33,6 +33,23 @@ const SEQUENCE: [&str; 13] = [
 /// The members every record has besides its own.
 const COMMON: [&str; 3] = ["uuid", "session_id", "written_at"];
 
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
+const CHILD: &str = "You are a sub-agent:";
+/// `script` for a request of the main conversation (tools/mock-provider/README.md, `@unless`).
+fn main_reply(script: String) -> String {
+    format!("@unless {CHILD}\n\n{script}")
+}
+
+/// Release the child only once the main conversation waits for its end.
+fn child_reply(script: String) -> String {
+    format!("@match {CHILD}\n@hold {{gates}}/waiting\n\n{script}")
+}
+
+/// The sub-agent's request answered with an API error of `status`, after the launching Turn.
+fn child_refused(status: u16) -> String {
+    format!("@match {CHILD}\n@hold {{gates}}/waiting\n@status {status}\n")
+}
+
 /// The mock script of an Agent call without the run_in_background member.
 fn agent() -> String {
     let input = json!({"description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA."});
@@ -94,14 +111,16 @@ fn launch_in(dirs: FreshDirs, rest: &[&str], mock: &[&str], queue: &[String]) ->
 /// One run of `argv` with `stdin` in `dirs`, against a mock of its own started with `mock` that
 /// answers with `queue` in order.
 fn fed(dirs: FreshDirs, argv: &[&str], stdin: &str, mock: &[&str], queue: &[String]) -> Run {
-    let mock = provider(&dirs, mock, queue);
+    let mut queue = queue.to_vec();
+    let gates = super::agent_gates::Gates::prepare(dirs.harness(), &mut queue);
+    let mock = provider(&dirs, mock, &queue);
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .envs(dirs.git_guard());
-    let output = feed(&mut command, stdin);
+    let output = gates.run(&mut command, |command| feed(command, stdin));
     assert_eq!(dirs.ssh_log(), "", "git tried ssh");
     Run {
         output,
@@ -128,15 +147,19 @@ fn launch(rest: &[&str], mock: &[&str], queue: &[String]) -> Run {
 }
 
 /// The run of the comparator's measurement: the Agent call, the main conversation's MAIN_SAYS,
-/// the sub-agent's CHILD_SAYS and, for the notification, NOTIFIED.
+/// the sub-agent's CHILD_SAYS once the launching Turn has ended and, for the notification,
+/// NOTIFIED.
 fn measured(rest: &[&str]) -> Run {
-    let queue = [
+    launch(rest, &[], &measured_queue())
+}
+
+fn measured_queue() -> [String; 4] {
+    [
         agent(),
-        text(2, "MAIN_SAYS"),
-        text(3, "CHILD_SAYS"),
-        text(4, "NOTIFIED"),
-    ];
-    launch(rest, &[], &queue)
+        main_reply(text(2, "MAIN_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
+        main_reply(text(4, "NOTIFIED")),
+    ]
 }
 
 fn kinds(records: &[Value]) -> Vec<String> {
@@ -374,17 +397,13 @@ fn a_background_sub_agent_is_told_with_the_comparators_records_in_their_order() 
 /// error is its failure's message, and the notification has no report and no usage.
 #[test]
 fn a_failed_background_sub_agent_is_told_with_its_reason() {
-    let mock = [
-        "--respond",
-        "reply",
-        "--respond",
-        "reply:MAIN_SAYS",
-        "--respond",
-        "status:400",
-        "--respond",
-        "reply:NOTIFIED",
+    let queue = [
+        agent(),
+        main_reply(text(2, "MAIN_SAYS")),
+        child_refused(400),
+        main_reply(text(4, "NOTIFIED")),
     ];
-    let run = launch(&STREAM, &mock, &[agent()]);
+    let run = launch(&STREAM, &[], &queue);
     let records = run.records();
     assert_eq!(run.bodies.len(), 4);
     assert_eq!(kinds(&records), SEQUENCE);
@@ -446,19 +465,20 @@ fn a_failed_background_sub_agent_is_told_with_its_reason() {
     assert!(!prompt.contains("<result>") && !prompt.contains("<usage>"));
 }
 
-/// A call the sub-agent was denied is among the denials of the Turn that launched it, in that
-/// Turn's result, and is counted as one of the sub-agent's tool uses. Its tool use writes a
-/// task_progress record when the reply that asks for it arrives, before the call is judged
-/// (fixtures/background/task-records-print.json, bg-bash).
+/// A call the sub-agent was denied is among the denials of the result written after its end
+/// was told, here the notification Turn's (not measured), and is counted as one of the
+/// sub-agent's tool uses. Its tool use writes a task_progress record before the end's records
+/// (fixtures/background/task-records-print.json, bg-bash: task_progress before task_updated).
 #[test]
-fn a_background_sub_agents_denied_call_is_in_the_first_result() {
+fn a_background_sub_agents_denied_call_is_in_the_result_after_its_end() {
     let input = json!({"command": "mkdir probe-dir-9", "description": "Create probe-dir-9"});
+    let bash = tool_use_script("msg_agent_3", "toolu_child", "Bash", &input.to_string());
     let queue = [
         agent(),
-        text(2, "MAIN_SAYS"),
-        tool_use_script("msg_agent_3", "toolu_child", "Bash", &input.to_string()),
-        text(4, "CHILD_SAYS"),
-        text(5, "NOTIFIED"),
+        main_reply(text(2, "MAIN_SAYS")),
+        child_reply(bash),
+        child_reply(text(4, "CHILD_SAYS")),
+        main_reply(text(5, "NOTIFIED")),
     ];
     let run = launch(&STREAM, &[], &queue);
     let records = run.records();
@@ -472,11 +492,11 @@ fn a_background_sub_agents_denied_call_is_in_the_first_result() {
     let [first, second] = results(&records)[..] else {
         panic!("two results");
     };
+    assert_eq!(first["permission_denials"], json!([]));
     assert_eq!(
-        first["permission_denials"],
+        second["permission_denials"],
         json!([{"tool_name": "Bash", "tool_use_id": "toolu_child", "tool_input": input}])
     );
-    assert_eq!(second["permission_denials"], json!([]));
     assert_eq!(first["usage"]["input_tokens"], 24);
     assert_eq!(run_input(first, "modelUsage"), 60);
     assert_eq!(run_input(first, "model_usage_since_last_result"), 60);
@@ -529,17 +549,13 @@ fn a_background_commands_first_result_is_not_held() {
 /// written before its own error result.
 #[test]
 fn a_refused_notification_turn_follows_the_held_result() {
-    let mock = [
-        "--respond",
-        "reply",
-        "--respond",
-        "reply:MAIN_SAYS",
-        "--respond",
-        "reply:CHILD_SAYS",
-        "--respond",
-        "status:400",
+    let queue = [
+        agent(),
+        main_reply(text(2, "MAIN_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
+        format!("@unless {CHILD}\n@status 400\n"),
     ];
-    let run = launch(&STREAM, &mock, &[agent()]);
+    let run = launch(&STREAM, &[], &queue);
     assert_eq!(run.bodies.len(), 4);
     assert_ne!(run.output.status.code(), Some(0));
     let records = run.any_records();
@@ -571,17 +587,12 @@ fn a_refused_notification_turn_follows_the_held_result() {
 /// With stream-json input a launched sub-agent's notification starts a Turn of its own as with
 /// a prompt argument: the run does not end before that Turn ran, the model is told the
 /// sub-agent's final message, and the launching Turn's result is held until then. The Turn of
-/// the records queued behind the first follows the notification Turn.
+/// the record queued behind the first comes before the notification Turn, and its result is
+/// held too while the sub-agent runs (fixtures/background/print-concurrency-print.json,
+/// input-held; there the queued record joins the launching Turn's next request, f01's).
 #[test]
 fn stream_json_input_runs_the_notification_turn_of_a_launched_sub_agent() {
-    let queue = [
-        agent(),
-        text(2, "MAIN_SAYS"),
-        text(3, "CHILD_SAYS"),
-        text(4, "NOTIFIED"),
-        text(5, "SECOND_SAYS"),
-    ];
-    let run = read_records(&["Run the sub-agent."], &queue[..4]);
+    let run = read_records(&["Run the sub-agent."], &measured_queue());
     let records = run.records();
     assert_eq!(run.bodies.len(), 4);
     assert_eq!(kinds(&records), SEQUENCE);
@@ -607,18 +618,32 @@ fn stream_json_input_runs_the_notification_turn_of_a_launched_sub_agent() {
     assert_eq!(second["origin"]["runId"], run_id.as_str());
     assert_eq!(second["model_usage_since_last_result"], json!({}));
 
+    let queue = [
+        agent(),
+        main_reply(text(2, "MAIN_SAYS")),
+        child_reply(text(3, "CHILD_SAYS")),
+        main_reply(text(4, "SECOND_SAYS")),
+        main_reply(text(5, "NOTIFIED")),
+    ];
     let run = read_records(&["Run the sub-agent.", "Then this."], &queue);
     let records = run.records();
     assert_eq!(run.bodies.len(), 5);
-    let mut sequence = SEQUENCE.to_vec();
-    sequence.extend(["system/init", "assistant", "result/success"]);
+    let mut sequence = SEQUENCE[..6].to_vec();
+    sequence.extend(["system/init", "assistant"]);
+    sequence.extend(&SEQUENCE[6..11]);
+    sequence.extend(["result/success"; 3]);
     assert_eq!(kinds(&records), sequence);
-    assert!(run.last_prompt(3).contains("<result>CHILD_SAYS</result>"));
-    let messages = run.bodies[4]["messages"].as_array().unwrap();
-    let [.., notified, queued] = &messages[..] else {
+    assert!(run.last_prompt(4).contains("<result>CHILD_SAYS</result>"));
+    let queued = run
+        .bodies
+        .iter()
+        .find(|body| body["messages"].to_string().contains("Then this."))
+        .unwrap();
+    let messages = queued["messages"].as_array().unwrap();
+    let [.., said, queued] = &messages[..] else {
         panic!("{messages:?}");
     };
-    assert_eq!(notified["content"][0]["text"], "NOTIFIED");
+    assert_eq!(said["content"][0]["text"], "MAIN_SAYS");
     assert!(queued.to_string().contains("Then this."), "{queued}");
     let texts: Vec<_> = results(&records)
         .iter()
@@ -628,23 +653,19 @@ fn stream_json_input_runs_the_notification_turn_of_a_launched_sub_agent() {
         texts,
         [
             (json!("MAIN_SAYS"), json!(0)),
-            (json!("NOTIFIED"), json!(1)),
-            (json!("SECOND_SAYS"), json!(2))
+            (json!("SECOND_SAYS"), json!(1)),
+            (json!("NOTIFIED"), json!(2))
         ]
     );
-    assert!(results(&records)[2].get("origin").is_none());
+    assert!(results(&records)[1].get("origin").is_none());
+    assert_eq!(results(&records)[2]["origin"]["kind"], "task-notification");
 }
 
 /// The launch's record names the Model the Turn's requests go to: after a fallback, the
 /// fallback Model, not the one the run started with.
 #[test]
 fn a_launch_after_a_fallback_names_the_fallback_model() {
-    let queue = [
-        agent(),
-        text(2, "MAIN_SAYS"),
-        text(3, "CHILD_SAYS"),
-        text(4, "NOTIFIED"),
-    ];
+    let queue = measured_queue();
     let mut rest = STREAM.to_vec();
     rest.extend(["--fallback-model", "backup"]);
     let overloaded = ["--respond", "status:529"].repeat(3);

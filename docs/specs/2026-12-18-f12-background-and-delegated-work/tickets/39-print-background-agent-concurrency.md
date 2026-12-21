@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/39
 type: story
 title: "Print mode starts background sub-agents at launch"
-status: ready-for-agent
+status: done
 blocked_by: [38]
 covers: [R3]
 areas: [print-agent-launch]

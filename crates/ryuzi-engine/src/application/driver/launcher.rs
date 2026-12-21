@@ -15,7 +15,7 @@ use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
 use crate::application::chat::Outgoing;
 use crate::application::tools::agent::Final;
 use crate::application::tools::{
-    Actions, Answer, Background, Cancel, Effects, Inquiry, RecordDetail,
+    Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::session::Message;
@@ -101,9 +101,17 @@ pub struct Completion {
 /// Launches the background sub-agents of a Session's main conversation, whose requests go out
 /// on the `Outgoing` of the Turn that queued them.
 pub struct Launcher<E: Effects> {
-    parent: Weak<Mutex<Actions<E>>>,
+    parent: Parent<E>,
     outgoing: Arc<Outgoing>,
     session: Arc<SessionState>,
+}
+
+/// How a sub-agent's end reaches the main conversation's Actions: under their lock, once no Turn
+/// holds them (the shell), or as an arrival they take up between their own steps, also while a
+/// Turn runs (print mode, [`Actions::arrival`]).
+enum Parent<E: Effects> {
+    Locked(Weak<Mutex<Actions<E>>>),
+    Arriving(Sender<Arrived>, fn()),
 }
 
 impl<E: Effects + Send + 'static> Launcher<E> {
@@ -113,7 +121,21 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         session: Arc<SessionState>,
     ) -> Self {
         Self {
-            parent: Arc::downgrade(parent),
+            parent: Parent::Locked(Arc::downgrade(parent)),
+            outgoing,
+            session,
+        }
+    }
+
+    /// A launcher whose sub-agents' ends arrive on `arrival` ([`Actions::arrival`]).
+    pub(super) fn arriving(
+        arrival: Sender<Arrived>,
+        arrived: fn(),
+        outgoing: Arc<Outgoing>,
+        session: Arc<SessionState>,
+    ) -> Self {
+        Self {
+            parent: Parent::Arriving(arrival, arrived),
             outgoing,
             session,
         }
@@ -129,6 +151,16 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         ask: Sender<Asked>,
         cancel: Cancel,
     ) -> (String, Receiver<Completion>) {
+        let (id, completion, _) = self.spawn(child, ask, cancel);
+        (id, completion)
+    }
+
+    fn spawn(
+        &self,
+        child: ChildRequest<E>,
+        ask: Sender<Asked>,
+        cancel: Cancel,
+    ) -> (String, Receiver<Completion>, thread::JoinHandle<()>) {
         let ChildRequest {
             task,
             mut worker,
@@ -137,10 +169,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         } = child;
         let id = task.task.id;
         let (done, completion) = mpsc::channel();
-        let (parent, outgoing) = (self.parent.clone(), self.outgoing.clone());
+        let parent = match &self.parent {
+            Parent::Locked(parent) => Parent::Locked(parent.clone()),
+            Parent::Arriving(arrival, arrived) => Parent::Arriving(arrival.clone(), *arrived),
+        };
+        let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
@@ -192,25 +228,50 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                 kept.ended(cancel.is_cancelled());
             }
             drop(worker);
+            let mut end = end;
+            if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
+                launched.usage = usage.clone();
+            }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.
-            let end = match parent.upgrade() {
-                Some(parent) => {
-                    let mut parent = lock(&parent);
-                    let end = end.filter(|_| !cancel.is_cancelled());
-                    parent.finish_agent(&id, end.clone());
-                    end
+            let outcome = |end: &Option<crate::application::tools::Notification>| {
+                let end = end
+                    .as_ref()
+                    .and_then(|told| told.ended.launched.as_ref()?.end.clone());
+                match end {
+                    Some(Ok(report)) => Outcome::Completed(report),
+                    Some(Err(reason)) => Outcome::Failed(reason),
+                    None => Outcome::Stopped,
                 }
-                None => end.filter(|_| !cancel.is_cancelled()),
             };
-            let outcome = match end.and_then(|told| told.ended.launched?.end) {
-                Some(Ok(report)) => Outcome::Completed(report),
-                Some(Err(reason)) => Outcome::Failed(reason),
-                None => Outcome::Stopped,
-            };
-            let _ = done.send(Completion { usage, outcome });
+            match parent {
+                Parent::Locked(parent) => {
+                    let end = match parent.upgrade() {
+                        Some(parent) => {
+                            let mut parent = lock(&parent);
+                            let end = end.filter(|_| !cancel.is_cancelled());
+                            parent.finish_agent(&id, end.clone());
+                            end
+                        }
+                        None => end.filter(|_| !cancel.is_cancelled()),
+                    };
+                    let outcome = outcome(&end);
+                    let _ = done.send(Completion { usage, outcome });
+                }
+                Parent::Arriving(arrival, arrived) => {
+                    let end = end.filter(|_| !cancel.is_cancelled());
+                    let outcome = outcome(&end);
+                    let then = Box::new(move || {
+                        let _ = done.send(Completion { usage, outcome });
+                    });
+                    // Actions that are gone take up nothing.
+                    if arrival.send(Arrived { id, end, then }).is_ok() {
+                        arrived();
+                    }
+                }
+            }
         });
-        (id, completion)
+        (id, completion, worker)
     }
 }
 
@@ -241,4 +302,84 @@ fn ask_client(
         }
     }
     Answer::No
+}
+
+/// What print mode's sub-agents, started at their calls, run with: the `Outgoing` of the
+/// Provider, account and Model that answer the Turn that runs, and the hooks of its tool calls.
+pub(super) struct Launching {
+    pub(super) outgoing: Arc<Outgoing>,
+    pub(super) hooks: Option<TurnHooks>,
+}
+
+/// What starts print mode's background sub-agents at their calls ([`start`]): the Session, where
+/// their ends arrive and the Effects each one's Actions run on.
+pub(super) struct Starting<E> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) arrival: Sender<Arrived>,
+    pub(super) arrived: fn(),
+    pub(super) effects: Box<dyn Fn() -> E + Send>,
+}
+
+/// Starts each background sub-agent queued in `parent`, at the call that launched it, on Actions
+/// of its own on the Effects of `with` ([`Starting`]), with what the Session's running Turn
+/// launches with ([`SessionState::launching`]). Its end arrives for the main conversation's
+/// Actions to take up between their own steps. Nobody answers its questions: print mode asks
+/// none.
+pub(super) fn start<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(starting) = with.downcast_mut::<Starting<E>>() else {
+        return;
+    };
+    let (outgoing, hooks) = match &*lock(&starting.session.launching) {
+        Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
+        None => return,
+    };
+    let session = starting.session.clone();
+    let launcher = Launcher::arriving(
+        starting.arrival.clone(),
+        starting.arrived,
+        outgoing,
+        session,
+    );
+    while let Some((child, cancel)) = ChildRequest::next(parent, &starting.effects) {
+        let (ask, _) = mpsc::channel();
+        let mut workers = lock(&starting.session.workers);
+        if workers.closed {
+            drop(workers);
+            cancel.stop();
+            return;
+        }
+        workers.active.retain(|(_, thread)| !thread.is_finished());
+        let (_, _, worker) = launcher.spawn(child.with_hooks(hooks.clone()), ask, cancel.clone());
+        workers.active.push((cancel, worker));
+    }
+}
+
+/// Print mode owns the workers even after TaskStop removes a task from Actions.
+#[derive(Default)]
+pub(super) struct Workers {
+    closed: bool,
+    active: Vec<(Cancel, thread::JoinHandle<()>)>,
+}
+
+/// Prevent new launches before cancelling all remaining work. No Session or
+/// Actions lock is held while a worker finishes its request and drops its Effects.
+pub(super) fn shutdown(session: &SessionState) {
+    let active = {
+        let mut workers = lock(&session.workers);
+        workers.closed = true;
+        std::mem::take(&mut workers.active)
+    };
+    for (cancel, _) in &active {
+        cancel.stop();
+    }
+    for (_, worker) in active {
+        if let Err(panic) = worker.join() {
+            if !thread::panicking() {
+                std::panic::resume_unwind(panic);
+            }
+        }
+    }
 }

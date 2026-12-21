@@ -157,10 +157,10 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 /// runs or refuses it, reports it to `observe`, and sends the results with the next request,
 /// followed by a system message naming any working directory an answer added, then, outside the
 /// interactive shell, one with the notice of each background command that ended meanwhile,
-/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The
-/// sub-agents the main conversation launched in the background run once its Turn's last reply
-/// is recorded, before the Turn is given ([`agent::run_launched`]). The
-/// history keeps each call as the reply gives it ([`kept`]). A call that needs approval is put to
+/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19), the end
+/// of a sub-agent launched in the background among them. Print mode starts the sub-agent at
+/// its call, and the shell takes it over after the Turn. The history keeps each call as the
+/// reply gives it ([`kept`]). A call that needs approval is put to
 /// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
 /// call of the same reply gets the cancellation without running, and the Turn stops there without
 /// another request. Words the user adds to a Yes follow the reply's results in the same message,
@@ -243,15 +243,6 @@ pub fn run_with_hooks<E: Effects>(
     let mut denials = Vec::new();
     let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
-    // The shell manages its own queue across Stop continuations. Otherwise we
-    // discard unfinished launches here and run new ones after the final reply.
-    let launches = {
-        let judged = actions.judged();
-        judged.agents == agent::Scope::Main && !judged.background_agents
-    };
-    if launches {
-        actions.agents.discard_launches();
-    }
     loop {
         // tVi scans before the submitted prompt, even when a files-only
         // rewind put a disk-change note after it. After tools it sees both.
@@ -356,18 +347,6 @@ pub fn run_with_hooks<E: Effects>(
                 let missing = Message::UserBlocks(missing);
                 record(&missing, None)?;
                 added.push(missing);
-            }
-            if launches {
-                agent::run_launched(
-                    actions,
-                    send,
-                    cancel,
-                    &mut denials,
-                    before,
-                    observe,
-                    ask,
-                    &mut |_, _| Ok(()),
-                );
             }
             return Ok(Turn {
                 reply: turn,

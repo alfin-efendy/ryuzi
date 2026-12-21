@@ -37,7 +37,7 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, history, process, profile, settings};
+use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
@@ -113,6 +113,8 @@ pub(super) struct Shell<'a> {
     pub(super) images: clipboard::StoredImages,
     /// Spell checking of the draft, off until the composer runs.
     pub(super) spelling: Spelling,
+    /// A background Session's registration, which follows whether the Session is busy.
+    pub(super) registration: Option<daemon::Registration>,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
     /// The grouped rows a click opened.
@@ -2128,6 +2130,9 @@ impl Shell<'_> {
                 }
             }
         }
+        if let Some(registration) = &mut self.registration {
+            registration.update(self.conversation.busy());
+        }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
             let name = self.conversation.session_title.as_deref();
@@ -2751,7 +2756,13 @@ impl Shell<'_> {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
                 let prompt = conversation::web_permission_text(&child.prompt, true);
-                let mut rows = vec!["› From main".into()];
+                // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
+                // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
+                // subagent-history-120x40.json; ADR 0004).
+                let mut rows: Vec<String> = match subagent_history() {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                };
                 let pointer = super::glyphs::glyphs().pointer;
                 rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
                 tip = None;
@@ -3237,6 +3248,16 @@ impl Shell<'_> {
         });
         Ok(offered)
     }
+}
+
+/// Whether a sub-agent's view opens with the row that names where its task came from:
+/// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
+fn subagent_history() -> bool {
+    let value = std::env::var("RYUZI_SUBAGENT_HISTORY").unwrap_or_default();
+    !matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
+    )
 }
 
 /// The mode as an announcement names it: the mode row's words without its key hint.
