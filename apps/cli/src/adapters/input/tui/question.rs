@@ -46,11 +46,12 @@ struct State {
 }
 
 /// The actions of the option list's Select keys (chunk-mj5w9p1s.js `bt`) that Ryuzi's list has;
-/// the Other input has only `select:cancel`. The first, last and page moves keep their keys'
-/// own routes.
-const SELECT: [&str; 4] = [
+/// the Other input has only `select:cancel`. The page keys keep their own routes.
+const SELECT: [&str; 6] = [
     "select:next",
     "select:previous",
+    "select:first",
+    "select:last",
     "select:accept",
     "select:cancel",
 ];
@@ -63,10 +64,15 @@ const ATTACHMENTS: [&str; 4] = [
 ];
 
 /// The route of an action a handler of the dialog takes.
-fn route(action: &str) -> Route {
+fn route(action: &str, focus: &mut usize, count: usize) -> Route {
     match action {
         "select:next" => Route::Key(Key::Down),
         "select:previous" => Route::Key(Key::Up),
+        // The list ends at Other. 'Chat about this' is outside it (chunk-7efwbsvy.js Hde).
+        "select:first" | "select:last" => {
+            *focus = if action == "select:first" { 0 } else { count };
+            Route::Spent
+        }
         "select:accept" => Route::Key(Key::Enter),
         "select:cancel" => Route::Key(Key::Esc),
         "chat:imagePaste" => Route::Paste,
@@ -264,7 +270,7 @@ impl Dialog {
         let decoded = key.decoded()?;
         let on_input = focus == count;
         let selected = self.selected_image.is_some();
-        let state = &self.states[self.page];
+        let state = &mut self.states[self.page];
         let (empty, images) = (state.other.is_empty(), !state.images.is_empty());
         let attachments: &[&str] = match (selected, on_input && empty && images) {
             (true, _) => &ATTACHMENTS,
@@ -307,25 +313,25 @@ impl Dialog {
                     .iter()
                     .any(|(_, actions)| actions.contains(&action));
                 return Some(match taken {
-                    true => route(action),
+                    true => route(action, &mut state.focus, count),
                     false => Route::Spent,
                 });
             }
             _ => {}
         }
-        // The dialog's lists take no printable key as a binding (chunk-7efwbsvy.js,
-        // disablePrintableKeybindings): j and k stay letters.
+        // The question's option list enables printable bindings (chunk-7efwbsvy.js Hde,
+        // chunk-mj5w9p1s.js Mi). In Other, j and k stay letters.
         let printable = matches!(decoded.name, Name::Char(_) | Name::Space)
             && !decoded.ctrl
             && !decoded.meta
             && !decoded.super_key;
         for (context, actions) in handlers {
-            if printable && context == Context::Select {
+            if on_input && printable && context == Context::Select {
                 continue;
             }
             let action = keybindings::lookup(table, &[context], decoded);
             if let Some(action) = action.filter(|action| actions.contains(action)) {
-                return Some(route(action));
+                return Some(route(action, &mut state.focus, count));
             }
         }
         match key {
@@ -339,7 +345,6 @@ impl Dialog {
             // selected, and Ctrl+N passes its images by (def3, ctrln-input; reb-ctrlu2).
             Key::CtrlN | Key::CtrlP if selected => Some(Route::Spent),
             Key::CtrlN if images => {
-                let state = &mut self.states[self.page];
                 state.other_cursor = state.other.len();
                 state.focus += 1;
                 Some(Route::Spent)
@@ -2258,6 +2263,56 @@ mod tests {
         };
         dialog.drawn = true;
         done
+    }
+
+    fn profile_dialog(keys: &str) -> (Dialog, keybindings::file::Profile) {
+        use crate::adapters::output::profile::tests::Scratch;
+        let dir = Scratch::new("question-select");
+        let path = dir.0.join("keybindings.json");
+        std::fs::write(&path, keys).unwrap();
+        let profile = keybindings::file::Profile::open(path);
+        let mut dialog = Dialog::new(&sample_items()[..1], mpsc::channel().0);
+        dialog.set_bindings(profile.bindings());
+        dialog.drawn = true;
+        (dialog, profile)
+    }
+
+    #[test]
+    fn select_profile_letters_move_on_options_and_type_in_other() {
+        let (mut dialog, profile) = profile_dialog(
+            r#"{"bindings":[{"context":"Select","bindings":{"down":null,"x":"select:next"}}]}"#,
+        );
+        let at = Instant::now();
+        let table = profile.bindings();
+        assert!(dialog.footer(2).contains("↑/x to navigate"));
+        for (letter, focus) in [('x', 1), ('k', 0), ('j', 1), ('x', 2), ('k', 2)] {
+            assert!(!press_routed(&mut dialog, table, Key::Char(letter), at));
+            assert_eq!(dialog.states[0].focus, focus, "{letter}");
+        }
+        assert_eq!(dialog.states[0].other, "k");
+    }
+
+    #[test]
+    fn select_profile_first_and_last_reach_the_ends_of_the_list() {
+        let (mut dialog, profile) = profile_dialog(
+            r#"{"bindings":[{"context":"Select","bindings":{
+                "home":null,"end":null,"ctrl+p":"select:first","ctrl+k ctrl+e":"select:last"
+            }}]}"#,
+        );
+        let table = profile.bindings();
+        let at = Instant::now();
+        for (key, focus) in [
+            (Key::Down, 1),
+            (Key::Home, 1),
+            (Key::CtrlP, 0),
+            (Key::End, 0),
+            (Key::CtrlK, 0),
+            (Key::CtrlE, 2),
+        ] {
+            assert!(!press_routed(&mut dialog, table, key, at));
+            assert_eq!(dialog.states[0].focus, focus, "{key:?}");
+        }
+        assert!(dialog.on_other());
     }
 
     /// A hint whose action has no key left is left out with its separator, and a pair of keys

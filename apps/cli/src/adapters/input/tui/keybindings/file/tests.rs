@@ -680,6 +680,29 @@ fn a_binding_written_again_is_the_last_one() {
     );
 }
 
+/// Dialog hints use NO/vNa, the paste notice uses San/Fte/Kn (chunk-xp3vtj82.js).
+#[test]
+fn select_profile_and_paste_notice_spell_modifiers_for_their_surface() {
+    let loaded = parse(
+        r#"{"bindings":[
+            {"context":"Select","bindings":{"escape":null,"meta+x":"select:cancel"}},
+            {"context":"Attachments","bindings":{"shift+meta+v":"attachments:remove"}},
+            {"context":"Chat","bindings":{"meta+x super+v":"chat:imagePaste"}}
+        ]}"#,
+        Platform::Windows,
+    );
+    let table = &loaded.bindings;
+    assert_eq!(names(table, "select:cancel", Context::Select), ["meta+x"]);
+    assert_eq!(
+        named(table, "attachments:remove", Context::Attachments).as_deref(),
+        Some("shift+meta+v")
+    );
+    assert_eq!(
+        named(table, "chat:imagePaste", Context::Chat).as_deref(),
+        Some("alt+x super+v")
+    );
+}
+
 /// How a hint writes keys (chunk-xp3vtj82.js `vNa`, `en`).
 #[test]
 fn hints_write_keys_as_the_reference_does() {

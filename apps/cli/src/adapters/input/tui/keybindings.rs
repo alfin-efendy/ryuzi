@@ -596,7 +596,7 @@ pub fn names(table: &[Binding], action: &str, context: Context) -> Vec<String> {
     table
         .iter()
         .filter(|binding| binding.context == context && binding.action.as_deref() == Some(action))
-        .map(|binding| written(&binding.keys))
+        .map(|binding| written(&binding.keys, context))
         .collect()
 }
 
@@ -613,20 +613,26 @@ pub fn named(table: &[Binding], action: &str, context: Context) -> Option<String
     self::table().iter().any(bound).then(String::new)
 }
 
-/// A key pattern as a hint writes it: `ctrl`, `alt`, `shift` and `cmd` before the key, the
-/// arrows as arrows and the named keys capitalized (chunk-xp3vtj82.js `vNa`, `en`).
-fn written(keys: &str) -> String {
+/// Dialog hints keep the spelling of Meta (`vNa`). The Chat notice uses platform names
+/// (`Kn`). Both use `en` for the key itself (chunk-xp3vtj82.js).
+fn written(keys: &str, context: Context) -> String {
     keys.split(' ')
         .map(|key| {
             let Some(stroke) = Stroke::parse(key) else {
                 return key.to_owned();
             };
             let mut parts = Vec::new();
+            let notice = context == Context::Chat;
+            let mac = cfg!(target_os = "macos");
+            let meta = !notice && key.split('+').any(|part| part == "meta");
+            let alt = if notice && mac { "opt" } else { "alt" };
+            let command = if notice && !mac { "super" } else { "cmd" };
             for (on, name) in [
                 (stroke.ctrl, "ctrl"),
-                (stroke.meta, "alt"),
+                (stroke.meta && !meta, alt),
                 (stroke.shift, "shift"),
-                (stroke.super_key, "cmd"),
+                (meta, "meta"),
+                (stroke.super_key, command),
             ] {
                 if on {
                     parts.push(name.to_owned());
