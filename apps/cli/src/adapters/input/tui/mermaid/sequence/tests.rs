@@ -1245,3 +1245,47 @@ fn a_sequence_fence_draws_up_to_300_rows_of_an_alias() {
     check_fence(&alias(297), 120, true);
     check_fence(&alias(298), 120, false);
 }
+
+#[test]
+fn notes_and_self_messages_fit_up_to_300_rows() {
+    // Four rows before the step, then its text and three rows.
+    for prefix in ["note over A:", "A->>A:"] {
+        let step = |lines| format!("{prefix} {}", vec!["x"; lines].join("<br>"));
+        check_fence(&step(293), 80, true);
+        check_fence(&step(294), 80, false);
+    }
+}
+
+#[test]
+fn numbering_and_self_messages_must_fit_the_reply_columns() {
+    // At 80 columns there are 78 cells. A message between A and B takes its text
+    // plus ten, including the boxes, and "1. " takes three more. A self message
+    // takes the left two, the text plus two on the right and the centre itself.
+    for (prefix, limit) in [("autonumber\nA->>B:", 65), ("A->>A:", 73)] {
+        check_fence(&format!("{prefix} {}", "x".repeat(limit)), 80, true);
+        check_fence(&format!("{prefix} {}", "x".repeat(limit + 1)), 80, false);
+    }
+}
+
+#[test]
+fn nested_frames_are_limited_by_steps_and_drawn_rows() {
+    let nested = |depth| {
+        let mut lines = vec!["participant A"];
+        lines.extend(std::iter::repeat_n("loop", depth));
+        lines.extend(std::iter::repeat_n("end", depth));
+        lines
+    };
+    // Two steps per frame before layout, four rows per frame after the first four.
+    assert_eq!(read(&nested(200)).unwrap().steps.len(), 400);
+    assert_eq!(read(&nested(201)), None);
+    check_fence(&nested(74).join("\n"), 80, true);
+    check_fence(&nested(75).join("\n"), 80, false);
+}
+
+#[test]
+fn only_identifiers_must_be_unique_and_notes_can_introduce_them() {
+    check_fence("participant A as Ada\nactor A as Ann", 80, false);
+    check_fence("participant A as Ada\nactor B as Ada", 80, true);
+    check_fence("participant A as Ada\nnote over B: new", 80, true);
+    check_fence("autonumber 10 2\nA->>B: ask", 80, false);
+}

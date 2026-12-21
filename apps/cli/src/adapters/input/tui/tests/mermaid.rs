@@ -241,11 +241,10 @@ fn assert_fullscreen_rows(launch: &str, case: &str, recorded: Recorded, plain: b
                 (launch, case, offset, x),
                 ("more-full-80", "mixed" | "notes", 0, 1) | ("more-full-80", "self", 1, 1)
             ) {
-                // The frame resets after the bullet. On conhost this space is white, checked
-                // separately by terminal_theme::mermaid_mixed_at_the_markdown_boundary_80 and
-                // terminal_theme::mermaid_exchanges_fullscreen_80 (`notes`). The white second
-                // cell of the blank row under `self`'s paragraph is the recording's alone: Ryuzi's
-                // screen keeps it default (ledger R83).
+                // Conhost recorded white after the bullet in mixed and notes, and on the
+                // blank row below the opening paragraph in self. Pin the frame's default
+                // foreground here, including the blanks the exchange replays check by
+                // background and inverse video only (R83).
                 assert_eq!(cell, "fg=#ffffff");
                 assert_eq!(actual, "");
             } else if (launch, case, offset) == ("seed-full-120", "fit", 4) && cell == "fg=#999999"
@@ -601,6 +600,28 @@ fn exporting_a_drawable_sequence_keeps_the_original_message() {
     let entries = [Entry::reply(source.reply)];
     let exported = view::export("workspace", None, &entries, &Default::default());
     assert!(exported.ends_with(&source.rows.join("\n")), "{exported}");
+}
+
+#[test]
+fn reader_and_exports_keep_the_exchange_source() {
+    for (launch, case) in [
+        ("seed-full-120", "exchange"),
+        ("more-full-120", "notes"),
+        ("more-full-120", "self"),
+    ] {
+        let reply = recorded(launch, case).reply;
+        let source = reply.split("```").nth(1).unwrap().trim_end().to_owned();
+        let transcript = [Entry::reply(reply)];
+        let frame = Frame {
+            transcript: &transcript,
+            ..Default::default()
+        };
+        let lines = reader::lines(&frame, &reader::Extra::default(), 120).0;
+        assert!(lines.join("\n").contains(&source), "{case}: {lines:?}");
+        let exported = view::export("workspace", None, &transcript, &Default::default());
+        let expected = source.replace('\n', "\n  ");
+        assert!(exported.contains(&format!("  {expected}")), "{exported}");
+    }
 }
 
 /// The reference's flowchart of `pair` (ticket 93's) beside the real sequence diagram, or, when

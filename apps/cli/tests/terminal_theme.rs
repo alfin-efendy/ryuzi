@@ -2970,12 +2970,10 @@ fn mermaid_replay_from(launch: &str, case: &str, label: &str) -> MermaidReplay {
     replay
 }
 
-/// Ticket 91, AC1 (R85, R86): `sequence` takes its recorded rows and cells, and the sequence part
-/// of `pair`, from its label to the last paragraph, its own, aligned apart from the flowchart
-/// above it (ticket 93's; at 80 the recording shows only `pair`'s end), in the seeded launch of
-/// `renderer` at `columns`. The composer is unchanged and each next request carries the original
-/// reply. The classic sequence label keeps its recorded plain spaces even when the flowchart
-/// label has scrolled off the screen.
+/// Ticket 91, AC1 (R85, R86). Compare all styles in `sequence` and from the sequence label of
+/// `pair` through its last paragraph, including the classic label's plain spaces. Both diagrams
+/// of `pair` now draw, so also check the entire recorded reply with the flowchart comparison
+/// (only the visible suffix at 80). Check the composer and original replies in later requests.
 fn mermaid_sequence_arm(renderer: &str, columns: usize) {
     let launch = format!("seed-{renderer}-{columns}");
     let label = "  mermaid · sequence diagram";
@@ -3035,43 +3033,15 @@ fn mermaid_sequence_classic_80() {
 /// is clipped (`exchange` at 80, `more-classic-80/self`) only its visible suffix is compared. The
 /// composer is unchanged and each next request carries the original reply.
 ///
-/// The recording sent `exchange` after `flow`, `sequence` and `branch` had scrolled the header
-/// away. Sent first at 80x24, its clipped rows would lie where the header was, and on conhost the
-/// blank cells right of the logo keep the orange the resize left there; after `flow` and `branch`,
-/// which stay source until tickets 93 and 94, a blank cell keeps the white of a bullet the
-/// recording never had there. So `sequence`, which Ryuzi draws as recorded, comes first, as it
-/// did in the recording, and is compared too; `twice` (two flowcharts) is left out of the `more`
-/// launch. In `more-full-80/self` the recording's blank row under the first paragraph keeps a
-/// white foreground in column 1 that Ryuzi's screen does not have, with or without `twice` before
-/// it (a conhost difference the matcher does not admit), so there `self` is compared from its
-/// label on.
+/// Use the same comparison as the flowcharts. Conhost can keep an earlier foreground
+/// on blanks. The frame and classic printer pin all their attributes in process.
 fn mermaid_exchanges_arm(renderer: &str, columns: usize) {
-    for (launch, cases) in [
-        (
-            format!("seed-{renderer}-{columns}"),
-            &["sequence", "exchange"][..],
-        ),
-        (format!("more-{renderer}-{columns}"), &["notes", "self"]),
-    ] {
-        let (capture, requests, composer) = mermaid_launch(&launch, cases);
-        for case in cases {
-            let replay = match (launch.as_str(), *case) {
-                ("more-full-80", "self") => {
-                    mermaid_replay_from(&launch, case, "  mermaid · sequence diagram")
-                }
-                _ => mermaid_replay(&launch, case),
-            };
-            assert_mermaid_replay(
-                &capture,
-                &launch,
-                case,
-                &replay,
-                &composer,
-                mermaid_cell_matches,
-            );
-        }
-        assert_original_replies(&requests, &launch, cases);
-    }
+    let more = format!("more-{renderer}-{columns}");
+    assert_mermaid_drawings([
+        (format!("seed-{renderer}-{columns}"), "exchange"),
+        (more.clone(), "notes"),
+        (more, "self"),
+    ]);
 }
 
 #[test]
@@ -3173,7 +3143,11 @@ fn mermaid_path_cell_matches(
 /// baseline stays at the ordinary Markdown boundary:
 /// `tui::tests::mermaid::a_declined_drawing_leaves_the_source_the_fresh_profile_shows`.
 fn mermaid_paths_arm(renderer: &str, columns: usize) {
-    let cases = mermaid_path_cases(renderer, columns);
+    assert_mermaid_drawings(mermaid_path_cases(renderer, columns));
+}
+
+/// Replay the recorded replies together, using the same renderer and dimensions throughout.
+fn assert_mermaid_drawings<const N: usize>(cases: [(String, &str); N]) {
     let replays: Vec<MermaidReplay> = cases
         .iter()
         .map(|(launch, case)| mermaid_replay(launch, case))
