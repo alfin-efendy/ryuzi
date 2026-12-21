@@ -1823,14 +1823,15 @@ impl Frame<'_> {
                 }
             }
         }
-        if let Some(count) = footer
+        if let Some((prefix, count)) = footer
             .first()
-            .and_then(|row| row.strip_prefix(MANUAL_MODE))
-            .and_then(|row| row.strip_prefix(" · "))
             .and_then(|row| row.strip_suffix(super::background_panel::FOCUSED))
-            .and_then(|row| row.split(" · ").next())
+            .and_then(|row| {
+                row.trim_end_matches(" · esc to interrupt")
+                    .rsplit_once(" · ")
+            })
         {
-            let start = wrap::cells(MANUAL_MODE) + 3;
+            let start = wrap::cells(prefix) + 3;
             for x in start..start + wrap::cells(count) {
                 if let Some(cell) =
                     buf.cell_mut((area.x + x as u16, area.y + (lower + status + 1) as u16))
