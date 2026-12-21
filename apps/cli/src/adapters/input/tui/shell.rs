@@ -2937,7 +2937,15 @@ impl Shell<'_> {
                         .iter()
                         .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                         .flat_map(|entry| {
-                            let mut rows = entry.transcript_rows(width, frame.verbose, true);
+                            let mut rows = match entry {
+                                Entry::Reply { text, .. } => view::classic_reply_rows(
+                                    text,
+                                    width,
+                                    frame.colours,
+                                    frame.plain_code,
+                                ),
+                                _ => entry.transcript_rows(width, frame.verbose, true),
+                            };
                             rows.push(String::new());
                             rows
                         }),

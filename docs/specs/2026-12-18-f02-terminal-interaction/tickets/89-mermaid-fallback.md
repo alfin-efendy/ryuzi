@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/89
 type: story
 title: "Keep the original fence when Mermaid drawing falls back"
-status: ready-for-agent
+status: done
 blocked_by: [88]
 covers: [R82, R83]
 areas: [screen/mermaid-fallback]
