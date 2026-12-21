@@ -213,6 +213,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D11 | The F12 environment variables are the names of the two env-var searches that name sub-agents, agents, background work, the background service, worktrees, teams, tmux sessions of background work, workflows, cron, loops, proactivity, polling or MCP tasks, less those other families list and those of other subjects (Completeness) | this filter; every name read one by one | this filter | agent's call |
 | D12 | `/fork` stays with F06, which names forking in its subjects and comes first in family order | F06; F12 | F06 | agent's call |
 | D13 | Both Clients use one engine launcher. Background sub-agents run alongside the main conversation and one another. Supersede ADR 0072 when print mode changes (2026-12-21) | shared launcher or serial queue | shared launcher | the orchestrator's ruling under the owner's delegation |
+| D14 | Offer command Monitor and persistent watches in the shell. Keep ws refused and R30 partial under ADR 0070 (2026-12-21) | command only or both sources | command only | the orchestrator's ruling under the owner's delegation |
 
 ## Left to the builder
 
