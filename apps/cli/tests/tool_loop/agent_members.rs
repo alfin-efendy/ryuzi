@@ -63,6 +63,16 @@ fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
     if repository {
         setup.files.push(("ws/.git/HEAD", "ref: refs/heads/main\n"));
     }
+    // A sub-agent launched in the background runs beside the main conversation (ADR 0088):
+    // its reply goes to the request that does not hold the main prompt, once the main
+    // conversation's Turn has ended, as the recording's came (its notes: entry 2).
+    let background = BACKGROUND.contains(&name);
+    let prompt = ARGS[1];
+    let route = move |n: usize, script: String| match (background, n) {
+        (false, _) | (true, 0) => script,
+        (true, 2) => format!("@unless {prompt}\n@delay 1500\n\n{script}"),
+        (true, _) => format!("@match {prompt}\n\n{script}"),
+    };
     ToolRun::new(ARGS, &setup, |ws| {
         let queue = case["queue"].as_array().unwrap();
         let script = |(n, reply): (usize, &Value)| match reply.get("queuedToolUse") {
@@ -74,8 +84,19 @@ fn run_case(name: &str, case: &Value, repository: bool) -> ToolRun {
             ),
             None => text_script(&format!("msg_f12_{n}"), reply["text"].as_str().unwrap()),
         };
-        queue.iter().enumerate().map(script).collect()
+        let scripts = queue.iter().enumerate().map(script);
+        scripts.enumerate().map(|(n, s)| route(n, s)).collect()
     })
+}
+
+/// The cases whose call launches its sub-agent in the background.
+const BACKGROUND: [&str; 2] = ["model-effort", "name-bg"];
+
+/// The index of the main conversation's request `n`, counted from 0: a background sub-agent's
+/// requests arrive beside them.
+fn main_request(run: &ToolRun, n: usize) -> usize {
+    let main = |at: &usize| run.requests[*at]["bodyUtf8"].str().contains(ARGS[1]);
+    (0..run.requests.len()).filter(main).nth(n).unwrap()
 }
 
 fn body(run: &ToolRun, index: usize) -> Value {
@@ -313,7 +334,7 @@ fn model_and_effort_launch() {
         let given = run(name);
         let expect = &case["expect"];
         assert_eq!(given.requests.len(), expect["providerRequests"], "{name}");
-        let (text, error) = result_text(&given, 1);
+        let (text, error) = result_text(&given, main_request(&given, 1));
         assert!(!error, "{name}: {text}");
         let first = text.lines().next().unwrap();
         assert_eq!(
