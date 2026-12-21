@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/11
 type: story
 title: "/subtask, /agents and /tasks in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [03, 07]
 covers: [R25, R26, R32]
 areas: [tui-agent-commands]

@@ -1,0 +1,524 @@
+{
+  "case": "subtask-command-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "a547efaa-6078-5f33-b734-f47a1b4e2266",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measured on the host through the offline harness (stock/f12-11, driver/f12_11_cases.py, cases subtask and subtask-first), one comparator process at a time, with a loopback mock Provider and a dead proxy; no sign-in.",
+    "Fresh home, profile, app data and temporary directories per run; the workspace {ws} starts empty and is trusted; onboarding is done. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Each launch waits for the composer, sleeps 1500 ms and takes the start snapshot. A command is typed, followed by 500 ms, Enter and 1500 ms before its snapshot; a prompt is typed and submitted with Enter, its text waited for, then 1500 ms before the snapshot.",
+    "Provider scripts are in queue order for the target Model; title requests get ok. request names the request number (from 1, titles included) that took the script; null means unused."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "/subtask <task> launches a fork of the main conversation in the background: the line shows ⑂ forked <name> (<last 4 of the task id>), where the name is the task's first three words, lower-cased, joined by '-', and stripped of other characters. The footer lists the fork under that name with the task as its description while it runs. The fork's request is the main conversation's request so far, with the same system blocks and tools, its last reply, and one user message carrying the fork directive that ends with 'Your directive: <task>' (no tool result). When it ends, the transcript shows Agent \"<task>\" finished and the main conversation gets a Turn whose last user message holds the command's line, its output and the task notification with the fork's final message. /subtask without a task answers Usage: /subtask <task> under the line, sends nothing, and the command's lines join the next request. With no message yet, /subtask still forks, with the directive as the fork's only message after the context reminder.",
+  "launches": [
+    {
+      "n": 1,
+      "case": "subtask",
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "id": "msg_f12_11_main1",
+            "text": "HELLO_DONE",
+            "request": 2
+          },
+          {
+            "id": "msg_f12_11_fork",
+            "delayMs": 6000,
+            "text": "SUBTASK_RESULT",
+            "request": 3
+          },
+          {
+            "id": "msg_f12_11_main2",
+            "text": "AFTER_SUBTASK",
+            "request": 4
+          },
+          {
+            "id": "msg_f12_11_spare",
+            "text": "SPARE_REPLY",
+            "request": null
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "start",
+          "input": [
+            {
+              "waitFor": [
+                "for shortcuts",
+                "/effort",
+                "shift+tab to cycle"
+              ],
+              "timeoutMs": 90000,
+              "required": true
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "subtask-empty",
+          "input": [
+            {
+              "text": "/subtask"
+            },
+            {
+              "sleepMs": 500
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask",
+            "7": "  ⎿  Usage: /subtask <task>",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "hello",
+          "input": [
+            {
+              "text": "Say hello."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "HELLO_DONE",
+              "timeoutMs": 30000,
+              "required": false
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask",
+            "7": "  ⎿  Usage: /subtask <task>",
+            "9": "❯ Say hello.",
+            "11": "● HELLO_DONE",
+            "13": "✻ Cooked for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "subtask-started",
+          "input": [
+            {
+              "text": "/subtask Say SUBTASK_RESULT."
+            },
+            {
+              "sleepMs": 500
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask",
+            "7": "  ⎿  Usage: /subtask <task>",
+            "9": "❯ Say hello.",
+            "11": "● HELLO_DONE",
+            "13": "✻ Cooked for 0s · done {clock}",
+            "15": "❯ /subtask Say SUBTASK_RESULT.",
+            "16": "  ⎿  ⑂ forked say-subtaskresult (5b56)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ say-subtaskresult  Say SUBTASK_RESULT.{pad74}2s"
+          }
+        },
+        {
+          "label": "subtask-ended",
+          "input": [
+            {
+              "waitFor": "AFTER_SUBTASK",
+              "timeoutMs": 40000,
+              "required": false
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask",
+            "7": "  ⎿  Usage: /subtask <task>",
+            "9": "❯ Say hello.",
+            "11": "● HELLO_DONE",
+            "13": "✻ Cooked for 0s · done {clock}",
+            "15": "❯ /subtask Say SUBTASK_RESULT.",
+            "16": "  ⎿  ⑂ forked say-subtaskresult (5b56)",
+            "18": "● Agent \"Say SUBTASK_RESULT.\" finished · 6s",
+            "20": "● AFTER_SUBTASK",
+            "22": "✻ Brewed for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "title",
+          "model": "claude-haiku-5-5",
+          "effort": "medium",
+          "toolsOffered": [],
+          "roles": [
+            "user"
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "emptyCommandBlocks": [
+        "<command-name>/subtask</command-name>\n            <command-message>subtask</command-message>\n            <command-args></command-args>\n",
+        "<local-command-stdout>Usage: /subtask \\<task\\></local-command-stdout>\n"
+      ],
+      "fork": {
+        "inheritsParentSystem": true,
+        "inheritsParentTools": true,
+        "messagesBeforeDirective": 3,
+        "parentMessagesKept": true,
+        "directiveMessageIndex": 3,
+        "messagesAfterDirective": [],
+        "directiveMessageBlocks": [
+          "text"
+        ],
+        "directiveChars": 984,
+        "directiveOpens": "<fork-boilerplate>",
+        "directiveEnds": "Your directive: Say SUBTASK_RESULT.",
+        "directiveEndsWithTask": true,
+        "toolResults": []
+      },
+      "notified": {
+        "lastUserBlockKinds": [
+          "command",
+          "stdout",
+          "notification"
+        ],
+        "commandBlock": "<command-name>/subtask</command-name>\n            <command-message>subtask</command-message>\n            <command-args>Say SUBTASK_RESULT.</command-args>\n",
+        "stdoutBlock": "<local-command-stdout>⑂ forked say-subtaskresult (5b56)</local-command-stdout>\n",
+        "notification": {
+          "taskIdForm": "a followed by 16 hexadecimal digits",
+          "taskIdEndsWithShownTail": true,
+          "status": "completed",
+          "summary": "Agent \"Say SUBTASK_RESULT.\" finished",
+          "result": "SUBTASK_RESULT",
+          "outputFileEndsWithTaskId": true
+        }
+      },
+      "agentIdTail": "the last 4 characters of the task id ({tail4}; this run 5b56)"
+    },
+    {
+      "n": 2,
+      "case": "subtask-first",
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "id": "msg_f12_11_first_fork",
+            "delayMs": 3000,
+            "text": "FIRST_RESULT",
+            "request": 1
+          },
+          {
+            "id": "msg_f12_11_first_main",
+            "text": "FIRST_NOTIFIED",
+            "request": 2
+          },
+          {
+            "id": "msg_f12_11_first_spare",
+            "text": "SPARE_REPLY",
+            "request": null
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "first-started",
+          "input": [
+            {
+              "text": "/subtask Say FIRST_RESULT."
+            },
+            {
+              "sleepMs": 500
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask Say FIRST_RESULT.",
+            "7": "  ⎿  ⑂ forked say-firstresult (1853)",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ say-firstresult  Say FIRST_RESULT.{pad78}2s"
+          }
+        },
+        {
+          "label": "first-ended",
+          "input": [
+            {
+              "waitFor": "FIRST_NOTIFIED",
+              "timeoutMs": 40000,
+              "required": false
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ /subtask Say FIRST_RESULT.",
+            "7": "  ⎿  ⑂ forked say-firstresult (1853)",
+            "9": "● Agent \"Say FIRST_RESULT.\" finished · 3s",
+            "11": "● FIRST_NOTIFIED",
+            "13": "✻ Baked for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ]
+        }
+      ],
+      "fork": {
+        "inheritsParentSystem": null,
+        "inheritsParentTools": null,
+        "messagesBeforeDirective": 0,
+        "parentMessagesKept": null,
+        "directiveMessageIndex": 0,
+        "messagesAfterDirective": [
+          "system"
+        ],
+        "directiveMessageBlocks": [
+          "text",
+          "text"
+        ],
+        "directiveChars": 982,
+        "directiveOpens": "<fork-boilerplate>",
+        "directiveEnds": "Your directive: Say FIRST_RESULT.",
+        "directiveEndsWithTask": true,
+        "toolResults": []
+      },
+      "notified": {
+        "lastUserBlockKinds": [
+          "reminder",
+          "command",
+          "stdout",
+          "notification"
+        ],
+        "commandBlock": "<command-name>/subtask</command-name>\n            <command-message>subtask</command-message>\n            <command-args>Say FIRST_RESULT.</command-args>\n",
+        "stdoutBlock": "<local-command-stdout>⑂ forked say-firstresult (1853)</local-command-stdout>\n",
+        "notification": {
+          "taskIdForm": "a followed by 16 hexadecimal digits",
+          "taskIdEndsWithShownTail": true,
+          "status": "completed",
+          "summary": "Agent \"Say FIRST_RESULT.\" finished",
+          "result": "FIRST_RESULT",
+          "outputFileEndsWithTaskId": true
+        }
+      }
+    }
+  ],
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory. The workspace shows as ~\\ws in header row 3, which every snapshot repeats and the rows here leave out with rows 1 and 2.",
+    "Rows are selected from the snapshots: non-blank rows other than 1 to 3, trailing ordinary spaces removed, U+00A0 retained. {ruleFullWidth} is 120 '─', {overlineFullWidth} 120 '▔', {padN} N ordinary spaces, {clock} the displayed time. Durations, spinner glyphs and verbs are observations.",
+    "The 4 characters in parentheses after the fork's name are the last 4 of its task id; a task id is a followed by 16 hexadecimal digits.",
+    "Requests count from 1 including titles. conversation is sub-agent when system[0] carries cc_is_subagent=true, title when no tools are offered. roles lists the message roles as the mock logged them; the mock logs the environment message as role system.",
+    "Prose sent to the Model (the fork directive, the notification's preamble) is recorded by its facts only: length, first and last line and markers."
+  ],
+  "coverage": "Two runs: subtask (a /subtask without a task, a prompt, then /subtask with a task whose fork reply is held 6 s) and subtask-first (/subtask as the first input). Not covered: /subtask while a Turn runs (the comparator queues the line, seen in an earlier run), a fork that asks for permission or fails, two forks with the same name at once, /subtask in a coordinator Session, a hook that declines the launch, and the fork's journal files."
+}
