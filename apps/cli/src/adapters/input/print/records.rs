@@ -605,16 +605,28 @@ impl Records {
     }
 
     /// Writes a sub-agent's task_progress record for the tool use `progress` tells
-    /// (fixtures/background/task-records-print.json, task_progress).
+    /// (fixtures/background/task-records-print.json, task_progress), or for its progress summary:
+    /// the label as the description and the summary, and no last tool
+    /// (fixtures/background/agent-progress-print.json, enabled, taskProgress[1]).
     fn progress(&self, progress: &agent::Progress) {
         let mut record = json!({"type":"system","subtype":"task_progress",
             "task_id":progress.task,"run_id":self.run_id(&progress.task)});
         record["tool_use_id"] = json!(progress.call);
-        record["description"] = json!(activity(&progress.tool));
+        let description = match (&progress.summary, &progress.tool) {
+            (Some(summary), _) => summary.clone(),
+            (None, Some(tool)) => activity(tool),
+            (None, None) => String::new(),
+        };
+        record["description"] = json!(description);
         record["subagent_type"] = json!(progress.kind);
         record["usage"] = json!({"total_tokens":progress.tokens,
             "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
-        record["last_tool_name"] = json!(progress.tool.name);
+        if let Some(tool) = &progress.tool {
+            record["last_tool_name"] = json!(tool.name);
+        }
+        if let Some(summary) = &progress.summary {
+            record["summary"] = json!(summary);
+        }
         system(record, &self.session);
     }
 

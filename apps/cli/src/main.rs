@@ -476,6 +476,15 @@ fn main() -> ExitCode {
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
             );
+            // RYUZI_AGENT_PROGRESS_SUMMARIES and RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES: the
+            // comparator's CLAUDE_CODE_ variables of those names (ADR 0004). The disable switch is
+            // read again at each look at a sub-agent.
+            let summaries = application::tools::agent::Summaries::from_env(
+                |name| env::var(name).ok(),
+                |name| env::var(name).ok(),
+            );
+            (assembled.actions.lock().unwrap_or_else(PoisonError::into_inner))
+                .set_progress_summaries(summaries);
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.
             let mut assembled = Some(assembled);

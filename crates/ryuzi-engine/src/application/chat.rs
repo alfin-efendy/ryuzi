@@ -656,6 +656,9 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
+/// A copy made once its first request went out shares that request's turn: a progress summary
+/// sends on it.
+#[derive(Clone)]
 pub struct AgentTurn {
     pub id: String,
     turn: OnceLock<Arc<RequestTurn>>,

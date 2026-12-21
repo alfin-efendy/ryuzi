@@ -31,6 +31,9 @@ mod mcp_scopes;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/progress.rs"]
+mod progress;
+#[cfg(windows)]
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
 #[cfg(windows)]

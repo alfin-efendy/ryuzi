@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
-use crate::application::tools::agent::Final;
+use crate::application::tools::agent::{summarize, Clock, Final, Progress, Summaries, Watched};
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
@@ -245,6 +245,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             };
             worker.start_agents_with(start::<E>, Box::new(starting));
         }
+        let summaries = worker
+            .agents
+            .summaries()
+            .map(|on| Summarizing::new(on, &task));
         let id = task.task.id;
         let (done, completion) = mpsc::channel();
         let parent = match &self.parent {
@@ -258,6 +262,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
+            let summarizing = summaries.map(|s| s.start(outgoing.clone(), session.clone()));
             let end = worker.run_agent(
                 &cancel,
                 &mut |request, agent, interrupt| {
@@ -265,11 +270,29 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         return Err(TurnError::Failed(why.clone()));
                     }
                     // A tool's helper request and a foreground Agent call run on this same
-                    // thread. Only the background agent's own requests have a watchdog.
-                    let timeout = stall.filter(|_| agent.is_some_and(|turn| turn.id == id));
+                    // thread. Only the background agent's own requests have a watchdog, and
+                    // only they are what its progress summaries describe.
+                    let own = agent.filter(|turn| turn.id == id);
+                    let timeout = stall.filter(|_| own.is_some());
+                    let watch = summarizing
+                        .as_ref()
+                        .zip(own)
+                        .map(|(s, own)| (&s.watch, own));
+                    if let Some((watch, _)) = watch {
+                        lock(watch).sending(&request);
+                    }
                     let reply = watched(timeout, interrupt, |interrupt, event| {
-                        outgoing.isolated(request, agent, event, interrupt)
+                        let mut event = |streamed| {
+                            if let Some((watch, own)) = watch {
+                                lock(watch).responding(own, Instant::now());
+                            }
+                            event(streamed)
+                        };
+                        outgoing.isolated(request, agent, &mut event, interrupt)
                     });
+                    if let Some((watch, own)) = watch {
+                        lock(watch).replied(&reply, own, Instant::now());
+                    }
                     let replied = match &reply {
                         Ok(reply) => {
                             // The Session's running total counts each reply as it comes, as it
@@ -307,6 +330,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         })
                 },
             );
+            let labels = match summarizing {
+                Some(running) => {
+                    let (spent, labels) = running.end();
+                    usage = std::mem::take(&mut usage) + spent;
+                    labels
+                }
+                None => Vec::new(),
+            };
             if let Some(kept) = &mut transcript {
                 kept.ended(cancel.is_cancelled());
             }
@@ -314,6 +345,13 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let mut end = end;
             if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
                 launched.usage = usage.clone();
+                // Each label among the tool uses, at the time it came.
+                for label in labels {
+                    let at = launched
+                        .progress
+                        .partition_point(|told| told.duration_ms <= label.duration_ms);
+                    launched.progress.insert(at, label);
+                }
             }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.
@@ -375,6 +413,120 @@ impl<E: Effects + Send + 'static> Launcher<E> {
 
 /// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
 fn quiet() {}
+
+/// The progress summaries of a background sub-agent about to start (spec
+/// f12-background-and-delegated-work R22): what they are, and the task they are of.
+struct Summarizing {
+    summaries: Summaries,
+    task: String,
+    call: String,
+    kind: String,
+    started: Instant,
+}
+
+/// The progress summaries of a running background sub-agent, on a thread of their own: what
+/// they watch, what tells them the sub-agent ended, and the thread, which gives back the usage of
+/// their requests and the task_progress records of their labels.
+struct Summarized {
+    watch: Watched,
+    ended: Arc<AtomicBool>,
+    stop: Interrupt,
+    alive: Sender<()>,
+    thread: thread::JoinHandle<(Usage, Vec<Progress>)>,
+}
+
+/// The time of a sub-agent's looks: waits end at once when the sub-agent ended.
+struct Ticking {
+    alive: Receiver<()>,
+    ended: Arc<AtomicBool>,
+}
+
+impl Clock for Ticking {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait(&mut self, wait: Duration) -> bool {
+        // The sender is dropped when the sub-agent ended.
+        matches!(
+            self.alive.recv_timeout(wait),
+            Err(RecvTimeoutError::Timeout)
+        ) && !self.ended()
+    }
+
+    fn ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+}
+
+impl Summarizing {
+    fn new(summaries: Summaries, task: &Background) -> Self {
+        let kind = task.launched.as_ref().map(|launched| launched.kind.clone());
+        Summarizing {
+            summaries,
+            task: task.task.id.clone(),
+            call: task.call.clone(),
+            kind: kind.unwrap_or_default(),
+            started: task.shell.started,
+        }
+    }
+
+    /// Starts the looks at the sub-agent: each summary request goes out on `outgoing`, as the
+    /// sub-agent's own requests do, and is counted in the Session's running total.
+    fn start(self, outgoing: Arc<Outgoing>, session: Arc<SessionState>) -> Summarized {
+        let watch = Watched::default();
+        let ended = Arc::new(AtomicBool::new(false));
+        let stop = Interrupt::default();
+        let (alive, waiting) = mpsc::channel();
+        let mut clock = Ticking {
+            alive: waiting,
+            ended: ended.clone(),
+        };
+        let (watched, interrupt) = (watch.clone(), stop.clone());
+        let thread = thread::spawn(move || {
+            let mut spent = Usage::default();
+            let mut labels = Vec::new();
+            summarize(
+                &self.summaries,
+                &watched,
+                &mut clock,
+                &mut |request, agent| {
+                    let reply = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
+                    if let Ok(reply) = &reply {
+                        let mut spending = spend(&session.spending);
+                        spending.limit = None;
+                        let _ = spending.charge(outgoing.answering(), &reply.model, &reply.usage);
+                        spent = std::mem::take(&mut spent) + reply.usage.clone();
+                    }
+                    reply
+                },
+                &mut |label| {
+                    let (task, call, kind) = (&self.task, &self.call, &self.kind);
+                    labels.push(Progress::summary(task, call, kind, self.started, label));
+                },
+            );
+            (spent, labels)
+        });
+        Summarized {
+            watch,
+            ended,
+            stop,
+            alive,
+            thread,
+        }
+    }
+}
+
+impl Summarized {
+    /// The sub-agent ended: stops the looks and a summary request in flight, and gives back
+    /// what their requests spent and the records of their labels.
+    fn end(self) -> (Usage, Vec<Progress>) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.stop.set();
+        drop(self.alive);
+        self.thread.join().unwrap_or_default()
+    }
+}
 
 /// Sends a background sub-agent's request with `send`, on an interrupt of its own that the
 /// sub-agent's `interrupt` sets too. With a stall timeout, a request that shows no progress, no
