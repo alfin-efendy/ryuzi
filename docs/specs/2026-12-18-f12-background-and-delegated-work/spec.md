@@ -220,6 +220,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D17 | Ship deep-research with original prompts and the reference stages. Resolve custom workflows before plugin workflows and plugins before built-ins. At default settings only the user invokes the bundled command (2026-12-21) | ship the bundled workflow or omit it | ship it | the orchestrator's ruling under the owner's delegation |
 | D18 | Defer SubagentHandback with auto permission mode under product-parity/D21. Both the spawning conversation and the derived child mode must be auto. Progress summaries remain in scope (2026-12-21) | defer R17 or offer it in default mode | defer R17 | the orchestrator's ruling under the owner's delegation |
 | D19 | Continue a completed local sub-agent with its history on SendMessage, including a message pending when it finishes (2026-12-21) | resume or lose pending delivery | resume and notify again | the orchestrator's ruling under the owner's delegation |
+| D20 | Read literal workflow metadata and scan refusal tokens without rewriting scripts. Use QuickJS compilation and interrupts. Track parser-dependent refusal differences in R66 (2026-12-21) | local reader or vendored parser | local reader and existing engine | the orchestrator's ruling under the owner's delegation |
 
 ## Left to the builder
 
