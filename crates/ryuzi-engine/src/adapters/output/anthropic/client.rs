@@ -4,7 +4,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
-use std::net::Shutdown;
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -495,14 +494,7 @@ impl Anthropic {
             identity::MESSAGES
         });
         let sent = Instant::now();
-        let mut connected = |stream: &std::net::TcpStream| {
-            if let Ok(stream) = stream.try_clone() {
-                interrupt.on_set(Box::new(move || {
-                    let _ = stream.shutdown(Shutdown::Both);
-                }));
-            }
-        };
-        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
+        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), interrupt)
             .map_err(http::unreached)
             .and_then(|response| {
                 let model_limit = if self.subscription {
@@ -605,7 +597,6 @@ impl Anthropic {
                     ),
                 }
             });
-        interrupt.clear_close();
         outcome.map_err(|error| match interrupt.is_set() {
             true => TurnError::Interrupted,
             false if self.subscription => redact_subscription(error, credential.secret()),
@@ -751,18 +742,12 @@ impl Provider for Anthropic {
         };
         let body = json!({"model":model,"messages":messages,"tools":tool_definitions(tools)});
         let target = endpoint.target(identity::COUNT_TOKENS);
-        let result = http::post(
+        http::post(
             endpoint,
             &target,
             &headers,
             body.to_string().as_bytes(),
-            &mut |stream| {
-                if let Ok(stream) = stream.try_clone() {
-                    stop.on_set(Box::new(move || {
-                        let _ = stream.shutdown(Shutdown::Both);
-                    }));
-                }
-            },
+            stop,
         )
         .map_err(http::unreached)
         .and_then(|response| {
@@ -775,9 +760,7 @@ impl Provider for Anthropic {
                 .as_u64()
                 .map(Some)
                 .ok_or_else(|| failed("Missing token count.".into()))
-        });
-        stop.clear_close();
-        result
+        })
     }
 
     fn stream(

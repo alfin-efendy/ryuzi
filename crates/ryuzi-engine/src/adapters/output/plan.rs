@@ -467,7 +467,7 @@ impl Client {
                 path,
                 &headers,
                 body.to_string().as_bytes(),
-                &mut |_| {},
+                &self.interrupt,
             )
             .ok()?
         } else {
