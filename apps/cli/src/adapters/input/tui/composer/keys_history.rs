@@ -46,6 +46,7 @@ impl Composer {
             input,
             Input::Key(Key::Up | Key::Down | Key::CtrlP | Key::CtrlN)
         );
+        let browsing = self.browsing.is_some();
         self.undo_owed.get_or_insert_with(|| self.draft.clone());
         // Right after an image's chip a typed character that is not a space or closing
         // punctuation comes after a space; any input ends that (chunk-7efwbsvy.js `SA`, chunk-
@@ -131,9 +132,11 @@ impl Composer {
                 self.dismissed = false;
             }
             self.refresh(edited, now);
-            // A draft the history brings back draws no no-match row until it is typed in
-            // (fixtures/terminal/suggestion-queue-keys-120x40.json, lists, nomatch-n).
-            if recall && edited && matches!(self.list, Some(List::NoMatch)) {
+            // The kept draft that Down brings back after the newest entry draws no no-match row
+            // until it is typed in (fixtures/terminal/suggestion-queue-keys-120x40.json, lists,
+            // nomatch-n). No recording shows a recalled entry without one.
+            let kept = browsing && self.browsing.is_none();
+            if recall && kept && edited && matches!(self.list, Some(List::NoMatch)) {
                 self.list = None;
             }
             self.end_clearing_for_redrawn_list(edited);

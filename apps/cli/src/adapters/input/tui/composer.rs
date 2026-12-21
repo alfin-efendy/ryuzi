@@ -930,8 +930,8 @@ mod tests {
 
     /// suggestion-queue-keys-120x40.json, lists: Ctrl+P and Ctrl+N move an open list as Up and
     /// Down do, wrapping at both ends, and recall no history; the no-match row takes neither, so
-    /// they recall as on a closed list, and the draft they bring back draws no no-match row until
-    /// it is typed in (chunk-7efwbsvy.js `Ni`, `Wi`, `q0`).
+    /// they recall as on a closed list, and the kept draft Down brings back draws no no-match row
+    /// until it is typed in (chunk-7efwbsvy.js `Ni`, `Wi`, `q0`).
     #[test]
     fn ctrl_p_and_ctrl_n_move_an_open_list_as_up_and_down_do() {
         let start = Instant::now();
