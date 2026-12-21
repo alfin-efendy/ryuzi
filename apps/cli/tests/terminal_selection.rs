@@ -86,7 +86,7 @@ fn mouse_variables_false_disable_mouse_wins_over_clicks() {
 fn launch(reply: &str, steps: &[Step], case: Option<&Json>) -> (Capture, Vec<String>) {
     let probe = Probe::new();
     let mock = MockProvider::start(&probe.dir("mock"), reply);
-    run(&probe, mock, steps, case)
+    run(&probe, mock, steps, case, None)
 }
 
 /// [`launch`] against a mock already started in `probe`'s folder.
@@ -95,6 +95,7 @@ fn run(
     mock: MockProvider,
     steps: &[Step],
     case: Option<&Json>,
+    proxy: Option<&MockProvider>,
 ) -> (Capture, Vec<String>) {
     let workspace = probe.dir("home/workspace");
     probe.seed_profile(&[&workspace]);
@@ -116,6 +117,9 @@ fn run(
                 extra.push((ryuzi_name(key), value.str().to_owned()));
             }
         }
+    }
+    if let Some(proxy) = proxy {
+        extra.push(("HTTPS_PROXY", proxy.base_url()));
     }
     let capture = probe.launch_with(&[], &workspace, (120, 40), steps, &extra);
     assert_eq!(capture.exit_code(), 0);
@@ -289,7 +293,7 @@ fn held(script: &str, copy: bool, steps: impl FnOnce(&str) -> Vec<Step>) -> (Cap
     let mut steps = steps(&tick);
     steps.extend(exit_by_ctrl_c_twice());
     let case = Json::parse(&format!(r#"{{"copyOnSelect":{copy},"env":null}}"#));
-    run(&probe, mock, &steps, Some(&case))
+    run(&probe, mock, &steps, Some(&case), None)
 }
 
 /// The steps up to the held reply's text block, "Alpha bravo", selected while its Turn runs.
@@ -419,7 +423,7 @@ fn asked(name: &str, presses: usize) -> (Capture, Vec<String>, Json) {
     steps.extend(exit_by_ctrl_c_twice());
     let copy = case["copyOnSelect"].bool();
     let case_json = Json::parse(&format!(r#"{{"copyOnSelect":{copy},"env":null}}"#));
-    let (capture, writes) = run(&probe, mock, &steps, Some(&case_json));
+    let (capture, writes) = run(&probe, mock, &steps, Some(&case_json), None);
     (capture, writes, case)
 }
 
@@ -825,6 +829,336 @@ fn assert_step(
             row(screen, 34).contains(pill),
             step["rows"]["34"].str().contains(pill),
             "{context}: the scrolled hint, which a selection hides"
+        );
+    }
+}
+
+// Screen selection outside the transcript. Use a fresh launch for each
+// gesture so neither the exit keys nor an earlier click can supply its write.
+fn screen_case(name: &str, label: &str, open: &str, ready: &str, cell: (usize, usize)) {
+    use common::shell::wait_for_inverse;
+    let fixture = common::fixture("terminal/screen-selection-120x40.json");
+    let case = &fixture["cases"][name];
+    let recorded = &case["steps"][label];
+    let probe = Probe::new();
+    let root = probe.dir("mock");
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let mut args = vec!["--target-model".to_string(), "claude-opus-5-5".into()];
+    let mut queue = Vec::new();
+    let mut report = recorded["raw"].str().to_owned();
+    let mut offset = 0;
+    if open == "/model" {
+        report = report
+            .replace(";28M", &format!(";{}M", cell.0 + 1))
+            .replace(";28m", &format!(";{}m", cell.0 + 1));
+    }
+    let draft = open == "Alpha bravo charlie";
+    if name.starts_with("finaldialogs") {
+        queue.push(text_script("msg_reply", fixture["reply"].str()));
+        steps.extend([raw("first", "Say hello.\r"), wait_for("done", " · done ")]);
+        let (tool, input) = if open == "Ask me." {
+            ("AskUserQuestion", "question")
+        } else {
+            // ADR 0025 leaves out the auto mode option below the question.
+            offset = 1;
+            ("Bash", "permission")
+        };
+        queue.push(tool_use_script(
+            "msg_call",
+            "toolu_test",
+            tool,
+            &fixture[input].to_text(),
+        ));
+    } else if label == "reply-soft" {
+        queue.push(text_script(
+            "msg_reply",
+            &format!("{}lastword\nSecond line here.", "ab ".repeat(38)),
+        ));
+    }
+    for (i, script) in queue.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    if draft {
+        steps.push(text("draft", open));
+    } else {
+        steps.push(raw("open", &format!("{open}\r")));
+    }
+    steps.push(wait_for("shown", ready));
+    if open == "/model" {
+        steps.push(wait_gone("loaded", "Reloading catalogs"));
+    }
+    if label == "config-tabs" {
+        // Ryuzi exposes the same strip through /status, with a placeholder body.
+        steps.extend([
+            keys("config", &["Right"]),
+            wait_for("tab", "Not available in this build yet."),
+        ]);
+    }
+    if offset != 0 {
+        report = report.replace(
+            &format!(";{}", cell.0 + 1),
+            &format!(";{}", cell.0 + offset + 1),
+        );
+    }
+    steps.extend([
+        quick(raw("gesture", &report)),
+        wait_for_inverse("selected", cell.0 + offset, cell.1),
+    ]);
+    if case["copyOnSelect"].bool() {
+        steps.push(raw("clear", "\x1b[<0;102;15M\x1b[<0;102;15m"));
+    } else {
+        steps.push(keys("copy", &["Ctrl+C"]));
+    }
+    if draft {
+        steps.push(keys("erase", &["Ctrl+U"]));
+    } else if open == "Ask me." {
+        steps.extend([
+            keys("close", &["Esc"]),
+            wait_for("declined", "Declined to answer"),
+        ]);
+    } else if label != "reply-soft" {
+        steps.extend([keys("close", &["Esc"]), wait_gone("closed", ready)]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let proxy = (open == "/model").then(|| MockProvider::start(&probe.dir("proxy"), "unused"));
+    let (cap, writes) = run(&probe, mock, &steps, Some(case), proxy.as_ref());
+    let expected: Vec<_> = recorded["inverse"]
+        .array()
+        .iter()
+        .filter(|r| r[0].integer() as usize == if open == "/model" { 27 } else { cell.0 })
+        .map(|r| {
+            (
+                cell.0 + offset,
+                r[1].integer() as usize,
+                r[2].integer() as usize,
+            )
+        })
+        .collect();
+    let actual: Vec<_> = inverse_runs(cap.screen("selected"))
+        .into_iter()
+        .filter(|r| r.0 == cell.0 + offset)
+        .collect();
+    assert_eq!(actual, expected, "{label}");
+    // Ryuzi's first Help shortcut is / for commands. The same nine cells
+    // in the recording start the ! for shell mode shortcut.
+    let mut expected = recorded["writes"].strings();
+    if label == "help-body" {
+        expected[0] = expected[0].replace("! for she", "/ for com");
+    }
+    assert_eq!(writes, expected, "{label}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_help_tabs() {
+    screen_case(
+        "finalpanels1",
+        "help-drag",
+        "/help",
+        "Custom commands",
+        (25, 22),
+    );
+    screen_case(
+        "finalpanels0",
+        "help-body",
+        "/help",
+        "Custom commands",
+        (29, 117),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_settings_tabs() {
+    screen_case(
+        "finalpanels0",
+        "status-drag",
+        "/status",
+        "Session kind:",
+        (3, 24),
+    );
+    screen_case("spans1", "config-tabs", "/status", "Session kind:", (3, 13));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_question() {
+    for name in ["finaldialogs1", "finaldialogs0"] {
+        for (label, cell) in [
+            ("question-drag", (29, 0)),
+            ("question-tabs", (27, 5)),
+            ("question-above", (8, 2)),
+        ] {
+            screen_case(name, label, "Ask me.", "Which color?", cell);
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_permission() {
+    screen_case(
+        "finaldialogs1",
+        "permission-drag",
+        "Make a folder.",
+        "Do you want to proceed?",
+        (32, 2),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_draft() {
+    for name in ["finaldraft1", "finaldraft0"] {
+        screen_case(
+            name,
+            "draft-drag",
+            "Alpha bravo charlie",
+            "Alpha bravo charlie",
+            (37, 4),
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_rule() {
+    screen_case(
+        "finaldraft1",
+        "rule-drag",
+        "Alpha bravo charlie",
+        "Alpha bravo charlie",
+        (36, 4),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_footer() {
+    screen_case(
+        "finaldraft0",
+        "footer-drag",
+        "Alpha bravo charlie",
+        "Alpha bravo charlie",
+        (39, 4),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_reply_soft_wrap() {
+    screen_case("spans1", "reply-soft", "Say hello.", " · done ", (8, 110));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_model_title() {
+    // ADR 0001 gives Ryuzi a different model catalog. Locate the same title
+    // after the loopback catalogs settle, then translate only its row.
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        raw("open", "/model\r"),
+        wait_for("catalog", "Catalog unavailable"),
+        wait_gone("loaded", "Reloading catalogs"),
+        keys("close", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let probe = Probe::new();
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let (cap, _) = run(&probe, mock, &steps, None, Some(&proxy));
+    let y = cap.screen("loaded")["rows"]
+        .strings()
+        .iter()
+        .position(|s| s.trim() == "Select model")
+        .unwrap();
+    screen_case(
+        "finalpanels1",
+        "model-drag",
+        "/model",
+        "Catalog unavailable",
+        (y, 3),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_draft_across_the_rule() {
+    screen_case(
+        "finaldraft1",
+        "footer-across",
+        "Alpha bravo charlie",
+        "Alpha bravo charlie",
+        (38, 119),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_draft_up_into_the_reply() {
+    use common::shell::wait_for_inverse;
+    let fixture = common::fixture("terminal/screen-selection-120x40.json");
+    let case = &fixture["cases"]["finaldraft1"];
+    let drag = &case["steps"]["draft-cross"];
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        raw("first", "Say hello.\r"),
+        wait_for("done", " · done "),
+        text("type", "Alpha bravo charlie"),
+        wait_for("draft", "Alpha bravo charlie"),
+        raw("cursor", "\x1b[<0;6;38M\x1b[<0;6;38m"),
+        wait_for_inverse("cursor-drawn", 37, 5),
+        quick(raw("gesture", drag["raw"].str())),
+        wait_for_inverse("selected", 36, 119),
+        raw("clear", "\x1b[<0;102;15M\x1b[<0;102;15m"),
+        keys("erase", &["Ctrl+U"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let (cap, writes) = launch(fixture["reply"].str(), &steps, Some(case));
+    assert_eq!(writes.len(), 1);
+    let mut expected = drag["writes"][0]
+        .str()
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    // The completion clock and the transient notice reflect this launch.
+    for (i, from) in [(11, 2), (35, 0)] {
+        expected[i - 9] = row(cap.screen("draft"), i)
+            .chars()
+            .skip(from)
+            .collect::<String>()
+            .trim_end()
+            .to_owned();
+    }
+    assert_eq!(writes[0], expected.join("\n"));
+    let inverse = drag["inverse"]
+        .array()
+        .iter()
+        .map(|r| {
+            (
+                r[0].integer() as usize,
+                r[1].integer() as usize,
+                r[2].integer() as usize,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(inverse_runs(cap.screen("selected")), inverse);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn screen_selection_draft_double_and_triple() {
+    for label in ["draft-double", "draft-triple"] {
+        screen_case(
+            "finaldraft0",
+            label,
+            "Alpha bravo charlie",
+            "Alpha bravo charlie",
+            (37, 2),
         );
     }
 }

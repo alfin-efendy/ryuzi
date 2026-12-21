@@ -20,7 +20,7 @@ use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
 use super::result_clicks::{blank, Hover, Target};
-use super::selection::{self, Cell};
+use super::selection;
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
@@ -1469,9 +1469,8 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
-    /// The first and last cells of the transcript's text selected with the mouse, drawn in
-    /// inverse video.
-    pub(super) selection: Option<(Cell, Cell)>,
+    /// The selected screen cells, drawn in inverse video.
+    pub(super) selection: Option<selection::Highlight>,
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
@@ -1907,6 +1906,7 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Above {
     pub(super) rows: Vec<String>,
+    wraps: markdown::Wraps,
     /// The rows of submitted lines.
     prompts: Vec<usize>,
     /// Each transcript entry's exclusive end.
@@ -2022,6 +2022,7 @@ impl Frame<'_> {
             self.detailed,
             width,
         ));
+        let mut wraps = Vec::new();
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -2136,8 +2137,12 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks) =
-                        markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    let (rows, mut row_marks, soft) =
+                        markdown::layout(text, width, prose, self.colours.struck, code);
+                    wraps.extend(
+                        soft.into_iter()
+                            .map(|(row, spaces)| (above.len() + row, spaces)),
+                    );
                     if revealed.is_some() {
                         for (row, runs) in rows.iter().zip(&mut row_marks) {
                             runs.extend(
@@ -2236,6 +2241,7 @@ impl Frame<'_> {
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
         Above {
+            wraps,
             rows: above,
             prompts,
             entry_ends,
@@ -2316,8 +2322,13 @@ impl Frame<'_> {
     ) {
         let width = usize::from(area.width);
         if let Some(range) = self.selection {
-            for (row, from, to) in selection::runs(range, above, width) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < shown) else {
+            let limit = if range.fixed {
+                usize::from(area.height)
+            } else {
+                shown
+            };
+            for (row, from, to) in range.runs(above, width, skipped + shown) {
+                let Some(y) = row.checked_sub(skipped).filter(|&y| y < limit) else {
                     continue;
                 };
                 for x in from..to.min(width) {
@@ -2342,9 +2353,12 @@ impl Frame<'_> {
         // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
         // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
         if let Some(panel) = &self.panel {
-            let room = height.saturating_sub(fitted(panel.clone(), height).0.len());
+            let room = height.saturating_sub(panel.len());
             let above = self.above(width);
-            let skipped = above.rows.len().saturating_sub(room);
+            let mut skipped = above.rows.len().saturating_sub(room);
+            if self.scroll_test.is_some() {
+                skipped = skipped.saturating_sub(self.scroll);
+            }
             return Some((above, skipped, room));
         }
         let room = if self.detailed {
@@ -2354,7 +2368,69 @@ impl Frame<'_> {
         };
         let above = self.above(width);
         let skipped = self.scroll_start(above.rows.len().saturating_sub(room));
-        Some((above, skipped, room))
+        let shown = if let Some(menu) = &self.menu {
+            room.saturating_sub(menu.fullscreen(width).len())
+        } else {
+            room
+        };
+        Some((above, skipped, shown))
+    }
+
+    /// Read the composer's or panel's actual cells, including its rules,
+    /// cursor text and status line. Only copying or selecting a word needs
+    /// this buffer. Ordinary drag reports reuse the transcript layout.
+    fn fixed_rows(
+        &self,
+        above: &Above,
+        (width, height): (usize, usize),
+        top: usize,
+    ) -> Vec<String> {
+        let area = Rect::new(0, 0, width as u16, height as u16);
+        let mut buf = Buffer::empty(area);
+        self.draw(area, &mut buf, above);
+        (top..height)
+            .map(|y| {
+                let mut line = String::new();
+                let mut x = 0;
+                while x < width {
+                    let symbol = buf[(x as u16, y as u16)].symbol();
+                    line.push_str(symbol);
+                    x += wrap::cells(symbol).max(1);
+                }
+                line
+            })
+            .collect()
+    }
+
+    pub(super) fn word_row(
+        &self,
+        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+        row: usize,
+    ) -> (String, usize) {
+        if row >= *shown {
+            let rows = self.fixed_rows(above, screen, row);
+            return (rows.into_iter().next().unwrap_or_default(), 0);
+        }
+        let at = skipped + row;
+        above.rows.get(at).map_or_else(Default::default, |text| {
+            (text.clone(), selection::row_gutter(&above.rows, at))
+        })
+    }
+
+    pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
+        let Some(selection) = self.selection else {
+            return String::new();
+        };
+        let Some((above, skipped, shown)) = self.transcript_view(screen.0, screen.1) else {
+            return String::new();
+        };
+        let (bottom, below) = if selection.fixed {
+            (skipped + shown, self.fixed_rows(&above, screen, shown))
+        } else {
+            (above.rows.len(), Vec::new())
+        };
+        selection.text(&above.rows, screen.0, bottom, &above.wraps, &below)
     }
 
     /// The draft's row and the cell column in its text that the screen cell (`row`, `column`)
@@ -2422,16 +2498,16 @@ impl Frame<'_> {
             return None;
         }
         let (skipped, room) = (*skipped, *room);
-        let end = if let Some(menu) = &self.menu {
-            let (top, _) = self.room(width, height)?;
-            room.min(top.saturating_sub(menu.fullscreen(width).len() + 2))
-        } else {
-            room
-        };
+        let end = room;
         if mouse.row >= end {
             return None;
         }
-        let bottom = above.rows.len().saturating_sub(room);
+        let full_room = if self.menu.is_some() {
+            self.room(width, height)?.1
+        } else {
+            room
+        };
+        let bottom = above.rows.len().saturating_sub(full_room);
         let row = skipped + mouse.row;
         if skipped < bottom && mouse.row + 1 == end {
             if let Some((start, hint)) = self.jump_pill(width) {

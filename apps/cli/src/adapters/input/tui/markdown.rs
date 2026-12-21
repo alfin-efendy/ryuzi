@@ -168,6 +168,20 @@ pub fn marked_with(
     struck: bool,
     highlighting: Code,
 ) -> (Vec<String>, Vec<Vec<Marked>>) {
+    let (rows, marks, _) = layout(text, width, prose, struck, highlighting);
+    (rows, marks)
+}
+
+/// Continuation row and spaces dropped at the wrap, for copying a selection.
+pub(super) type Wraps = Vec<(usize, usize)>;
+
+pub(super) fn layout(
+    text: &str,
+    width: usize,
+    prose: usize,
+    struck: bool,
+    highlighting: Code,
+) -> (Vec<String>, Vec<Vec<Marked>>, Wraps) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
@@ -231,7 +245,7 @@ pub fn marked_with(
     for (row, run) in reply.marks {
         marks[row].push(run);
     }
-    (reply.rows, marks)
+    (reply.rows, marks, reply.wraps)
 }
 
 /// What a reply drew last, which decides the blank row before what follows.
@@ -246,6 +260,7 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    wraps: Wraps,
     /// The column prose wraps in.
     width: usize,
     /// The column code wraps in.
@@ -323,8 +338,12 @@ impl Reply {
             };
             let line: Chars = line.chars().zip(marks.by_ref()).collect();
             marks.next();
-            for (row, runs) in wrapped_marked(&line, width) {
+            for (index, (row, runs, spaces)) in wrapped_marked(&line, width).into_iter().enumerate()
+            {
                 let at = self.rows.len();
+                if index > 0 {
+                    self.wraps.push((at, spaces));
+                }
                 self.marks.extend(runs.into_iter().map(|run| (at, run)));
                 self.rows.push(row);
             }
@@ -341,9 +360,9 @@ impl Reply {
         for (line, wraps) in lines {
             let rows = match wraps {
                 true => wrapped_marked(&line, self.width.saturating_sub(offset)),
-                false => vec![(line.iter().map(|&(c, _)| c).collect(), Vec::new())],
+                false => vec![(line.iter().map(|&(c, _)| c).collect(), Vec::new(), 0)],
             };
-            for (row, runs) in rows {
+            for (row, runs, _) in rows {
                 let at = self.rows.len();
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
@@ -405,14 +424,17 @@ fn wrapped(line: &str, width: usize) -> Vec<String> {
     let line: Chars = line.chars().map(|c| (c, None)).collect();
     wrapped_marked(&line, width)
         .into_iter()
-        .map(|(row, _)| row)
+        .map(|(row, _, _)| row)
         .collect()
 }
 
 /// As [`wrapped`], with the marked cells of each row. A row holds the line's characters in
 /// order, less the spaces wrapping leaves out, so each of its characters takes the mark of the
 /// line's next character that is the same.
-fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, Vec<Marked>)> {
+fn wrapped_marked(
+    line: &[(char, Option<Mark>)],
+    width: usize,
+) -> Vec<(String, Vec<Marked>, usize)> {
     let mut expanded: Chars = Vec::new();
     let mut text = String::new();
     for &(c, mark) in line {
@@ -430,6 +452,11 @@ fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, V
         .into_iter()
         .map(|row| {
             let row = row.trim_end_matches(' ').to_owned();
+            let spaces = if row.starts_with(' ') {
+                0
+            } else {
+                source.clone().take_while(|(c, _)| *c == ' ').count()
+            };
             let mut runs: Vec<Marked> = Vec::new();
             let mut column = 0;
             for grapheme in row.graphemes(true) {
@@ -454,7 +481,7 @@ fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, V
                 }
                 column += cells;
             }
-            (row, runs)
+            (row, runs, spaces)
         })
         .collect()
 }

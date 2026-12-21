@@ -78,8 +78,18 @@ pub fn wait_for(label: &str, text: &str) -> Step {
 
 /// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
 pub fn wait_for_inverse(label: &str, row: usize, column: usize) -> Step {
+    inverse_with_quiet(label, row, column, QUIET_MS)
+}
+
+/// Observe the cursor through the multi-click window before sending another
+/// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
+pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {
+    inverse_with_quiet(label, row, column, 500)
+}
+
+fn inverse_with_quiet(label: &str, row: usize, column: usize, quiet: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitForInverse": [{row}, {column}], "timeoutMs": 20000, "required": true}}"#,
+        r#"{{"label": {}, "waitForInverse": [{row}, {column}], "quietMs": {quiet}, "timeoutMs": 20000, "required": true}}"#,
         quote(label)
     ))
 }

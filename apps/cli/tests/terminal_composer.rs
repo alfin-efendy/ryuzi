@@ -4869,11 +4869,37 @@ fn replay_draft_clicks(
             }
         };
         let changed = draft_click_changes(&before, &input.rows, compared);
-        if changed.is_empty() {
-            // The cursor is the final inverse run, even during a drag across the draft.
-            if let Some(&(row, column, _)) = input.inverse.last() {
+        if label == "cross-drag-press" {
+            // The recording crosses a blank notice row. A faster replay can
+            // otherwise include the transcript drag's notice in the copy.
+            steps.push(wait_gone("previous copy gone", "chars to clipboard"));
+            steps.push(wait_gone("effort gone", "◐ medium · /effort"));
+        }
+        if !input.writes.is_empty() {
+            let notice = match label.as_str() {
+                "cross-drag-release" => "chars to clipboard",
+                _ => input.rows[35].trim(),
+            };
+            steps.push(quick(step(&format!("{label} input"))));
+            steps.push(wait_for(label, notice));
+        } else if changed.is_empty() {
+            // On motion wait for the new highlight, not the unchanged cursor.
+            let cell = if label.ends_with("-drag-move") {
+                input.inverse.first()
+            } else {
+                input.inverse.last()
+            };
+            if let Some(&(row, column, _)) = cell {
                 steps.push(quick(step(&format!("{label} input"))));
-                steps.push(common::shell::wait_for_inverse(label, row, column));
+                let click = input
+                    .input
+                    .get("raw")
+                    .is_some_and(|seq| seq.str().ends_with('m'));
+                steps.push(if click {
+                    common::shell::wait_for_single_click(label, row, column)
+                } else {
+                    common::shell::wait_for_inverse(label, row, column)
+                });
             } else {
                 steps.push(step(label));
             }
@@ -4986,12 +5012,13 @@ fn draft_click_failure(
 fn assert_draft_clicks(name: &str) {
     let fixture = common::fixture(DRAFT_CLICKS);
     let case = draft_clicks_case(&fixture, name);
-    let (capture, inputs, writes, sent, home) = replay_draft_clicks(&fixture, name, &|_| true);
+    let compared = |at| name != "drag" || (36..=38).contains(&at);
+    let (capture, inputs, writes, sent, home) = replay_draft_clicks(&fixture, name, &compared);
     let mut failures = Vec::new();
     let mut recorded_writes = Vec::new();
     for input in &inputs {
         let screen = capture.screen(&input.label);
-        let mut differences = draft_click_differences(screen, &input.rows, |_| true, &home);
+        let mut differences = draft_click_differences(screen, &input.rows, compared, &home);
         let actual = inverse_runs(screen);
         if actual != input.inverse {
             differences.push(format!(
@@ -4999,7 +5026,17 @@ fn assert_draft_clicks(name: &str) {
                 input.inverse
             ));
         }
-        recorded_writes.extend(input.writes.iter().cloned());
+        if input.label == "cross-drag-release" {
+            // Only the completion's verb and clock vary between launches.
+            let mut lines = input.writes[0]
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            lines[2] = row(screen, 10).trim_end().chars().skip(2).collect();
+            recorded_writes.push(lines.join("\n"));
+        } else {
+            recorded_writes.extend(input.writes.iter().cloned());
+        }
         if !differences.is_empty() {
             let failure = draft_click_failure(name, &input.label, &differences, screen, &home);
             failures.push(failure);
@@ -5091,53 +5128,10 @@ fn a_click_around_a_hidden_character_and_on_a_held_draft_as_recorded() {
     assert_draft_clicks("held");
 }
 
-/// draft-clicks, drag: a press on the draft released on another cell is no click, so the cursor
-/// stays and the next character goes in where it was; the transcript's drag selects and copies
-/// as recorded. The comparator's selection of the draft's own cells (its inverse runs on and
-/// from the draft, the copies 'pha bravo' and of the drag into the transcript, their notices) is
-/// R22's and not drawn by Ryuzi: there only the draft's rows and the cursor's cell are compared.
+/// draft-clicks, drag: dragging within the draft, within the transcript or
+/// up from the draft copies the highlighted cells and keeps the cursor.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_drag_from_the_draft_leaves_its_cursor_as_recorded() {
-    let fixture = common::fixture(DRAFT_CLICKS);
-    let case = draft_clicks_case(&fixture, "drag");
-    let draft_rows = |at: usize| (36..=38).contains(&at);
-    let (capture, inputs, writes, sent, home) = replay_draft_clicks(&fixture, "drag", &draft_rows);
-    let cursor = |runs: &[(usize, usize, usize)]| -> Vec<(usize, usize, usize)> {
-        runs.iter()
-            .copied()
-            .filter(|&(row, from, to)| row == 37 && to == from + 1)
-            .collect()
-    };
-    let transcript = |runs: &[(usize, usize, usize)]| -> Vec<(usize, usize, usize)> {
-        runs.iter().copied().filter(|&(row, ..)| row < 36).collect()
-    };
-    let mut failures = Vec::new();
-    let mut transcript_writes = Vec::new();
-    for input in &inputs {
-        let screen = capture.screen(&input.label);
-        let mut differences = draft_click_differences(screen, &input.rows, draft_rows, &home);
-        let actual = inverse_runs(screen);
-        // The transcript drag's selection is its own, until the next press clears it.
-        let own = input.label.starts_with("transcript-drag-") && !input.label.ends_with("-mark");
-        if cursor(&actual) != cursor(&input.inverse)
-            || (own && transcript(&actual) != transcript(&input.inverse))
-        {
-            differences.push(format!(
-                "inverse: expected {:?}, got {actual:?}",
-                input.inverse
-            ));
-        }
-        if own {
-            transcript_writes.extend(input.writes.iter().cloned());
-        }
-        if !differences.is_empty() {
-            let failure = draft_click_failure("drag", &input.label, &differences, screen, &home);
-            failures.push(failure);
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    assert_eq!(writes, transcript_writes, "drag: clipboard writes");
-    assert_eq!(sent.last(), Some(&case["sent"].str().to_owned()), "drag");
-    assert_eq!(capture.exit_code(), 0);
+    assert_draft_clicks("drag");
 }

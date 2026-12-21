@@ -290,3 +290,153 @@ fn pointer_open_write_colours_the_numbered_lines_and_padding() {
     assert_eq!(buf[(10, line)].fg, Color::Rgb(248, 248, 242));
     assert!(buf[(6, line)].modifier.contains(Modifier::DIM));
 }
+
+// screen-selection-120x40.json. Stop before release so the unit tests never
+// write a clipboard. The conhost replays compare writes through the stand-in.
+#[test]
+fn screen_selection_draft_to_transcript_includes_the_prompt_and_rule() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    assert!(shell.screen()[37].contains("Alpha bravo"));
+    let rows = shell.screen();
+    let start = rows.iter().position(|s| s.contains("READ-DONE")).unwrap();
+    report(
+        &mut shell,
+        &format!("\x1b[<0;13;38M\x1b[<32;3;{}M", start + 1),
+        Instant::now(),
+    );
+    let expected = format!(
+        "READ-DONE\n{}\n❯\u{a0}Alpha bravo",
+        rows[start + 1..37].join("\n")
+    );
+    assert_eq!(shell.selected_text(), expected);
+    assert!(painted(&shell)[(0, 36)]
+        .modifier
+        .contains(Modifier::REVERSED));
+}
+
+#[test]
+fn screen_selection_word_drag_and_triple_click_in_the_draft() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let now = Instant::now();
+    type_text(&mut shell, "Alpha bravo charlie");
+    assert!(shell.screen()[37].contains("Alpha bravo"));
+    let press = "\x1b[<0;6;38M";
+    report(&mut shell, &press.repeat(2), now);
+    assert_eq!(shell.selected_text(), "Alpha");
+    report(&mut shell, "\x1b[<32;11;38M", now);
+    assert_eq!(shell.selected_text(), "Alpha bravo");
+    report(&mut shell, press, now);
+    assert_eq!(shell.selected_text(), "❯\u{a0}Alpha bravo charlie");
+}
+
+#[test]
+fn screen_selection_help_body_has_two_cells_of_margin_on_both_sides() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.conversation.show_help(super::super::help::Panel::new(
+        Vec::new(),
+        [&["! for shell mode"], &[], &[]],
+        false,
+    ));
+    assert_eq!(shell.screen()[29], "  Shortcuts");
+    report(&mut shell, "\x1b[<0;3;30M\x1b[<32;11;31M", Instant::now());
+    assert_eq!(shell.selected_text(), "Shortcuts\n! for she");
+    let buf = painted(&shell);
+    for x in [1, 2, 117, 118] {
+        assert_eq!(
+            buf[(x, 29)].modifier.contains(Modifier::REVERSED),
+            (2..118).contains(&x)
+        );
+    }
+}
+
+#[test]
+fn screen_selection_joins_soft_wraps_but_preserves_hard_breaks() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.transcript[2] = Entry::reply(format!("{}lastword\nSecond line here.", "ab ".repeat(38)));
+    assert!(shell.screen()[11].contains("lastword"));
+    report(&mut shell, "\x1b[<0;111;11M\x1b[<32;13;13M", Instant::now());
+    assert_eq!(shell.selected_text(), "ab ab lastword\nSecond line");
+}
+
+#[test]
+fn screen_selection_starts_above_an_open_question() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    shell.conversation.drawn();
+    let row = shell
+        .screen()
+        .iter()
+        .position(|s| s.contains("Ask me."))
+        .unwrap()
+        + 1;
+    report(
+        &mut shell,
+        &format!("\x1b[<0;3;{row}M\x1b[<32;5;{row}M"),
+        Instant::now(),
+    );
+    assert_eq!(shell.selected_text(), "Ask");
+}
+
+#[test]
+fn screen_selection_includes_the_submitted_prompt_pointer() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    assert_eq!(shell.screen()[6], "❯ Read both.");
+    report(&mut shell, "\x1b[<0;1;7M\x1b[<32;16;7M", Instant::now());
+    assert_eq!(shell.selected_text(), "❯ Read both.");
+}
+
+#[test]
+fn screen_selection_reads_the_open_menu_over_the_transcript() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    type_text(&mut shell, "/help");
+    let rows = shell.screen();
+    let row = rows
+        .iter()
+        .position(|s| s.contains("/help") && !s.contains("❯\u{a0}"))
+        .unwrap();
+    let column = rows[row].chars().position(|c| c == '/').unwrap();
+    report(
+        &mut shell,
+        &format!(
+            "\x1b[<0;{};{}M\x1b[<32;{};{}M",
+            column + 1,
+            row + 1,
+            column + 5,
+            row + 1
+        ),
+        Instant::now(),
+    );
+    assert_eq!(shell.selected_text(), "/help");
+}
+
+#[test]
+fn screen_selection_shift_arrow_extends_in_the_draft_but_a_shift_click_clears() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    let now = Instant::now();
+    report(&mut shell, "\x1b[<0;5;38M\x1b[<32;13;38M", now);
+    shell.selection.copy_on_select = Some(false);
+    report(&mut shell, "\x1b[<0;13;38m\x1b[1;2C", now);
+    assert_eq!(
+        shell.selection.range().unwrap().1,
+        selection::Cell {
+            row: 37,
+            column: 13
+        }
+    );
+    report(
+        &mut shell,
+        "\x1b[<4;7;38M\x1b[<4;7;38m",
+        now + Duration::from_secs(1),
+    );
+    assert!(!shell.selection.shown());
+    assert_eq!(shell.composer.draft().cursor(), 4);
+}

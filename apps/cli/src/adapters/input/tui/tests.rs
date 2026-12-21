@@ -14992,6 +14992,8 @@ fn a_click_on_the_draft_moves_its_cursor_and_a_drag_does_not() {
             .collect();
         for input in keys::Parser::default().push(&text) {
             shell.input(input, start, WIDTH, HEIGHT);
+            // The draft now selects too. Keep writes in the conhost replays.
+            shell.selection.copy_on_select = Some(false);
         }
     };
     // Column 11: the 'a' of "bravo".
@@ -15015,11 +15017,14 @@ fn a_draft_click_behind_help_a_dialog_or_the_detailed_transcript_moves_nothing()
     let mut shell = shell(&mut boot, talk(chat(&[])).0);
     type_text(&mut shell, "alpha bravo charlie");
     assert_eq!(shell.screen()[37], "❯\u{a0}alpha bravo charlie");
-    let click = |shell: &mut Shell| {
+    let mut at = Instant::now();
+    let mut click = |shell: &mut Shell| {
         assert!(shell.conversation.modal());
         for input in keys::Parser::default().push("\x1b[<0;11;38M\x1b[<0;11;38m") {
-            shell.input(input, Instant::now(), WIDTH, HEIGHT);
+            shell.input(input, at, WIDTH, HEIGHT);
         }
+        at += Duration::from_millis(500);
+        assert!(!shell.selection.shown());
         assert!(shell.conversation.modal());
         assert_eq!(shell.composer.draft().cursor(), 19);
     };
@@ -15055,7 +15060,7 @@ fn a_draft_click_uses_the_previous_clicks_view_even_before_a_draw() {
         type_text(&mut shell, line);
     }
     assert_eq!(shell.screen()[23], "  row08");
-    let start = Instant::now();
+    let mut start = Instant::now();
     shell.expanded.batch = Some((Vec::new(), shell.scroll));
     for (reports, marker, expected) in [
         ("\x1b[<0;5;24M\x1b[<0;5;24m", 'A', "roAw08"),
@@ -15069,12 +15074,15 @@ fn a_draft_click_uses_the_previous_clicks_view_even_before_a_draw() {
         for input in keys::Parser::default().push(reports) {
             shell.input(input, start, WIDTH, HEIGHT);
         }
+        assert!(!shell.selection.shown());
         shell.input(Input::Key(Key::Char(marker)), start, WIDTH, HEIGHT);
         assert!(
             shell.composer.draft().text().contains(expected),
             "{expected}"
         );
         shell.input(Input::Key(Key::Backspace), start, WIDTH, HEIGHT);
+        // Separate recorded gestures, keeping the two clicks of batch together.
+        start += Duration::from_millis(500);
     }
     assert_eq!(shell.composer.draft().text(), rows.join("\n"));
 }
