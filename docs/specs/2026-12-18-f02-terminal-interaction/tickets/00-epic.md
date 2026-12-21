@@ -3,8 +3,8 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: third ticket pass, tickets 69 to 77, ADR 0086 and the recorded wording of R34, R38, R41, R43, R54, R58, 2026-12-20)"
-approved_digest: "sha256:0bfc3f6f6f7ce49c15f8920558f5414d0a75774a9a0b6cded8b014bab0b78414"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fourth ticket pass after the final review, tickets 78 to 85, decision D48 on the ledger's ticket cell, 2026-12-21)"
+approved_digest: "sha256:6e2a33a8d6af970478e66e413e9ff4beee93485745497559738ee5fb712cee6d"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:b91fed5261c5764a7d9ab87d84bb39734fe540a8011b2eb27415bb267159a742"
 method: flow

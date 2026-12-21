@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
-approved_digest: "sha256:a338826905a456a8762857a395535a62233785380dd8b76b1a684234262870dd"
+approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fourth ticket pass after the final review, tickets 78 to 85, decision D48 on the ledger's ticket cell, 2026-12-21)"
+approved_digest: "sha256:d10f7964139273ecdc3f915df87ae31022d0b9617a4b8c0fd729a55e23a5eeda"
 language: id
 published: []
 tickets: ""
