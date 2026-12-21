@@ -82,11 +82,9 @@ fn start_frame_timing() {
 /// the boot record is read and tidied; when the settings ask for the fullscreen renderer and a
 /// fullscreen start failed, this launch uses the classic one and says why on stderr.
 fn start_renderer() -> (Renderer, Boot) {
-    // These renderer switches leave the buffer, rows and modes unchanged in the recorded
-    // launches, including the 60-line reply (renderer-variables-120x40.json, cases e).
-    let _ = env::var_os("RYUZI_NEW_RENDERER");
-    let _ = env::var_os("RYUZI_DISABLE_VIRTUAL_SCROLL");
-    let _ = env::var_os("RYUZI_ALT_SCREEN_FULL_REPAINT");
+    // `RYUZI_NEW_RENDERER`, `RYUZI_DISABLE_VIRTUAL_SCROLL` and `RYUZI_ALT_SCREEN_FULL_REPAINT`
+    // leave the buffer, rows and modes unchanged in the recorded launches, including the 60-line
+    // reply (renderer-variables-120x40.json, cases e): they are not read.
     let disable_alternate_screen = env::var("RYUZI_DISABLE_ALTERNATE_SCREEN").ok();
     let no_flicker = env::var("RYUZI_NO_FLICKER").ok();
     // The trial the offer's `Yes, try it` hands on is read once and not passed to the processes
@@ -284,4 +282,6 @@ pub struct Launched {
     pub prefill: Option<String>,
     /// `--ax-screen-reader`.
     pub screen_reader: bool,
+    /// The definitions of `--agents` and the agent the main conversation runs as.
+    pub agents: crate::application::assembly::LaunchAgents,
 }

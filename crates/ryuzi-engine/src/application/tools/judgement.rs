@@ -311,6 +311,11 @@ impl Judgement {
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
+        // A main conversation that runs as an agent lists its tools in declared order
+        // (fixtures/background/agent-options-print.json, main-agent, init).
+        if let Some(declared) = &self.agent_tools {
+            tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
+        }
         tools
     }
 

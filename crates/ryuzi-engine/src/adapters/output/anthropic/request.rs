@@ -340,13 +340,17 @@ pub(super) fn wire_messages(
 }
 
 /// Whether `message` holds a command the user ran in the composer's shell mode: its blocks start
-/// with its input or with the caveat before it.
+/// with its input or with the caveat before it; or /subtask's line, which the reminders
+/// open as they open a shell command (fixtures/background/subtask-command-120x40.json,
+/// emptyCommandBlocks).
 fn is_shell_input(message: &Message) -> bool {
     let Message::UserBlocks(content) = message else {
         return false;
     };
     matches!(content.first(), Some(Content::Text(text))
-        if text.starts_with("<bash-input>") || text.starts_with("<local-command-caveat>"))
+        if text.starts_with("<bash-input>")
+            || text.starts_with("<local-command-caveat>")
+            || text.starts_with("<command-name>/subtask</command-name>"))
 }
 
 /// A content block as the Messages API takes it. A tool_result's members follow the
@@ -479,6 +483,22 @@ mod tests {
     use super::*;
     use crate::application::chat::Delta;
     use crate::domain::turn::{Block, Event};
+
+    #[test]
+    fn leading_rename_keeps_reminders_with_the_prompt() {
+        let rename = "<command-name>/rename</command-name>";
+        let history = [
+            Message::UserBlocks(vec![Content::Text(rename.into())]),
+            Message::User("Hello".into()),
+        ];
+        let context = Context {
+            reminders: vec!["Reminder".into()],
+            ..NONE.clone()
+        };
+        let wire = wire_messages(&history, &context, None);
+        assert_eq!(wire[0]["content"][0]["text"], rename);
+        assert_eq!(wire[0]["content"][1]["text"], "Reminder");
+    }
 
     #[test]
     fn joining_prompts_preserves_a_literal_shell_tag() {

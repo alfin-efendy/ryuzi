@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/05
 type: story
 title: "--agents and --agent define and run agent types"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R14, R15]
 areas: [agent-options]

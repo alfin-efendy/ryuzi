@@ -466,10 +466,19 @@ fn replay(name: &str) -> (FreshDirs, Run, BTreeMap<String, String>) {
     let recorded = recording();
     let case = &recorded["cases"][name];
     assert!(case.is_object(), "no case {name}");
+    replay_case(name, case, &recorded)
+}
+
+/// Replays `case`, the recorded case `name` or one built from it, as [`replay`] does.
+fn replay_case(
+    name: &str,
+    case: &Value,
+    recorded: &Value,
+) -> (FreshDirs, Run, BTreeMap<String, String>) {
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     let shas = prepare(&dirs, name);
-    let run = launch(&dirs, case, &recorded);
+    let run = launch(&dirs, case, recorded);
     let names = Names {
         dirs: &dirs,
         shas: &shas,
@@ -565,6 +574,73 @@ fn subagent_worktree_lock() {
 #[test]
 fn subagent_worktree_with_cwd() {
     replay("cwd-iso");
+}
+
+/// The recorded case `name` with its Agent call naming no isolation and the type `worker`, whose
+/// `--agents` definition holds `isolation` and the members of `more`.
+fn by_definition(name: &str, more: Value) -> (Value, Value) {
+    let recorded = recording();
+    let mut case = recorded["cases"][name].clone();
+    let call = &mut case["queueEvents"][0]["queuedToolUse"]["input"];
+    let isolation = call.as_object_mut().unwrap().remove("isolation").unwrap();
+    call["subagent_type"] = json!("worker");
+    let mut worker = json!({
+        "description": "Works apart",
+        "prompt": "WORKER_PROMPT",
+        "isolation": isolation,
+    });
+    for (member, value) in more.as_object().unwrap() {
+        worker[member] = value.clone();
+    }
+    let argv = case["argv"].as_array_mut().unwrap();
+    argv.push(json!("--agents"));
+    argv.push(json!(json!({ "worker": worker }).to_string()));
+    (case, recorded)
+}
+
+/// Ticket 05's rule meets this one: an `--agents` definition with isolation "worktree", called
+/// without isolation, runs its sub-agent in a worktree of its own, settled as for a call that
+/// names the isolation: removed when the sub-agent changed nothing, kept with its change.
+#[test]
+fn a_definitions_isolation_makes_the_worktree() {
+    for name in ["fg-noop", "fg-write"] {
+        let (case, recorded) = by_definition(name, json!({}));
+        replay_case(name, &case, &recorded);
+    }
+}
+
+/// A definition refused as unsupported (a hook, ticket 05) that names isolation starts nothing:
+/// the Agent call fails with the refusal, no sub-agent asks the Model, and no worktree, folder or
+/// branch is made.
+#[test]
+fn a_refused_definition_with_isolation_makes_no_worktree() {
+    let hooks = json!({"PreToolUse": [{"matcher": "Read", "hooks": [
+        {"type": "command", "command": "echo HOOK_26"}
+    ]}]});
+    let (mut case, recorded) = by_definition("fg-noop", json!({ "hooks": hooks }));
+    let events = case["queueEvents"].as_array_mut().unwrap();
+    events.drain(1..events.len() - 1);
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let shas = prepare(&dirs, "fg-noop");
+    let run = launch(&dirs, &case, &recorded);
+    assert_eq!(run.status, Some(0), "{}", run.stderr);
+    assert_eq!(run.bodies.len(), 2, "a sub-agent asked the Model");
+    assert!(run.bodies.iter().all(|body| conversation(body) == "main"));
+    let (refusal, error) = tool_result(&run.bodies, "toolu_a1");
+    assert!(error, "{refusal}");
+    assert!(refusal.contains("not supported yet"), "{refusal}");
+    let ws = &dirs.workspace;
+    assert!(!ws.join(".ryuzi/worktrees").exists());
+    let names = Names {
+        dirs: &dirs,
+        shas: &shas,
+        pid: run.pid,
+    };
+    let worktrees = names.norm(&git(&dirs, ws, &["worktree", "list", "--porcelain"]));
+    assert_eq!(worktrees.matches("worktree ").count(), 1, "{worktrees}");
+    let branches = git(&dirs, ws, &["branch", "--list"]);
+    assert!(!branches.contains("worktree-"), "{branches}");
 }
 
 /// The notification's `<worktree>` element of a background sub-agent, as recorded: none for a
