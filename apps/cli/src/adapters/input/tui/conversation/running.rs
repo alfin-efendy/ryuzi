@@ -515,22 +515,14 @@ impl Running {
                     if *grant == permission::Grant::PlanFile {
                         rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
                     } else {
-                        rows.extend(call.done(change, Some(usage)));
+                        let (preview, full) = call.done(change, Some(usage));
+                        rows.extend(preview);
                         if let Some(path) = call.tool_path.take().filter(|_| !failed) {
                             // A new file counts its final empty line in the focus summary.
                             let trailing = change.before.is_none() && change.after.ends_with(b"\n");
-                            let written = (change.before.is_none()
-                                && change.cell.is_none()
-                                && usage.added - added > permission_rows::WRITTEN_LINES)
-                                .then(|| {
-                                    content_rows(
-                                        &String::from_utf8_lossy(&change.after),
-                                        DIFF_INDENT,
-                                    )
-                                });
                             transcript.push(Entry::FileChange {
                                 rows,
-                                written,
+                                full,
                                 path,
                                 added: usage.added - added + usize::from(trailing),
                                 removed: usage.removed - removed,
@@ -576,7 +568,11 @@ impl Running {
                     _ => "Couldn't edit file",
                 };
                 transcript.push(match content.starts_with("<tool_use_error>") {
-                    true => Entry::Rows(vec![row, format!("  ⎿ \u{a0}{failed}")]),
+                    true => Entry::FileError {
+                        rows: vec![row, format!("  ⎿ \u{a0}{failed}")],
+                        path: call.tool_path.clone().unwrap_or_default(),
+                        error: tool_error(content),
+                    },
                     false => Entry::Answered {
                         row,
                         result: vec![format!("Error: {content}")],
@@ -607,7 +603,8 @@ impl Running {
                     Some(
                         Entry::Rows(rows)
                         | Entry::SuccessfulCall(rows)
-                        | Entry::FileChange { rows, .. },
+                        | Entry::FileChange { rows, .. }
+                        | Entry::FileError { rows, .. },
                     ) => rows.push(row),
                     _ => transcript.push(Entry::Rows(vec![row])),
                 }
@@ -707,10 +704,12 @@ impl Running {
                 transcript.push(Entry::Rows(rows));
                 self.call = None;
             }
-            // In the screen-reader mode a read or search refused by its input check, a file that
-            // does not exist, ran and failed: its group counts it
-            // (screen-reader-questions-and-groups-120x40.json, r3).
-            Report::Refused if call.flat && (call.tool == "Read" || call.pattern.is_some()) => {
+            // A missing Read counts as a failed member (result-kinds-120x40.json, missing).
+            // The screen reader also groups refused searches (screen-reader-questions-and-groups).
+            Report::Refused
+                if call.tool == "Read" && content.contains(tools::MISSING_FILE)
+                    || call.flat && (call.tool == "Read" || call.pattern.is_some()) =>
+            {
                 call.failed = true;
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -1127,7 +1126,8 @@ impl Call {
     }
 
     /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
-    /// command does, a Read, Grep or Glob call that did not fail, and no Read that attached files.
+    /// command does, a successful Read, Grep or Glob, or a Read of a missing file. A Read
+    /// that attached files stays separate.
     /// In the screen-reader mode, which has no fullscreen renderer, a Bash call that does none of
     /// the others joins no group and a Read, Grep or Glob call that failed joins one
     /// (chunk-xghz0rbr.js, `SCe`: ordinary Bash collapses only under `gm`, and failure is not
@@ -1142,7 +1142,9 @@ impl Call {
                 grouped::Kind::Command if self.flat => None,
                 kind => Some(kind),
             },
-            "Read" if !failed && self.loaded.is_empty() => Some(grouped::Kind::Read),
+            "Read" if (!failed || self.result.is_some()) && self.loaded.is_empty() => {
+                Some(grouped::Kind::Read)
+            }
             _ if self.pattern.is_some() && !failed => Some(grouped::Kind::Search),
             _ => None,
         }
@@ -1273,7 +1275,7 @@ impl Call {
         ))
     }
 
-    /// The rows under a file change's row once it was made: how many lines it added and removed
+    /// The preview and any remaining full body for expansion. The preview shows lines added and removed
     /// and every row of its hunks, or for a new file how many lines it wrote and its first lines
     /// ([`written_rows`]) (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added
     /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
@@ -1285,7 +1287,7 @@ impl Call {
         &self,
         change: &tools::Change,
         usage: Option<&mut SessionUsage>,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, Option<Vec<String>>) {
         // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
         // and every line of the call's new_source follows, for a deletion too
         // (fixtures/authorization/notebook-edit-120x40.json, step 4;
@@ -1293,7 +1295,7 @@ impl Call {
         if let Some(cell) = &change.cell {
             let mut rows = vec![format!("  ⎿ \u{a0}Updated cell {}:", cell.id)];
             rows.extend(content_rows(&cell.new_source, DIFF_INDENT + 2));
-            return rows;
+            return (rows, None);
         }
         let after = String::from_utf8_lossy(&change.after);
         let file = self.file.as_deref().unwrap_or_default();
@@ -1308,13 +1310,33 @@ impl Call {
                     }
                 };
                 let (added, removed) = patch::counts(hunks);
-                if let Some(usage) = usage {
-                    usage.added += added;
-                    usage.removed += removed;
-                }
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
-                rows.extend(diff_rows(&cut_hunks(hunks), DIFF_INDENT, None));
-                rows
+                let diff = diff_rows(&cut_hunks(hunks), DIFF_INDENT, None);
+                // Reopened entries keep their original static rows, including the whole diff.
+                let Some(usage) = usage else {
+                    rows.extend(diff);
+                    return (rows, None);
+                };
+                usage.added += added;
+                usage.removed += removed;
+                // chunk-2b7sfn90.js q counts the sign and caps each line at 2000 UTF-16 units.
+                let mut cost = 0;
+                let mut chars = 0;
+                for line in hunks.iter().flat_map(|h| &h.lines) {
+                    let length = 1 + line.text.encode_utf16().count();
+                    cost += length.min(2000).div_ceil(60);
+                    chars += length;
+                }
+                if cost > 4000 {
+                    rows.push(format!(
+                        "     … +{} lines (~{} KB)",
+                        diff.len(),
+                        (chars + 500) / 1000
+                    ));
+                    return (rows, Some(diff));
+                }
+                rows.extend(diff);
+                (rows, None)
             }
             None => {
                 let count = after.split_inclusive('\n').count();
@@ -1324,7 +1346,9 @@ impl Call {
                 let lines = if count == 1 { "line" } else { "lines" };
                 let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
                 rows.extend(written_rows(&after));
-                rows
+                let full = (count > permission_rows::WRITTEN_LINES)
+                    .then(|| content_rows(&after, DIFF_INDENT));
+                (rows, full)
             }
         }
     }
@@ -1411,6 +1435,10 @@ impl Call {
     pub(super) fn keep_result(&mut self, content: &str) {
         // A failed command's error stays for the detailed transcript
         // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1').
+        if self.failed && self.tool == "Read" && content.contains(tools::MISSING_FILE) {
+            self.result = Some(tool_error(content));
+            return;
+        }
         if self.failed && self.tool == "Bash" {
             let error = format!("Error: {content}");
             self.result = Some(web_permission_text(&error, true).into_owned());
@@ -1465,6 +1493,14 @@ impl Call {
             false => row,
         }
     }
+}
+
+fn tool_error(content: &str) -> String {
+    let message = content
+        .strip_prefix("<tool_use_error>")
+        .and_then(|s| s.strip_suffix("</tool_use_error>"))
+        .unwrap_or(content);
+    format!("Error: {}", web_permission_text(message, true))
 }
 
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`

@@ -3,6 +3,8 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+mod results;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -781,11 +783,16 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileError {
+        rows: Vec<String>,
+        path: String,
+        error: String,
+    },
     FileChange {
         rows: Vec<String>,
         path: String,
-        /// All numbered lines when a new file's preview was cut short.
-        written: Option<Vec<String>>,
+        /// All numbered lines or diff rows when the preview was cut short.
+        full: Option<Vec<String>>,
         added: usize,
         removed: usize,
     },
@@ -942,12 +949,17 @@ impl Entry {
                 }
                 rows
             }
-            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
-                rows.iter()
-                    .flat_map(|row| expand_result_row(row.as_str(), width))
-                    .collect()
+            Entry::FileChange {
+                rows, path, full, ..
+            } => results::file_rows(rows, path, full.as_deref(), width, verbose, classic),
+            Entry::FileError { rows, path, error } if verbose => {
+                results::error_rows(rows, path, error, width)
             }
+            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => rows
+                .iter()
+                .flat_map(|row| expand_result_row(row.as_str(), width))
+                .collect(),
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -1061,13 +1073,17 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
-        Entry::Submitted { line, .. } => {
+        Entry::Submitted { line, .. } | Entry::Shell { line, .. } => {
             let echo = line
                 .split('\n')
                 .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
                 .sum::<usize>()
                 .min(count);
-            roles[..echo].fill(Role::Submitted);
+            roles[..echo].fill(if matches!(entry, Entry::Shell { .. }) {
+                Role::ShellInput
+            } else {
+                Role::Submitted
+            });
             roles[echo..].fill(Role::Result);
         }
         Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
@@ -1109,7 +1125,10 @@ pub fn export(
             }
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+            Entry::Rows(rows)
+            | Entry::SuccessfulCall(rows)
+            | Entry::FileError { rows, .. }
+            | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1546,7 +1565,11 @@ impl Frame<'_> {
                 };
                 *role = Role::Calls;
                 if last != Some(entry) {
-                    let rows = self.transcript[entry].rows(width);
+                    let rows = self.transcript[entry].transcript_rows(
+                        width,
+                        self.detailed || self.verbose || self.opened_by_click(entry),
+                        false,
+                    );
                     if let Some(at) = cache[used..].iter().position(|edit| {
                         edit.rows == rows
                             && edit.colours == self.colours
@@ -1576,7 +1599,11 @@ impl Frame<'_> {
                 }
                 let runs = &cache[used - 1].marks[offset];
                 if !runs.is_empty() {
-                    *role = Role::Edit(marks.len());
+                    *role = if self.opened_by_click(entry) {
+                        Role::OpenedEdit(marks.len())
+                    } else {
+                        Role::Edit(marks.len())
+                    };
                     marks.to_mut().push(runs.clone());
                 }
             }
@@ -1745,8 +1772,16 @@ impl Frame<'_> {
                     Role::HoveredGroup
                 }
                 Role::Group(i) if self.hover.left == Some(i) => Role::LeftGroup,
-                Role::Write(i) if self.hover.target == Some(Target::Result(i)) => {
-                    Role::HoveredWrite
+                Role::Opened(i) if matches!(self.transcript[i], Entry::FileChange { .. }) => {
+                    Role::OpenedFile
+                }
+                Role::Failed(Some(i), false) if self.hover.target == Some(Target::Result(i)) => {
+                    Role::HoveredFailure
+                }
+                Role::ShellMore(i) | Role::FoldedResult(i)
+                    if self.hover.target == Some(Target::Result(i)) =>
+                {
+                    Role::HoveredResult
                 }
                 role => role,
             };
@@ -2026,34 +2061,16 @@ impl Frame<'_> {
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
+        let latest_shell = self
+            .transcript
+            .iter()
+            .rposition(|e| matches!(e, Entry::Shell { .. }));
         let mut entries = self.transcript.iter().enumerate().peekable();
         let mut hidden = 0;
         while let Some((index, entry)) = entries.next() {
             let rendered;
             let entry = match entry {
-                Entry::FileChange {
-                    rows,
-                    path,
-                    written,
-                    ..
-                } if self.detailed || self.opened_by_click(index) => {
-                    let mut rows = rows.clone();
-                    if let Some((verb, _)) = rows[0].split_once('(') {
-                        rows[0] = format!("{verb}({path})");
-                    }
-                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
-                        rows[1] = format!("{prefix} to {path}");
-                    }
-                    if self.opened_by_click(index) {
-                        if let Some(lines) = written {
-                            rows.truncate(2);
-                            rows.extend_from_slice(lines);
-                        }
-                    }
-                    rendered = Entry::SuccessfulCall(rows);
-                    &rendered
-                }
-                Entry::FileChange { added, removed, .. } if self.focus => {
+                Entry::FileChange { added, removed, .. } if self.focus && !self.detailed => {
                     let (mut plus, mut minus) = (*added, *removed);
                     let mut files = 1;
                     while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
@@ -2168,46 +2185,79 @@ impl Frame<'_> {
                 }
                 _ => {
                     let opened = self.opened_by_click(index);
+                    let verbose = self.detailed || self.verbose || opened;
+                    let preview = if !verbose && latest_shell.is_some_and(|last| index < last) {
+                        results::shell_preview(entry, width)
+                    } else {
+                        None
+                    };
+                    let entry = preview.as_ref().unwrap_or(entry);
+                    let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let verbose = self.detailed || self.verbose || opened;
                         let mut rows = entry.transcript_rows(width, verbose, false);
+                        if opened && file {
+                            rows.insert(1, String::new());
+                        }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         rows.extend(opened.then(String::new));
                         let entry_roles = entry_roles(entry, rows.len(), width);
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
-                    if opened {
-                        // Include the blank rows immediately above and below the calls.
-                        if above.last().is_some_and(String::is_empty) {
-                            *roles.last_mut().unwrap() = Role::Opened(index);
-                        }
-                        roles.resize(above.len() + rows.len(), Role::Opened(index));
-                    } else if matches!(
-                        entry,
-                        Entry::FileChange {
-                            written: Some(_),
-                            ..
-                        }
-                    ) && !self.focus
+                    let foldable =
+                        !verbose && (preview.is_some() || results::expandable(entry, width));
+                    if opened
+                        && !matches!(entry, Entry::Shell { .. })
+                        && above.last().is_some_and(String::is_empty)
                     {
-                        roles.push(Role::SuccessfulCall);
-                        roles.resize(above.len() + rows.len(), Role::Write(index));
-                    } else if matches!(entry, Entry::Group(_)) && !self.detailed && !self.verbose {
-                        roles.resize(above.len() + rows.len(), Role::Group(index));
-                    } else {
-                        roles.extend(entry_roles);
+                        *roles.last_mut().unwrap() = Role::Opened(index);
                     }
-                    if matches!(
-                        entry,
-                        Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
-                    ) {
+                    let start = roles.len();
+                    roles.extend(entry_roles);
+                    let current = &mut roles[start..];
+                    if opened || foldable {
+                        // A shell command stays outside its output. A file title belongs to
+                        // the opened box but is inert while the preview is folded.
+                        let target = if opened {
+                            Role::Opened(index)
+                        } else {
+                            Role::FoldedResult(index)
+                        };
+                        for role in current.iter_mut().skip(usize::from(file && !opened)) {
+                            if *role != Role::ShellInput {
+                                *role = target;
+                            }
+                        }
+                        if preview.is_some() {
+                            *current.last_mut().unwrap() = Role::ShellMore(index);
+                        }
+                    } else if matches!(entry, Entry::Group(_)) && !verbose {
+                        current.fill(Role::Group(index));
+                    }
+                    if matches!(entry, Entry::FileError { .. })
+                        || matches!(entry, Entry::Group(members) if verbose && members.iter().any(|m| m.failed))
+                    {
+                        results::mark_errors(
+                            &rows,
+                            current,
+                            entry,
+                            opened.then_some(index),
+                            foldable.then_some(index),
+                        );
+                    }
+                    if !foldable
+                        && matches!(
+                            entry,
+                            Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
+                        )
+                    {
                         if let Some(header) = rows
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
                         {
-                            for offset in header + 1..rows.len() {
-                                roles[above.len() + offset] = Role::CallResult(index, offset);
+                            let gap = usize::from(opened && file);
+                            for offset in header + 1..rows.len() - gap {
+                                roles[above.len() + offset] = Role::CallResult(index, offset - gap);
                             }
                         }
                     }
@@ -2448,10 +2498,12 @@ impl Frame<'_> {
         }
         let role = *above.roles.get(row)?;
         let index = match role {
-            Role::Group(i) | Role::Opened(i) | Role::Write(i) => i,
+            Role::CallResult(i, _) if self.opened_by_click(i) => i,
+            Role::Failed(Some(i), _) => i,
+            Role::Group(i) | Role::Opened(i) | Role::FoldedResult(i) | Role::ShellMore(i) => i,
             _ => return None,
         };
-        let painted = matches!(role, Role::Opened(_)) && self.colours.panel_palette().is_some();
+        let painted = self.opened_by_click(index) && self.colours.panel_palette().is_some();
         (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
     }
 
@@ -3302,7 +3354,7 @@ pub(super) mod tests {
                 format!("      1 +{new}"),
             ],
             path: format!("D:\\ws\\{path}"),
-            written: None,
+            full: None,
             added: 1,
             removed: 1,
         };

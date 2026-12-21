@@ -510,6 +510,24 @@ impl Probe {
         let probe = PROBES.fetch_add(1, Ordering::Relaxed);
         let root = base.join(format!("p{}-{probe}-{nonce}", process::id()));
         fs::create_dir_all(&root).unwrap();
+        Self::in_root(root)
+    }
+
+    /// For fixtures whose absolute paths must fit on one recorded row.
+    pub fn with_short_home() -> Probe {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let root = super::test_root().join(format!("s{}-{id}", process::id()));
+            match fs::create_dir(&root) {
+                Ok(()) => return Self::in_root(root),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create probe directory: {e}"),
+            }
+        }
+    }
+
+    fn in_root(root: PathBuf) -> Probe {
         let stand_in = TcpListener::bind("127.0.0.1:0").unwrap();
         stand_in.set_nonblocking(true).unwrap();
         let probe = Probe {

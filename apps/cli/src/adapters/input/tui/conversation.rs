@@ -537,7 +537,7 @@ fn transcript(
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
-                            rows.extend(call.done(&change, None));
+                            rows.extend(call.done(&change, None).0);
                             entries.push(Entry::SuccessfulCall(rows));
                             continue;
                         }

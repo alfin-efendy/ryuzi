@@ -185,7 +185,7 @@ fn hover_lifts_the_dimming_of_a_truncated_write_result() {
             "     … +15 lines".into(),
         ],
         path: "new.txt".into(),
-        written: Some(
+        full: Some(
             (0..25)
                 .map(|i| format!("      {:2} line {i:02}", i + 1))
                 .collect(),
@@ -268,7 +268,7 @@ fn pointer_open_write_colours_the_numbered_lines_and_padding() {
             "     … +15 lines".into(),
         ],
         path: "new.txt".into(),
-        written: Some(
+        full: Some(
             (0..25)
                 .map(|i| format!("      {:2} line {i:02}", i + 1))
                 .collect(),
@@ -300,156 +300,290 @@ mod result_kinds {
 
     fn finished(boot: &mut Boot, call: Content, existing: bool) -> Shell<'_> {
         let launch = permission::Launch {
-            allow: ["Read","Write","Edit"].map(|name| Rule::parse(name).unwrap()).to_vec(),
+            allow: ["Read", "Write", "Edit"]
+                .map(|name| Rule::parse(name).unwrap())
+                .to_vec(),
             ..Default::default()
         };
-        let files = if existing { vec![(PathBuf::from(PATH),b"old\n".to_vec())] } else { vec![] };
-        let (mut shell, _record) = tool_shell_in(boot,vec![vec![call],text("CASE-DONE")],Policy::new(&launch,&[],true),None,read_places(),files);
+        let files = if existing {
+            vec![(PathBuf::from(PATH), b"old\n".to_vec())]
+        } else {
+            vec![]
+        };
+        let (mut shell, _record) = tool_shell_in(
+            boot,
+            vec![vec![call], text("CASE-DONE")],
+            Policy::new(&launch, &[], true),
+            None,
+            read_places(),
+            files,
+        );
         shell.conversation = shell.conversation.with_theme(theme::Theme::true_colour());
         shell.prompt("Run it.");
         shell
     }
 
     fn click(shell: &mut Shell, column: usize, row: usize) {
-        report(shell,&format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m"),Instant::now());
+        report(
+            shell,
+            &format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m"),
+            Instant::now(),
+        );
     }
 
     fn detailed(shell: &mut Shell, needle: &str) {
         shell.key(Key::CtrlO);
-        assert!(shell.screen().iter().any(|s| s.contains(needle)), "fullscreen missing {needle}");
-        let (_, frame)=shell.frame(None,120,40);
-        let rows=view::classic_frame(120,40,&frame);
-        assert!(rows.iter().any(|s|s.contains(needle)), "classic missing {needle}");
+        assert!(
+            shell.screen().iter().any(|s| s.contains(needle)),
+            "fullscreen missing {needle}"
+        );
+        let (_, frame) = shell.frame(None, 120, 40);
+        let rows = view::classic_frame(120, 40, &frame);
+        assert!(
+            rows.iter().any(|s| s.contains(needle)),
+            "classic missing {needle}"
+        );
         shell.key(Key::CtrlO);
     }
 
-    fn lines(n:usize)->String {
-        (0..n).map(|i|format!("line {i:02}\n")).collect()
+    fn lines(n: usize) -> String {
+        (0..n).map(|i| format!("line {i:02}\n")).collect()
     }
 
     #[test]
     fn short_write_overwrite_and_ordinary_edits_stay_open() {
-        for (call,existing,body) in [
-            (write_call("new",PATH,&lines(3)),false,"line 02"),
-            (write_call("over",PATH,&lines(12)),true,"+line 11"),
-            (edit_call("edit",PATH,"old","fresh",None),true,"+fresh"),
-            (edit_call("long",PATH,"old",lines(60).trim_end(),None),true,"+line 59"),
+        for (call, existing, body) in [
+            (write_call("new", PATH, &lines(3)), false, "line 02"),
+            (write_call("over", PATH, &lines(12)), true, "+line 11"),
+            (
+                edit_call("edit", PATH, "old", "fresh", None),
+                true,
+                "+fresh",
+            ),
+            (
+                edit_call("long", PATH, "old", lines(60).trim_end(), None),
+                true,
+                "+line 59",
+            ),
         ] {
-            let mut boot=Boot::default();
-            let mut shell=finished(&mut boot,call,existing);
-            let before=shell.screen();
-            assert!(before.iter().any(|s|s.contains(body)));
-            assert!(shell.transcript[1].transcript_rows(120,false,true).iter().any(|s|s.contains(body)));
-            click(&mut shell,8,10);
+            let mut boot = Boot::default();
+            let mut shell = finished(&mut boot, call, existing);
+            let before = shell.screen();
+            assert!(before.iter().any(|s| s.contains(body)));
+            assert!(shell.transcript[1]
+                .transcript_rows(120, false, true)
+                .iter()
+                .any(|s| s.contains(body)));
+            click(&mut shell, 8, 10);
             assert!(shell.expanded.opened().is_empty());
-            assert_eq!(before,shell.screen());
-            detailed(&mut shell,body);
+            assert_eq!(before, shell.screen());
+            detailed(&mut shell, body);
         }
     }
 
     #[test]
     fn sixty_lines_in_both_detailed_transcripts() {
-        let mut boot=Boot::default();
-        let mut shell=finished(&mut boot,write_call("new",PATH,&lines(60)),false);
-        assert_eq!(shell.screen()[20],"     … +50 lines");
-        assert_eq!(shell.transcript[1].transcript_rows(120,false,true)[12],"     … +50 lines (ctrl+o to expand)");
-        detailed(&mut shell,"line 59");
-        assert_eq!(shell.screen()[20],"     … +50 lines");
+        let mut boot = Boot::default();
+        let mut shell = finished(&mut boot, write_call("new", PATH, &lines(60)), false);
+        assert_eq!(shell.screen()[20], "     … +50 lines");
+        assert_eq!(
+            shell.transcript[1].transcript_rows(120, false, true)[12],
+            "     … +50 lines (ctrl+o to expand)"
+        );
+        detailed(&mut shell, "line 59");
+        assert_eq!(shell.screen()[20], "     … +50 lines");
     }
 
     #[test]
     fn wrapping_can_fold_even_six_lines() {
-        let mut boot=Boot::default();
-        let mut shell=finished(&mut boot,write_call("wide",PATH,&format!("{}\n","x".repeat(109)).repeat(6)),false);
-        assert_eq!(shell.screen()[20],"     … +1 line");
-        assert_eq!(shell.screen()[10].len(),113);
-        assert_eq!(shell.screen()[11],"        xxxx");
-        click(&mut shell,8,10);
-        assert_eq!(shell.screen()[9],"");
+        let mut boot = Boot::default();
+        let mut shell = finished(
+            &mut boot,
+            write_call("wide", PATH, &format!("{}\n", "x".repeat(109)).repeat(6)),
+            false,
+        );
+        assert_eq!(shell.screen()[20], "     … +1 line");
+        assert_eq!(shell.screen()[10].len(), 113);
+        assert_eq!(shell.screen()[11], "        xxxx");
+        click(&mut shell, 8, 10);
+        assert_eq!(shell.screen()[9], "");
         assert!(shell.screen()[10].contains(PATH));
         assert!(shell.screen()[21].starts_with("      6 "));
-        assert_eq!(painted(&shell)[(90,23)].bg,Color::Rgb(70,70,70));
-        detailed(&mut shell,"      6 ");
-        assert!(!shell.screen_at(160,40).iter().any(|s|s.contains("… +")));
+        assert_eq!(painted(&shell)[(90, 23)].bg, Color::Rgb(70, 70, 70));
+        detailed(&mut shell, "      6 ");
+        assert!(!shell.screen_at(160, 40).iter().any(|s| s.contains("… +")));
     }
 
+    // chunk-bf09em2v.js $e measures the code before the line number takes space.
     #[test]
-    fn diff_cost_counts_markers_and_folds_only_past_four_thousand() {
-        for (n,fold) in [(3999,false),(4001,true)] {
-            let mut boot=Boot::default();
-            let new=(0..n).map(|i|format!("fresh {i:04}")).collect::<Vec<_>>().join("\n");
-            let mut shell=finished(&mut boot,edit_call("big",PATH,"old",&new,None),true);
-            let last=format!("+fresh {:04}",n-1);
-            if fold {
-                assert_eq!(shell.screen()[10],"     … +4002 lines (~44 KB)");
-                click(&mut shell,8,10);
-                let buf=painted(&shell);
-                assert_eq!(buf[(116,9)].bg,Color::Rgb(70,70,70));
-                assert_eq!(buf[(10,9)].bg,Color::Rgb(2,40,0));
-            }
-            assert!(shell.screen().iter().any(|s|s.contains(&last)));
-            detailed(&mut shell,&last);
+    fn write_click_threshold_uses_columns_minus_twelve() {
+        for (width, opens) in [(108, false), (109, true)] {
+            let mut boot = Boot::default();
+            let body = format!("{}\n", "x".repeat(width)).repeat(6);
+            let mut shell = finished(&mut boot, write_call("wide", PATH, &body), false);
+            click(&mut shell, 8, 10);
+            assert_eq!(!shell.expanded.opened().is_empty(), opens);
         }
     }
 
     #[test]
-    fn error_click_counts_newlines_but_detail_always_shows_the_reason() {
-        for count in [15,10,9] {
-            let mut boot=Boot::default();
-            let old=(0..count).map(|i|format!("absent {i:02}")).collect::<Vec<_>>().join("\n");
-            let mut shell=finished(&mut boot,edit_call("bad",PATH,&old,"new",None),true);
-            assert!(shell.screen()[9].contains("Couldn't edit file"));
-            click(&mut shell,8,10);
-            assert_eq!(!shell.expanded.opened().is_empty(),count>=10);
-            if count>=10 {
-                assert!(shell.screen()[10].contains("Error: String to replace not found"));
-                assert_eq!(painted(&shell)[(6,10)].fg,Color::Rgb(255,107,128));
+    fn failed_result_hover_lifts_the_dim_connector() {
+        let mut boot = Boot::default();
+        let old = "absent\n".repeat(12);
+        let mut shell = finished(&mut boot, edit_call("fail", PATH, &old, "new", None), true);
+        assert_eq!(painted(&shell)[(2, 9)].fg, Color::Rgb(153, 153, 153));
+        report(&mut shell, "\x1b[<35;8;10M", Instant::now());
+        assert_eq!(painted(&shell)[(2, 9)].fg, Color::Reset);
+        assert_eq!(painted(&shell)[(7, 9)].fg, Color::Rgb(255, 107, 128));
+    }
+
+    #[test]
+    fn diff_cost_counts_markers_and_folds_only_past_four_thousand() {
+        for (n, fold) in [(3999, false), (4001, true)] {
+            let mut boot = Boot::default();
+            let new = (0..n)
+                .map(|i| format!("fresh {i:04}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut shell = finished(&mut boot, edit_call("big", PATH, "old", &new, None), true);
+            let last = format!("+fresh {:04}", n - 1);
+            if fold {
+                assert_eq!(shell.screen()[10], "     … +4002 lines (~44 KB)");
+                click(&mut shell, 8, 10);
+                let buf = painted(&shell);
+                assert_eq!(buf[(116, 9)].bg, Color::Rgb(70, 70, 70));
+                assert_eq!(buf[(10, 9)].bg, Color::Rgb(2, 40, 0));
             }
-            detailed(&mut shell,&format!("absent {:02}",count-1));
+            assert!(shell.screen().iter().any(|s| s.contains(&last)));
+            detailed(&mut shell, &last);
+        }
+    }
+
+    #[test]
+    fn verbose_large_patch_uses_the_full_diff_for_highlighting() {
+        use crate::adapters::output::settings::transcript::ViewMode;
+        let mut boot = Boot::default();
+        let new = "new line\n".repeat(4001);
+        let mut shell = finished(&mut boot, edit_call("big", PATH, "old", &new, None), true);
+        shell.conversation.preferences.mode = ViewMode::Verbose;
+        assert_eq!(painted(&shell)[(10, 9)].bg, Color::Rgb(2, 40, 0));
+    }
+
+    #[test]
+    fn error_click_counts_newlines_but_detail_always_shows_the_reason() {
+        for count in [15, 10, 9] {
+            let mut boot = Boot::default();
+            let old = (0..count)
+                .map(|i| format!("absent {i:02}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut shell = finished(&mut boot, edit_call("bad", PATH, &old, "new", None), true);
+            assert!(shell.screen()[9].contains("Couldn't edit file"));
+            click(&mut shell, 8, 10);
+            assert_eq!(!shell.expanded.opened().is_empty(), count >= 10);
+            if count >= 10 {
+                assert!(shell.screen()[10].contains("Error: String to replace not found"));
+                assert_eq!(painted(&shell)[(6, 10)].fg, Color::Rgb(255, 107, 128));
+            }
+            detailed(&mut shell, &format!("absent {:02}", count - 1));
         }
     }
 
     #[test]
     fn failed_read_keeps_the_error_in_the_group() {
-        let mut boot=Boot::default();
-        let mut shell=finished(&mut boot,read_call("missing",PATH),false);
-        assert_eq!(shell.screen()[8],"  Read 1 file · 1 failed");
-        click(&mut shell,6,9);
+        let mut boot = Boot::default();
+        let mut shell = finished(&mut boot, read_call("missing", PATH), false);
+        assert_eq!(shell.screen()[8], "  Read 1 file · 1 failed");
+        click(&mut shell, 6, 9);
         assert!(shell.screen()[9].contains("Error: File does not exist"));
-        assert_eq!(painted(&shell)[(0,8)].fg,Color::Rgb(255,107,128));
-        detailed(&mut shell,"Error: File does not exist");
+        assert_eq!(painted(&shell)[(0, 8)].fg, Color::Rgb(255, 107, 128));
+        detailed(&mut shell, "Error: File does not exist");
     }
 
     #[test]
     fn failed_command_colours_its_bullet_and_result() {
-        let mut boot=Boot::default();
-        let mut shell=start(&mut boot);
-        shell.transcript[1]=Entry::Group(vec![grouped::Folded {
-            kind:grouped::Kind::Command,path:None,failed:true,
-            detail:Some(("● Bash(exit 1)".into(),vec!["Error: Exit code 1".into()])),
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript[1] = Entry::Group(vec![grouped::Folded {
+            kind: grouped::Kind::Command,
+            path: None,
+            failed: true,
+            detail: Some(("● Bash(exit 1)".into(), vec!["Error: Exit code 1".into()])),
         }]);
-        click(&mut shell,6,9);
-        let buf=painted(&shell);
-        for (x,y) in [(0,8),(8,9)] {
-            assert_eq!(buf[(x,y)].fg,Color::Rgb(255,107,128));
+        click(&mut shell, 6, 9);
+        let buf = painted(&shell);
+        for (x, y) in [(0, 8), (8, 9)] {
+            assert_eq!(buf[(x, y)].fg, Color::Rgb(255, 107, 128));
         }
-        detailed(&mut shell,"Error: Exit code 1");
+        detailed(&mut shell, "Error: Exit code 1");
+    }
+
+    #[test]
+    fn clipped_write_retains_number_and_text_colours() {
+        let mut boot = Boot::default();
+        let mut shell = finished(&mut boot, write_call("new", PATH, &lines(60)), false);
+        click(&mut shell, 8, 10);
+        let buf = painted(&shell);
+        assert_eq!(buf[(10, 9)].fg, Color::Rgb(248, 248, 242));
+        assert!(buf[(6, 9)].modifier.contains(Modifier::DIM));
+    }
+
+    #[test]
+    fn failed_count_is_red() {
+        let mut boot = Boot::default();
+        let shell = finished(&mut boot, read_call("missing", PATH), false);
+        assert_eq!(painted(&shell)[(20, 8)].fg, Color::Rgb(255, 107, 128));
+    }
+
+    #[test]
+    fn shell_input_stays_outside_the_output_box() {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript = vec![
+            Entry::Shell {
+                line: "seq 1 20".into(),
+                result: (1..=20).map(|i| i.to_string()).collect(),
+            },
+            Entry::Shell {
+                line: "echo tail".into(),
+                result: vec!["tail".into()],
+            },
+        ];
+        let buf = painted(&shell);
+        assert!(buf[(6, 10)].modifier.contains(Modifier::DIM));
+        click(&mut shell, 6, 8);
+        let buf = painted(&shell);
+        assert_eq!(buf[(3, 6)].bg, Color::Rgb(65, 60, 65));
+        assert_eq!(buf[(1, 6)].fg, Color::Rgb(253, 93, 177));
+        assert_eq!(buf[(90, 7)].bg, Color::Rgb(70, 70, 70));
+        click(&mut shell, 3, 7);
+        shell.expire_results(Instant::now() + Duration::from_secs(1));
+        assert!(!shell.expanded.opened().is_empty());
     }
 
     #[test]
     fn only_older_shell_output_folds_and_four_rows_fit() {
-        for n in [4,5,20] {
-            let mut boot=Boot::default();
-            let mut shell=start(&mut boot);
-            shell.transcript=vec![Entry::Shell{line:format!("seq 1 {n}"),result:(1..=n).map(|i|i.to_string()).collect()}];
-            assert_eq!(shell.screen()[6+n],format!("     {n}"));
-            shell.transcript.push(Entry::Shell{line:"echo tail".into(),result:vec!["tail".into()]});
-            if n==4 {assert_eq!(shell.screen()[10],"     4");}
-            else {assert_eq!(shell.screen()[10],format!("     … +{} lines",n-3));}
-            click(&mut shell,6,8);
-            assert_eq!(!shell.expanded.opened().is_empty(),n>4);
-            assert_eq!(shell.screen()[6+n],format!("     {n}"));
-            detailed(&mut shell,&format!("     {n}"));
+        for n in [4, 5, 20] {
+            let mut boot = Boot::default();
+            let mut shell = start(&mut boot);
+            shell.transcript = vec![Entry::Shell {
+                line: format!("seq 1 {n}"),
+                result: (1..=n).map(|i| i.to_string()).collect(),
+            }];
+            assert_eq!(shell.screen()[6 + n], format!("     {n}"));
+            shell.transcript.push(Entry::Shell {
+                line: "echo tail".into(),
+                result: vec!["tail".into()],
+            });
+            if n == 4 {
+                assert_eq!(shell.screen()[10], "     4");
+            } else {
+                assert_eq!(shell.screen()[10], format!("     … +{} lines", n - 3));
+            }
+            click(&mut shell, 6, 8);
+            assert_eq!(!shell.expanded.opened().is_empty(), n > 4);
+            assert_eq!(shell.screen()[6 + n], format!("     {n}"));
+            detailed(&mut shell, &format!("     {n}"));
         }
     }
 }
