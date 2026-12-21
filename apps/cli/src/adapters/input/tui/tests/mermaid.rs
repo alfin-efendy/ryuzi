@@ -741,3 +741,73 @@ fn the_sequence_part_of_pair_keeps_its_cells_after_a_source_flowchart() {
         }
     });
 }
+
+/// The cases of the recorded launch `launch`, in the order they were typed.
+fn cases(launch: &str) -> Vec<String> {
+    let fixture = fixture();
+    let inputs = fixture["expected"][launch]["inputs"].as_str().unwrap();
+    fixture["inputs"][inputs]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|input| input["case"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Ticket 96, AC1 to AC4 (R82 to R86): with both real kinds and no drawing supplied, every reply
+/// of the seeded matrix and of the `more` sets takes its recorded rows and every cell's style,
+/// spaces included, in the fullscreen frame and the classic renderer at 120x40 and 80x24: the
+/// drawings, the replies that keep their source, `pair`'s two drawings around Between, `mixed`'s
+/// tilde fence and `verify`; where the recording is clipped, its visible suffix.
+#[test]
+fn every_recorded_reply_draws_with_both_kinds_active() {
+    for columns in [120, 80] {
+        for set in ["seed", "more"] {
+            let full = format!("{set}-full-{columns}");
+            let classic = format!("{set}-classic-{columns}");
+            assert_eq!(cases(&full), cases(&classic));
+            for case in cases(&full) {
+                assert_fullscreen(&full, &case, false);
+                assert_classic(&classic, &case);
+            }
+        }
+    }
+}
+
+/// Ticket 96, AC3 and AC4 (R84 to R86): `pair` with both of Ryuzi's own drawings, the flowchart
+/// above Between and the sequence diagram below it, in every cell of both renderers at both sizes:
+/// the classic second label's plain spaces, and the same rows with highlighting off.
+#[test]
+fn pair_takes_both_real_drawings_around_between() {
+    for columns in [120, 80] {
+        let full = format!("seed-full-{columns}");
+        assert_fullscreen(&full, "pair", false);
+        assert_fullscreen(&full, "pair", true);
+        assert_classic(&format!("seed-classic-{columns}"), "pair");
+    }
+    let rows = recorded("seed-full-120", "pair").rows;
+    let at = |row: &str| rows.iter().position(|shown| shown == row).unwrap();
+    assert!(at("  mermaid · flowchart") < at("  Between"));
+    assert!(at("  Between") < at("  mermaid · sequence diagram"));
+}
+
+/// Ticket 96, AC5 (R83): with the real kinds, the recorded `malformed` fence between `pair`'s two
+/// drawings keeps its place and its source, and both drawings around it still draw, with no error
+/// row.
+#[test]
+fn a_real_refusal_between_two_real_drawings_keeps_its_place() {
+    let pair = recorded("seed-full-120", "pair");
+    let malformed = recorded("seed-full-120", "malformed");
+    let fence = "```mermaid\ngraph TD\nA -->\n```";
+    assert!(malformed.reply.contains(fence));
+    let reply = pair
+        .reply
+        .replacen("Between", &format!("Between\n\n{fence}\n\nAnd"), 1);
+    let rows = Entry::reply(reply).rows(120);
+    let mut expected: Vec<String> = pair.rows[..9].to_vec();
+    expected.extend(malformed.rows[2..6].iter().cloned());
+    expected.push("  And".to_owned());
+    expected.extend(pair.rows[8..].iter().cloned());
+    let rows: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
+    assert_eq!(rows, expected);
+}
