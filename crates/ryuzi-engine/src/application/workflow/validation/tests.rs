@@ -912,3 +912,291 @@ fn the_reference_parser_refusals_pass_validation_and_compilation() {
         assert_eq!(compile(&validated), Ok(()));
     }
 }
+
+// The reader and the scan are total: any text within the bound ends with a value or a refusal,
+// without a panic, a stack overflow or work that grows faster than the text.
+
+/// Reads `text` as a script and scans it as a body, and checks that every offset they give is a
+/// place in `text`.
+fn read_and_scan(text: &str) {
+    if let Ok(read) = meta::read(text) {
+        assert!(text.is_char_boundary(read.body), "{text:?}");
+    }
+    let _ = read(text);
+    let found = scan::scan(text);
+    for at in found
+        .clock
+        .into_iter()
+        .chain(found.refused.map(|(at, _)| at))
+    {
+        assert!(at < text.len() && text.is_char_boundary(at), "{text:?}");
+        position(text, at);
+    }
+}
+
+/// `unit` repeated to fill `bytes`, between `head` and `tail`.
+fn filled(head: &str, unit: &str, tail: &str, bytes: usize) -> String {
+    let count = (bytes - head.len() - tail.len()) / unit.len();
+    format!("{head}{}{tail}", unit.repeat(count))
+}
+
+/// Fails when `job` takes more than 24 times as long on a text near the bound as on one an eighth
+/// as long: linear work takes about 8 times as long, quadratic work about 64 times. The larger
+/// text gets three tries, since other work shares the machine.
+fn grows_linearly(what: &str, make: impl Fn(usize) -> String, job: fn(&str)) {
+    let time = |text: &str| {
+        let start = std::time::Instant::now();
+        job(text);
+        start.elapsed()
+    };
+    let small = make(SCRIPT_BYTES / 8);
+    let small = (0..3).map(|_| time(&small)).min().expect("three runs");
+    let bound = small * 24 + Duration::from_millis(50);
+    let large = make(SCRIPT_BYTES - 64);
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        taken.push(time(&large));
+        if taken.last().is_some_and(|large| *large < bound) {
+            return;
+        }
+    }
+    panic!("{what}: {small:?} for an eighth of the bound, then {taken:?} near the bound");
+}
+
+const SAMPLE_SCRIPTS: [&str; 3] = [
+    "/* a workflow */\nexport const meta = {\n  name: 'review', description: \"d\\u{1F600}\\x41\\n\",\n  \
+     title: `T`, whenToUse: '', phases: [{ title: 'one', detail: 'é', model: null }, { x: [1, -2.5e+3, true] }],\n\
+     // a comment\n  extra: { deep: [[{}], []] },\n};\nconst a = `x${`y${1}`}z`;\n\
+     return /re[/]x/g.test(a) ? Date.now() : 1;\n",
+    "export const meta = { name: 'n', description: 'd' }\nawait using handle = open();\n\
+     const v = import('x') + new (Date)() + Math?.random() + #p + __wRg$name;\n<!-- old\n--> also old\n\
+     return v / 2 / 1;",
+    "export const meta = {'name':'n','description':'d','phases':[{'title':'t\\\r\n'}]};\r\n\
+     if (a) /x/.test(b);\r\nlet s = 'it\\'s', t = \"\\u0041\";\r\n\
+     label: for (;;) { break label; }\u{2028}x\u{2029}y\u{feff}",
+];
+
+#[test]
+fn every_cut_of_a_sample_script_ends_with_a_value_or_a_refusal() {
+    within(|| {
+        for script in SAMPLE_SCRIPTS {
+            for (at, _) in script.char_indices() {
+                read_and_scan(&script[..at]);
+                read_and_scan(&script[at..]);
+            }
+        }
+    });
+}
+
+#[test]
+fn deep_nesting_in_meta_ends_with_a_value_or_a_refusal() {
+    let head = "export const meta = { name: 'n', description: 'd', x: ";
+    let closed = |open: &str, close: &str| {
+        let depth = (SCRIPT_BYTES - head.len() - 8) / (open.len() + close.len());
+        format!("{head}{}0{} }};", open.repeat(depth), close.repeat(depth))
+    };
+    let unclosed = |unit: &str, tail: &str| filled(head, unit, tail, SCRIPT_BYTES);
+    for (script, expected) in [
+        (closed("{a:", "}"), Ok(named("n", "d"))),
+        (closed("[{a:", "}]"), Ok(named("n", "d"))),
+        (closed("[", "]"), Ok(named("n", "d"))),
+        (unclosed("[", ""), Err(Rule::Unfinished)),
+        (unclosed("{a:", ""), Err(Rule::Unfinished)),
+        (unclosed("[{'a':", "x"), Err(Rule::Value)),
+        (unclosed("[", "/* never closed"), Err(Rule::Value)),
+        (unclosed("[", "'never closed"), Err(Rule::Unfinished)),
+        (unclosed("[", "`never closed"), Err(Rule::Unfinished)),
+        (unclosed("[", "[1,,"), Err(Rule::Hole)),
+    ] {
+        let shown = script[script.len() - 20..].to_owned();
+        let read = within(move || {
+            read(&script).map_err(|failure| match failure {
+                Failure::Meta { rule, .. } => rule,
+                other => panic!("{other:?}"),
+            })
+        });
+        assert_eq!(read, expected, "{shown}");
+    }
+}
+
+#[test]
+fn deep_nesting_and_unclosed_tokens_in_a_body_end_the_scan() {
+    for (head, unit, tail) in [
+        ("const t = ", "`${", ""),
+        ("const t = ", "`${", "Date.now()"),
+        ("", "(", "Date).now"),
+        ("", "[", ""),
+        ("", "{", ""),
+        ("", "}", ""),
+        ("", ")", ""),
+        ("x = ", "/", ""),
+        ("/*", "*", ""),
+        ("'", "a", ""),
+        ("`", "a", ""),
+        ("x = /", "[", ""),
+        ("", "\\", ""),
+        ("", "\\u{", ""),
+        ("", "import(", ""),
+        ("", "new (", "Date"),
+        ("", "a.", ""),
+        ("", "#", ""),
+        ("", "\n-->", ""),
+        ("", "1.", ""),
+        ("", "é", ""),
+    ] {
+        let body = filled(head, unit, tail, SCRIPT_BYTES);
+        within(move || read_and_scan(&body));
+    }
+}
+
+/// A small generator of token soup, seeded so that a failure repeats.
+struct Soup(u64);
+
+impl Soup {
+    /// The next number of an xorshift sequence.
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn text(&mut self) -> String {
+        const PIECES: &[&str] = &[
+            "{",
+            "}",
+            "[",
+            "]",
+            "(",
+            ")",
+            "'",
+            "\"",
+            "`",
+            "${",
+            "/",
+            "*",
+            "//",
+            "/*",
+            "*/",
+            "\\",
+            "\\u",
+            "\\u{",
+            "\\x",
+            "\\0",
+            "\\1",
+            "0x",
+            "1.5e+",
+            "-",
+            ".",
+            "?.",
+            "...",
+            ",",
+            ":",
+            ";",
+            "\n",
+            "\r",
+            "\r\n",
+            " ",
+            "é",
+            "\u{1F600}",
+            "\u{2028}",
+            "\u{a0}",
+            "import",
+            "new",
+            "Date",
+            "Math",
+            "now",
+            "random",
+            "await",
+            "using",
+            "__wRg$",
+            "a",
+            "get",
+            "__proto__",
+            "export const meta = ",
+            "name: 'n'",
+            "description: 'd'",
+            "#",
+            "<!--",
+            "-->",
+            "++",
+            "--",
+            "in",
+            "return",
+            "if",
+            "1",
+            "0",
+            "f9}",
+        ];
+        let count = self.next() % 120;
+        (0..count)
+            .map(|_| PIECES[(self.next() % PIECES.len() as u64) as usize])
+            .collect()
+    }
+}
+
+#[test]
+fn generated_token_soup_ends_with_a_value_or_a_refusal() {
+    within(|| {
+        let mut soup = Soup(0x5eed_f124_1);
+        for _ in 0..3000 {
+            let text = soup.text();
+            read_and_scan(&text);
+            read_and_scan(&format!("export const meta = {text}"));
+            read_and_scan(&format!(
+                "export const meta = {{ name: 'n', description: 'd', x: {text}"
+            ));
+        }
+    });
+}
+
+#[test]
+fn the_reader_takes_time_in_proportion_to_the_script() {
+    let job = |text: &str| {
+        let _ = read(text);
+    };
+    let head = "export const meta = { name: 'n', description: 'd', x: ";
+    for (what, open, unit, tail) in [
+        ("nested arrays", "", "[", ""),
+        ("nested objects", "", "{a:", ""),
+        ("a long list", "[", "1, ", "]}"),
+        ("comments", "", "/**/ // c\n", "1}"),
+        ("escapes in a string", "'", "\\u{41}\\x41\\n", "'}"),
+        ("a member chain", "", "a.", ""),
+    ] {
+        let head = format!("{head}{open}");
+        grows_linearly(what, |bytes| filled(&head, unit, tail, bytes), job);
+    }
+}
+
+#[test]
+fn the_scan_takes_time_in_proportion_to_the_body() {
+    let job = |text: &str| {
+        scan::scan(text);
+    };
+    for (what, unit) in [
+        ("unclosed import calls", "import("),
+        ("unfinished name escapes", "\\u{"),
+        ("templates in templates", "`${"),
+        ("groupings before Date", "((Date"),
+        ("new with groupings", "new (("),
+        ("divisions and expressions", "a / b /re/ "),
+        ("strings and comments", "'s' /* c */ // c\n"),
+        ("names", "a "),
+    ] {
+        grows_linearly(what, |bytes| filled("", unit, "", bytes), job);
+    }
+    for (what, close) in [
+        ("nested import calls", ")"),
+        ("nested import methods", "){"),
+    ] {
+        grows_linearly(
+            what,
+            |bytes| {
+                let depth = bytes / ("import(".len() + close.len());
+                format!("{}{}", "import(".repeat(depth), close.repeat(depth))
+            },
+            job,
+        );
+    }
+}

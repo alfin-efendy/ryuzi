@@ -34,6 +34,7 @@ pub(super) struct Found {
 
 pub(super) fn scan(body: &str) -> Found {
     let tokens = Lexer::tokens(body);
+    let closes = closing_parens(&tokens);
     let mut found = Found::default();
     // Ti checks declarations in a second walk, after imports and reserved names.
     let mut declaration = None;
@@ -55,7 +56,7 @@ pub(super) fn scan(body: &str) -> Found {
                     found.clock.get_or_insert(token.start);
                     None
                 }
-                ("import", false) if dynamic_import(&tokens, i) => Some(Construct::Import),
+                ("import", false) if dynamic_import(&tokens, &closes, i) => Some(Construct::Import),
                 ("await", false) if await_using(&tokens, i) => {
                     declaration.get_or_insert((token.start, Construct::AwaitUsing));
                     None
@@ -115,24 +116,33 @@ fn new_date(tokens: &[Token], i: usize) -> bool {
 
 /// Whether `import` at `i` is called, `import(…)`, rather than a method named `import`, which a
 /// block follows.
-fn dynamic_import(tokens: &[Token], i: usize) -> bool {
+fn dynamic_import(tokens: &[Token], closes: &[Option<usize>], i: usize) -> bool {
     if kind(tokens, i + 1) != Some(&Kind::Open('(')) {
         return false;
     }
-    let mut depth = 0usize;
-    for (k, token) in tokens.iter().enumerate().skip(i + 1) {
+    match closes[i + 1] {
+        Some(close) => kind(tokens, close + 1) != Some(&Kind::Open('{')),
+        None => true,
+    }
+}
+
+/// For each opening parenthesis, the index of the one that closes it, found in one pass so that
+/// no `import` scans its arguments again.
+fn closing_parens(tokens: &[Token]) -> Vec<Option<usize>> {
+    let mut closes = vec![None; tokens.len()];
+    let mut open = Vec::new();
+    for (k, token) in tokens.iter().enumerate() {
         match token.kind {
-            Kind::Open('(') => depth += 1,
+            Kind::Open('(') => open.push(k),
             Kind::Close(')') => {
-                depth -= 1;
-                if depth == 0 {
-                    return kind(tokens, k + 1) != Some(&Kind::Open('{'));
+                if let Some(start) = open.pop() {
+                    closes[start] = Some(k);
                 }
             }
             _ => {}
         }
     }
-    true
+    closes
 }
 
 /// Whether `await` at `i` begins an `await using` declaration: `using` and a name follow on the
@@ -517,7 +527,14 @@ fn unicode_escape(text: &str) -> Option<(char, usize)> {
     let rest = text.strip_prefix('u')?;
     let (digits, length) = match rest.strip_prefix('{') {
         Some(braced) => {
-            let end = braced.find('}')?;
+            // Only to the first character that is not a digit, so that an escape without its
+            // closing brace does not search the rest of the body.
+            let end = braced
+                .find(|c: char| !c.is_ascii_hexdigit())
+                .unwrap_or(braced.len());
+            if !braced[end..].starts_with('}') {
+                return None;
+            }
             (&braced[..end], 1 + 1 + end + 1)
         }
         None => (rest.get(..4)?, 1 + 4),
