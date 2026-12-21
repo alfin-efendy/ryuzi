@@ -145,6 +145,11 @@ impl<E: Effects> Actions<E> {
             (path, judged.places.root().map(Path::to_path_buf))
         };
         match (call.name.as_str(), path) {
+            (name, _) if worktree::is_tool(name) => {
+                let ran = self.run_worktree(call, grant);
+                protect_result();
+                ran
+            }
             ("Bash", _) => {
                 let command = call.text("command").unwrap_or_default();
                 let Some(cwd) = root else {

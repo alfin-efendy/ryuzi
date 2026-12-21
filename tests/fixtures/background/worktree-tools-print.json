@@ -1,0 +1,4207 @@
+{
+  "case": "worktree-tools-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "8e1c4b6a-25f1-4d7e-b0a9-f12d25e0c0de",
+  "platform": "Windows",
+  "host": "none: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": ["The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; loopback mock Provider, a dead proxy, telemetry off. No ancestor of the run root holds .git, .claude, CLAUDE.md or AGENTS.md.", "Git for Windows' cmd folder ({gitCmd}) is on the launch PATH. The git egress guard holds for every git command, the comparator's and the driver's: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND a stub that logs its arguments and exits 255. The stub never ran (no log written) and no non-loopback endpoint was recorded.", "Profile .claude.json trusts {ws}; no user settings file. No hook and no MCP server is configured; in particular no WorktreeCreate or WorktreeRemove hook.", "Every case is print mode with --output-format stream-json --verbose and the prompt 'Use the worktree tools.'; Bash (and Write where argv says so) is allowed by --allowedTools. The mock answers the target Model claude-opus-5-5 from its queue in order; the first reply of every case is ToolSearch select:EnterWorktree,ExitWorktree. Other requests get 'ok'.", "After the run the driver ran, in {ws}: `git worktree list --porcelain`, `git branch --list`, `git status --porcelain --untracked-files=all` and `git config --local --list` (keys claude.* and extensions.* kept); and in each worktree folder `git rev-parse HEAD` and `git status --porcelain --untracked-files=all`, and read its lock and CLAUDE_BASE in {ws}\\.git\\worktrees\\<folder>.", "Not compared by this ticket: from the fourth or fifth request on the comparator adds a system message (sometimes appended to the environment update after two blank lines) that says the user has not heard from the Model in a while; Ryuzi has no such message, and it is no part of the worktree tools."],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model; queueEvents per case, taken from the assistant records."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{SystemRoot}\\System32\\Wbem;{SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\;{gitCmd}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "normalizations": ["{run} is the run root, {ws} = {run}\\ws with backslashes, {wsSlash} the same with forward slashes, {wsPosix} its Git Bash spelling (/d/...), {runSlash} the run root with forward slashes, {gitCmd} the folder that holds git.exe.", "{head} is the one commit of a fresh repository; {A}, {B} and {C} are the commits of the settings case; {wip} the commit the exit-remove-commit case makes in its worktree. {pid} is the comparator's process id. {name} is the generated worktree name of enter-unnamed.", "Records keep type, subtype and the members named; uuid, session_id, timestamp, written_at, parent_tool_use_id and cache_control are dropped. requests[0] keeps the tools, the primary working directory and the deferred tools its environment message announces; every later request keeps its tools and the messages it adds to the one before.", "definitions (offer) keep each tool's description length and its input_schema as sent."],
+  "identity": {
+    "undecided": {
+      "paths": "The worktree folder {ws}\\.claude\\worktrees\\<name>, the lock reason 'claude session <name> (pid N)' and the git directory file CLAUDE_BASE carry the comparator's name; Ryuzi's spellings are those of ADR 0087 (.ryuzi\\worktrees, 'ryuzi session', RYUZI_BASE).",
+      "product": "The permission question of a path outside .claude/worktrees names CLAUDE.md, and the refusal outside a repository and the tool texts name WorktreeCreate/WorktreeRemove hooks, F10 hook events Ryuzi does not run yet."
+    }
+  },
+  "summary": "EnterWorktree and ExitWorktree in print mode. Both are deferred tools, listed by the init record and announced, and select: loads them. EnterWorktree with a name makes {ws}\\.claude\\worktrees\\<name> on branch worktree-<name> as -w does (settings, lock 'claude session <name> (pid N)', CLAUDE_BASE), moves the session there and says 'Created worktree at “<path>” on branch “<branch>”.'; the next request carries an environment update naming the new primary working directory and the old one. A name is checked by the schema (64 characters, segments of letters, digits, dots, underscores and dashes) and name with path is an input validation error. A second EnterWorktree without path is refused with 'Already in a worktree session.'; with the path of a worktree under .claude/worktrees of the same repository it moves the session there ('Entered worktree at …'), unlocks the worktree it left and leaves it on disk; another path is a permission question print mode refuses. ExitWorktree keep returns to the original folder and unlocks the worktree; remove deletes the worktree and its branch, refuses while files are uncommitted or commits are unmerged (counted, not listed), and with discard_changes asks first. It refuses to remove a worktree the session entered with path, and outside a worktree session it is a no-op refusal. At the end of print mode a worktree the session is still in stays, locked.",
+  "cases": {
+    "offer": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC1: both tools are listed by the init record, announced among the deferred tools of the first request and absent from its tools; select: loads both, and the second request declares them with defer_loading.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "Monitor", "NotebookEdit", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 2,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          }
+        ],
+        "definitions": {
+          "EnterWorktree": {
+            "descriptionChars": 3220,
+            "input_schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Optional name for a new worktree. Each \"/\"-separated segment may contain only letters, digits, dots, underscores, and dashes; max 64 chars total. A random name is generated if not provided. Mutually exclusive with `path`.",
+                  "type": "string"
+                },
+                "path": {
+                  "description": "Path to an existing worktree to switch into instead of creating a new one. Must appear in `git worktree list` for the current repo — or, on first entry from the launch directory, for a repo nested inside it (multi-repo workspace). Mutually exclusive with `name`.",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "ExitWorktree": {
+            "descriptionChars": 2149,
+            "input_schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "action": {
+                  "description": "\"keep\" leaves the worktree and branch on disk; \"remove\" deletes the worktree and, unless a hook made it or git refuses, its branch.",
+                  "type": "string",
+                  "enum": ["keep", "remove"]
+                },
+                "discard_changes": {
+                  "description": "Required true when action is \"remove\" and the worktree has uncommitted files or unmerged commits. The tool will refuse and list them otherwise. It also removes the worktree under any task still running there, so set it only after the user has confirmed.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["action"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "enter-named": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC2: a named worktree; the Bash call runs in it.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}/.claude/worktrees/c12wt",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}/.claude/worktrees/c12wt",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 4,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 4,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {"c12wt": "claude session c12wt (pid {pid})\n"},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {"c12wt": {"entries": ["README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "enter-unnamed": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC2: without a name the comparator generates adjective-gerund-noun.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {}}},
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "generatedName": {
+        "recorded": "greedy-plotting-quilt",
+        "form": "^[a-z]+-[a-z]+-[a-z]+$",
+        "note": "a different name each run (adjective, gerund, noun); written {name} in expected"
+      },
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [{"type": "tool_use", "id": "toolu_w_enter1", "name": "EnterWorktree", "input": {}}]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\{name}” on branch “worktree-{name}”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\{name}",
+              "worktreeBranch": "worktree-{name}",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\{name}” on branch “worktree-{name}”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}/.claude/worktrees/{name}",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}/.claude/worktrees/{name}",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 4,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 4,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\{name} (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/{name}\nHEAD {head}\nbranch refs/heads/worktree-{name}\nlocked claude session {name} (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-{name}\n",
+          "statusPorcelain": "?? .claude/worktrees/{name}/\n",
+          "worktreeFolders": ["{name}"],
+          "locks": {"{name}": "claude session {name} (pid {pid})\n"},
+          "baseFiles": {"{name}": "{head}"},
+          "worktrees": {"{name}": {"entries": ["README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "name-space": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC2: a space in the name is an input validation error of the schema; nothing is made.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12 wt"}}
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12 wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"message\": \"Invalid worktree name \\\"c12 wt\\\": each \\\"/\\\"-separated segment must be non-empty and contain only letters, digits, dots, underscores, and dashes\",\n    \"path\": [\n      \"name\"\n    ]\n  }\n]</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": "InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"message\": \"Invalid worktree name \\\"c12 wt\\\": each \\\"/\\\"-separated segment must be non-empty and contain only letters, digits, dots, underscores, and dashes\",\n    \"path\": [\n      \"name\"\n    ]\n  }\n]"
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "name-64": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC2: 64 characters are accepted.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_enter1",
+            "name": "EnterWorktree",
+            "input": {"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa” on branch “worktree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "worktreeBranch": "worktree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa” on branch “worktree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nHEAD {head}\nbranch refs/heads/worktree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlocked claude session aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+          "statusPorcelain": "?? .claude/worktrees/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/\n",
+          "worktreeFolders": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+          "locks": {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "claude session aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (pid {pid})\n"
+          },
+          "baseFiles": {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "{head}"},
+          "worktrees": {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {"entries": ["README.md"], "head": "{head}", "status": ""}
+          },
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "name-65": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC2: 65 characters are an input validation error.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_enter1",
+            "name": "EnterWorktree",
+            "input": {"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"message\": \"Invalid worktree name: must be 64 characters or fewer (got 65)\",\n    \"path\": [\n      \"name\"\n    ]\n  }\n]</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": "InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"message\": \"Invalid worktree name: must be 64 characters or fewer (got 65)\",\n    \"path\": [\n      \"name\"\n    ]\n  }\n]"
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "name-and-path": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote; then `git worktree add -b worktree-other {ws}\\.claude\\worktrees\\other HEAD` makes a worktree the comparator did not make (no lock, no CLAUDE_BASE)",
+      "note": "AC2: name and path together are an input validation error, path [].",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_enter1",
+            "name": "EnterWorktree",
+            "input": {"name": "c12wt", "path": "{ws}\\.claude\\worktrees\\other"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt", "path": "{ws}\\.claude\\worktrees\\other"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [],\n    \"message\": \"Provide at most one of `name` or `path`, not both.\"\n  }\n]</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": "InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [],\n    \"message\": \"Provide at most one of `name` or `path`, not both.\"\n  }\n]"
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/other\nHEAD {head}\nbranch refs/heads/worktree-other\n\n",
+          "branchList": "* main\n+ worktree-other\n",
+          "statusPorcelain": "?? .claude/worktrees/other/\n",
+          "worktreeFolders": ["other"],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {"other": {"entries": ["README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "settings": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "{run}\\origin.git is a bare repository at commit {A} (README.md, .gitignore 'node_modules/', src/a.txt, docs/b.txt and .claude/settings.json), pushed from a helper clone {run}\\seed; the workspace is cloned from file:///{runSlash}/origin.git, so origin/main names {A}; the helper clone then pushes {C} (remote.txt) to origin, and the workspace commits {B} (src/local.txt) without pushing it; {ws}\\node_modules\\pkg\\index.js exists and is ignored",
+      "note": "AC2: the worktree settings of the project settings file apply: baseRef head ({B}), sparsePaths src and symlinkDirectories node_modules.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "projectSettings": {
+        "path": "{ws}\\.claude\\settings.json",
+        "json": {
+          "worktree": {"baseRef": "head", "symlinkDirectories": ["node_modules"], "sparsePaths": ["src"]}
+        }
+      },
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}/.claude/worktrees/c12wt",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}/.claude/worktrees/c12wt",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 4,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 4,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {B}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {B}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {"c12wt": "claude session c12wt (pid {pid})\n"},
+          "baseFiles": {"c12wt": "{B}"},
+          "worktrees": {
+            "c12wt": {
+              "entries": [".gitignore", "README.md", "node_modules@", "src/", "src/a.txt", "src/local.txt"],
+              "head": "{B}",
+              "status": "?? node_modules\n"
+            }
+          },
+          "repositoryConfigAdded": ["claude.enabledworktreeconfigextension=true", "extensions.worktreeconfig=true"]
+        },
+        "workspaceEntries": [".claude", ".git", ".gitignore", "README.md", "docs", "node_modules", "src"],
+        "sshStubRan": false
+      }
+    },
+    "already-and-switch": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote; then `git worktree add -b worktree-other {ws}\\.claude\\worktrees\\other HEAD` makes a worktree the comparator did not make (no lock, no CLAUDE_BASE)",
+      "note": "AC3: a second EnterWorktree without path is refused; with the path of a worktree under .claude/worktrees of the same repository the session moves there. The worktree it left stays on disk and loses its lock; the one entered is not locked.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {"queuedToolUse": {"id": "toolu_w_enter2", "name": "EnterWorktree", "input": {}}},
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_enter3",
+            "name": "EnterWorktree",
+            "input": {"path": "{ws}\\.claude\\worktrees\\other"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [{"type": "tool_use", "id": "toolu_w_enter2", "name": "EnterWorktree", "input": {}}]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>Already in a worktree session. Pass `path` to switch into another existing worktree, or use ExitWorktree to leave this one before creating a new worktree.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter2"
+              }
+            ],
+            "tool_use_result": "Error: Already in a worktree session. Pass `path` to switch into another existing worktree, or use ExitWorktree to leave this one before creating a new worktree."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter3",
+                "name": "EnterWorktree",
+                "input": {"path": "{ws}\\.claude\\worktrees\\other"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Entered worktree at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter3"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\other",
+              "worktreeBranch": "worktree-other",
+              "message": "Entered worktree at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter3",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}/.claude/worktrees/other",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}/.claude/worktrees/other",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 6,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 6,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter2", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter3", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter3", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\other (was {ws}\\.claude\\worktrees\\c12wt)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\n\nworktree {wsSlash}/.claude/worktrees/other\nHEAD {head}\nbranch refs/heads/worktree-other\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n+ worktree-other\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n?? .claude/worktrees/other/\n",
+          "worktreeFolders": ["c12wt", "other"],
+          "locks": {},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {
+            "c12wt": {"entries": ["README.md"], "head": "{head}", "status": ""},
+            "other": {"entries": ["README.md"], "head": "{head}", "status": ""}
+          },
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "switch-unknown": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote (.gitignore 'elsewhere/' committed); then {ws}\\elsewhere\\note.txt is written: a plain folder, no worktree",
+      "note": "AC3: a path that git worktree list does not show is a permission question, which print mode refuses (safetyCheck); the session stays in c12wt.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter2", "name": "EnterWorktree", "input": {"path": "{ws}\\elsewhere"}}
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter2",
+                "name": "EnterWorktree",
+                "input": {"path": "{ws}\\elsewhere"}
+              }
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "permission_denied",
+            "tool_name": "EnterWorktree",
+            "tool_use_id": "toolu_w_enter2",
+            "decision_reason_type": "safetyCheck",
+            "decision_reason": "permission-root relocation to \"{ws}\\elsewhere\" — a model-supplied worktree outside .claude/worktrees/",
+            "message": "Enter the worktree at \"{ws}\\elsewhere\"? This moves the session's working directory and write access there, and loads project configuration (CLAUDE.md, settings) from that location."
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Enter the worktree at \"{ws}\\elsewhere\"? This moves the session's working directory and write access there, and loads project configuration (CLAUDE.md, settings) from that location.",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter2"
+              }
+            ],
+            "tool_use_result": "Error: Enter the worktree at \"{ws}\\elsewhere\"? This moves the session's working directory and write access there, and loads project configuration (CLAUDE.md, settings) from that location.",
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter2",
+                "non_execution_kind": "user-rejected",
+                "permission_decision": {"decision": "reject", "source": "config"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 4,
+            "result": "Done.",
+            "permission_denials": [
+              {
+                "tool_name": "EnterWorktree",
+                "tool_use_id": "toolu_w_enter2",
+                "tool_input": {"path": "{ws}\\elsewhere"}
+              }
+            ]
+          }
+        ],
+        "providerRequests": 4,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter2", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {"c12wt": "claude session c12wt (pid {pid})\n"},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {"c12wt": {"entries": [".gitignore", "README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", ".gitignore", "README.md", "elsewhere"],
+        "sshStubRan": false
+      }
+    },
+    "exit-none": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: ExitWorktree in a session that entered no worktree.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "keep"}}
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "keep"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": "Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made."
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "exit-keep": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: keep: back in the original folder; the worktree and its branch stay, unlocked.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "keep"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "keep"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{ws}”.",
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": {
+              "action": "keep",
+              "originalCwd": "{ws}",
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "restoredCwd": "{ws}",
+              "originalCwdMissing": false,
+              "message": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{ws}”."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 5,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 5,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {"c12wt": {"entries": ["README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "exit-remove": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: remove with no uncommitted file and no commit: the worktree and its branch are deleted.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "remove"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "remove"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Exited and removed worktree at “{ws}\\.claude\\worktrees\\c12wt”. Session is now back in “{ws}”.",
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": {
+              "action": "remove",
+              "originalCwd": "{ws}",
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "discardedFiles": 0,
+              "discardedCommits": 0,
+              "restoredCwd": "{ws}",
+              "originalCwdMissing": false,
+              "message": "Exited and removed worktree at “{ws}\\.claude\\worktrees\\c12wt”. Session is now back in “{ws}”."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 5,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 5,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "exit-remove-dirty": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash,Write"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: remove with an uncommitted file is refused with a count of the files; with discard_changes true the call is a permission question (reason type other), which print mode refuses in default mode; the session stays in the worktree.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_write",
+            "name": "Write",
+            "input": {"file_path": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "remove"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_exit2",
+            "name": "ExitWorktree",
+            "input": {"action": "remove", "discard_changes": true}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_write",
+                "name": "Write",
+                "input": {"file_path": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_write",
+                "type": "tool_result",
+                "content": "File created successfully at: {ws}\\.claude\\worktrees\\c12wt\\dirty.txt (file state is current in your context — no need to Read it back)"
+              }
+            ],
+            "tool_use_result": {
+              "type": "create",
+              "filePath": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt",
+              "content": "dirty\n",
+              "structuredPatch": [],
+              "originalFile": null,
+              "userModified": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_write",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "remove"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>Worktree has 1 uncommitted file. Removing will discard this work permanently. Confirm with the user, then re-invoke with discard_changes: true — or use action: \"keep\" to preserve the worktree.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": "Error: Worktree has 1 uncommitted file. Removing will discard this work permanently. Confirm with the user, then re-invoke with discard_changes: true — or use action: \"keep\" to preserve the worktree."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit2",
+                "name": "ExitWorktree",
+                "input": {"action": "remove", "discard_changes": true}
+              }
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "permission_denied",
+            "tool_name": "ExitWorktree",
+            "tool_use_id": "toolu_w_exit2",
+            "decision_reason_type": "other",
+            "decision_reason": "Worktree has 1 uncommitted file. Removing will discard this work permanently.",
+            "message": "Worktree has 1 uncommitted file. Removing will discard this work permanently."
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Worktree has 1 uncommitted file. Removing will discard this work permanently.",
+                "is_error": true,
+                "tool_use_id": "toolu_w_exit2"
+              }
+            ],
+            "tool_use_result": "Error: Worktree has 1 uncommitted file. Removing will discard this work permanently.",
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit2",
+                "non_execution_kind": "user-rejected",
+                "permission_decision": {"decision": "reject", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}/.claude/worktrees/c12wt",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}/.claude/worktrees/c12wt",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 7,
+            "result": "Done.",
+            "permission_denials": [
+              {
+                "tool_name": "ExitWorktree",
+                "tool_use_id": "toolu_w_exit2",
+                "tool_input": {"action": "remove", "discard_changes": true}
+              }
+            ]
+          }
+        ],
+        "providerRequests": 7,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_write", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_write", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {head}\nbranch refs/heads/worktree-c12wt\nlocked claude session c12wt (pid {pid})\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {"c12wt": "claude session c12wt (pid {pid})\n"},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {
+            "c12wt": {"entries": ["README.md", "dirty.txt"], "head": "{head}", "status": "?? dirty.txt\n"}
+          },
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "exit-remove-discard": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: with --dangerously-skip-permissions the question passes (reason_type mode) and discard_changes removes the dirty worktree and its branch.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_write",
+            "name": "Write",
+            "input": {"file_path": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_exit2",
+            "name": "ExitWorktree",
+            "input": {"action": "remove", "discard_changes": true}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "mode"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "mode"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_write",
+                "name": "Write",
+                "input": {"file_path": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_write",
+                "type": "tool_result",
+                "content": "File created successfully at: {ws}\\.claude\\worktrees\\c12wt\\dirty.txt (file state is current in your context — no need to Read it back)"
+              }
+            ],
+            "tool_use_result": {
+              "type": "create",
+              "filePath": "{ws}\\.claude\\worktrees\\c12wt\\dirty.txt",
+              "content": "dirty\n",
+              "structuredPatch": [],
+              "originalFile": null,
+              "userModified": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_write",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "mode"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit2",
+                "name": "ExitWorktree",
+                "input": {"action": "remove", "discard_changes": true}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Exited and removed worktree at “{ws}\\.claude\\worktrees\\c12wt”. Discarded 1 uncommitted file. Session is now back in “{ws}”.",
+                "tool_use_id": "toolu_w_exit2"
+              }
+            ],
+            "tool_use_result": {
+              "action": "remove",
+              "originalCwd": "{ws}",
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "discardedFiles": 1,
+              "discardedCommits": 0,
+              "restoredCwd": "{ws}",
+              "originalCwdMissing": false,
+              "message": "Exited and removed worktree at “{ws}\\.claude\\worktrees\\c12wt”. Discarded 1 uncommitted file. Session is now back in “{ws}”."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit2",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "mode"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "mode"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 6,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 6,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_write", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_write", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "switch-remove": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote; then `git worktree add -b worktree-other {ws}\\.claude\\worktrees\\other HEAD` makes a worktree the comparator did not make (no lock, no CLAUDE_BASE)",
+      "note": "ExitWorktree remove of a worktree the session entered with path is refused: the session did not make it; keep returns.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_enter1",
+            "name": "EnterWorktree",
+            "input": {"path": "{ws}\\.claude\\worktrees\\other"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "remove"}}
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit2", "name": "ExitWorktree", "input": {"action": "keep"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_pwd",
+            "name": "Bash",
+            "input": {"command": "pwd", "description": "Print the working directory"}
+          }
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"path": "{ws}\\.claude\\worktrees\\other"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Entered worktree at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\other",
+              "worktreeBranch": "worktree-other",
+              "message": "Entered worktree at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "remove"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>This session is not the owner of the worktree at “{ws}\\.claude\\worktrees\\other” — it either entered a pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to “{ws}”. If no other session is using it, remove it yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": "Error: This session is not the owner of the worktree at “{ws}\\.claude\\worktrees\\other” — it either entered a pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to “{ws}”. If no other session is using it, remove it yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit2",
+                "name": "ExitWorktree",
+                "input": {"action": "keep"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. Session is now back in “{ws}”.",
+                "tool_use_id": "toolu_w_exit2"
+              }
+            ],
+            "tool_use_result": {
+              "action": "keep",
+              "originalCwd": "{ws}",
+              "worktreePath": "{ws}\\.claude\\worktrees\\other",
+              "worktreeBranch": "worktree-other",
+              "restoredCwd": "{ws}",
+              "originalCwdMissing": false,
+              "message": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\other” on branch “worktree-other”. Session is now back in “{ws}”."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit2",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_pwd",
+                "name": "Bash",
+                "input": {"command": "pwd", "description": "Print the working directory"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_pwd",
+                "type": "tool_result",
+                "content": "{wsPosix}",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "{wsPosix}",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_pwd",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 6,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 6,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\other (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\other)\n - The primary working directory is no longer a git worktree."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_pwd", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/other\nHEAD {head}\nbranch refs/heads/worktree-other\n\n",
+          "branchList": "* main\n+ worktree-other\n",
+          "statusPorcelain": "?? .claude/worktrees/other/\n",
+          "worktreeFolders": ["other"],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {"other": {"entries": ["README.md"], "head": "{head}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "exit-remove-commit": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md and the case's other files committed as one commit {head}; no remote",
+      "note": "AC4: remove of a worktree whose branch has a commit its starting commit lacks is refused with a count of the commits.",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_commit",
+            "name": "Bash",
+            "input": {
+              "command": "git commit -q --allow-empty -m wip",
+              "description": "Commit in the worktree"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "remove"}}
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_exit2", "name": "ExitWorktree", "input": {"action": "keep"}}
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.",
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": {
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "message": "Created worktree at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_commit",
+                "name": "Bash",
+                "input": {
+                  "command": "git commit -q --allow-empty -m wip",
+                  "description": "Commit in the worktree"
+                }
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_w_commit",
+                "type": "tool_result",
+                "content": "(Bash completed with no output)",
+                "is_error": false
+              }
+            ],
+            "tool_use_result": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_commit",
+                "permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit1",
+                "name": "ExitWorktree",
+                "input": {"action": "remove"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>Worktree has 1 commit on “worktree-c12wt”. Removing will discard this work permanently. Confirm with the user, then re-invoke with discard_changes: true — or use action: \"keep\" to preserve the worktree.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_w_exit1"
+              }
+            ],
+            "tool_use_result": "Error: Worktree has 1 commit on “worktree-c12wt”. Removing will discard this work permanently. Confirm with the user, then re-invoke with discard_changes: true — or use action: \"keep\" to preserve the worktree."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_exit2",
+                "name": "ExitWorktree",
+                "input": {"action": "keep"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{ws}”.",
+                "tool_use_id": "toolu_w_exit2"
+              }
+            ],
+            "tool_use_result": {
+              "action": "keep",
+              "originalCwd": "{ws}",
+              "worktreePath": "{ws}\\.claude\\worktrees\\c12wt",
+              "worktreeBranch": "worktree-c12wt",
+              "restoredCwd": "{ws}",
+              "originalCwdMissing": false,
+              "message": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{ws}”."
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_exit2",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 6,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 6,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws}\\.claude\\worktrees\\c12wt (was {ws})\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_commit", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_commit", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit1", "asInRecords": true}]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_exit2", "asInRecords": true}]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# Environment update\n - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree.\n\nThe user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/c12wt\nHEAD {wip}\nbranch refs/heads/worktree-c12wt\n\n",
+          "branchList": "* main\n+ worktree-c12wt\n",
+          "statusPorcelain": "?? .claude/worktrees/c12wt/\n",
+          "worktreeFolders": ["c12wt"],
+          "locks": {},
+          "baseFiles": {"c12wt": "{head}"},
+          "worktrees": {"c12wt": {"entries": ["README.md"], "head": "{wip}", "status": ""}},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".claude", ".git", "README.md"],
+        "sshStubRan": false
+      }
+    },
+    "enter-nogit": {
+      "argv": ["-p", "Use the worktree tools.", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash"],
+      "prepare": "the workspace is an empty folder, in no git repository (no ancestor holds .git)",
+      "note": "EnterWorktree outside a git repository fails when it runs (not a tool_use_error).",
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {
+          "queuedToolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}
+        },
+        {"text": "Done."}
+      ],
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {"type": "system", "subtype": "init", "cwd": "{ws}", "tools": "as in cases.offer"},
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_sel",
+                "name": "ToolSearch",
+                "input": {"query": "select:EnterWorktree,ExitWorktree"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_w_sel",
+                "content": [
+                  {"type": "tool_reference", "tool_name": "EnterWorktree"},
+                  {"type": "tool_reference", "tool_name": "ExitWorktree"}
+                ]
+              }
+            ],
+            "tool_use_result": {
+              "matches": ["EnterWorktree", "ExitWorktree"],
+              "query": "select:EnterWorktree,ExitWorktree",
+              "total_deferred_tools": 11
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_sel",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_w_enter1",
+                "name": "EnterWorktree",
+                "input": {"name": "c12wt"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+                "is_error": true,
+                "tool_use_id": "toolu_w_enter1"
+              }
+            ],
+            "tool_use_result": "Error: Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "tool_result_meta": [
+              {
+                "id": "toolu_w_enter1",
+                "permission_decision": {"decision": "accept", "source": "config"}
+              }
+            ]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "Done."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 3,
+            "result": "Done.",
+            "permission_denials": []
+          }
+        ],
+        "providerRequests": 3,
+        "requests": [
+          {
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"]
+          },
+          {
+            "tools": ["Agent", "Bash", "Edit", "EnterWorktree (defer_loading)", "ExitWorktree (defer_loading)", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_sel", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {"type": "tool_result", "tool_use_id": "toolu_w_sel", "asInRecords": true},
+                  {"type": "text", "text": "Tool loaded."}
+                ]
+              }
+            ]
+          },
+          {
+            "tools": "as in the request before",
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_w_enter1", "asInRecords": true}]
+              },
+              {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_w_enter1", "asInRecords": true}]
+              }
+            ]
+          }
+        ],
+        "workspaceEntries": [],
+        "sshStubRan": false
+      }
+    }
+  },
+  "static": "chunk-706v46py.js holds both tools: EnterWorktree (`name:Vb`, shouldDefer, the input schema with name and path, validateInput's 'Already in a worktree session.' refusal, checkPermissions' question for a path outside the managed folder with the safetyCheck reason 'permission-root relocation to …', and the result texts 'Created worktree at' / 'Entered worktree at') and ExitWorktree (`name:sU`, shouldDefer, action keep|remove required, discard_changes, the no-op refusal, the refusal for a worktree the session did not create (enteredExisting), the count of uncommitted files and of commits the starting commit lacks, the question for discard_changes, and the keep and remove results).",
+  "coverage": "Two runs of every case agreed on every expected member after the substitutions. Not covered: the WorktreeCreate and WorktreeRemove hooks (F10) and a repository without git; EnterWorktree and ExitWorktree in a sub-agent, with or without a cwd override (ticket 26); the interactive shell's tools and its exit question about keeping a worktree; a path given relative to the working directory; a registered worktree outside .claude/worktrees (the same question as an unknown path by the source); returning with path to a worktree visited earlier; remove while another session or a background task runs in the worktree; a tmux session; a folder of files saved from connectors; a branch git refuses to delete; discard_changes with commits; --worktree followed by ExitWorktree; and permission modes other than default and bypass."
+}

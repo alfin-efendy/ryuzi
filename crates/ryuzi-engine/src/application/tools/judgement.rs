@@ -258,6 +258,11 @@ impl Judgement {
                     || matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
+            // EnterWorktree and ExitWorktree move print mode's main conversation alone: the
+            // shell's and a sub-agent's are not built yet (F12 R58; ticket 26).
+            || (worktree::is_tool(name)
+                && (self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
             || self.policy.disables(name, server)
     }
 
@@ -601,6 +606,8 @@ impl<E: Effects> Actions<E> {
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
+            worktree: None,
+            moved: None,
         }
     }
 

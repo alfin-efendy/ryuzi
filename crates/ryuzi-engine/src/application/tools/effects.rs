@@ -18,6 +18,7 @@ use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::CellChange;
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
 use crate::domain::turn::TurnError;
+use crate::domain::worktree;
 
 /// Controls a running Action. Only an interactive foreground Bash call can be moved.
 #[derive(Clone, Default)]
@@ -381,6 +382,38 @@ pub trait Effects {
     }
     /// Removes the outputs the Session saved when the process exits, as print mode asks.
     fn discard_outputs_on_exit(&mut self) {}
+    /// Makes the worktree an EnterWorktree call asks for in the repository that holds `working`,
+    /// named `name` or a generated name, with the `worktree` settings of `working`'s project, and
+    /// locks it for this process (ADR 0087).
+    fn make_worktree(
+        &mut self,
+        _working: &Path,
+        _name: Option<&str>,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        Err(worktree::Unmade::NotARepository)
+    }
+    /// The worktree at `path`, resolved from `working`, among those `git worktree list` shows for
+    /// the repository that holds `working`.
+    fn find_worktree(&self, _working: &Path, _path: &Path) -> Option<worktree::Found> {
+        None
+    }
+    /// Takes this process's lock off the worktree at `path` of the main checkout `repository`.
+    fn unlock_worktree(&mut self, _repository: &Path, _path: &Path) {}
+    /// What removing the worktree at `path` would discard: its uncommitted files and the commits
+    /// since `base`. None when that cannot be told.
+    fn worktree_changes(&self, _path: &Path, _base: &str) -> Option<worktree::Changes> {
+        None
+    }
+    /// Removes the worktree at `path` of the main checkout `repository`, with what it holds, and
+    /// its `branch`. Called only for a worktree the Session made ([`worktree::Session::owned`]).
+    fn remove_worktree(
+        &mut self,
+        _repository: &Path,
+        _path: &Path,
+        _branch: Option<&str>,
+    ) -> Result<(), String> {
+        Err("Worktrees are not available".to_owned())
+    }
 }
 
 /// The files a tool's read attaches after its result, behind a port: a child folder's instruction
@@ -415,6 +448,10 @@ pub enum Report {
         grant: Grant,
         receipt: web_fetch::Receipt,
     },
+    /// EnterWorktree or ExitWorktree ran under this grant, the Workspace grant standing for the
+    /// tool's own check; `record` is what the comparator's records report of it: the moves'
+    /// object, or the failure's text (fixtures/background/worktree-tools-print.json).
+    Worktree { grant: Grant, record: Value },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
     /// A redirection denial also names the source of the file rule in the shell.
@@ -635,6 +672,30 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_png(folder, server, data)
+    }
+    fn make_worktree(
+        &mut self,
+        working: &Path,
+        name: Option<&str>,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        (**self).make_worktree(working, name)
+    }
+    fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
+        (**self).find_worktree(working, path)
+    }
+    fn unlock_worktree(&mut self, repository: &Path, path: &Path) {
+        (**self).unlock_worktree(repository, path)
+    }
+    fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
+        (**self).worktree_changes(path, base)
+    }
+    fn remove_worktree(
+        &mut self,
+        repository: &Path,
+        path: &Path,
+        branch: Option<&str>,
+    ) -> Result<(), String> {
+        (**self).remove_worktree(repository, path, branch)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)

@@ -24,6 +24,7 @@ use crate::application::tools::{
     bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
 };
 use crate::domain::journal::PlanFileId;
+use crate::domain::worktree;
 
 mod transient;
 use transient::Transient;
@@ -859,6 +860,36 @@ fn canonical_path(path: &Path) -> Option<PathBuf> {
 impl Effects for Local {
     fn shell_home(&self) -> Option<&str> {
         self.shell_home.as_deref()
+    }
+
+    fn make_worktree(
+        &mut self,
+        working: &Path,
+        name: Option<&str>,
+    ) -> Result<worktree::Made, worktree::Unmade> {
+        let settings = super::settings::worktree_settings(working);
+        super::git::worktree::make(working, name, &settings, std::process::id())
+    }
+
+    fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
+        super::git::worktree::find(working, path)
+    }
+
+    fn unlock_worktree(&mut self, repository: &Path, path: &Path) {
+        super::git::worktree::unlock(repository, path);
+    }
+
+    fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
+        super::git::worktree::changes(path, base)
+    }
+
+    fn remove_worktree(
+        &mut self,
+        repository: &Path,
+        path: &Path,
+        branch: Option<&str>,
+    ) -> Result<(), String> {
+        super::git::worktree::remove(repository, path, branch)
     }
 
     fn discard_outputs_on_exit(&mut self) {

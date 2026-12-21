@@ -2,10 +2,13 @@
 //! comparator makes it (fixtures/background/worktree-print.json and worktree-settings-print.json;
 //! the commands by static reading of chunk-nxp9v23a.js): under `.ryuzi/worktrees` of the
 //! repository, on branch `worktree-<folder>` reset to its base, with the `worktree` settings
-//! applied, its base commit recorded and a git lock for the Session's process (ADR 0087).
+//! applied, its base commit recorded and a git lock for the Session's process (ADR 0087). The
+//! same worktree for EnterWorktree, and what ExitWorktree needs of git: the worktrees git lists,
+//! a lock taken off, what removal would discard and the removal itself
+//! (fixtures/background/worktree-tools-print.json).
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
@@ -80,6 +83,117 @@ pub fn create(
     Ok(path)
 }
 
+/// Makes the worktree EnterWorktree asks for, as [`create`] makes `-w`'s, and names what it
+/// made: its folder, branch, the main checkout and the commit it started at.
+pub fn make(
+    working: &Path,
+    name: Option<&str>,
+    settings: &Settings,
+    pid: u32,
+) -> Result<worktree::Made, worktree::Unmade> {
+    let path = create(working, name, settings, pid).map_err(|refusal| match refusal {
+        Refusal::NotARepository => worktree::Unmade::NotARepository,
+        Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
+    })?;
+    let git =
+        Git::here(&path).ok_or_else(|| worktree::Unmade::Failed("git was not found".into()))?;
+    let folder = path.file_name().unwrap_or_default().to_string_lossy();
+    let base = git
+        .run(&path, &["rev-parse", "HEAD"])
+        .map(|sha| sha.trim().to_owned())
+        .unwrap_or_default();
+    Ok(worktree::Made {
+        branch: format!("worktree-{folder}"),
+        repository: git.root,
+        path,
+        base,
+    })
+}
+
+/// The worktree at `path`, resolved from `working`, as `git worktree list` of the repository that
+/// holds `working` shows it; None when it shows none there.
+pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
+    let git = Git::here(working)?;
+    let wanted = working.join(path);
+    let listed = git
+        .run(&git.root, &["worktree", "list", "--porcelain"])
+        .ok()?;
+    let managed = git.root.join(".ryuzi").join("worktrees");
+    listed.split("\n\n").find_map(|entry| {
+        let mut lines = entry.lines();
+        let folder = PathBuf::from(lines.next()?.strip_prefix("worktree ")?);
+        let folder = PathBuf::from(folder.to_string_lossy().replace('/', MAIN_SEPARATOR_STR));
+        if !same(&folder, &wanted) {
+            return None;
+        }
+        let branch = lines
+            .find_map(|line| line.strip_prefix("branch refs/heads/"))
+            .map(str::to_owned);
+        Some(worktree::Found {
+            managed: folder.parent().is_some_and(|parent| same(parent, &managed)),
+            path: folder,
+            branch,
+            repository: git.root.clone(),
+        })
+    })
+}
+
+/// Whether two paths name the same folder, by their real paths, or as written when one is
+/// missing; letters compared without case on Windows.
+fn same(a: &Path, b: &Path) -> bool {
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let text = |p: PathBuf| {
+        let text = p.to_string_lossy().trim_end_matches(['\\', '/']).to_owned();
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text
+        }
+    };
+    text(real(a)) == text(real(b))
+}
+
+/// Takes the Session's git lock off the worktree at `path` of the main checkout `repository`.
+pub fn unlock(repository: &Path, path: &Path) {
+    if let Some(git) = Git::at(repository) {
+        let _ = git.run(repository, &["worktree", "unlock", &path.to_string_lossy()]);
+    }
+}
+
+/// What removing the worktree at `path` would discard: the files `git status` lists and the
+/// commits since `base`. None when git cannot tell.
+pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
+    let git = Git::here(path)?;
+    let status = git.run(path, &["status", "--porcelain"]).ok()?;
+    let range = format!("{base}..HEAD");
+    let commits = match base.is_empty() {
+        true => 0,
+        false => git
+            .run(path, &["rev-list", "--count", &range])
+            .ok()?
+            .trim()
+            .parse()
+            .ok()?,
+    };
+    Some(worktree::Changes {
+        files: status.lines().filter(|line| !line.is_empty()).count(),
+        commits,
+    })
+}
+
+/// Removes the worktree the Session made at `path` of the main checkout `repository`, with
+/// whatever it holds, and then its branch.
+pub fn remove(repository: &Path, path: &Path, branch: Option<&str>) -> Result<(), String> {
+    let git = Git::at(repository).ok_or("git was not found on PATH")?;
+    let target = path.to_string_lossy();
+    let _ = git.run(repository, &["worktree", "unlock", &target]);
+    git.run(repository, &["worktree", "remove", "--force", &target])?;
+    if let Some(branch) = branch {
+        let _ = git.run(repository, &["branch", "-D", branch]);
+    }
+    Ok(())
+}
+
 /// Three random numbers for a generated name.
 fn random() -> [u32; 3] {
     use ring::rand::{SecureRandom, SystemRandom};
@@ -95,6 +209,30 @@ struct Git {
 }
 
 impl Git {
+    /// git, for the main checkout `root`.
+    fn at(root: &Path) -> Option<Git> {
+        let program = files::find_on_path(if cfg!(windows) { "git.exe" } else { "git" })?;
+        Some(Git {
+            program,
+            root: root.to_path_buf(),
+        })
+    }
+
+    /// git, for the main checkout of the repository that holds `dir`, also from one of its
+    /// worktrees: the folder that holds its common git directory.
+    fn here(dir: &Path) -> Option<Git> {
+        let mut git = Git::at(dir)?;
+        let common = git
+            .run(
+                dir,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .ok()?;
+        let common = PathBuf::from(common.trim().replace('/', MAIN_SEPARATOR_STR));
+        git.root = common.parent()?.to_path_buf();
+        Some(git)
+    }
+
     /// Runs git in `dir`: what it printed, or the first line of what it said on failure.
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         let output = Command::new(&self.program)

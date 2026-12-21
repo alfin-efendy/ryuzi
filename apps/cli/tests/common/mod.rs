@@ -50,7 +50,9 @@ pub const SHELL_OFFERED: [&str; 10] = [
     "Write",
 ];
 
-pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+/// Print mode's deferred tools in fixtures/context/tool-search-select-print.json, restricted to
+/// Ryuzi; EnterWorktree and ExitWorktree are print mode's alone (worktree-tools-print.json).
+pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
 /// fixtures/background/subagent-{offer-print,run-120x40}.json list agent types in the
 /// environment. Ryuzi lists its built-in type before the deferred tools.
 pub const AGENT_TYPES: &str = "Agent types the Agent tool can start:\n- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
