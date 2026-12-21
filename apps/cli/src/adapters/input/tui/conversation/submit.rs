@@ -509,6 +509,7 @@ impl Conversation {
                     places: self.places.as_ref(),
                     mode: self.mode(),
                     mcp: &self.mcp,
+                    preferences: &self.preferences,
                 },
                 transcript,
                 &mut self.usage,

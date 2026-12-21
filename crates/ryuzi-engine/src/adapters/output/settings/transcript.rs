@@ -65,6 +65,7 @@ fn preferences(settings: &[Value], global: &Value) -> Preferences {
         focus: mode == ViewMode::Focus || global["briefTranscript"] == true,
         format: string("timeFormat"),
         zone: string("timeZone"),
+        ..Default::default()
     }
 }
 
@@ -106,10 +107,29 @@ pub struct Preferences {
     pub focus: bool,
     format: String,
     zone: String,
+    /// The instant a test stops the clocks at, in milliseconds since the Unix epoch.
+    #[cfg(feature = "testing")]
+    stopped_at: Option<u64>,
 }
 
 impl Preferences {
+    /// The clock settings `timeFormat` and `timeZone`, with the clocks stopped at `utc_ms`, for a
+    /// test of what shows the time.
+    #[cfg(feature = "testing")]
+    pub fn stopped(format: &str, zone: &str, utc_ms: u64) -> Preferences {
+        Preferences {
+            format: format.into(),
+            zone: zone.into(),
+            stopped_at: Some(utc_ms),
+            ..Default::default()
+        }
+    }
+
     pub fn clock(&self, detail: bool) -> String {
+        #[cfg(feature = "testing")]
+        if let Some(utc_ms) = self.stopped_at {
+            return self.at(utc_ms, detail);
+        }
         self.at(process::now_ms(), detail)
     }
 

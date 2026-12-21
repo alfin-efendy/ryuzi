@@ -348,6 +348,7 @@ impl Conversation {
                         places: self.places.as_ref(),
                         mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
+                        preferences: &self.preferences,
                     },
                     transcript,
                     &mut self.usage,
