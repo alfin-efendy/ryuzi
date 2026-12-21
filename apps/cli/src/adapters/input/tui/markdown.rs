@@ -339,7 +339,8 @@ impl Reply {
             };
             let line: Chars = line.chars().zip(marks.by_ref()).collect();
             marks.next();
-            for (index, (row, runs, spaces)) in wrapped_marked(line, width).into_iter().enumerate() {
+            for (index, (row, runs, spaces)) in wrapped_marked(line, width).into_iter().enumerate()
+            {
                 let at = self.rows.len();
                 if index > 0 {
                     self.wraps.push((at, spaces));
