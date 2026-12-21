@@ -120,12 +120,12 @@ pub enum Invocation {
     /// `doctor`: a short fixed diagnosis that discloses no data.
     Doctor,
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
-    /// `--session-id` was given and is ignored (ADR 0089).
+    /// `--session-id` was given and is ignored (ADR 0091).
     Background {
         prompt: Option<String>,
         session_id: bool,
     },
-    /// `daemon run`: the profile's background service (ADR 0089).
+    /// `daemon run`: the profile's background service (ADR 0091).
     Service {
         origin: String,
         spawned_by: String,

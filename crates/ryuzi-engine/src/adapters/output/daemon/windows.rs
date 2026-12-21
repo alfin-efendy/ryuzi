@@ -1,5 +1,5 @@
 //! The background service on Windows: the Client's start and launch, the service's loop over its
-//! control pipe, and the worker it starts for each Session (ADR 0089).
+//! control pipe, and the worker it starts for each Session (ADR 0091).
 
 use std::collections::BTreeMap;
 use std::env;
@@ -24,12 +24,8 @@ use crate::adapters::output::process;
 use crate::domain::background::Launch;
 use crate::identity::VERSION;
 
-const DETACHED_PROCESS: u32 = 0x0000_0008;
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FILE_SHARE_READ: u32 = 0x0000_0001;
-const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
@@ -43,15 +39,18 @@ pub fn running(profile: &Profile) -> bool {
     let Ok(keys) = Keys::load(profile) else {
         return false;
     };
-    let answer = request(&keys, json!({"proto": 1, "op": "ping"}), LINE_WAIT);
-    answer.is_ok_and(|answer| answer["ok"] == true && answer["pid"] == holder.pid)
+    let answer = request(&keys, &holder, json!({"proto": 1, "op": "ping"}), LINE_WAIT);
+    answer.is_ok_and(|answer| {
+        answer["ok"] == true && answer["op"] == "ping" && answer["pid"] == holder.pid
+    })
 }
 
 /// Sends `message` with the control key on the profile's control pipe and returns the answer,
 /// read within `wait`.
-fn request(keys: &Keys, mut message: Value, wait: Duration) -> io::Result<Value> {
-    message["auth"] = keys.control.clone().into();
+fn request(keys: &Keys, holder: &Holder, mut message: Value, wait: Duration) -> io::Result<Value> {
     let mut connection = Connection::connect(&keys.pipe("control"), Instant::now() + LINE_WAIT)?;
+    connection.verify(holder)?;
+    message["auth"] = keys.control.clone().into();
     connection.send(&message)?;
     let line = connection.receive(Instant::now() + wait)?;
     serde_json::from_str(&line).map_err(io::Error::other)
@@ -61,6 +60,31 @@ fn request(keys: &Keys, mut message: Value, wait: Duration) -> io::Result<Value>
 /// of the profile answers. A service that loses the lock to another exits with status 0, and the
 /// Client then waits for the winner.
 pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Failure> {
+    #[cfg(feature = "testing")]
+    let _sentinel = if fault("handle") {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(profile.root.join("client-only"))
+            .map_err(Failure::Start)?;
+        // SAFETY: the test owns this open file and keeps it until the Client returns.
+        if unsafe {
+            SetHandleInformation(
+                file.as_raw_handle(),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            )
+        } == 0
+        {
+            return Err(Failure::Start(io::Error::last_os_error()));
+        }
+        Some(file)
+    } else {
+        None
+    };
     Keys::load(profile).map_err(Failure::Start)?;
     let spawned_by = json!({
         "label": "ryuzi --bg",
@@ -69,23 +93,12 @@ pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Fa
     });
     let program = env::current_exe().map_err(Failure::Start)?;
     let home = crate::adapters::output::profile::home_dir();
-    let mut command = Command::new(program);
-    command
-        .args(["daemon", "run", "--origin", origin, "--spawned-by"])
-        .arg(spawned_by.to_string())
-        .current_dir(home.as_deref().unwrap_or(workspace))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // Outside the Client's console and, where its job allows it, outside its job.
-    let detached = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    command.creation_flags(detached | CREATE_BREAKAWAY_FROM_JOB);
-    let mut service = match command.spawn() {
-        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
-            command.creation_flags(detached).spawn()
-        }
-        spawned => spawned,
-    }
+    let service = super::detached::Supervisor::start(
+        &program,
+        home.as_deref().unwrap_or(workspace),
+        origin,
+        &spawned_by.to_string(),
+    )
     .map_err(Failure::Start)?;
     let deadline = Instant::now() + COLD_WAIT;
     let mut lost = false;
@@ -94,10 +107,10 @@ pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Fa
             return Ok(());
         }
         if !lost {
-            if let Ok(Some(status)) = service.try_wait() {
-                match status.code() {
-                    Some(0) => lost = true,
-                    code => return Err(Failure::Exited(code)),
+            if let Some(code) = service.exit_code().map_err(Failure::Start)? {
+                match code {
+                    0 => lost = true,
+                    code => return Err(Failure::Exited(Some(code))),
                 }
             }
         }
@@ -110,20 +123,32 @@ pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Fa
 
 /// Hands `launch` to the profile's service and waits for its acknowledgement.
 pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure> {
+    let holder = Holder::read(profile)
+        .ok_or_else(|| Failure::Unreachable(io::Error::other("no service lock")))?;
     let keys = Keys::load(profile).map_err(Failure::Unreachable)?;
     let message = json!({"proto": 1, "op": "dispatch", "d": launch.to_json()});
-    let answer = match request(&keys, message, ACKNOWLEDGEMENT_WAIT) {
+    let answer = match request(&keys, &holder, message, ACKNOWLEDGEMENT_WAIT) {
         Ok(answer) => answer,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
             return Err(Failure::NoAcknowledgement)
         }
         Err(error) => return Err(Failure::Unreachable(error)),
     };
+    accepted(launch, &answer)
+}
+
+fn accepted(launch: &Launch, answer: &Value) -> Result<Accepted, Failure> {
     let worker = answer["pid"]
         .as_u64()
         .and_then(|pid| u32::try_from(pid).ok());
     match worker {
-        Some(worker) if answer["ok"] == true && answer["short"] == launch.short() => {
+        Some(worker)
+            if worker != 0
+                && answer["ok"] == true
+                && answer["op"] == "dispatch"
+                && answer["short"] == launch.short()
+                && answer["sessionId"] == launch.session_id =>
+        {
             Ok(Accepted { worker })
         }
         _ => Err(Failure::Refused(
@@ -203,7 +228,12 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
         log,
         workers: Mutex::new(BTreeMap::new()),
     });
-    service.write_registrations(&service.workers());
+    if let Err(error) = service.write_registrations(&service.workers()) {
+        service
+            .log
+            .line(&format!("could not initialize registrations: {error}"));
+        return 1;
+    }
     service
         .log
         .line(&format!("service {pid} started (origin={origin})"));
@@ -225,15 +255,20 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
 /// Opens `path` as the service's lock: for writing, with other processes allowed only to read it.
 /// `None` when another process holds it so.
 fn hold(path: &Path) -> io::Result<Option<File>> {
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+    const WRITE_DAC: u32 = 0x0004_0000;
     let opened = OpenOptions::new()
-        .read(true)
         .write(true)
+        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
         .create(true)
         .truncate(false)
         .share_mode(FILE_SHARE_READ)
         .open(path);
     match opened {
-        Ok(file) => Ok(Some(file)),
+        Ok(file) => {
+            super::private::protect_lock(&file)?;
+            Ok(Some(file))
+        }
         Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
         Err(error) => Err(error),
     }
@@ -302,7 +337,7 @@ impl Service {
             {}
             return;
         }
-        let launch = match Launch::from_json(request) {
+        let launch = match requested_launch(request) {
             Ok(launch) => launch,
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
@@ -346,7 +381,15 @@ impl Service {
         {
             let mut workers = self.workers();
             workers.insert(short.clone(), worker);
-            self.write_registrations(&workers);
+            if let Err(error) = self.write_registrations(&workers) {
+                drop(workers);
+                self.withdraw(&short);
+                return refuse(
+                    &mut connection,
+                    "EREGISTER",
+                    &format!("its worker could not register: {error}"),
+                );
+            }
         }
         self.log
             .line(&format!("bg dispatched {short} (worker {worker_pid})"));
@@ -370,7 +413,10 @@ impl Service {
         let worker = {
             let mut workers = self.workers();
             let worker = workers.remove(short);
-            self.write_registrations(&workers);
+            if let Err(error) = self.write_registrations(&workers) {
+                self.log
+                    .line(&format!("could not restore registrations: {error}"));
+            }
             worker
         };
         if let Some(mut worker) = worker {
@@ -408,10 +454,17 @@ impl Service {
                 .and_then(|line| serde_json::from_str::<Value>(&line).ok()),
             None => None,
         };
-        let Some(registration) = registration.filter(|line| line["ready"] == true) else {
+        let arguments = registration
+            .as_ref()
+            .filter(|line| line["ready"] == true && line["pid"] == child.id())
+            .and_then(|line| line["session"].as_array())
+            .and_then(|session| session.get(1..));
+        let Some(arguments) = arguments.filter(|args| *args == launch.arguments()) else {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(io::Error::other("it ended before it registered"));
+            return Err(io::Error::other(
+                "it did not register the requested Session",
+            ));
         };
         let pid = child.id();
         let entry = json!({
@@ -423,7 +476,6 @@ impl Service {
             "startedAt": process::now_ms(),
             "attempt": 1,
             "cwd": launch.workspace,
-            "command": registration["session"],
             "dispatch": {
                 "proto": 1,
                 "short": short,
@@ -431,7 +483,7 @@ impl Service {
                 "createdAt": launch.created_at,
                 "source": "shell",
                 "cwd": launch.workspace,
-                "launch": {"mode": "prompt", "args": launch.arguments()},
+                "launch": {"mode": "prompt", "args": arguments},
             },
         });
         Ok(Worker {
@@ -442,7 +494,7 @@ impl Service {
     }
 
     /// Writes the roster and the status from `workers`.
-    fn write_registrations(&self, workers: &BTreeMap<String, Worker>) {
+    fn write_registrations(&self, workers: &BTreeMap<String, Worker>) -> io::Result<()> {
         let roster: serde_json::Map<String, Value> = (workers.iter())
             .map(|(short, worker)| (short.clone(), worker.entry.clone()))
             .collect();
@@ -463,16 +515,21 @@ impl Service {
             "writtenAt": process::now_ms(),
             "workers": status,
         });
-        for (path, value) in [
-            (self.profile.roster(), json!({"workers": roster})),
-            (self.profile.status(), status),
-        ] {
-            if let Err(error) = write_json(&path, &value) {
-                self.log
-                    .line(&format!("could not write {}: {error}", path.display()));
-            }
-        }
+        write_json(&self.profile.roster(), &json!({"workers": roster}))?;
+        write_json(&self.profile.status(), &status)
     }
+}
+
+fn requested_launch(request: &Value) -> Result<Launch, String> {
+    let launch = Launch::from_json(request)?;
+    if !launch.options.is_empty() {
+        return Err("background Session options are not supported yet".into());
+    }
+    let workspace = Path::new(&launch.workspace);
+    if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
+        return Err("the Workspace is not trusted".into());
+    }
+    Ok(launch)
 }
 
 /// Sends `answer` and waits until the Client has read it, which fails once the Client is gone.
@@ -521,4 +578,68 @@ pub fn host(session: &[String]) -> u8 {
     let mut buffer = [0; 1024];
     while matches!(input.read(&mut buffer), Ok(read) if read > 0) {}
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    fn launch() -> Launch {
+        Launch {
+            session_id: "0c12c12c-1111-4222-8333-c12c12c00001".into(),
+            workspace: env::temp_dir().to_string_lossy().into_owned(),
+            prompt: Some("hello".into()),
+            options: vec![],
+            created_at: 7,
+        }
+    }
+
+    #[test]
+    fn a_held_lock_is_private_to_the_service_user() {
+        let scratch = Scratch::new("private-lock");
+        let lock = hold(&scratch.0.join("daemon.lock")).unwrap().unwrap();
+        super::super::private::check_private(&lock);
+    }
+
+    #[test]
+    fn a_reused_live_pid_is_not_the_holder() {
+        let pid = std::process::id();
+        let started = process::started(pid).unwrap();
+        assert!(Holder { pid, started }.alive());
+        assert!(!Holder {
+            pid,
+            started: started - 1
+        }
+        .alive());
+    }
+
+    #[test]
+    fn the_service_checks_workspace_trust_again() {
+        let scratch = Scratch::new("untrusted-launch");
+        let mut launch = launch();
+        launch.workspace = scratch.0.to_string_lossy().into_owned();
+        assert!(requested_launch(&launch.to_json()).is_err());
+    }
+
+    #[test]
+    fn the_service_refuses_options_the_client_does_not_offer() {
+        let mut launch = launch();
+        launch.options.push("--model".into());
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason.contains("options")));
+    }
+
+    #[test]
+    fn a_dispatch_acknowledgement_names_the_whole_session() {
+        let launch = launch();
+        let mut answer = json!({"ok":true,"op":"dispatch","pid":123,"short":launch.short(),
+            "sessionId":launch.session_id});
+        assert!(accepted(&launch, &answer).is_ok());
+        answer["sessionId"] = "0c12c12c-1111-4222-8333-c12c12c00002".into();
+        assert!(accepted(&launch, &answer).is_err());
+        answer["sessionId"] = launch.session_id.clone().into();
+        answer["op"] = "ping".into();
+        assert!(accepted(&launch, &answer).is_err());
+    }
 }

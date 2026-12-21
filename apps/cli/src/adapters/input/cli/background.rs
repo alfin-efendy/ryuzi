@@ -1,5 +1,5 @@
 //! `--bg`: a new Session handed to the profile's background service, and the service's own roles
-//! in the one executable (ADR 0089). What the launch prints follows the recording
+//! in the one executable (ADR 0091). What the launch prints follows the recording
 //! (fixtures/background/bg-launch-piped.json) with Ryuzi's name (ADR 0003); the faults no
 //! recording shows are reported in Ryuzi's words.
 
@@ -24,6 +24,9 @@ const UNSUPPORTED: &str = "Background sessions are not available on this platfor
 /// one operand, or the words after `--`. A launch that asks for help or the version is left to
 /// the root, and any other option is not built yet.
 pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    if !daemon::ENABLED {
+        return None;
+    }
     let (head, tail) = match args.iter().position(|word| *word == "--") {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
         None => (args, None),
@@ -75,6 +78,9 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
 /// The service's roles: `daemon run --origin <origin> --spawned-by <json>`, the service, and
 /// `--bg-pty-host <pipe> <columns> <rows> -- <command>`, the worker of one Session.
 pub(super) fn role(args: &[&str]) -> Option<Invocation> {
+    if !daemon::ENABLED {
+        return None;
+    }
     match args {
         ["daemon", "run", "--origin", origin, "--spawned-by", spawned_by] => {
             Some(Invocation::Service {

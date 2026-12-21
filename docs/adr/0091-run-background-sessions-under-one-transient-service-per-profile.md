@@ -1,4 +1,4 @@
-# 0089. Run background Sessions under one transient service per profile
+# 0091. Run background Sessions under one transient service per profile
 
 - Status: accepted
 - Date: 2026-12-21
@@ -17,6 +17,8 @@
 The root spec requires one writer per Session: a detach succeeds only after the service owns the Session, and a second writer is refused. Tickets 63 (the pseudo-console host), 64 (worker restart) and 17 (list, stop and idle exit) build on this record.
 
 ## Decision
+
+**Publication hold, 2026-12-21.** Only a build with the engine's `testing` feature recognizes these three new invocations. The published executable keeps the earlier `ryuzi: unsupported invocation` response to `--bg` and starts no process. The controlled worker cannot run a Turn until ticket 63, and the service has no stop or idle exit until ticket 17. Ticket 17 removes the hold after both are available. Cargo enables the feature for the CLI integration tests through their development dependency.
 
 ### Roles of the one executable
 
@@ -47,7 +49,7 @@ The two keys are written once, through a staged file that is published only when
 
 ### Discovery, the lock and a stale lock
 
-A Client finds the service by its lock and the live identity of the lock's process. The service is running when the process that `daemon.lock` names by `pid` still runs and its start time equals `procStartFt`, and when that process answers a ping on the control pipe with the same `pid`.
+The Client and service check the owner of the open lock file against the Windows user. A service restricts the lock to that user before publishing its identity. A Client requires a live process with the recorded `pid` and `procStartFt` and a ping reply from that process. On each connection, including dispatch, the Client checks the pipe server's Windows process id and the recorded start time before sending the control key.
 
 The service holds `daemon.lock` open for writing for its whole life. Other processes may only read it, so a second service cannot open it, logs `service <pid> found daemon.lock held by another service; exiting` and exits with status 0. The operating system releases the file when its holder ends, however it ends. A lock whose process is gone or started at another time is stale: the Client starts a new service, which takes the file over and writes its own record. Two Clients that find no service both start one. One takes the lock, the other ends, and both Clients send their launches to the one that holds it. A Client whose own service exited with status 0 keeps waiting for the winner. A Client whose service exited with another status, or that hears no answer within 30 seconds, fails.
 
@@ -59,7 +61,7 @@ Each pipe name is `\\.\pipe\ryuzi-daemon-<nonce>-<role>`. The nonce comes from `
 - `pty-<short>`: the worker's terminal pipe (ticket 63).
 - `rv-<short>`: the Session's message pipe (tickets 63 and 71).
 
-The service creates the control pipe as its first instance, which fails when another process already owns the name. Remote clients are refused. Each request carries the control key, and a request without the right key is refused.
+The service creates the control pipe as its first instance, which fails when another process already owns the name. Each instance grants access only to the Windows user running the service and refuses remote clients. The worker pipes must do the same. Each request carries the control key. The service refuses a wrong key, rechecks trust in the requested Workspace and accepts only an empty options list until a later ticket implements options.
 
 ### The launch request and its acknowledgement
 
@@ -71,7 +73,7 @@ A request is one JSON line, and so is its answer. The Client sends:
 
 `short` is the first 8 characters of the new random Session id `<S>`. The Client makes a new id for every launch and ignores `--session-id` with the recorded warning. `options` holds the Session options the Session starts with, in order. `--bg` passes none yet. The service answers `{"ok":true,"op":"dispatch","short":...,"sessionId":...,"pid":<worker pid>}` or `{"ok":false,"code":...,"error":...}`. A ping is `{"proto":1,"op":"ping","auth":...}`, answered with `{"ok":true,"op":"ping","pid":...,"version":...}`.
 
-The service accepts a launch in this order. It creates `jobs/<short>/`, which fails when that id is taken. It starts the worker and waits up to 5 seconds for the worker's registration line. Then it writes the job, the roster entry, the pid file and the status, logs `bg dispatched <short>`, and answers. Ownership passes to the service when the Client has read that answer: the service waits for the read. When the Client is gone before it reads, the service withdraws the launch. It ends the worker and removes the job, the roster entry and the pid file.
+The service creates `jobs/<short>/`, which fails when that id is taken. It starts the worker and waits up to 5 seconds for the worker to confirm its pid and the Session arguments it received. It writes the job, pid file, roster and status before logging `bg dispatched <short>` and answering. The Client checks the operation, both ids and the worker pid. Ownership passes when the Client reads the answer. If registration fails or the Client leaves before reading, the service ends the worker and removes the job, roster entry and pid file.
 
 The Client waits up to 6 seconds for the answer. It prints `backgrounded · <short>` and the four hints only after an acknowledgement. Without one, it gives the cause in Ryuzi's words, exits with status 1 and prints nothing on stdout. The Session stays with the caller, and no worker or job is left for it. The checks that refuse a launch before anything starts are, in this order: the `--bg` and `--print` conflict, then the Workspace's trust. Both are in the recording's words.
 
@@ -83,7 +85,7 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
 ### Job state and registration
 
 - The job, `jobs/<short>/state.json`, is durable and outlives the service. It holds the id (`short`, `daemonShort`), the Session (`sessionId`, `resumeSessionId`), `cwd`, the times (`createdAt`, `updatedAt`), `name`, `intent`, `template` `bg`, `backend` `daemon`, `state` (`working` at acceptance), `detail` (`starting…`, or `(idle — send a prompt to start)` without a prompt) and `tempo` (`active`, or `blocked` without a prompt).
-- A registration names one running process and ends with it. The service registers each worker in `daemon/roster.json`: `pid`, `procStart`, `sessionId`, `ptySock`, `cliVersion`, `startedAt`, `attempt` (1, and one more per restart), `cwd`, `command` (the Session's command line as the worker received it) and `dispatch` (the request). The Session process registers itself in `sessions/<pid>.json` with its `pid`, `sessionId`, `cwd`, `startedAt`, `kind` `bg`, `jobId`, `name` and `status` (`busy` or `idle`), per ticket 63.
+- A registration names one running process and ends with it. The service registers each worker in `daemon/roster.json` with `pid`, `procStart`, `sessionId`, `ptySock`, `cliVersion`, `startedAt`, `attempt` (1, and one more per restart), `cwd` and `dispatch`. The Session arguments the worker confirmed go in `dispatch.launch.args`. The Session process registers itself in `sessions/<pid>.json` with its `pid`, `sessionId`, `cwd`, `startedAt`, `kind` `bg`, `jobId`, `name` and `status` (`busy` or `idle`), per ticket 63.
 
 ### Cold start, restart and exit
 
@@ -111,5 +113,6 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
 - [agents-list-piped.json](../../tests/fixtures/background/agents-list-piped.json): `expected.afterRestart`. A restarted worker re-registers about 10 seconds after the crash with attempt 2, while the job keeps its id (ticket 64).
 - [stop-and-kill.json](../../tests/fixtures/background/stop-and-kill.json): `expected.stop.service`. The service exits 5 seconds after the last Session settled and removes its lock, status and pid files (ticket 17).
 - `chunk-he6aan4z.js`: `pipe.key`, its 16-digit nonce and `O`, which names every pipe `\\.\pipe\cc-daemon-<nonce>-<role>`, by static reading.
+- The worker schema `De` and roster field list `vt` in `chunk-fhsb242g.js` place the arguments under `dispatch.launch.args` and omit a separate `command` member.
 - `chunk-06334fgv.js`: the launch block (`pJt`, `padEnd(26)`), the conflict and `--session-id` messages and the order of the checks, by static reading.
 - `chunk-5kmbjrwz.js` `Psi` and `chunk-1wrt1neb.js` `$t`: the cold-start order and the flag that gates the installation offer, by static reading.

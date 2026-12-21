@@ -1,4 +1,4 @@
-//! The decisions of a background Session's launch that need no I/O (ADR 0089): how a cold
+//! The decisions of a background Session's launch that need no I/O (ADR 0091): how a cold
 //! background service starts, a Session's short id, the launch request a Client hands the service
 //! and the durable job record the service keeps for it.
 

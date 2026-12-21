@@ -1,10 +1,14 @@
-//! The background service of a profile (ADR 0089): its files in the profile, its lock, the
+//! The background service of a profile (ADR 0091): its files in the profile, its lock, the
 //! Client's side of a launch, the service's loop and the worker it starts for each Session.
 //! The service is built for Windows; elsewhere a launch is refused.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod detached;
+#[cfg(windows)]
 mod pipe;
+#[cfg(windows)]
+mod private;
 #[cfg(windows)]
 mod windows;
 
@@ -19,6 +23,9 @@ use super::{files, history, process};
 
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
+
+/// Ticket 17 removes this hold when the service can be stopped and exit when idle.
+pub const ENABLED: bool = cfg!(feature = "testing");
 
 /// Whether this platform has the background service.
 pub const SUPPORTED: bool = cfg!(windows);
@@ -176,7 +183,10 @@ struct Holder {
 
 impl Holder {
     fn read(profile: &Profile) -> Option<Holder> {
-        let record: Value = serde_json::from_slice(&fs::read(profile.lock()).ok()?).ok()?;
+        let file = fs::File::open(profile.lock()).ok()?;
+        #[cfg(windows)]
+        private::check_owner(&file).ok()?;
+        let record: Value = serde_json::from_reader(file).ok()?;
         Some(Holder {
             pid: u32::try_from(record["pid"].as_u64()?).ok()?,
             started: record["procStartFt"].as_u64()?,

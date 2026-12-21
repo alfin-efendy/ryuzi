@@ -29,7 +29,7 @@ use application::chat::{
 use application::client::ClientCapabilities;
 use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
-use application::workspace::{Opening, Profile};
+use application::workspace::Opening;
 use domain::context::SystemOptions;
 use domain::model::ModelRef;
 use domain::permission::Source;
@@ -890,13 +890,7 @@ fn headless_access(
 
 /// Whether a trust record trusts the current directory, as a launch decides it.
 pub(crate) fn workspace_trusted() -> bool {
-    let Ok(workspace) = env::current_dir() else {
-        return false;
-    };
-    let home = profile::home_dir();
-    let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
-    GlobalState::load()
-        .is_some_and(|state| root.trusts(&workspace, |folder| state.accepted(folder)))
+    env::current_dir().is_ok_and(|workspace| profile::workspace_trusted(&workspace))
 }
 
 /// The current directory as a Workspace to open in the shell. A profile without a global

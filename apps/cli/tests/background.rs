@@ -1,6 +1,6 @@
 //! Background Sessions at seam AS4: a piped `--bg` launch in a temporary profile and Workspace,
 //! the background service it starts or reuses, and the files and processes it leaves, against
-//! tests/fixtures/background/bg-launch-piped.json and ADR 0089.
+//! tests/fixtures/background/bg-launch-piped.json and ADR 0091.
 //!
 //! Each test has its own profile, so its own service, and reaches no other. It ends the service
 //! and the workers its profile records (daemon.lock and the roster, each process by its id and
@@ -12,6 +12,7 @@ mod common;
 use std::ffi::c_void;
 use std::fs;
 use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -350,13 +351,6 @@ impl Owned {
         }
     }
 
-    /// Records `process` as one this test started.
-    fn add(&mut self, process: (u32, u64)) {
-        if !self.recorded.contains(&process) {
-            self.recorded.push(process);
-        }
-    }
-
     /// Ends every recorded process and fails unless each is gone afterwards.
     fn end(mut self) {
         self.record();
@@ -379,6 +373,123 @@ impl Drop for Owned {
             processes::end(*pid, *started);
         }
     }
+}
+
+/// Build with `cargo build --locked --bin ryuzi` and save that binary as ryuzi-published.exe
+/// beside it before running this test. Cargo enables the engine's testing feature for AS4.
+#[test]
+#[ignore = "requires the separate binary built without dev-dependencies"]
+fn published_cli_keeps_background_launches_unsupported() {
+    let binary = Path::new(env!("CARGO_BIN_EXE_ryuzi")).with_file_name("ryuzi-published.exe");
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let before = probe.entries();
+    for args in [
+        &["--bg", "Say hello."][..],
+        &["--background"],
+        &["--bg", "-p", "Say hello."],
+        &[
+            "daemon",
+            "run",
+            "--origin",
+            "transient",
+            "--spawned-by",
+            "{}",
+        ],
+        &["--bg-pty-host", "pipe", "200", "50", "--", "ryuzi"],
+    ] {
+        let mut command = probe.dirs.command_of(&binary, args);
+        command.env("RYUZI_CONFIG_DIR", &probe.profile);
+        let result = run(command);
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        assert_eq!(result.stderr, "ryuzi: unsupported invocation\n", "{args:?}");
+        assert_eq!(result.stdout, "");
+        assert_eq!(probe.entries(), before);
+    }
+    owned.end();
+}
+
+#[test]
+fn a_second_service_exits_when_the_lock_is_held() {
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let first = probe.bg(&["--bg", "Say hello."], &mock);
+    assert!(first.status.success(), "{}", first.stderr);
+    let lock = probe.read("daemon.lock");
+    let other = probe.bg(
+        &[
+            "daemon",
+            "run",
+            "--origin",
+            "transient",
+            "--spawned-by",
+            "{}",
+        ],
+        &mock,
+    );
+    assert!(other.status.success());
+    let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
+    assert!(log.contains(&format!(
+        "service {} found daemon.lock held by another service; exiting",
+        other.pid
+    )));
+    assert_eq!(probe.read("daemon.lock"), lock);
+    let warm = probe.bg(&["--bg", "Still there?"], &mock);
+    assert!(warm.status.success() && warm.stderr.is_empty());
+    assert_eq!(probe.read("daemon.lock"), lock);
+    assert!(mock.finish().is_empty());
+    owned.end();
+}
+
+#[test]
+fn a_registration_write_failure_does_not_transfer_the_session() {
+    for file in ["daemon/roster.json", "daemon.status.json"] {
+        let probe = Probe::new();
+        let owned = Owned::new(&probe);
+        let mock = probe.mock();
+        let first = probe.bg(&["--bg", "Say hello."], &mock);
+        assert!(first.status.success(), "{}", first.stderr);
+        let before = probe.entries();
+        let roster = probe.read("daemon/roster.json");
+        let status = probe.read("daemon.status.json");
+        // Prevent replacement while the next launch tries to register its worker.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(probe.profile.join(file))
+            .unwrap();
+        let second = probe.bg(&["--bg", "Another session."], &mock);
+        drop(held);
+        assert_eq!(second.status.code(), Some(1), "{file}: {}", second.stdout);
+        assert_eq!(second.stdout, "");
+        assert!(second.stderr.contains("register"), "{}", second.stderr);
+        assert_eq!(probe.entries(), before);
+        assert_eq!(probe.read("daemon/roster.json"), roster);
+        assert_eq!(
+            probe.read("daemon.status.json")["workers"],
+            status["workers"]
+        );
+        assert!(mock.finish().is_empty());
+        owned.end();
+    }
+}
+
+/// The recorded roster has dispatch.launch.args and no extra copy of the command.
+#[test]
+fn the_roster_keeps_the_workers_arguments_only_in_the_dispatch() {
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let prompt = r#"Say "hi" to C:\Program Files\a & b, then 'stop'."#;
+    let run = probe.bg(&["--bg", prompt], &mock);
+    let short = short_of(&run.stdout);
+    let roster = probe.read("daemon/roster.json");
+    let worker = &roster["workers"][&short];
+    assert_eq!(worker["dispatch"]["launch"]["args"][2], prompt);
+    assert!(worker.get("command").is_none());
+    assert!(mock.finish().is_empty());
+    owned.end();
 }
 
 /// AS4 against `negativePaths[0]`: `--bg` with `-p`, in both orders, refuses with the recorded
@@ -520,9 +631,9 @@ fn a_first_launch_starts_the_service_and_a_warm_launch_reuses_it() {
     assert!(processes::running(worker_process.0, worker_process.1));
     assert_eq!(worker["sessionId"], session.as_str());
     assert_eq!(worker["attempt"], 1);
-    let command = worker["command"].as_array().unwrap();
+    let command = worker["dispatch"]["launch"]["args"].as_array().unwrap();
     assert_eq!(
-        command[1..],
+        command[..],
         [
             Value::from("--session-id"),
             Value::from(session.as_str()),
@@ -581,11 +692,10 @@ fn a_launch_without_a_prompt_starts_an_idle_session() {
     assert_eq!(job["intent"], "");
     assert_eq!(job["tempo"], "blocked");
     let roster = probe.read("daemon/roster.json");
-    let command = roster["workers"][&short]["command"]
+    let command = roster["workers"][&short]["dispatch"]["launch"]["args"]
         .as_array()
-        .unwrap()
-        .clone();
-    assert_eq!(command.len(), 3, "a prompt was passed: {command:?}");
+        .unwrap();
+    assert_eq!(command.len(), 2, "a prompt was passed: {command:?}");
     assert!(mock.finish().is_empty());
     owned.end();
 }
@@ -613,7 +723,7 @@ fn quoted_prompt_text_and_paths_with_spaces_reach_the_session_unchanged() {
     let roster = probe.read("daemon/roster.json");
     let worker = &roster["workers"][&short];
     assert_eq!(worker["cwd"], workspace.as_str());
-    let command = worker["command"].as_array().unwrap();
+    let command = worker["dispatch"]["launch"]["args"].as_array().unwrap();
     assert_eq!(command.last().unwrap(), prompt);
     assert!(mock.finish().is_empty());
     owned.end();
@@ -653,7 +763,7 @@ fn two_cold_clients_share_one_service() {
     let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
     for line in log
         .lines()
-        .filter(|line| line.contains("holds daemon.lock"))
+        .filter(|line| line.contains("found daemon.lock held by another service"))
     {
         let pid: u32 = line
             .split("service ")
@@ -662,7 +772,7 @@ fn two_cold_clients_share_one_service() {
             .and_then(|pid| pid.parse().ok())
             .unwrap_or_else(|| panic!("no pid in {line:?}"));
         if let Some(started) = processes::started(pid) {
-            owned.add((pid, started));
+            // A pid alone cannot establish ownership after reuse. Only observe this exit.
             assert!(
                 processes::ends_within(pid, started, Duration::from_secs(10)),
                 "the losing service {pid} still runs"
@@ -757,6 +867,19 @@ fn faulty(probe: &Probe, fault: &str, mock: &MockProvider) -> Run {
     let mut command = probe.command(&probe.workspace, &["--bg", "Say hello."], mock);
     command.env("RYUZI_TEST_DAEMON_FAULT", fault);
     run(command)
+}
+
+#[test]
+fn the_service_inherits_no_client_file_handle() {
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let run = faulty(&probe, "handle", &mock);
+    assert!(run.status.success(), "{}", run.stderr);
+    // The Client marked this exclusive file inheritable. It must close with the Client.
+    fs::remove_file(probe.profile.join("client-only")).unwrap();
+    assert!(mock.finish().is_empty());
+    owned.end();
 }
 
 /// AS4, an injected fault (unmeasured): the worker cannot start, so the service refuses the

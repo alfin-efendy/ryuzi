@@ -688,6 +688,17 @@ fn test_home() -> PathBuf {
     .clone()
 }
 
+/// A launch and the service accepting it must agree on the Workspace's trust.
+pub fn workspace_trusted(workspace: &Path) -> bool {
+    let home = home_dir();
+    let root = crate::domain::workspace::TrustRoot::of(
+        workspace,
+        super::repository::root(workspace),
+        home.as_deref(),
+    );
+    GlobalState::load().is_some_and(|state| root.trusts(workspace, |folder| state.accepted(folder)))
+}
+
 /// The folder whose trust record decides print mode in `workspace`, and whether that record
 /// trusts it. Print mode reads one trust record: the repository root's, or the Workspace's own.
 pub fn print_trust(workspace: &Path) -> (PathBuf, bool) {
