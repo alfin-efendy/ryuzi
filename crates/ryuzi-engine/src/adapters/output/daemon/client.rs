@@ -6,23 +6,22 @@
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
-    GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, ReadConsoleInputW, SetConsoleMode,
-    CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, DISABLE_NEWLINE_AUTO_RETURN,
-    ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
-    INPUT_RECORD, KEY_EVENT, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, WINDOW_BUFFER_SIZE_EVENT,
+    GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, ReadConsoleInputW,
+    SetConsoleCtrlHandler, SetConsoleMode, CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO,
+    CTRL_BREAK_EVENT, CTRL_C_EVENT, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_VIRTUAL_TERMINAL_INPUT,
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, INPUT_RECORD, KEY_EVENT,
+    STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, WINDOW_BUFFER_SIZE_EVENT,
 };
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
 use super::modes::Modes;
 use super::pipe::Connection;
-use super::terminal::{frame, Frames, ENDED, INPUT, OUTPUT, REPLACED, RESIZE};
+use super::terminal::{dimensions, frame, Frames, ENDED, INPUT, OUTPUT, REPLACED, RESIZE};
 use super::{Attached, Holder, Keys, Profile, Wake};
 
 /// An input that comes this long after the Client's previous one, or after its start, is preceded
@@ -93,6 +92,18 @@ pub fn wake(profile: &Profile, short: &str) -> Result<(), Wake> {
     }
 }
 
+// A console control event would terminate the process without unwinding. The CLI runs one
+// attach at a time. Raw Ctrl+C keystrokes still go to the Session.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn interrupt(event: u32) -> i32 {
+    if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
+        INTERRUPTED.store(true, Ordering::Relaxed);
+        return 1;
+    }
+    0
+}
+
 /// The console's input and output modes as they were, given back when dropped.
 struct Raw {
     input: HANDLE,
@@ -115,6 +126,10 @@ impl Raw {
             if GetConsoleMode(input, &mut input_mode) == 0
                 || GetConsoleMode(output, &mut output_mode) == 0
             {
+                return None;
+            }
+            INTERRUPTED.store(false, Ordering::Relaxed);
+            if SetConsoleCtrlHandler(Some(interrupt), 1) == 0 {
                 return None;
             }
             let raw = Raw {
@@ -140,34 +155,26 @@ impl Drop for Raw {
         unsafe {
             SetConsoleMode(self.input, self.input_mode);
             SetConsoleMode(self.output, self.output_mode);
+            SetConsoleCtrlHandler(Some(interrupt), 0);
         }
     }
 }
 
-/// The Client's terminal while attached: the Session's modes as its output set them, and whether
-/// the Client has given the terminal back already.
+/// Drop before Raw so the console still understands the reset sequences during unwinding.
 struct Screen {
     modes: Modes,
-    left: bool,
 }
 
-impl Screen {
-    fn write(&self, bytes: &[u8]) {
-        let mut stdout = io::stdout().lock();
-        let _ = stdout.write_all(bytes).and_then(|()| stdout.flush());
-    }
-
-    /// Gives the terminal back, once.
-    fn leave(&mut self) {
-        if !self.left {
-            self.left = true;
-            self.write(self.modes.leave().as_bytes());
-        }
-    }
+fn write_screen(bytes: &[u8]) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(bytes)?;
+    stdout.flush()
 }
 
-fn lock(screen: &Mutex<Screen>) -> std::sync::MutexGuard<'_, Screen> {
-    screen.lock().unwrap_or_else(PoisonError::into_inner)
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = write_screen(self.modes.leave().as_bytes());
+    }
 }
 
 /// `attach`: draws the Session `short` on this console and passes the keys to it until Ctrl+Z,
@@ -196,159 +203,131 @@ pub fn attach(profile: &Profile, short: &str) -> Attached {
             ),
         };
     }
-    let Ok(sending) = file.try_clone() else {
-        return Attached::Failed("the connection could not be shared".into());
-    };
     let Some(raw) = Raw::start() else {
         return Attached::Failed("attach needs an interactive terminal".into());
     };
     let enter = answer["enter"].as_str().unwrap_or_default();
     let mut modes = Modes::default();
     modes.feed(enter.as_bytes());
-    let screen = Mutex::new(Screen { modes, left: false });
-    lock(&screen).write(enter.as_bytes());
-    let stop = AtomicBool::new(false);
-    let detached = AtomicBool::new(false);
-    let typing = Typing {
-        input: raw.input,
-        sending,
+    let mut screen = Screen { modes };
+    if let Err(error) = write_screen(enter.as_bytes()) {
+        return Attached::Failed(error.to_string());
+    }
+    let mut typing = Typing {
         size: (columns, rows),
         last: started,
-        pending: Vec::new(),
+        units: Vec::new(),
+        pending: String::new(),
     };
     let mut console_modes = Vec::new();
-    let ended = thread::scope(|scope| {
-        let (shared, stopping, leaving) = (&screen, &stop, &detached);
-        scope.spawn(move || typing.read(shared, stopping, leaving));
-        let ended = loop {
-            let next = frames.next(&mut file, Duration::from_millis(20));
-            if detached.load(Ordering::SeqCst) {
-                break Attached::Detached;
-            }
-            match next {
-                Ok(Some((OUTPUT, bytes))) => {
-                    let bytes = without_console_modes(&mut console_modes, &bytes);
-                    let mut screen = lock(&screen);
-                    if screen.left {
-                        break Attached::Detached;
-                    }
-                    screen.modes.feed(&bytes);
-                    screen.write(&bytes);
+    // Poll both handles on the owning thread. No blocked reader can keep the terminal raw
+    // after a disconnect, a control event or a panic.
+    #[cfg(feature = "testing")]
+    if super::fault("attach-panic") {
+        panic!("test panic while attached");
+    }
+    loop {
+        if INTERRUPTED.load(Ordering::Relaxed) {
+            return Attached::Detached;
+        }
+        let next = frames.next(&mut file, Duration::ZERO);
+        let idle = matches!(next, Ok(None));
+        match next {
+            Ok(Some((OUTPUT, bytes))) => {
+                let bytes = without_console_modes(&mut console_modes, &bytes);
+                screen.modes.feed(&bytes);
+                if let Err(error) = write_screen(&bytes) {
+                    return Attached::Failed(error.to_string());
                 }
-                Ok(Some((REPLACED, notice))) => {
-                    break Attached::Replaced(String::from_utf8_lossy(&notice).into_owned())
-                }
-                Ok(Some((ENDED, _))) | Err(_) => break Attached::Ended,
-                Ok(_) => {}
             }
-        };
-        stop.store(true, Ordering::SeqCst);
-        lock(&screen).leave();
-        ended
-    });
-    drop(file);
-    drop(raw);
-    ended
+            Ok(Some((REPLACED, notice))) => {
+                return Attached::Replaced(String::from_utf8_lossy(&notice).into_owned())
+            }
+            Ok(Some((ENDED, _))) | Err(_) => return Attached::Ended,
+            Ok(_) => {}
+        }
+        match typing.read(raw.input, &mut file, &screen.modes, idle) {
+            Ok(true) => return Attached::Detached,
+            Ok(false) => {}
+            Err(error) => return Attached::Failed(error.to_string()),
+        }
+    }
 }
 
 /// The Client's keys while attached.
 struct Typing {
-    input: HANDLE,
-    sending: File,
-    /// The console's size as the Session last got it.
     size: (u16, u16),
-    /// When the Client last had input, or started.
     last: Instant,
-    /// A high surrogate whose low half has not arrived yet.
-    pending: Vec<u16>,
+    units: Vec<u16>,
+    pending: String,
 }
 
-// SAFETY: the console input handle is the process's own and may be read from any thread.
-unsafe impl Send for Typing {}
-
 impl Typing {
-    /// Passes the keys on until a detach key, which gives the terminal back and sets `detached`,
-    /// or until `stop`. An input after a gap of more than five seconds is preceded by the
-    /// Session's modes.
-    fn read(mut self, screen: &Mutex<Screen>, stop: &AtomicBool, detached: &AtomicBool) {
-        // SAFETY: a zeroed record is a valid value of this plain structure.
-        let mut records = vec![unsafe { std::mem::zeroed::<INPUT_RECORD>() }; 128];
-        while !stop.load(Ordering::SeqCst) {
-            // SAFETY: the handle is the console's input; the wait only polls it.
-            if unsafe { WaitForSingleObject(self.input, 100) } != WAIT_OBJECT_0 {
-                continue;
-            }
-            let mut read = 0;
-            // SAFETY: the buffer holds `records.len()` records and the count is written.
-            let ok = unsafe {
-                ReadConsoleInputW(
-                    self.input,
-                    records.as_mut_ptr(),
-                    records.len() as u32,
-                    &mut read,
-                )
-            };
-            if ok == 0 {
+    /// Read up to one batch, stopping at the detach key. Leave any following key in the
+    /// console for the caller. A lone Escape gets one short interval to complete a sequence.
+    fn read(
+        &mut self,
+        input: HANDLE,
+        file: &mut File,
+        modes: &Modes,
+        idle: bool,
+    ) -> io::Result<bool> {
+        let mut typed = String::new();
+        let mut detach = false;
+        for index in 0..128 {
+            let wait = if idle && index == 0 { 10 } else { 0 };
+            // SAFETY: this thread is the sole reader of the standard input handle.
+            if unsafe { WaitForSingleObject(input, wait) } != WAIT_OBJECT_0 {
                 break;
             }
-            let mut input = false;
-            for record in &records[..read as usize] {
-                match u32::from(record.EventType) {
-                    KEY_EVENT => {
-                        input = true;
-                        // SAFETY: a key event's record holds a key event.
-                        let key = unsafe { record.Event.KeyEvent };
-                        // SAFETY: the character of a key event is a UTF-16 unit.
-                        let unit = unsafe { key.uChar.UnicodeChar };
-                        if key.bKeyDown != 0 && unit != 0 {
-                            let repeat = usize::from(key.wRepeatCount.max(1));
-                            self.pending.extend(std::iter::repeat_n(unit, repeat));
+            // SAFETY: one writable record and count, read only after a successful call.
+            let mut record: INPUT_RECORD = unsafe { std::mem::zeroed() };
+            let mut read = 0;
+            if unsafe { ReadConsoleInputW(input, &mut record, 1, &mut read) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            match u32::from(record.EventType) {
+                KEY_EVENT => {
+                    // SAFETY: a key event contains a UTF-16 code unit.
+                    let key = unsafe { record.Event.KeyEvent };
+                    let unit = unsafe { key.uChar.UnicodeChar };
+                    if key.bKeyDown == 0 || unit == 0 {
+                        continue;
+                    }
+                    if self.last.elapsed() > RESEND_AFTER {
+                        if let Some(block) = modes.resend() {
+                            write_screen(block.as_bytes())?;
                         }
                     }
-                    WINDOW_BUFFER_SIZE_EVENT => self.resized(),
-                    _ => {}
-                }
-            }
-            if input {
-                let now = Instant::now();
-                if now.duration_since(self.last) > RESEND_AFTER {
-                    let screen = lock(screen);
-                    if let (false, Some(modes)) = (screen.left, screen.modes.resend()) {
-                        screen.write(modes.as_bytes());
+                    self.last = Instant::now();
+                    self.units.extend(std::iter::repeat_n(
+                        unit,
+                        usize::from(key.wRepeatCount.max(1)),
+                    ));
+                    let (text, leave) =
+                        take_input(&mut self.pending, &complete(&mut self.units), false);
+                    typed.push_str(&text);
+                    if leave {
+                        detach = true;
+                        break;
                     }
                 }
-                self.last = now;
-            }
-            let text = complete(&mut self.pending);
-            let (typed, detach) = match detach_at(&text) {
-                Some(at) => (&text[..at], true),
-                None => (text.as_str(), false),
-            };
-            let sent = typed.is_empty()
-                || self
-                    .sending
-                    .write_all(&frame(INPUT, typed.as_bytes()))
-                    .is_ok();
-            if detach {
-                lock(screen).leave();
-                detached.store(true, Ordering::SeqCst);
-                break;
-            }
-            if !sent {
-                break;
+                WINDOW_BUFFER_SIZE_EVENT => {
+                    if let Some((cols, rows)) = size().filter(|now| *now != self.size) {
+                        file.write_all(&frame(RESIZE, &dimensions(cols, rows)))?;
+                        self.size = (cols, rows);
+                    }
+                }
+                _ => {}
             }
         }
-    }
-
-    /// Gives the Session the console's new size, when it changed.
-    fn resized(&mut self) {
-        let Some((columns, rows)) = size().filter(|now| *now != self.size) else {
-            return;
-        };
-        self.size = (columns, rows);
-        let mut payload = columns.to_le_bytes().to_vec();
-        payload.extend_from_slice(&rows.to_le_bytes());
-        let _ = self.sending.write_all(&frame(RESIZE, &payload));
+        if self.last.elapsed() >= Duration::from_millis(50) && !self.pending.is_empty() {
+            typed.push_str(&take_input(&mut self.pending, "", true).0);
+        }
+        if !typed.is_empty() {
+            file.write_all(&frame(INPUT, typed.as_bytes()))?;
+        }
+        Ok(detach)
     }
 }
 
@@ -392,11 +371,28 @@ fn complete(units: &mut Vec<u16>) -> String {
 /// Where the first detach key starts in `text`: Ctrl+Z as its control character, or as the
 /// modifyOtherKeys and kitty keyboard forms a terminal sends for it once the Session asked for
 /// them (chunk-yw9syv6a.js).
+const DETACH: [&str; 3] = ["\u{1a}", "\x1b[27;5;122~", "\x1b[122;5u"];
+
 fn detach_at(text: &str) -> Option<usize> {
-    ["\u{1a}", "\x1b[27;5;122~", "\x1b[122;5u"]
-        .iter()
-        .filter_map(|key| text.find(key))
-        .min()
+    DETACH.iter().filter_map(|key| text.find(key)).min()
+}
+
+/// Hold just the prefix of a possible detach key, across console records and read batches.
+fn take_input(pending: &mut String, text: &str, flush: bool) -> (String, bool) {
+    let mut whole = std::mem::take(pending);
+    whole.push_str(text);
+    if let Some(at) = detach_at(&whole) {
+        whole.truncate(at);
+        return (whole, true);
+    }
+    if !flush {
+        if let Some(at) = whole.rfind('\x1b') {
+            if DETACH.iter().any(|key| key.starts_with(&whole[at..])) {
+                *pending = whole.split_off(at);
+            }
+        }
+    }
+    (whole, false)
 }
 
 #[cfg(test)]
@@ -412,6 +408,37 @@ mod tests {
         assert_eq!(detach_at("\x1b[122;5u\u{1a}"), Some(0));
         assert_eq!(detach_at("z\x1b[122;2u\x1b[27;5;99~\x03"), None);
         assert_eq!(detach_at(""), None);
+    }
+
+    #[test]
+    fn a_split_detach_key_passes_only_the_preceding_text_once() {
+        for key in ["\x1b[27;5;122~", "\x1b[122;5u"] {
+            for split in 1..key.len() {
+                let mut pending = String::new();
+                assert_eq!(
+                    take_input(&mut pending, &format!("a😀{}", &key[..split]), false),
+                    ("a😀".into(), false)
+                );
+                assert_eq!(
+                    take_input(&mut pending, &key[split..], false),
+                    (String::new(), true)
+                );
+            }
+        }
+        let mut pending = String::new();
+        assert_eq!(
+            take_input(&mut pending, "\x1b[122;", false),
+            (String::new(), false)
+        );
+        assert_eq!(
+            take_input(&mut pending, "2u", false),
+            ("\x1b[122;2u".into(), false)
+        );
+        assert_eq!(
+            take_input(&mut pending, "\x1b", false),
+            (String::new(), false)
+        );
+        assert_eq!(take_input(&mut pending, "", true), ("\x1b".into(), false));
     }
 
     /// The console's own win32-input mode is left out of the output, also when it is cut

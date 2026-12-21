@@ -707,7 +707,14 @@ impl Service {
             let terminal = Arc::clone(&terminal);
             move || terminal.forward(sending, output, client)
         });
-        if terminal.resize(columns, rows).is_err() {
+        #[cfg(feature = "testing")]
+        held_while(|| {
+            self.profile
+                .root
+                .join(format!("hold-attach-{client}"))
+                .exists()
+        });
+        if terminal.resize_for(client, columns, rows).is_err() {
             return terminal.detach(client);
         }
         self.log
@@ -719,18 +726,14 @@ impl Service {
                 Ok(None) => continue,
                 Err(_) => break,
             };
-            // Only the attached Client drives the console.
-            if !terminal.attached(client) {
-                continue;
-            }
             let driven = match frame {
-                (INPUT, bytes) => terminal.write(&bytes),
+                (INPUT, bytes) => terminal.drive(client, INPUT, &bytes),
                 (RESIZE, size) => match size[..] {
                     [c0, c1, r0, r1] => {
                         let columns = u16::from_le_bytes([c0, c1]);
                         let rows = u16::from_le_bytes([r0, r1]);
                         match (1..=10_000).contains(&columns) && (1..=10_000).contains(&rows) {
-                            true => terminal.resize(columns, rows),
+                            true => terminal.resize_for(client, columns, rows),
                             false => Ok(()),
                         }
                     }
@@ -783,12 +786,13 @@ impl Service {
         let Some(job) = self.profile.job_record(&short) else {
             return refuse(&mut connection, "ENOJOB", ENDED);
         };
-        let launch = Launch {
-            session_id: job["sessionId"].as_str().unwrap_or_default().to_owned(),
-            workspace: job["cwd"].as_str().unwrap_or_default().to_owned(),
-            prompt: None,
-            options: Vec::new(),
-            created_at: job["createdAt"].as_u64().unwrap_or_default(),
+        // A saved job must still name this Session and a trusted Workspace (ADR 0089).
+        let launch = match requested_launch(&json!({
+            "proto": 1, "short": short, "sessionId": job["sessionId"],
+            "cwd": job["cwd"], "createdAt": job["createdAt"], "options": [],
+        })) {
+            Ok(launch) => launch,
+            Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
         let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
         let mode = json!({
@@ -810,23 +814,25 @@ impl Service {
         };
         let worker_pid = child.id();
         let path = self.profile.job(&short).join("state.json");
-        let written = write_json(&path, &background::woken(&job, process::now_ms()))
-            .and_then(|()| write_text(&self.profile.pid_file(&short), &worker_pid.to_string()));
-        let registered = written.and_then(|()| {
-            let mut workers = self.workers();
-            workers.insert(short.clone(), worker);
-            self.write_registrations(&workers)
-        });
-        drop(waking);
+        // Publish the working job last, while another wake still waits for this registration.
+        let registered = write_text(&self.profile.pid_file(&short), &worker_pid.to_string())
+            .and_then(|()| {
+                let mut workers = self.workers();
+                workers.insert(short.clone(), worker);
+                self.write_registrations(&workers)?;
+                write_json(&path, &background::woken(&job, process::now_ms()))
+            });
         if let Err(error) = registered {
             self.unregister(&short, false);
             end(&mut child);
+            drop(waking);
             return refuse(
                 &mut connection,
                 "EREGISTER",
                 &format!("its worker could not register: {error}"),
             );
         }
+        drop(waking);
         self.activity().had_client = true;
         self.log
             .line(&format!("bg woke {short} (worker {worker_pid})"));

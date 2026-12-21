@@ -436,6 +436,7 @@ impl Terminal {
     }
 
     /// Types `bytes` into the console.
+    #[cfg(feature = "testing")]
     pub(super) fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let mut input = lock(&self.input);
         for chunk in bytes.chunks(LONGEST) {
@@ -446,23 +447,37 @@ impl Terminal {
 
     /// Gives the console `columns` by `rows`.
     pub(super) fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
-        let mut size = columns.to_le_bytes().to_vec();
-        size.extend_from_slice(&rows.to_le_bytes());
-        lock(&self.input).write_all(&frame(RESIZE, &size))
+        lock(&self.input).write_all(&frame(RESIZE, &dimensions(columns, rows)))
+    }
+
+    pub(super) fn resize_for(&self, client: u64, columns: u16, rows: u16) -> io::Result<()> {
+        self.drive(client, RESIZE, &dimensions(columns, rows))
+    }
+
+    /// Serialize a Client's ownership check and write with replacement, including its first
+    /// resize. Leave the screen unlocked during pipe I/O so the output can drain.
+    pub(super) fn drive(&self, client: u64, kind: u8, payload: &[u8]) -> io::Result<()> {
+        let mut input = lock(&self.input);
+        if lock(&self.screen)
+            .observer
+            .as_ref()
+            .is_some_and(|(id, _)| *id == client)
+        {
+            input.write_all(&frame(kind, payload))?;
+        }
+        Ok(())
     }
 
     /// Makes the Client `client` the attached one, in place of any other, and returns what it
     /// writes first to take on the Session's modes, and the console's output from then on.
     pub(super) fn attach(&self, client: u64) -> (String, Receiver<Vec<u8>>) {
         let (sender, output) = mpsc::sync_channel(BACKLOG);
+        let _input = lock(&self.input);
         let mut screen = lock(&self.screen);
-        screen.observer = Some((client, sender));
+        if !screen.ended {
+            screen.observer = Some((client, sender));
+        }
         (screen.modes.enter(), output)
-    }
-
-    /// Whether the Client `client` is the attached one.
-    pub(super) fn attached(&self, client: u64) -> bool {
-        (lock(&self.screen).observer.as_ref()).is_some_and(|(attached, _)| *attached == client)
     }
 
     /// Lets the Client `client` go, if it is the attached one.
@@ -496,6 +511,12 @@ impl Terminal {
     }
 }
 
+pub(super) fn dimensions(columns: u16, rows: u16) -> [u8; 4] {
+    let [c0, c1] = columns.to_le_bytes();
+    let [r0, r1] = rows.to_le_bytes();
+    [c0, c1, r0, r1]
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -503,6 +524,19 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attaching_after_the_last_output_does_not_wait_for_another_frame() {
+        let terminal = Terminal {
+            input: Mutex::new(File::open("NUL").unwrap()),
+            screen: Arc::new(Mutex::new(Screen {
+                ended: true,
+                ..Screen::default()
+            })),
+        };
+        let (_, output) = terminal.attach(1);
+        assert_eq!(output.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    }
 
     #[test]
     fn a_frame_carries_its_kind_and_payload_whole() {
