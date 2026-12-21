@@ -319,19 +319,19 @@ fn shell_mode_turns_spell_checking_off() {
     }
     let mut steps = vec![composer()];
     let mut labels = Vec::new();
-    let mut at = 0;
-    for recorded in fixture["steps"]["spell"].array() {
+    let recorded_steps = fixture["steps"]["spell"].array();
+    for (at, recorded) in recorded_steps.iter().enumerate() {
         if let Some(typed) = recorded.get("type") {
             steps.push(text(&format!("send-{at}"), typed.str()));
         } else if let Some(names) = recorded.get("keys") {
             let names: Vec<&str> = names.array().iter().map(Json::str).collect();
             steps.push(keys(&format!("send-{at}"), &names));
         } else if let Some(ms) = recorded.get("sleepMs") {
-            let label = fixture["steps"]["spell"].array()[at + 1]["snapshot"].str();
+            // The snapshot that follows the sleep is taken under its name.
+            let label = recorded_steps[at + 1]["snapshot"].str();
             steps.push(sleep(label, ms.integer() as u64));
             labels.push(label);
         }
-        at += 1;
     }
     steps.extend(exit_by_ctrl_c_twice());
     let path = format!(r"{};C:\Windows\System32;C:\Windows", folder.display());
