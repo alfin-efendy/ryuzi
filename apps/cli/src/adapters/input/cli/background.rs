@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, settings};
-use crate::domain::background::{self, ColdStart, Launch, Source, IDLE_DETAIL};
+use crate::domain::background::{self, ColdStart, Launch, IDLE_DETAIL};
 
 /// `--bg` with `--print` (chunk-06334fgv.js, `Bt`).
 const PRINT_CONFLICT: &str = "--bg and --print conflict: --print never starts the interactive session that `ryuzi agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `ryuzi --bg '<task>'`.";
@@ -181,7 +181,7 @@ pub fn launch(prompt: Option<String>, session_id: bool) -> ExitCode {
         prompt,
         options: Vec::new(),
         created_at: process::now_ms(),
-        source: Source::Shell,
+        source: background::Source::Shell,
     };
     match daemon::dispatch(&profile, &launch) {
         Ok(_) => answer(&block(launch.short(), launch.prompt.is_none())),
