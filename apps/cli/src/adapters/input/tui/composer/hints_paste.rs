@@ -77,11 +77,16 @@ impl Composer {
     }
 
     /// The notice of the image paste key when the clipboard has no image and no text, naming
-    /// the key as bound, for 1000 ms (chunk-7efwbsvy.js; fixtures/terminal/image-paste-120x40.json,
-    /// empty).
+    /// the last binding of it the profile leaves in Chat, for 1000 ms (chunk-7efwbsvy.js;
+    /// fixtures/terminal/image-paste-120x40.json, empty; question-bindings-120x40.json, notices).
     pub(in super::super) fn post_no_image(&mut self, now: Instant) {
-        let key = keybindings::shown(keybindings::table(), "chat:imagePaste", Context::Chat);
-        self.post_key_notice(no_image(key.unwrap_or("ctrl+v")), now, NO_IMAGE_NOTICE);
+        let table = match &self.keybindings {
+            Some(file) => file.bindings(),
+            None => keybindings::table(),
+        };
+        let key = keybindings::named(table, "chat:imagePaste", Context::Chat);
+        let key = key.unwrap_or_else(|| "ctrl+v".into());
+        self.post_key_notice(no_image(&key), now, NO_IMAGE_NOTICE);
     }
 
     /// Ends the windows and hints whose time is over, and makes the list again when the index
@@ -221,15 +226,36 @@ impl Composer {
         if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
             self.key_notice = None;
         }
-        let table = match (&self.bindings, &mut self.keybindings) {
-            (Some(table), _) => table.as_slice(),
-            (None, Some(file)) => {
-                file.refresh(std::time::SystemTime::now());
-                file.bindings()
-            }
-            (None, None) => keybindings::table(),
-        };
+        let table = in_force(&mut self.keybindings);
         self.chords.press(table, focused, key, at)
+    }
+
+    /// The bindings in force, the profile's file read again when it changed, as the composer's
+    /// own keys read them.
+    pub(in super::super) fn key_table(&mut self) -> &[keybindings::Binding] {
+        in_force(&mut self.keybindings)
+    }
+
+    /// As [`Composer::bind`], reading only the bindings `kept` accepts, as a list that passes
+    /// over the actions it does not run (keybindings::Chords::press_kept).
+    pub(in super::super) fn bind_kept(
+        &mut self,
+        focused: &[Context],
+        key: Decoded,
+        at: Instant,
+        kept: &dyn Fn(&keybindings::Binding) -> bool,
+    ) -> Resolved<'_> {
+        self.expire(at);
+        if self.chords.deadline().is_none() && self.chords.waiting_at(at) {
+            self.key_notice = None;
+        }
+        let table = in_force(&mut self.keybindings);
+        self.chords.press_kept(table, focused, key, at, kept)
+    }
+
+    /// The bindings a list reads now: the profile's, after any change to its file.
+    pub(in super::super) fn list_table(&mut self) -> &[keybindings::Binding] {
+        in_force(&mut self.keybindings)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.
@@ -293,6 +319,17 @@ pub(super) fn prefilled(text: &str) -> String {
     format!("⚠ Pre-filled prompt ({grouped} chars) · scroll to review it all before pressing Enter")
 }
 
+/// The bindings of the profile's file, read again when it changed, or the defaults without one.
+fn in_force(file: &mut Option<keybindings::file::Profile>) -> &[keybindings::Binding] {
+    match file {
+        Some(file) => {
+            file.refresh(std::time::SystemTime::now());
+            file.bindings()
+        }
+        None => keybindings::table(),
+    }
+}
+
 /// What the notice row says when the image paste key, bound to `key`, finds nothing to paste.
 fn no_image(key: &str) -> String {
     format!("no image in clipboard · {key} to paste images")
@@ -300,7 +337,7 @@ fn no_image(key: &str) -> String {
 
 #[cfg(test)]
 mod image_tests {
-    use super::super::super::keybindings::{defaults, shown, Platform};
+    use super::super::super::keybindings::{defaults, named, Platform};
     use super::*;
 
     /// fixtures/terminal/image-paste-120x40.json, empty: on Windows the notice names Alt+V, the
@@ -308,16 +345,37 @@ mod image_tests {
     #[test]
     fn the_notice_names_the_image_paste_key() {
         let windows = defaults(Platform::Windows);
-        let key = shown(&windows, "chat:imagePaste", Context::Chat);
-        assert_eq!(key, Some("alt+v"));
+        let key = named(&windows, "chat:imagePaste", Context::Chat);
+        assert_eq!(key.as_deref(), Some("alt+v"));
         assert_eq!(
             no_image("alt+v"),
             "no image in clipboard · alt+v to paste images"
         );
         let other = defaults(Platform::Other);
         assert_eq!(
-            shown(&other, "chat:imagePaste", Context::Chat),
+            named(&other, "chat:imagePaste", Context::Chat).as_deref(),
             Some("ctrl+v")
         );
+    }
+
+    /// fixtures/terminal/question-bindings-120x40.json, c-both: with Alt+V and the chord Ctrl+K
+    /// Ctrl+E both pasting, the notice names the last of them, the profile's.
+    #[test]
+    fn the_notice_names_the_profiles_last_paste_key() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/question-bindings-120x40.json"
+        ))
+        .unwrap();
+        let notice = &fixture["expected"]["notices"]["c-both"];
+        let dir = Scratch::new("composer-paste-notice");
+        let path = dir.0.join("keybindings.json");
+        let profile = &fixture["profiles"][notice["profile"].as_str().unwrap()];
+        std::fs::write(&path, profile.to_string()).unwrap();
+        let mut composer = Composer::new(Default::default(), None);
+        composer.keybindings = Some(keybindings::file::Profile::open(path));
+        composer.post_no_image(Instant::now());
+        let recorded = notice["keys"][0]["notice"].as_str().unwrap().trim_start();
+        assert_eq!(composer.notice().as_deref(), Some(recorded));
     }
 }

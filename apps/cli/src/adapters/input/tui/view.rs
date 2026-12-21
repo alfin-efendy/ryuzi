@@ -1249,6 +1249,132 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String>
     bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
 }
 
+/// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
+/// frame draws, the bullet, a dim language name and highlighted code in `colours`, each style
+/// written with SGR (fixtures/terminal/mermaid-fences-120x40.json: `seed-classic-*` and
+/// `default-classic-*` draw the rows and cells of `seed-full-*`). Without colours the rows are
+/// plain text.
+pub(super) fn classic_reply_rows(
+    text: &str,
+    width: usize,
+    colours: Colours,
+    plain_code: bool,
+) -> Vec<String> {
+    let column = width.saturating_sub(2);
+    let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+    let code = markdown::Code {
+        theme: (!plain_code).then(|| colours.theme_name()),
+        level: colours.level,
+    };
+    let (rows, marks) = markdown::marked_with(text, column, prose, false, code);
+    let Ok(columns) = u16::try_from(width) else {
+        return bulleted(rows);
+    };
+    let area = Rect::new(0, 0, columns, 1);
+    bulleted(rows)
+        .into_iter()
+        .zip(marks)
+        .enumerate()
+        .map(|(index, (row, runs))| {
+            // One row at a time, as the frame paints it: the bullet, then the marks two cells in.
+            let mut buf = Buffer::empty(area);
+            buf.set_string(0, 0, &row, Style::default());
+            let role = match index {
+                0 => Role::Reply(0),
+                _ => Role::Prose(0),
+            };
+            let runs: Vec<Marked> = runs
+                .into_iter()
+                .map(|(from, to, mark)| (from + 2, to + 2, mark))
+                .collect();
+            theme::paint(&mut buf, area, &[role], &[runs], colours, None);
+            styled_row(&row, &buf)
+        })
+        .collect()
+}
+
+/// `text`, the first row of `buf`, with each grapheme in the style of its first cell there, a
+/// change of style written as a reset and the new style's SGR, and a reset at the end.
+fn styled_row(text: &str, buf: &Buffer) -> String {
+    let mut out = String::new();
+    let mut current = Style::default();
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let shown = |colour: Color| (colour != Color::Reset).then_some(colour);
+        let style = u16::try_from(used)
+            .ok()
+            .filter(|&x| x < buf.area.width)
+            .map_or(Style::default(), |x| {
+                let cell = &buf[(x, 0)];
+                Style {
+                    fg: shown(cell.fg),
+                    bg: shown(cell.bg),
+                    add_modifier: cell.modifier,
+                    ..Style::default()
+                }
+            });
+        if style != current {
+            out.push_str("\x1b[0m");
+            out.push_str(&full_sgr(style));
+            current = style;
+        }
+        out.push_str(grapheme);
+        used += wrap::cells(grapheme);
+    }
+    if current != Style::default() {
+        out.push_str("\x1b[0m");
+    }
+    out
+}
+
+/// The SGR sequence of `style`'s attributes, foreground and background.
+fn full_sgr(style: Style) -> String {
+    let mut codes: Vec<String> = [
+        (Modifier::BOLD, "1"),
+        (Modifier::DIM, "2"),
+        (Modifier::ITALIC, "3"),
+        (Modifier::UNDERLINED, "4"),
+        (Modifier::REVERSED, "7"),
+        (Modifier::CROSSED_OUT, "9"),
+    ]
+    .into_iter()
+    .filter(|(modifier, _)| style.add_modifier.contains(*modifier))
+    .map(|(_, code)| code.to_owned())
+    .collect();
+    for (colour, base) in [(style.fg, 38), (style.bg, 48)] {
+        match colour {
+            Some(Color::Rgb(r, g, b)) => codes.push(format!("{base};2;{r};{g};{b}")),
+            Some(Color::Indexed(index)) => codes.push(format!("{base};5;{index}")),
+            Some(Color::Reset) | None => {}
+            Some(named) => {
+                let index = [
+                    Color::Black,
+                    Color::Red,
+                    Color::Green,
+                    Color::Yellow,
+                    Color::Blue,
+                    Color::Magenta,
+                    Color::Cyan,
+                    Color::Gray,
+                    Color::DarkGray,
+                    Color::LightRed,
+                    Color::LightGreen,
+                    Color::LightYellow,
+                    Color::LightBlue,
+                    Color::LightMagenta,
+                    Color::LightCyan,
+                    Color::White,
+                ]
+                .iter()
+                .position(|known| *known == named)
+                .unwrap_or_default();
+                codes.push(format!("{base};5;{index}"));
+            }
+        }
+    }
+    codes.iter().map(|code| format!("\x1b[{code}m")).collect()
+}
+
 /// The first visible row and number of entries when the reader left the bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ScrollAnchor {
@@ -1427,7 +1553,13 @@ impl Frame<'_> {
                 }
             }
         };
-        let (above, prompts, entry_ends, above_roles, marks) = self.above(width);
+        let Above {
+            rows: above,
+            prompts,
+            entry_ends,
+            roles: above_roles,
+            marks,
+        } = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -1734,37 +1866,29 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     (rows.split_off(hidden), hidden)
 }
 
+/// The rows above the composer, with what [`Frame::above`] knows of each.
+struct Above {
+    rows: Vec<String>,
+    /// The rows of submitted lines.
+    prompts: Vec<usize>,
+    /// Each transcript entry's exclusive end.
+    entry_ends: Vec<usize>,
+    /// What each row is, for its colours.
+    roles: Vec<Role>,
+    /// The marked spans of each row.
+    marks: Vec<Vec<Marked>>,
+}
+
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
-    #[allow(clippy::type_complexity)]
-    fn above(
-        &self,
-        width: usize,
-    ) -> (
-        Vec<String>,
-        Vec<usize>,
-        Vec<usize>,
-        Vec<Role>,
-        Vec<Vec<Marked>>,
-    ) {
+    fn above(&self, width: usize) -> Above {
         self.above_with(width, hidden::shown())
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
-    #[allow(clippy::type_complexity)]
-    fn above_with(
-        &self,
-        width: usize,
-        reveal: bool,
-    ) -> (
-        Vec<String>,
-        Vec<usize>,
-        Vec<usize>,
-        Vec<Role>,
-        Vec<Vec<Marked>>,
-    ) {
+    fn above_with(&self, width: usize, reveal: bool) -> Above {
         let mut above = vec![String::new()];
         let header = header(width, self.workspace, self.model.as_deref());
         let mut roles: Vec<Role> = std::iter::once(Role::Plain)
@@ -1973,7 +2097,13 @@ impl Frame<'_> {
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
-        (above, prompts, entry_ends, roles, marks)
+        Above {
+            rows: above,
+            prompts,
+            entry_ends,
+            roles,
+            marks,
+        }
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
@@ -2076,7 +2206,7 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let (above, ..) = self.above(width);
+        let above = self.above(width).rows;
         let skipped = self.scroll_start(above.len().saturating_sub(room));
         Some((above, skipped, room))
     }
@@ -2117,7 +2247,7 @@ impl Frame<'_> {
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         if let (Some(panel), Some(_)) = (&self.panel, self.scroll_test) {
             let room = height.saturating_sub(panel.len());
-            let (above, ..) = self.above(width);
+            let above = self.above(width).rows;
             return Some((room, above.len().saturating_sub(room)));
         }
         if let Some(panel) = &self.panel {
@@ -2128,7 +2258,7 @@ impl Frame<'_> {
         } else {
             self.room(width, height)?.1
         };
-        let (above, ..) = self.above(width);
+        let above = self.above(width).rows;
         Some((room, above.len().saturating_sub(room)))
     }
 }
@@ -2322,7 +2452,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
-        let (mut rows, ..) = capped.above_with(width, false);
+        let mut rows = capped.above_with(width, false).rows;
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -4514,5 +4644,47 @@ pub(super) mod tests {
         assert_eq!((shown, hidden), (panel(&["c", " ↑ 2 more lines"]), 3));
         let (shown, hidden) = fitted(panel(&["", "a", "b", "c"]), 1);
         assert_eq!((shown, hidden), (panel(&[" ↑ 3 more lines"]), 4));
+    }
+
+    /// fixtures/terminal/mermaid-fences-120x40.json, `seed-classic-120`: the classic renderer
+    /// prints a reply in the styles the frame draws it in, the bullet in the theme's text colour,
+    /// a dim language name and the JavaScript tokens in their colours; without colours, plain.
+    #[test]
+    fn classic_reply_rows_carry_the_frames_styles() {
+        let mut colours = theme::Theme::from_environment(Some("dark".into())).colours(None);
+        colours.level = theme::Level::TrueColour;
+        let rows = classic_reply_rows(
+            "Before unsupported\n\n```mermaid\npie\n\"one\" : 1\n```\n\nAfter unsupported",
+            120,
+            colours,
+            false,
+        );
+        assert_eq!(
+            rows,
+            [
+                "\x1b[0m\x1b[38;2;255;255;255m●\x1b[0m Before unsupported",
+                "  ",
+                "  \x1b[0m\x1b[2mmermaid\x1b[0m",
+                "  pie",
+                "  \"one\" : 1",
+                "  ",
+                "  After unsupported",
+            ]
+        );
+        let rows = classic_reply_rows(
+            "Before ordinary\n\n```js\nconst answer = 42;\n```\n\nAfter ordinary",
+            80,
+            colours,
+            false,
+        );
+        assert!(
+            rows[2].starts_with("  \x1b[0m\x1b[38;5;12mconst"),
+            "{:?}",
+            rows[2]
+        );
+        assert!(rows[2].contains("\x1b[38;5;2m42\x1b[0m;"), "{:?}", rows[2]);
+        colours.level = theme::Level::None;
+        let plain = classic_reply_rows("Before\n\n```mermaid\npie\n```", 120, colours, false);
+        assert_eq!(plain, ["● Before", "  ", "  mermaid", "  pie"]);
     }
 }

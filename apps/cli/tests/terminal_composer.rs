@@ -2481,6 +2481,11 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         }
         previous_mode = Some(mode);
     }
+    // The idle Vim Turn cases record a final Enter after the last draft snapshot.
+    if case.get("requests").is_some() {
+        steps.push(keys("submit-draft", &["Enter"]));
+        steps.push(wait_for("draft-reply", "● ok"));
+    }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut args = Vec::new();
     if let Some(prefill) = case.get("prefill") {
@@ -2531,6 +2536,12 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
         assert_eq!(drawn, want, "{context}: inverse cells");
     }
     assert_eq!(capture.exit_code(), 0, "{name}");
+    if let Some(requests) = case.get("requests") {
+        let [request] = requests.array() else {
+            panic!("{name}: expected one idle submission");
+        };
+        assert_eq!(sent_prompts(&mock), request.strings(), "{name}: sent draft");
+    }
 }
 
 /// fixtures/terminal/vim-motions-120x40.json, words: w b e W B E, 0 ^ $, h l, Space and
@@ -2993,6 +3004,40 @@ fn vim_registers_objcount_follow_the_recording() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn vim_registers_objcount2_follow_the_recording() {
     replay_register("objcount2");
+}
+
+/// The idle cases of fixtures/terminal/vim-turn-keys-120x40.json: Ctrl+W kills `gamma` and `yiw`
+/// yanks `words` (or `yy` the line), then one key, then Esc, `$p`, `a`, Ctrl+Y and Esc show both
+/// buffers again.
+fn replay_turn_keys(names: &[&str]) {
+    let fixture = common::fixture("terminal/vim-turn-keys-120x40.json");
+    for name in names {
+        replay_vim_keys(&fixture, name);
+    }
+}
+
+/// Ctrl+Y in INSERT and NORMAL puts the kill buffer and `p` and `P` the register, after a word
+/// and after a line yank.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_ctrl_y_and_puts_use_their_own_buffers_as_recorded() {
+    replay_turn_keys(&[
+        "yiw-insert",
+        "yiw-normal",
+        "yiw-put",
+        "yiw-put-before",
+        "yy-insert",
+        "yy-normal",
+        "yy-put",
+        "yy-put-before",
+    ]);
+}
+
+/// Ctrl+Y in VISUAL and VISUAL LINE returns to NORMAL without a put.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn vim_ctrl_y_leaves_visual_modes_as_recorded() {
+    replay_turn_keys(&["yiw-visual", "yiw-vline", "yy-visual", "yy-vline"]);
 }
 
 /// fixtures/terminal/hidden-characters-120x40.json: a paste of a zero-width space, a no-break

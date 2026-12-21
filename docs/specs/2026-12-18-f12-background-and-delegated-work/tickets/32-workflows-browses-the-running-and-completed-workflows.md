@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/32
 type: story
 title: "/workflows browses the running and completed workflows"
 status: ready-for-agent
-blocked_by: [30]
+blocked_by: [43, 53]
 covers: [R71]
 areas: [workflow-browser]
 size: M
@@ -28,8 +28,9 @@ The open work of R71. Spec: f12-background-and-delegated-work R71.
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- `a workflow run` (from 30), whose launch answers `async_launched` with a `runId`.
-- `the workflow run list` (from 30), which lists each run with its `runId`, its title and its state.
+- `a workflow run` (from 43), whose launch answers `async_launched` with a `runId`.
+- `the workflow run list` (from 43), which lists each run with its `runId`, its title and its state.
+- `the shell offers Workflow and presents its approval and completion` (from 53)
 - `/workflows` as a name in the slash-command list (existing, `apps/cli/tests/terminal_discovery.rs`).
 Produces (exact, because the ledger builds on it):
 - `/workflows`: an immediate command that opens the panel of the Session's workflow runs.
@@ -40,26 +41,23 @@ Produces (exact, because the ledger builds on it):
 - [ ] AC2 Given a workflow run that has not ended (the recording holds the reply of the run's last agent), when `/workflows` is entered, then the panel lists the run as running, with the rows the recording shows (at least its title from the script's `meta` block and its state). Verify: an AS2 test on conhost against the same recording as AC1.
 - [ ] AC3 Given the same run after its end, when `/workflows` is entered, then the panel lists the run as completed, as the recording shows it, and a run that failed is listed as the recording shows a failed run. Verify: an AS2 test on conhost against the same recording as AC1.
 - [ ] AC4 Given a Turn that is still running, when `/workflows` is entered, then the panel opens at once, without waiting for the Turn to end (the reference marks the command immediate). Verify: an AS2 test on conhost against the same recording as AC1.
-- [ ] AC5 The ledger row of R71 names its new proof and carries the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC5 The ledger row of R71 names its new proof and stays partial for any missing F02 action or unmeasured case. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
+Record first through the measurement harness on loopback without sign-in. Run one comparator process at a time. Keep each case entirely print or entirely terminal and prepare files only before its first launch. Save normalized cases under `tests/fixtures/background/`. Follow a recording over the ticket and report the difference. Stop for a conflict with source, two unresolved behaviours or a decision needing an unplanned ADR. Match names, types, parsed text and screen rows exactly after identity substitutions (ADRs 0001, 0003–0005). Compare Model guidance by the facts specified here, using Ryuzi's own wording per Provider (ADRs 0025 and 0079). Hold the last agent and the active Turn separately with `b2.held`. Use an allow rule for Workflow. The mock shares one reply queue. Use interchangeable replies for concurrent requests, compare them as a set and assert order only where the script orders it.
+
 The family spec's Testing decisions: an AS2 test on conhost, which compares the screen. Screen text is compared row by row after the identity substitution of ADR 0003. The panel's rows are not prose sent to the Provider, so ADR 0025's rule does not apply to them.
-
-## Edge cases to pin
-
-- A run that was resumed with `resumeFromRunId` is listed once, under its run id.
 
 ## Scope
 
 Owns: workflow-browser, and the state and proof of the ledger row of R71.
 Touches shared: the shell's command table (one entry gains behaviour).
-Out of scope: the Workflow tool (30), hiding `/workflows` when workflows are off (31), the approval prompt that a Workflow call raises in the shell, and the `/__remote-workflow` command (F14). The recording avoids the prompt with an allow rule for the Workflow tool in the working folder's local settings.
+Out of scope: the Workflow tool (43), hiding `/workflows` when workflows are off (31), the approval prompt that a Workflow call raises in the shell, and the `/__remote-workflow` command (F14). The recording avoids the prompt with an allow rule for the Workflow tool in the working folder's local settings.
 
 ## Hints (may be stale)
 
 - The reference's command is `chunk-z1v0c16v.js`: `type:"local-jsx"`, `immediate:!0`, enabled by the same gate as the Workflow tool. The panel's own module is not cited there.
-- Record only through the measurement harness (a terminal, on loopback; its rules are in its `TASK-HEADER.md`). Hold a reply with `b2.held` to keep a run running while the screen is read.
 - The items of this row are listed in `research/surface.md` of the family folder.
 
 ## Open questions

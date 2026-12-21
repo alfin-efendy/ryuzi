@@ -112,3 +112,26 @@ impl Cancellation {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    // chunk-9s2a9ah9.js gFo (800 ms), read times only: a second press read 799 ms after the
+    // first confirms, one read at 800 ms arms the window again.
+    #[test]
+    fn the_window_ends_at_its_read_time_boundary() {
+        let start = Instant::now();
+        for (gap, confirmed) in [(799, true), (800, false)] {
+            let mut cancellation = Cancellation::default();
+            assert_eq!(
+                cancellation.resolve(Dismiss::Exit, Action::Interrupt, start),
+                None
+            );
+            let second = start + Duration::from_millis(gap);
+            let resolved = cancellation.resolve(Dismiss::Exit, Action::Interrupt, second);
+            assert_eq!(resolved.is_some(), confirmed, "{gap} ms");
+        }
+    }
+}

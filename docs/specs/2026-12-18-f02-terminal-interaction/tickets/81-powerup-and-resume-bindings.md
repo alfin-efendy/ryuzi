@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/81
 type: story
 title: "Use the bindings profile in the tour and resume lists"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R58]
 areas: [input/list-profiles]

@@ -146,12 +146,7 @@ pub fn keeps(filter: Option<&Filter>, message: &str) -> bool {
 
 /// Whether a variable's value turns something on.
 pub(super) fn truthy(value: Option<String>) -> bool {
-    value.is_some_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+    value.is_some_and(|value| super::variable::yes_or_no(&value) == Some(true))
 }
 
 /// Which lines the log keeps: those its filter keeps, at its lowest level or above.
@@ -422,6 +417,14 @@ mod tests {
                 vec!["hook"],
             ]
         );
+    }
+
+    #[test]
+    fn truthy_is_a_yes_of_the_shared_table() {
+        for &(value, expected) in crate::adapters::input::variable::CASES {
+            let owned = value.map(str::to_owned);
+            assert_eq!(truthy(owned), expected == Some(true), "{value:?}");
+        }
     }
 
     #[test]

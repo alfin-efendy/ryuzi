@@ -1233,6 +1233,45 @@ pub fn max_prose_width(workspace: &Path) -> Option<usize> {
     .find_map(|settings| prose_width(&settings["maxProseWidth"]))
 }
 
+/// The `worktree` settings `symlinkDirectories`, `sparsePaths` and `baseRef`, each from the
+/// first of the local, project and user settings files that sets it as the comparator's schema
+/// allows: a list of strings, or `fresh` or `head` (chunk-w5hzhzjk.js, `worktree`;
+/// fixtures/background/worktree-settings-print.json).
+pub fn worktree_settings(workspace: &Path) -> crate::domain::worktree::Settings {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()))
+        .collect();
+    let strings = |key: &str| {
+        values
+            .iter()
+            .find_map(|settings| {
+                let list = settings["worktree"][key].as_array()?;
+                list.iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<String>>>()
+            })
+            .unwrap_or_default()
+    };
+    let base_ref =
+        values
+            .iter()
+            .find_map(|settings| match settings["worktree"]["baseRef"].as_str()? {
+                value @ ("fresh" | "head") => Some(value.to_owned()),
+                _ => None,
+            });
+    crate::domain::worktree::Settings {
+        symlink_directories: strings("symlinkDirectories"),
+        sparse_paths: strings("sparsePaths"),
+        base_ref_head: base_ref.as_deref() == Some("head"),
+    }
+}
+
 /// A `maxProseWidth` value as cells: an integer of at least 40, however it is written.
 fn prose_width(value: &Value) -> Option<usize> {
     let number = value.as_f64()?;
