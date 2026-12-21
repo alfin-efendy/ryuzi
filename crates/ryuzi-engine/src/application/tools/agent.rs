@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::messaging::{Listed, Status};
+
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
@@ -403,6 +405,9 @@ pub struct Runner {
     /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
+    /// The background sub-agents launched, from their launches on and after their ends, for
+    /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
+    pub(super) listed: Vec<Listed>,
     pub(super) live: Option<SharedJudgement>,
     /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
     defaults: Defaults,
@@ -443,7 +448,15 @@ impl Runner {
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
+        self.mark(id, Status::Killed);
         Some(self.active.remove(index).task.clone())
+    }
+
+    /// Gives the listed sub-agent `id` the state `status`.
+    fn mark(&mut self, id: &str, status: Status) {
+        if let Some(listed) = self.listed.iter_mut().find(|listed| listed.id == id) {
+            listed.status = status;
+        }
     }
 }
 
@@ -521,8 +534,14 @@ impl<E: Effects> Actions<E> {
             if let Some(end) = end {
                 // The worker counted how it ended in statistics of its own; the Session's count
                 // it once its end is taken up.
+                let ended = end.ended.launched.as_ref().and_then(|a| a.end.as_ref());
+                let status = match ended {
+                    Some(Err(_)) => Status::Failed,
+                    _ => Status::Completed,
+                };
+                self.agents.mark(id, status);
                 let stats = &mut self.agents.stats;
-                match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+                match ended {
                     Some(Ok(_)) => stats.completed += 1,
                     Some(Err(_)) => stats.failed += 1,
                     None => {}
@@ -1311,6 +1330,9 @@ fn prepare<E: Effects>(
     let mut context = actions.agents.context.clone();
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
+    // (list-agents-and-send-message-120x40.json, expected.requests.tools).
+    child.discovery.loaded.remove(super::messaging::SEND.name);
     child.active_agent = Some(name.to_owned());
     if forked {
         let mut messages = history.to_vec();
@@ -1838,8 +1860,12 @@ pub(super) fn run_with_questions<E: Effects>(
         || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
     {
         let description = call.text("description").unwrap_or_default();
+        let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
         return match launch(actions, &call.id, description, child) {
-            Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
+            Ok(text) => {
+                actions.agents.listed.push(listed);
+                Ok((ToolResult::ran(&call.id, text, None), ran))
+            }
             Err(text) => refused(text),
         };
     }

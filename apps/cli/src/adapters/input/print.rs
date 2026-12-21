@@ -39,7 +39,9 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
-use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
+use crate::application::tools::{
+    agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
+};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
@@ -633,6 +635,15 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
+/// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
+fn is_list_agents(options: &PrintOptions, prompt: &str) -> bool {
+    options.output == OutputFormat::Text
+        && prompt
+            .trim()
+            .strip_prefix("/list-agents")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// A print launch that reopens a Session needs its route before configuring the
 /// Provider. Keep the same journal open through dispatch, and bind the recipient
 /// after the usual consent checks. Fresh launches still open after configuration.
@@ -801,6 +812,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     if is_add_dir(&options, prompt) {
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
+    }
+    // /list-agents prints this Session's name and its reachable agents, none in a print run, on
+    // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
+    if is_list_agents(&options, prompt) {
+        let cwd = env::current_dir().unwrap_or_default();
+        let text = messaging::command_text(&messaging::identity(&cwd), &[], Instant::now());
+        return cli::answer(&format!("{text}\n"));
     }
     // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
     // Session's journal opens now, with the recipient its Chat gives.

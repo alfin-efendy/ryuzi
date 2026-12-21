@@ -266,6 +266,10 @@ impl Judgement {
             || (worktree::is_tool(name)
                 && (self.entrypoint == Entrypoint::Shell
                     || matches!(self.agents, agent::Scope::Child(_))))
+            // ListAgents is the main conversation's alone; a sub-agent is offered neither it nor
+            // SendMessage, which stays among its deferred tools
+            // (fixtures/background/list-agents-command-120x40.json, expected.requests).
+            || (name == messaging::LIST.name && matches!(self.agents, agent::Scope::Child(_)))
             || self.policy.disables(name, server)
     }
 

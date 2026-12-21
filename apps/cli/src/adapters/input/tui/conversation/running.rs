@@ -491,6 +491,20 @@ impl Running {
             self.call = None;
             return;
         }
+        // ListAgents shows no row, SendMessage only its result's
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if messaging::is_tool(&call.tool) {
+            let ran = match report {
+                Report::Ran { .. } => Some(true),
+                Report::Refused => Some(false),
+                _ => None,
+            };
+            if let Some(rows) = message_rows(&call.tool, ran, content) {
+                transcript.extend(rows.map(Entry::Refusal));
+                self.call = None;
+                return;
+            }
+        }
         if call.tool == tools::plan::ENTER.name {
             match report {
                 Report::Ran { .. } => transcript.push(entry_rows(Entering::Entered)),
@@ -1482,6 +1496,22 @@ pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {
 }
 
 // fixtures/context/tool-search-120x40.json: discovery itself draws no row.
+/// The rows under a ListAgents or SendMessage call named `tool` that ran (`Some(true)`) or was
+/// refused (`Some(false)`) with `content`: none for a listing, the answer's row for a send that
+/// ran, the error for a refused one; None for any other outcome, drawn as any tool's.
+pub(super) fn message_rows(tool: &str, ran: Option<bool>, content: &str) -> Option<Option<String>> {
+    match ran? {
+        true if tool == messaging::LIST.name => Some(None),
+        true => Some(messaging::shown(content)),
+        false => Some(
+            content
+                .strip_prefix("<tool_use_error>")
+                .and_then(|issue| issue.strip_suffix("</tool_use_error>"))
+                .map(|issue| format!("Error: {issue}")),
+        ),
+    }
+}
+
 pub(super) fn search_error(content: &str, transcript: &mut Vec<Entry>) {
     if let Some(issue) = content
         .strip_prefix("<tool_use_error>")

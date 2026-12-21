@@ -18,6 +18,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod messaging;
 pub mod monitor;
 mod permission_check;
 use permission_check::{
@@ -168,6 +169,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }

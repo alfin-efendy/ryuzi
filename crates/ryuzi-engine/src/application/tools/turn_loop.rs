@@ -773,6 +773,8 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if messaging::is_tool(&call.name) {
+                    actions.run_messaging(call, grant)
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();

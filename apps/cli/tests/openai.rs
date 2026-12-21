@@ -208,7 +208,10 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         let schema = &function["parameters"];
         assert_eq!(schema["type"].str(), "object");
         assert_eq!(schema["additionalProperties"], Json::Bool(false));
-        for required in schema["required"].array() {
+        // ListAgents names no required member (list-agents-and-send-message-120x40.json,
+        // expected.definitions.ListAgents).
+        let required = schema.get("required").map(Json::array).unwrap_or_default();
+        for required in required {
             assert!(schema["properties"].get(required.str()).is_some());
         }
     }

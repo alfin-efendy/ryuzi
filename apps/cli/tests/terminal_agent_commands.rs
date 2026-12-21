@@ -1,19 +1,23 @@
 //! The shell's commands for sub-agents: /subtask sends a fork of the conversation off and its
 //! result comes back (tests/fixtures/background/subtask-command-120x40.json), /agents prints the
-//! notice that it was removed (agents-command-with-project-agent-120x40.json), and /bashes opens
-//! what /tasks opens (bashes-command-120x40.json, subagent-tasks-120x40.json).
+//! notice that it was removed (agents-command-with-project-agent-120x40.json), /bashes opens
+//! what /tasks opens (bashes-command-120x40.json, subagent-tasks-120x40.json), and /list-agents
+//! lists the Session and its sub-agents, beside ListAgents and SendMessage
+//! (list-agents-command-120x40.json, list-agents-and-send-message-120x40.json).
 
 #![cfg(windows)]
 
 mod common;
 
 use common::json::Json;
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, keys, post, text, wait_for, wait_for_within, Capture, Probe,
 };
 use serde_json::Value;
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 const MODEL: &str = "claude-opus-5-5";
 /// Events of one reply of the mock: a tool use, or a text of one word; each further word of a
@@ -556,4 +560,392 @@ fn bashes_opens_what_tasks_opens() {
     for n in [37, 39] {
         assert_eq!(row(&capture, "bashes-esc-2", n), recorded(&closed, n));
     }
+}
+
+/// `row` with the Session's drawn name and ref, `ws-` with two and six hexadecimal characters,
+/// written as the fixtures' placeholders, and an age as `{age}`.
+fn masked(row: &str) -> String {
+    let mut row = row.to_owned();
+    if let Some(at) = row.find("ws-") {
+        let drawn = &row[at + 3..];
+        let hex = |s: &str| s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+        if drawn.len() >= 11 && hex(&drawn[..2]) && &drawn[2..4] == " [" && hex(&drawn[4..10]) {
+            row.replace_range(at..at + 14, "ws-{suffix} [{short}]");
+        }
+    }
+    if let Some(at) = row.find("started ") {
+        if let Some(end) = row[at..].find(" ago") {
+            row.replace_range(at + "started ".len()..at + end, "{age}");
+        }
+    }
+    row
+}
+
+/// The `count` rows from the `nth` row (from 0) that reads `first` on the screen after `label`,
+/// masked.
+fn rows_from(capture: &Capture, label: &str, first: &str, nth: usize, count: usize) -> Vec<String> {
+    let rows: Vec<String> = capture.screen(label)["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .collect();
+    let at = (rows.iter().enumerate())
+        .filter(|(_, row)| *row == first)
+        .nth(nth)
+        .unwrap_or_else(|| panic!("{first} #{nth} after {label}: {rows:#?}"))
+        .0;
+    rows[at..at + count].iter().map(|row| masked(row)).collect()
+}
+
+/// The recorded rows `from..from + count` of `step`, masked, with Ryuzi named (ADR 0003).
+fn recorded_rows(step: &Json, from: usize, count: usize) -> Vec<String> {
+    (from..from + count)
+        .map(|n| masked(&recorded(step, n)).replace("Claude sessions", "Ryuzi sessions"))
+        .collect()
+}
+
+/// A queued script `script` that only a request holding `marker` takes, held until `gate`
+/// exists.
+fn held_script(marker: &str, gate: &std::path::Path, script: &str) -> String {
+    format!("@match {marker}\n@hold {}\n\n{script}", gate.display())
+}
+
+/// A tool_result block `id` of a request's conversation.
+fn result_of(body: &Value, id: &str) -> Value {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|message| message["content"].as_array().cloned().unwrap_or_default())
+        .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
+        .unwrap_or_else(|| panic!("{id}"))
+}
+
+/// fixtures/background/list-agents-command-120x40.json (names-1, and nonames-1 with
+/// RYUZI_DISABLE_SUBAGENT_NAMES set, ADR 0004): /list-agents names this Session and lists no
+/// agent, then the background sub-agent called with the name alpha as running and as
+/// completed. The Turns between follow list-agents-and-send-message-120x40.json (run 3):
+/// ToolSearch for ListAgents and SendMessage, an empty ListAgents, the launch; after the end,
+/// ListAgents with the completed agent, then SendMessage to a missing name, to `*` and to an
+/// address with an at sign. The sub-agent's reply waits for a gate the test opens after the
+/// running listing, so the order is the recording's whatever the load. Ryuzi's prose (the
+/// caveat, the reminder, the listing's sentences, the guidance) is compared by the facts named
+/// beside each check (ADR 0025 as amended by ADR 0079).
+fn list_agents_and_sends(names: bool) {
+    let fixture = common::fixture("background/list-agents-command-120x40.json");
+    let launch = &fixture["launches"][if names { 0 } else { 2 }];
+    let step = |label: &str| {
+        launch["steps"]
+            .array()
+            .iter()
+            .find(|step| step["label"].str() == label)
+            .unwrap()
+            .clone()
+    };
+    let earlier = common::fixture("background/list-agents-and-send-message-120x40.json");
+    let run3 = &earlier["launches"][2];
+    let scripts = &launch["provider"]["scripts"];
+    let agent = &scripts[0]["toolUse"];
+    let text_of = |id: &str| {
+        (scripts.array().iter())
+            .find(|script| script.get("id").is_some_and(|found| found.str() == id))
+            .unwrap()["text"]
+            .str()
+            .to_owned()
+    };
+    let (launched, worker) = (text_of("msg_f1209_launched"), text_of("msg_f1209_sub"));
+    let (noted, sent) = (text_of("msg_f1209_noted"), text_of("msg_f1209_sent"));
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let gate = probe.dir("gate").join("release");
+    let use_script = |id: &str, name: &str, input: Value| {
+        tool_use_script(&format!("msg_{id}"), id, name, &input.to_string())
+    };
+    let prompt = agent["input"]["prompt"].str();
+    let marker = format!("\"text\":\"{prompt}\"");
+    let send = |to: &str, message: &str| serde_json::json!({"to": to, "message": message});
+    let queue = [
+        held_script(&marker, &gate, &text_script("msg_sub", &worker)),
+        use_script(
+            "toolu_ts",
+            "ToolSearch",
+            serde_json::json!({"query": "select:ListAgents,SendMessage"}),
+        ),
+        use_script("toolu_la1", "ListAgents", serde_json::json!({})),
+        tool_use_script(
+            "msg_agent",
+            agent["id"].str(),
+            agent["name"].str(),
+            &agent["input"].to_text(),
+        ),
+        text_script("msg_launched", &launched),
+        text_script("msg_noted", &noted),
+        use_script("toolu_la2", "ListAgents", serde_json::json!({})),
+        use_script("toolu_sm1", "SendMessage", send("nobody", "Say HELLO.")),
+        use_script("toolu_sm2", "SendMessage", send("*", "Say HELLO.")),
+        use_script(
+            "toolu_sm3",
+            "SendMessage",
+            send("@general-purpose", "Say AGAIN_DONE."),
+        ),
+        text_script("msg_sent", &sent),
+    ];
+    let mut args = Vec::new();
+    for (i, script) in queue.iter().enumerate() {
+        let path = probe.dir("queue").join(format!("{i:02}.sse"));
+        fs::write(&path, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(path.display().to_string());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-empty", "/list-agents"),
+        keys("submit-empty", &["Enter"]),
+        wait_for("list-empty", "messaging itself is available."),
+        text("type-launch", "Start a worker."),
+        keys("submit-launch", &["Enter"]),
+        wait_for("launch", &launched),
+        text("type-running", "/list-agents"),
+        keys("submit-running", &["Enter"]),
+        wait_for("list-running", "[running]"),
+        post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
+        wait_for_within("finished", &noted, 30_000),
+        text("type-completed", "/list-agents"),
+        keys("submit-completed", &["Enter"]),
+        wait_for("list-completed", "[completed]"),
+        text("type-sends", "Send the messages."),
+        keys("submit-sends", &["Enter"]),
+        wait_for_within("sends", &sent, 20_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    if !names {
+        env.push(("RYUZI_DISABLE_SUBAGENT_NAMES", "1".to_owned()));
+    }
+    // The tick the release step posts opens the sub-agent's gate.
+    let log = probe.dir("mock").join("mock.jsonl");
+    let done = AtomicBool::new(false);
+    /// Ends the gate's watch when the launch returns or fails.
+    struct Done<'a>(&'a AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let capture = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let start = Instant::now();
+            while !done.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(180) {
+                if fs::read_to_string(&log).is_ok_and(|log| log.contains(r#""type":"tick""#)) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            fs::write(&gate, "").unwrap();
+        });
+        let _done = Done(&done);
+        probe.launch_with(&["--model", MODEL], &ws, (120, 40), &steps, &env)
+    });
+    let requests: Vec<Json> = mock
+        .finish()
+        .into_iter()
+        .filter(|record| record["type"].str() == "request")
+        .collect();
+    assert_eq!(capture.exit_code(), 0);
+    for label in [
+        "list-empty",
+        "launch",
+        "list-running",
+        "finished",
+        "list-completed",
+        "sends",
+    ] {
+        assert!(capture.waited(label), "{label}");
+    }
+
+    // The three listings, under their command's line (list-empty rows 6-10, list-running
+    // 21-25, list-completed 30-34).
+    let listing = |label: &str, nth: usize, from: usize| {
+        assert_eq!(
+            rows_from(&capture, label, "❯ /list-agents", nth, 5),
+            recorded_rows(&step(label), from, 5),
+            "{label}"
+        );
+    };
+    listing("list-empty", 0, 6);
+    listing("list-running", 1, 21);
+    listing("list-completed", 2, 30);
+    // The sends' rows: no row for ToolSearch or ListAgents, a row under each of the first two
+    // SendMessage calls (names-1 sends rows 28-30, nonames-1 rows 21-23), and the at sign's
+    // (list-agents-and-send-message-120x40.json run 3 row 17).
+    let sends = step("sends");
+    let Json::Object(rows) = &sends["rows"] else {
+        panic!("sends rows");
+    };
+    let first = (rows.iter())
+        .find(|(_, row)| row.str() == "❯ Send the messages.")
+        .unwrap()
+        .0
+        .parse()
+        .unwrap();
+    let mut expected = recorded_rows(&sends, first, 3);
+    expected.push(recorded(&run3["steps"][0], 17));
+    assert_eq!(
+        rows_from(&capture, "sends", "❯ Send the messages.", 0, 4),
+        expected
+    );
+
+    let bodies: Vec<Value> = requests
+        .iter()
+        .map(body)
+        .filter(|body| body["model"] == MODEL)
+        .collect();
+    let is_sub = |body: &Value| body["messages"][0].to_string().contains(prompt);
+    let main: Vec<&Value> = bodies.iter().filter(|body| !is_sub(body)).collect();
+    let subs: Vec<&Value> = bodies.iter().filter(|body| is_sub(body)).collect();
+    assert_eq!(main.len(), 10, "main requests");
+    assert_eq!(subs.len(), 1, "sub-agent requests");
+    // ListAgents is offered to main directly in its recorded place, restricted to Ryuzi's tools;
+    // SendMessage only from the request after the search, as an ordinary tool (ADR 0058).
+    let main_tools: Vec<String> = fixture["expected"]["requests"]["mainTools"]
+        .strings()
+        .into_iter()
+        .filter(|name| common::SHELL_OFFERED.contains(&name.as_str()) || name == "ListAgents")
+        .collect();
+    assert!(main_tools.contains(&"ListAgents".to_owned()));
+    assert_eq!(tool_names(main[0]), main_tools);
+    let mut searched = main_tools.clone();
+    let at = (searched.iter())
+        .position(|name| name.as_str() > "SendMessage")
+        .unwrap();
+    searched.insert(at, "SendMessage".into());
+    assert_eq!(tool_names(main[1]), searched);
+    let listed = main[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "ListAgents")
+        .unwrap();
+    let schema = &fixture["expected"]["definitions"]["ListAgents"]["input_schema"];
+    for name in ["channel", "q", "cursor"] {
+        let property = &listed["input_schema"]["properties"][name];
+        assert_eq!(property["type"], schema["properties"][name]["type"].str());
+        assert_eq!(property["maxLength"], 256);
+    }
+    assert!(listed["input_schema"].get("required").is_none());
+    assert_eq!(listed["input_schema"]["additionalProperties"], false);
+    assert!(listed.get("defer_loading").is_none());
+    // The sub-agent is offered neither; SendMessage is announced to both as deferred.
+    let sub_tools = tool_names(subs[0]);
+    assert!(!(sub_tools.iter()).any(|name| name == "ListAgents" || name == "SendMessage"));
+    for body in [main[0], subs[0]] {
+        let environment = texts(&body["messages"][1]).concat();
+        let announced = environment
+            .split("\n\n")
+            .find(|part| part.starts_with("The following deferred tools"))
+            .unwrap();
+        assert!(
+            announced.lines().any(|line| line == "SendMessage"),
+            "{announced}"
+        );
+    }
+    // The command's blocks before the prompt: Ryuzi's caveat, the command as recorded, Ryuzi's
+    // reminder; facts: the output went to the user and not to the Model, ListAgents shows it.
+    let blocks = texts(&main[0]["messages"][0]);
+    let n = blocks.len();
+    let recorded_blocks = &launch["commandBlocks"]["blocks"];
+    assert_eq!(blocks[n - 1], recorded_blocks[3]["text"].str());
+    assert_eq!(blocks[n - 3], recorded_blocks[1]["text"].str());
+    let caveat = &blocks[n - 4];
+    assert!(caveat.starts_with("<local-command-caveat>"), "{caveat}");
+    assert!(caveat.ends_with("</local-command-caveat>\n"), "{caveat}");
+    let reminder = &blocks[n - 2];
+    assert!(reminder.starts_with("<system-reminder>\n"), "{reminder}");
+    assert!(reminder.ends_with("\n</system-reminder>\n"), "{reminder}");
+    assert!(reminder.contains("/list-agents") && reminder.contains("ListAgents"));
+    assert!(reminder.contains("not to you"), "{reminder}");
+    // ToolSearch gives both definitions as text (ADR 0058).
+    let last = main.last().unwrap();
+    let found = result_of(last, "toolu_ts")["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for name in ["ListAgents", "SendMessage"] {
+        assert!(found.contains(&format!("\"name\":\"{name}\"")), "{found}");
+    }
+    assert!(found.contains(r#""notify_when_idle":{"#), "{found}");
+    // The empty listing (listResults[0]; facts: this Session's name and ref, no agent
+    // reachable) and the one with the completed agent (listResult textEnd).
+    let empty = result_of(last, "toolu_la1")["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (own, rest) = empty.split_once("\n\n").unwrap();
+    assert!(
+        masked(own).starts_with("This session is ws-{suffix} [{short}]"),
+        "{own}"
+    );
+    assert!(rest.starts_with("No agent is reachable"), "{rest}");
+    let full = result_of(last, "toolu_la2")["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let launch_result = result_of(last, agent["id"].str())["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let id = launch_result
+        .split("agentId: ")
+        .nth(1)
+        .unwrap()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap()
+        .to_owned();
+    let digest = ring::digest::digest(&ring::digest::SHA256, format!("subagent:{id}").as_bytes());
+    let reference: String = digest.as_ref()[..3]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let end = launch["listResult"]["textEnd"]
+        .str()
+        .replace("{ref}", &reference)
+        .replace("{age}", "{x}");
+    assert_eq!(
+        masked(&format!("\n\n{}", full.split_once("\n\n").unwrap().1)),
+        masked(&end)
+    );
+    // A missing name: one JSON object without the error mark; `*` and the at sign: refused.
+    let missing = result_of(last, "toolu_sm1");
+    assert!(missing.get("is_error").is_none());
+    let answer: Value = serde_json::from_str(missing["content"].as_str().unwrap()).unwrap();
+    assert_eq!(answer["success"], false);
+    let message = answer["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("No agent named 'nobody' is reachable.\n"),
+        "{message}"
+    );
+    for (id, recorded) in [
+        ("toolu_sm2", &launch["sendResults"][1]),
+        ("toolu_sm3", &run3["toolResults"][2]),
+    ] {
+        let refused = result_of(last, id);
+        assert_eq!(refused["is_error"], true);
+        assert_eq!(refused["content"], recorded["content"].str());
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn list_agents_lists_the_session_and_its_sub_agent_and_sends_are_refused() {
+    list_agents_and_sends(true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn list_agents_is_the_same_with_sub_agent_names_switched_off() {
+    list_agents_and_sends(false);
 }

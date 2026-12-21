@@ -756,6 +756,13 @@ impl<E: Effects> Actions<E> {
         // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
         // even before the Turn takes its end up (bk-stop-ended-print.json); an end taken up here
         // is told before the call's result, as any other ([`Actions::ended_now`]).
+        // SendMessage refuses a broadcast and a team address before any lookup or question
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if name == messaging::SEND.name {
+            if let Some(text) = messaging::refusal(call) {
+                return refused(text);
+            }
+        }
         if name == bash::STOP.name {
             let id = match bash::stop_target(&call.input) {
                 Ok(id) => id,
@@ -1004,6 +1011,7 @@ impl<E: Effects> Actions<E> {
                     None => Decision::Ask(Ask::Mcp),
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
+                (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);

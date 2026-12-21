@@ -854,9 +854,11 @@ fn tool_search_disabled() {
                 "ExitWorktree",
                 "Glob",
                 "Grep",
+                "ListAgents",
                 "Monitor",
                 "NotebookEdit",
                 "Read",
+                "SendMessage",
                 // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
                 "Skill",
                 "TaskStop",
@@ -894,9 +896,11 @@ fn tool_search_disabled_for_a_model_without_it() {
         "ExitWorktree",
         "Glob",
         "Grep",
+        "ListAgents",
         "Monitor",
         "NotebookEdit",
         "Read",
+        "SendMessage",
         "Skill",
         "TaskCreate",
         "TaskGet",
@@ -920,8 +924,8 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        // The five Task tools.
-        for tool in body["tools"].array()[11..16]
+        // The five Task tools, after ListAgents and SendMessage.
+        for tool in body["tools"].array()[13..18]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {
@@ -968,8 +972,9 @@ fn tool_search_reopens_in_print() {
     for request in &received[2..] {
         let body = Json::parse(request["bodyUtf8"].str());
         // fixtures/extensions/skill-tool-print.json adds Skill to the eager definitions.
-        // fixtures/background/subagent-offer-print.json adds the eager Agent.
-        assert_eq!(body["tools"].array().len(), 12);
+        // fixtures/background/subagent-offer-print.json adds the eager Agent, and
+        // fixtures/background/list-agents-command-120x40.json ListAgents.
+        assert_eq!(body["tools"].array().len(), 13);
         assert_eq!(
             body["messages"]
                 .to_text()
