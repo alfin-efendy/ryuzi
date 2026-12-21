@@ -1,0 +1,998 @@
+{
+  "case": "bg-switch-auto-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/f12-13/driver/f12_13_switches.py",
+    "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-13 -File driver/f12_13_switches.py -Case <case>",
+    "smokePin": "22c67de30d21ccd5",
+    "runsPerCase": 1,
+    "date": "2026-12-21"
+  },
+  "conditions": [
+    "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-haiku-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. {ws}\\.claude\\settings.local.json allows Bash, TaskStop and Read.",
+    "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004)."
+  ],
+  "summary": "CLAUDE_AUTO_BACKGROUND_TASKS=1 changes nothing for a foreground Bash command in print mode: with and without it a command whose first word is not sleep is moved to the background when it reaches its timeout, 120 s by default (auto, auto-base) and 150 s with a timeout input of 150000 (auto-long, switch set). The call's result is the output so far, a line break, the move's functional sentences and guidance; the command keeps running, ends in the background and its end starts a notification Turn.",
+  "coverage": "Recorded: print mode, stream-json, one run per case, real waits of 135 s and 160 s. Not recorded: the switch's effect on a foreground sub-agent (chunk-jxetey4p.js XBr, autoBackgroundMs 120000, used by the Agent tool in chunk-g998fret.js; read from the source); a command whose first word is sleep (never moved, W9i in chunk-apeq4vjx.js; fixtures/authorization/bash-failures-print.json records its exit code 143).",
+  "normalizations": [
+    "{home}, {ws}, {profile} and {temp} stand for the run's folders (the records used the drive-letter spelling with backslashes), {hex16} for the workspace key folder, {sessionId}, {taskId}, {agentId} and {runId} for the run's identifiers.",
+    "Volatile record members (uuid, session_id, written_at, timestamp) are left out; times, durations and costs are as recorded and are not compared.",
+    "Prose the reference sends the Model (tool descriptions, result guidance, notification preambles) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079)."
+  ],
+  "cases": [
+    {
+      "name": "auto",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_auto_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo AUTO_START; sleep 135; echo AUTO_END",
+              "description": "AUTO_FG"
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 136.98,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          121096,
+          136163
+        ],
+        "offer": {
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ],
+            "descriptionLength": 2741,
+            "descriptionMentionsRunInBackground": true,
+            "timeoutDescription": "Optional timeout in milliseconds (max 600000 for a foreground command)"
+          },
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ],
+            "descriptionLength": 3225,
+            "descriptionMentionsRunInBackground": true
+          }
+        },
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_auto_1",
+            "is_error": false,
+            "content": {
+              "characters": 493,
+              "see": "expect.moveResult"
+            }
+          }
+        ],
+        "stdout": {
+          "recordCount": 18,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/task_started",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "system/background_tasks_changed",
+            "system/task_updated",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_auto_1",
+                "description": "AUTO_FG",
+                "is_backgrounded": false,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "AUTO_FG",
+                    "start_time": 1797865524631
+                  }
+                ]
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "is_backgrounded": true
+                }
+              }
+            },
+            {
+              "index": 13,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1797865656792
+                }
+              }
+            },
+            {
+              "index": 14,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_auto_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"AUTO_FG\" completed (exit code 0)",
+                "duration_ms": 135174
+              }
+            },
+            {
+              "index": 15,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 10,
+              "tool_use_id": "tu_auto_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": "AUTO_START",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "timedOutAfterMs": 120000
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_auto_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 912,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_auto_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"AUTO_FG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "text": "AUTO_START\nAUTO_END\n\n[exited with code 0]\n"
+        },
+        "moveResult": {
+          "outputBefore": "AUTO_START",
+          "separator": "\\n",
+          "functional": "Command did not complete within its 120s timeout and was moved to the background (ID: {taskId}). Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output.",
+          "guidanceCharacters": 301,
+          "guidanceFacts": [
+            "the Model is notified when the command completes",
+            "a command still running after 10m in the background is stopped, and the Model is notified",
+            "the command is running now: a second copy must not be started while it runs",
+            "a command no longer needed is stopped with TaskStop",
+            "interim output is read with Read on the output file's path"
+          ],
+          "guidanceMarkers": [
+            "10m",
+            "TaskStop",
+            "Read"
+          ],
+          "prose": "the guidance after the functional sentences is the reference's wording, not copied"
+        }
+      }
+    },
+    {
+      "name": "auto-base",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_autob_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo AUTO_START; sleep 135; echo AUTO_END",
+              "description": "AUTO_FG"
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 136.56,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          120753,
+          135870
+        ],
+        "offer": {
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ],
+            "descriptionLength": 2741,
+            "descriptionMentionsRunInBackground": true,
+            "timeoutDescription": "Optional timeout in milliseconds (max 600000 for a foreground command)"
+          },
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ],
+            "descriptionLength": 3225,
+            "descriptionMentionsRunInBackground": true
+          }
+        },
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_autob_1",
+            "is_error": false,
+            "content": {
+              "characters": 493,
+              "see": "expect.moveResult"
+            }
+          }
+        ],
+        "stdout": {
+          "recordCount": 18,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/task_started",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "system/background_tasks_changed",
+            "system/task_updated",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_autob_1",
+                "description": "AUTO_FG",
+                "is_backgrounded": false,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "AUTO_FG",
+                    "start_time": 1797865663151
+                  }
+                ]
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "is_backgrounded": true
+                }
+              }
+            },
+            {
+              "index": 13,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1797865795370
+                }
+              }
+            },
+            {
+              "index": 14,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_autob_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"AUTO_FG\" completed (exit code 0)",
+                "duration_ms": 135229
+              }
+            },
+            {
+              "index": 15,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 10,
+              "tool_use_id": "tu_autob_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": "AUTO_START",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "timedOutAfterMs": 120000
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_autob_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 918,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_autob_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"AUTO_FG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "text": "AUTO_START\nAUTO_END\n\n[exited with code 0]\n"
+        },
+        "moveResult": {
+          "outputBefore": "AUTO_START",
+          "separator": "\\n",
+          "functional": "Command did not complete within its 120s timeout and was moved to the background (ID: {taskId}). Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output.",
+          "guidanceCharacters": 301,
+          "guidanceFacts": [
+            "the Model is notified when the command completes",
+            "a command still running after 10m in the background is stopped, and the Model is notified",
+            "the command is running now: a second copy must not be started while it runs",
+            "a command no longer needed is stopped with TaskStop",
+            "interim output is read with Read on the output file's path"
+          ],
+          "guidanceMarkers": [
+            "10m",
+            "TaskStop",
+            "Read"
+          ],
+          "prose": "the guidance after the functional sentences is the reference's wording, not copied"
+        }
+      }
+    },
+    {
+      "name": "auto-long",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_autol_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo AUTO_START; sleep 160; echo AUTO_END",
+              "description": "AUTO_FG",
+              "timeout": 150000
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 161.55,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          150909,
+          160750
+        ],
+        "offer": {
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ],
+            "descriptionLength": 2741,
+            "descriptionMentionsRunInBackground": true,
+            "timeoutDescription": "Optional timeout in milliseconds (max 600000 for a foreground command)"
+          },
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ],
+            "descriptionLength": 3225,
+            "descriptionMentionsRunInBackground": true
+          }
+        },
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_autol_1",
+            "is_error": false,
+            "content": {
+              "characters": 493,
+              "see": "expect.moveResult"
+            }
+          }
+        ],
+        "stdout": {
+          "recordCount": 19,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/task_started",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "tool_progress",
+            "system/background_tasks_changed",
+            "system/task_updated",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_autol_1",
+                "description": "AUTO_FG",
+                "is_backgrounded": false,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "AUTO_FG",
+                    "start_time": 1797865928637
+                  }
+                ]
+              }
+            },
+            {
+              "index": 10,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "is_backgrounded": true
+                }
+              }
+            },
+            {
+              "index": 14,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1797866085733
+                }
+              }
+            },
+            {
+              "index": 15,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_autol_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"AUTO_FG\" completed (exit code 0)",
+                "duration_ms": 160105
+              }
+            },
+            {
+              "index": 16,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 11,
+              "tool_use_id": "tu_autol_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": "AUTO_START",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "timedOutAfterMs": 150000
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_autol_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 918,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_autol_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"AUTO_FG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "text": "AUTO_START\nAUTO_END\n\n[exited with code 0]\n"
+        },
+        "moveResult": {
+          "outputBefore": "AUTO_START",
+          "separator": "\\n",
+          "functional": "Command did not complete within its 150s timeout and was moved to the background (ID: {taskId}). Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output.",
+          "guidanceCharacters": 301,
+          "guidanceFacts": [
+            "the Model is notified when the command completes",
+            "a command still running after 10m in the background is stopped, and the Model is notified",
+            "the command is running now: a second copy must not be started while it runs",
+            "a command no longer needed is stopped with TaskStop",
+            "interim output is read with Read on the output file's path"
+          ],
+          "guidanceMarkers": [
+            "10m",
+            "TaskStop",
+            "Read"
+          ],
+          "prose": "the guidance after the functional sentences is the reference's wording, not copied"
+        }
+      }
+    }
+  ]
+}

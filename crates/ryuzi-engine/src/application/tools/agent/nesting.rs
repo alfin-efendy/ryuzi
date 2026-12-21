@@ -1,0 +1,402 @@
+//! Nested sub-agents and the limits on sub-agents (spec f12-background-and-delegated-work R6 and
+//! R23): a sub-agent below the spawn depth limit is offered the Agent tool and launches sub-agents
+//! of its own; at most a set number of sub-agents run at once, the nested ones included; a
+//! background sub-agent with no progress for the stall timeout is ended
+//! (fixtures/background/subagent-limits-print.json, nested-agents-120x40.json and
+//! nested-agents-held-120x40.json).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
+use super::{Child, Runner, Stats, SPEC};
+use crate::domain::action::{Content, ToolUse};
+use crate::domain::session::{Entrypoint, Message};
+
+/// How often a sub-agent that waits for the ends of its own sub-agents looks whether it was
+/// stopped.
+const WAIT_STEP: Duration = Duration::from_millis(50);
+
+/// The limits on sub-agents: RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
+/// RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS, the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
+/// CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
+/// Without them a sub-agent may launch sub-agents down to the third level (chunk-g98jnj7w.js,
+/// `WL`), twenty run at once (chunk-apeq4vjx.js, `Zon`), and no stall timeout applies: the
+/// comparator's default derives from a stream idle timeout Ryuzi does not have yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// A sub-agent at this depth or deeper is offered no Agent tool; the main conversation's
+    /// sub-agents are at depth 1.
+    pub depth: usize,
+    pub concurrent: usize,
+    pub stall: Option<Duration>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            depth: 3,
+            concurrent: 20,
+            stall: None,
+        }
+    }
+}
+
+impl Limits {
+    /// The limits the variables `var` give: a value of digits alone, at least 1 (the stall
+    /// timeout at most 2147483647); any other value leaves the default (chunk-gw03y702.js,
+    /// `U.int({min:1,digitsOnly:!0})`).
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let number = |name: &str, max: u64| {
+            let value = var(name)?;
+            let value = value.trim();
+            if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            value.parse::<u64>().ok().filter(|n| (1..=max).contains(n))
+        };
+        let defaults = Limits::default();
+        let count = |name| number(name, u64::MAX).map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+        Limits {
+            depth: count("RYUZI_MAX_SUBAGENT_SPAWN_DEPTH").unwrap_or(defaults.depth),
+            concurrent: count("RYUZI_MAX_CONCURRENT_SUBAGENTS").unwrap_or(defaults.concurrent),
+            stall: number("RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS", 2_147_483_647)
+                .map(Duration::from_millis),
+        }
+    }
+}
+
+/// The sub-agents of a Session that were launched and have not ended, at any depth: the main
+/// conversation's Actions and each sub-agent's share it.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Running(Arc<AtomicUsize>);
+
+impl Running {
+    #[cfg(test)]
+    fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    fn slot(&self, limit: usize) -> Option<Slot> {
+        // Different workers can prepare launches together. Check and reserve in one update.
+        self.0
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                (n < limit).then(|| n + 1)
+            })
+            .ok()
+            .map(|_| Slot(self.0.clone()))
+    }
+}
+
+/// A sub-agent's place among those running, given up when it ends.
+#[derive(Debug)]
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Where a sub-agent stands: its depth, the sub-agent that launched it, if one did, and its
+/// place among the sub-agents running.
+#[derive(Debug)]
+pub(super) struct Place {
+    pub(super) depth: usize,
+    pub(super) parent: Option<String>,
+    /// Held until the sub-agent ends: dropping it gives the place up.
+    _slot: Slot,
+}
+
+impl Runner {
+    /// The runner of a background sub-agent's own Actions: the agent types, the variables and
+    /// the limits of this one, and the same count of running sub-agents, so that the sub-agent
+    /// launches sub-agents of its own as these Actions do.
+    pub(super) fn for_worker(&self) -> Runner {
+        Runner {
+            context: self.context.clone(),
+            file_agents: self.file_agents.clone(),
+            built_ins: self.built_ins.clone(),
+            fork: self.fork,
+            max_turns: self.max_turns,
+            defaults: self.defaults.clone(),
+            models: self.models.clone(),
+            limits: self.limits,
+            running: self.running.clone(),
+            ..Runner::default()
+        }
+    }
+
+    /// The stall timeout of the background sub-agents these Actions launch.
+    pub fn stall(&self) -> Option<Duration> {
+        self.limits.stall
+    }
+}
+
+impl Stats {
+    /// Adds the launches and ends a background sub-agent's own Actions counted.
+    pub(super) fn absorb(&mut self, other: &Stats) {
+        self.background += other.background;
+        self.foreground += other.foreground;
+        self.unset += other.unset;
+        self.launched += other.launched;
+        self.completed += other.completed;
+        self.failed += other.failed;
+        self.stopped_by_system += other.stopped_by_system;
+        self.max_depth = self.max_depth.max(other.max_depth);
+        self.by_subagents += other.by_subagents;
+        self.refused_concurrency += other.refused_concurrency;
+        for (name, launches) in &other.by_type {
+            match self.by_type.iter_mut().find(|(known, _)| known == name) {
+                Some((_, known)) => *known += launches,
+                None => self.by_type.push((name.clone(), *launches)),
+            }
+        }
+        self.usage = std::mem::take(&mut self.usage) + other.usage.clone();
+    }
+
+    /// Counts a launch at `depth`.
+    pub(super) fn launched_at(&mut self, depth: usize) {
+        self.max_depth = self.max_depth.max(depth);
+        if depth > 1 {
+            self.by_subagents += 1;
+        }
+    }
+}
+
+/// The refusal of a launch while as many sub-agents as the limit allows run already, counted
+/// under the refused launches; the call counts nothing else (subagent-limits-print.json,
+/// concurrency). The first sentences are the comparator's (chunk-g998fret.js, `Ro`); the
+/// guidance after them is Ryuzi's own (ADR 0025, ADR 0079).
+fn refused(limit: usize) -> String {
+    format!(
+        "Concurrent subagent limit reached. You can run {limit} subagents at once. Leave this \
+         launch: calling Agent again now is refused the same way, so finish the work with your \
+         own tools or wait for a running sub-agent to end. The user can raise \
+         RYUZI_MAX_CONCURRENT_SUBAGENTS to allow more at once."
+    )
+}
+
+/// Where a sub-agent the call that runs on `actions` launches stands: one level below the
+/// sub-agent whose call it is, if any, and among the sub-agents running.
+pub(super) fn place<E: Effects>(actions: &mut Actions<E>) -> Result<Place, String> {
+    let limit = actions.agents.limits.concurrent;
+    let Some(slot) = actions.agents.running.slot(limit) else {
+        actions.agents.stats.refused_concurrency += 1;
+        return Err(refused(limit));
+    };
+    let owner = actions.agent_owner.as_ref();
+    Ok(Place {
+        depth: owner.map_or(1, |owner| owner.depth + 1),
+        parent: owner.map(|owner| owner.id.clone()),
+        _slot: slot,
+    })
+}
+
+/// Keeps the Agent tool from `child`, the judgement of a sub-agent at `depth`, once that depth
+/// reaches the limit: it is not offered, and a call of it is refused as a tool that is not
+/// among the tools available here (subagent-limits-print.json, depth-fg and depth-bg).
+pub(super) fn limit_depth(child: &mut Judgement, depth: usize, limits: &Limits) {
+    if depth >= limits.depth && !child.agent_exclusions.contains(&SPEC.name) {
+        child.agent_exclusions.push(SPEC.name);
+    }
+}
+
+/// Whether the Agent `call` that runs on `actions` is a print mode sub-agent's: it launches its
+/// sub-agent in the background only when the call or the type's definition asks for it, and
+/// runs it within the call otherwise (subagent-limits-print.json, nested-fg and nested-bg;
+/// chunk-g998fret.js, `dr` with `callerIsHeadlessSubagent`).
+pub(super) fn headless<E: Effects>(
+    actions: &Actions<E>,
+    call: &ToolUse,
+    child: &Child,
+) -> Option<bool> {
+    if actions.agent_owner.is_none() || actions.judged().entrypoint != Entrypoint::Print {
+        return None;
+    }
+    let asked = matches!(call.input.get("run_in_background"), Some(value) if value == true);
+    Some(asked || child.background)
+}
+
+/// Whether a background sub-agent waits for its own sub-agents once its Turn has ended: the
+/// shell's does, and hears of each end in a Turn of its own (nested-agents-held-120x40.json);
+/// print mode's ends at once, its sub-agents' ends going to the main conversation
+/// (subagent-limits-print.json, nested-bg).
+pub(super) fn waits<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.judged().entrypoint == Entrypoint::Shell
+}
+
+/// The ends of the sub-agents that `actions`, a background sub-agent's, launched: those that
+/// arrived, or else, while one still runs, the next ones to arrive. None once none runs or
+/// `cancel` stopped the sub-agent. No lock is held while it waits.
+pub(super) fn ends<E: Effects>(
+    actions: &mut Actions<E>,
+    cancel: &Cancel,
+) -> Option<Vec<Notification>> {
+    loop {
+        actions.take_arrivals();
+        let (ends, rest): (Vec<Notification>, Vec<Notification>) =
+            (actions.taken.drain(..)).partition(|told| told.ended.launched.is_some());
+        actions.taken.extend(rest);
+        if !ends.is_empty() {
+            return Some(ends);
+        }
+        if actions.agents.active.is_empty() || cancel.is_cancelled() {
+            return None;
+        }
+        match actions.arrivals.1.recv_timeout(WAIT_STEP) {
+            Ok(arrived) => actions.take_arrival(arrived),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// The prompt of the Turn that the ends `told` start: one end's prompt, or the prompts of
+/// several, each a block of one message, as the main conversation's.
+pub(super) fn told(told: &[Notification]) -> Message {
+    match told {
+        [one] => Message::User(one.prompt.clone()),
+        many => Message::UserBlocks(
+            many.iter()
+                .map(|told| Content::Text(told.prompt.clone()))
+                .collect(),
+        ),
+    }
+}
+
+impl<E: Effects> Actions<E> {
+    /// Hands the background sub-agent these Actions, a print mode sub-agent's, launched last over
+    /// to the main conversation's Actions, through their arrivals `to`: they hold it as running,
+    /// take up its end, and stop it as they stop their own (subagent-limits-print.json,
+    /// nested-bg). Whether it reached them.
+    pub fn hand_over_agent(&mut self, to: &Sender<Arrived>) -> bool {
+        let Some(active) = self.agents.active.pop() else {
+            return false;
+        };
+        to.send(Arrived::adopting(active)).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::tools::tests::{places, Memory};
+
+    /// Both workers saw the last place free. The second reservation must still fail.
+    #[test]
+    fn two_workers_cannot_take_the_same_last_place() {
+        let mut a = Memory::default();
+        let mut b = Memory::default();
+        let mut first = Actions::new(Default::default(), places(), &mut a);
+        let mut second = Actions::new(Default::default(), places(), &mut b);
+        first.agents.limits.concurrent = 1;
+        second.agents = first.agents.for_worker();
+        assert_eq!(first.agents.running.count(), 0);
+        assert_eq!(second.agents.running.count(), 0);
+        let winner = place(&mut first).unwrap();
+        let loser = place(&mut second);
+        assert_eq!(second.agents.running.count(), 1);
+        assert_eq!(second.agents.stats.refused_concurrency, 1);
+        assert!(loser.is_err());
+        drop(winner);
+        assert_eq!(second.agents.running.count(), 0);
+    }
+
+    /// A launch its isolation refuses is refused before it takes a place: with every place
+    /// taken it still gets the isolation's refusal, and neither the count of running sub-agents
+    /// nor the concurrency refusals change.
+    #[test]
+    fn a_launch_refused_for_its_isolation_takes_no_place() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Default::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.agents.limits.concurrent = 1;
+        let call = ToolUse {
+            id: "call".into(),
+            name: "Agent".into(),
+            input: serde_json::from_str(
+                r#"{"description":"D","prompt":"P.","isolation":"worktree"}"#,
+            )
+            .unwrap(),
+        };
+        for held in [0, 1] {
+            let _held = (held == 1).then(|| place(&mut actions).unwrap());
+            let refused = super::super::prepare(&mut actions, &call, &[], "model").err();
+            assert_eq!(refused.as_deref(), Some(super::super::NO_REPOSITORY));
+            assert_eq!(actions.agents.running.count(), held);
+            assert_eq!(actions.agents.stats.refused_concurrency, 0);
+        }
+    }
+
+    #[test]
+    fn a_queued_subtask_counts_until_it_is_discarded() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Default::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        actions.agents.limits.concurrent = 1;
+        actions.queue_subtask("First", &[], "model").unwrap();
+        assert_eq!(actions.agents.running.count(), 1);
+        assert!(actions.queue_subtask("Second", &[], "model").is_err());
+        actions.agents.discard_launches();
+        assert_eq!(actions.agents.running.count(), 0);
+        actions.queue_subtask("Third", &[], "model").unwrap();
+        actions.leave_session();
+        assert_eq!(actions.agents.running.count(), 0);
+    }
+
+    #[test]
+    fn the_limits_are_read_under_ryuzi_names_with_the_comparators_defaults() {
+        assert_eq!(Limits::from_env(|_| None), Limits::default());
+        assert_eq!(
+            Limits::default(),
+            Limits {
+                depth: 3,
+                concurrent: 20,
+                stall: None
+            }
+        );
+        let limits = Limits::from_env(|name| match name {
+            "RYUZI_MAX_SUBAGENT_SPAWN_DEPTH" => Some("1".into()),
+            "RYUZI_MAX_CONCURRENT_SUBAGENTS" => Some(" 2 ".into()),
+            "RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS" => Some("3000".into()),
+            _ => None,
+        });
+        assert_eq!(
+            limits,
+            Limits {
+                depth: 1,
+                concurrent: 2,
+                stall: Some(Duration::from_millis(3000))
+            }
+        );
+        // The comparator's names, zero, signs and other text leave the defaults.
+        for value in ["0", "-1", "+2", "two", "2.5", ""] {
+            let limits = Limits::from_env(|name| match name {
+                "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"
+                | "RYUZI_MAX_SUBAGENT_SPAWN_DEPTH"
+                | "RYUZI_MAX_CONCURRENT_SUBAGENTS" => Some(value.into()),
+                _ => None,
+            });
+            assert_eq!(limits, Limits::default(), "{value:?}");
+        }
+        let long = Limits::from_env(|name| {
+            (name == "RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS").then(|| "2147483648".into())
+        });
+        assert_eq!(long.stall, None);
+    }
+
+    #[test]
+    fn a_slot_counts_until_it_is_given_up() {
+        let running = Running::default();
+        let first = running.slot(2).unwrap();
+        let second = running.clone().slot(2).unwrap();
+        assert_eq!(running.count(), 2);
+        drop(first);
+        assert_eq!(running.count(), 1);
+        drop(second);
+        assert_eq!(running.count(), 0);
+    }
+}

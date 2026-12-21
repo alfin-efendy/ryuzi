@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/14
 type: story
 title: "Yield and Poll wait for and return background events"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R35]
 areas: [background-yield-poll]

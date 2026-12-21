@@ -20,6 +20,7 @@ const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 const BUFFER: u32 = 64 * 1024;
 const ERROR_PIPE_BUSY: i32 = 231;
 const ERROR_PIPE_CONNECTED: i32 = 535;
+const ERROR_NO_DATA: i32 = 232;
 const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
 /// The longest line either end reads.
 const LONGEST: usize = 1 << 20;
@@ -52,6 +53,15 @@ fn wide(name: &str) -> Vec<u16> {
     OsStr::new(name).encode_wide().chain(Some(0)).collect()
 }
 
+/// An existing local pipe may have every instance occupied. A directory lookup must
+/// neither wait for a free instance nor consume one of the peer's connections.
+pub(super) fn present(name: &str) -> bool {
+    const ERROR_SEM_TIMEOUT: i32 = 121;
+    // SAFETY: the local pipe name ends with NUL and stays live through the call.
+    let free = unsafe { WaitNamedPipeW(wide(name).as_ptr(), 1) };
+    free != 0 || io::Error::last_os_error().raw_os_error() == Some(ERROR_SEM_TIMEOUT)
+}
+
 /// The server end of a pipe name, with one instance always waiting for the next client.
 pub struct Listener {
     name: Vec<u16>,
@@ -69,11 +79,25 @@ impl Listener {
     /// The next client's connection. Another instance waits before this one is handed out, so a
     /// client finds the pipe busy at worst, never missing.
     pub fn accept(&mut self) -> io::Result<Connection> {
+        self.next(false)
+    }
+
+    /// [`Listener::accept`], also for a client that wrote and closed its end before its
+    /// instance was reached: what it wrote is still there to read.
+    pub fn accept_written(&mut self) -> io::Result<Connection> {
+        self.next(true)
+    }
+
+    fn next(&mut self, written: bool) -> io::Result<Connection> {
         loop {
             // SAFETY: the instance is open; without an OVERLAPPED the call waits for a client.
             let connected =
                 unsafe { ConnectNamedPipe(self.waiting.as_raw_handle(), ptr::null_mut()) } != 0
-                    || io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED);
+                    || match io::Error::last_os_error().raw_os_error() {
+                        Some(ERROR_PIPE_CONNECTED) => true,
+                        Some(ERROR_NO_DATA) => written,
+                        _ => false,
+                    };
             let next = instance(&self.name, 0)?;
             let pipe = std::mem::replace(&mut self.waiting, next);
             // A client that left before it was connected leaves nothing to answer.
@@ -85,13 +109,21 @@ impl Listener {
 }
 
 fn instance(name: &[u16], flags: u32) -> io::Result<OwnedHandle> {
+    create_instance(name, flags, PIPE_REJECT_REMOTE_CLIENTS)
+}
+
+fn create_instance(name: &[u16], flags: u32, mode: u32) -> io::Result<OwnedHandle> {
+    // Windows does not expose the remote-client flag through GetNamedPipeHandleState.
+    // Check the mode passed to Windows on every test instance, including replacements.
+    #[cfg(test)]
+    assert_ne!(mode & 0x0000_0008, 0, "the pipe must reject remote clients");
     super::private::pipe(|attributes| {
         // SAFETY: the name ends with NUL and the descriptor is valid through creation.
         let handle = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
                 PIPE_ACCESS_DUPLEX | flags,
-                PIPE_REJECT_REMOTE_CLIENTS,
+                mode,
                 PIPE_UNLIMITED_INSTANCES,
                 BUFFER,
                 BUFFER,
@@ -155,6 +187,10 @@ impl Connection {
     /// Connects to the pipe `name`, waiting while all its instances are busy until `deadline`.
     /// A pipe nobody serves fails at once with the not-found error.
     pub fn connect(name: &str, deadline: Instant) -> io::Result<Connection> {
+        Self::connect_while(name, || Instant::now() < deadline)
+    }
+
+    pub(super) fn connect_while(name: &str, waiting: impl Fn() -> bool) -> io::Result<Connection> {
         loop {
             let opened = OpenOptions::new()
                 .read(true)
@@ -163,16 +199,46 @@ impl Connection {
                 .open(name);
             match opened {
                 Ok(file) => return Ok(Connection(file)),
-                Err(error)
-                    if error.raw_os_error() == Some(ERROR_PIPE_BUSY)
-                        && Instant::now() < deadline =>
-                {
+                Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && waiting() => {
                     // SAFETY: the name ends with NUL.
                     unsafe { WaitNamedPipeW(wide(name).as_ptr(), 100) };
                 }
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// A peer can stop reading without closing. A nonblocking write larger than
+    /// the pipe buffer can succeed with zero bytes even on an empty pipe. Offer
+    /// at most one reader chunk at a time.
+    pub(super) fn write_while(
+        mut self,
+        mut bytes: &[u8],
+        waiting: impl Fn() -> bool,
+    ) -> io::Result<()> {
+        use windows_sys::Win32::System::Pipes::{SetNamedPipeHandleState, PIPE_NOWAIT};
+        // SAFETY: this is a connected client handle, owned exclusively for this send.
+        let ok = unsafe {
+            SetNamedPipeHandleState(
+                self.0.as_raw_handle(),
+                &PIPE_NOWAIT,
+                ptr::null(),
+                ptr::null(),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        while !bytes.is_empty() {
+            if !waiting() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            match self.0.write(&bytes[..bytes.len().min(4096)])? {
+                0 => thread::sleep(Duration::from_millis(10)),
+                n => bytes = &bytes[n..],
+            }
+        }
+        Ok(())
     }
 
     /// Sends `message` as one line.
@@ -266,6 +332,16 @@ mod tests {
         let name = name();
         let listener = Listener::bind(&name).unwrap();
         assert!(Listener::bind(&name).is_err());
+        super::super::private::check_private(&listener.waiting);
+    }
+
+    #[test]
+    fn both_inbox_instances_allow_only_the_current_local_user() {
+        let name = name();
+        let mut listener = Listener::bind(&name).unwrap();
+        let _client = Connection::connect(&name, Instant::now() + Duration::from_secs(5)).unwrap();
+        let first = listener.accept_written().unwrap();
+        super::super::private::check_private(&first.0);
         super::super::private::check_private(&listener.waiting);
     }
 

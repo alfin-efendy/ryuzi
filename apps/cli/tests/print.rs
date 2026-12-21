@@ -22,6 +22,9 @@ mod concurrency;
 mod debug;
 #[path = "print/hooks.rs"]
 mod hooks;
+#[cfg(windows)]
+#[path = "print/limits.rs"]
+mod limits;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 #[cfg(windows)]
@@ -41,11 +44,16 @@ mod subagent_worktree;
 #[path = "print/workflow.rs"]
 mod workflow;
 #[cfg(windows)]
+#[path = "print/switches.rs"]
+mod switches;
+#[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
 #[path = "print/worktree_tools.rs"]
 mod worktree_tools;
+#[path = "print/yield_poll.rs"]
+mod yield_poll;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

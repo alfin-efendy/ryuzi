@@ -8,6 +8,8 @@ mod console;
 #[cfg(windows)]
 mod detached;
 #[cfg(windows)]
+mod inbox;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod private;
@@ -25,8 +27,10 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{files, history, process};
-use crate::domain::background;
+use crate::domain::{background, peer};
 
+#[cfg(windows)]
+pub use inbox::{pid_domain, send, Inbox};
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
 #[cfg(windows)]
@@ -67,6 +71,23 @@ fn read_record(path: &Path, limit: u64) -> Option<Value> {
     }
     let record: Value = serde_json::from_slice(&bytes).ok()?;
     record.is_object().then_some(record)
+}
+
+/// A process id and its start time are meaningful only on the machine that wrote them.
+fn local_record(record: &Value, domain: &str) -> bool {
+    record.get("pidDomain").is_none_or(|value| value == domain)
+}
+
+/// Older records may omit the start. An invalid start must not be treated as absent.
+fn recorded_start(record: &Value) -> Result<Option<u64>, ()> {
+    match record
+        .get("procStartFt")
+        .or_else(|| record.get("procStart"))
+    {
+        None => Ok(None),
+        Some(Value::String(text)) => text.parse().map(Some).map_err(|_| ()),
+        Some(value) => value.as_u64().map(Some).ok_or(()),
+    }
 }
 
 impl Profile {
@@ -145,6 +166,7 @@ impl Profile {
             .flatten()
             .flatten();
         let mut live = Vec::new();
+        let domain = pid_domain();
         for entry in entries {
             let path = entry.path();
             // The decimal file name identifies the process (chunk-cappy2yf.js v and q).
@@ -161,13 +183,17 @@ impl Profile {
             let Some(mut record) = read_record(&path, REGISTRATION_LIMIT) else {
                 continue;
             };
+            if !local_record(&record, &domain) {
+                continue;
+            }
             if process::gone(pid) {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            let same = match record["procStart"].as_u64() {
-                Some(started) => process::started(pid) == Some(started),
-                None => true,
+            let same = match recorded_start(&record) {
+                Ok(Some(started)) => process::started(pid) == Some(started),
+                Ok(None) => true,
+                Err(()) => false,
             };
             if same {
                 record["pid"] = pid.into();
@@ -245,6 +271,33 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
         all,
         process::now_ms(),
     )
+}
+
+/// The profile's other Sessions that take messages from local peers: each live registration of
+/// another process that names an inbox's pipe, without the spare and parked ones
+/// (chunk-cappy2yf.js `v`, `Qja` and `pe`). A registration whose process ended, or whose id a
+/// later process took, is passed over, so no message is routed by a stale id.
+pub fn peers(profile: &Profile) -> Vec<Value> {
+    let own = std::process::id();
+    (profile.live_registrations().into_iter())
+        .filter(|record| record["pid"] != own)
+        .filter(|record| record["spare"] != true && record.get("parkedJobId").is_none())
+        .filter(|record| {
+            record["messagingSocketPath"]
+                .as_str()
+                .is_some_and(inbox_present)
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn inbox_present(path: &str) -> bool {
+    peer::pipe_name(path).is_some() && pipe::present(path)
+}
+
+#[cfg(not(windows))]
+fn inbox_present(_: &str) -> bool {
+    false
 }
 
 /// What `stop <id>` did.
@@ -451,39 +504,50 @@ impl Log {
 /// process when its shell opens, rewritten when the Session turns busy or idle or takes another
 /// id, and removed when the process ends on its own (ADR 0089). A process that is ended from
 /// outside leaves it behind, and a listing removes it. A background Session's process registers
-/// with its job, an interactive shell as `interactive` (chunk-48dbct1s.js `PB`).
+/// with its job, an interactive shell as `interactive` (chunk-48dbct1s.js `PB`). It names the
+/// machine's process domain and the peer protocol, and, when the Session has an inbox for local
+/// peers, the inbox's pipe, which ends with the registration (chunk-48dbct1s.js `peerProtocol`).
 pub struct Registration {
     path: PathBuf,
     record: Value,
+    inbox: Option<Inbox>,
 }
 
 impl Registration {
     /// Registers this process as the Session `session_id` of the job `job`, working in
-    /// `workspace` under `name`, `busy` or idle.
+    /// `workspace` under `name`, `busy` or idle, with its `inbox`.
     pub fn start(
         job: &str,
         session_id: &str,
         workspace: &Path,
         name: &str,
         busy: bool,
+        inbox: Option<Inbox>,
     ) -> Option<Registration> {
-        Registration::write("bg", Some(job), session_id, workspace, name, busy)
+        let session = (session_id, workspace);
+        Registration::write("bg", Some(job), session, name, busy, inbox)
     }
 
     /// Registers this process as the interactive shell of the Session `session_id`, working in
-    /// `workspace`, `busy` or idle, under the name its Workspace gives it.
-    pub fn interactive(session_id: &str, workspace: &Path, busy: bool) -> Option<Registration> {
+    /// `workspace`, `busy` or idle, under the name its Workspace gives it, with its `inbox`.
+    pub fn interactive(
+        session_id: &str,
+        workspace: &Path,
+        busy: bool,
+        inbox: Option<Inbox>,
+    ) -> Option<Registration> {
         let name = derived_name(workspace, &random_hex(1).ok()?);
-        Registration::write("interactive", None, session_id, workspace, &name, busy)
+        let session = (session_id, workspace);
+        Registration::write("interactive", None, session, &name, busy, inbox)
     }
 
     fn write(
         kind: &str,
         job: Option<&str>,
-        session_id: &str,
-        workspace: &Path,
+        (session_id, workspace): (&str, &Path),
         name: &str,
         busy: bool,
+        inbox: Option<Inbox>,
     ) -> Option<Registration> {
         let pid = std::process::id();
         let path = super::profile::data_dir()?
@@ -495,20 +559,43 @@ impl Registration {
             "sessionId": session_id,
             "cwd": workspace.to_string_lossy(),
             "startedAt": process::now_ms(),
+            "peerProtocol": peer::PROTOCOL,
+            "peerFeatures": peer::FEATURES,
             "kind": kind,
+            "entrypoint": "cli",
+            "pidDomain": pid_domain(),
             "jobId": job,
             "name": name,
             "status": status(busy),
         });
-        if job.is_none() {
+        if job.is_some() {
+            // The worker starts the background Session without an attached Client.
+            record["unwatched"] = true.into();
+        } else {
             record.as_object_mut()?.remove("jobId");
         }
+        if let Some(inbox) = &inbox {
+            record["messagingSocketPath"] = inbox.path().into();
+            inbox.update(busy, session_id);
+        }
         publish(&path, &record).ok()?;
-        Some(Registration { path, record })
+        Some(Registration {
+            path,
+            record,
+            inbox,
+        })
+    }
+
+    /// The Session's inbox for local peers, when it has one.
+    pub fn inbox(&self) -> Option<&Inbox> {
+        self.inbox.as_ref()
     }
 
     /// Records whether the Session is `busy` and which Session it is, when that changed.
     pub fn update(&mut self, busy: bool, session_id: &str) {
+        if let Some(inbox) = &self.inbox {
+            inbox.update(busy, session_id);
+        }
         if self.record["status"] != status(busy) || self.record["sessionId"] != session_id {
             self.record["status"] = status(busy).into();
             self.record["sessionId"] = session_id.into();
@@ -520,6 +607,8 @@ impl Registration {
 impl Drop for Registration {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        // The inbox answers the requests still waiting, then closes and removes its key.
+        drop(self.inbox.take());
         // A profile keeps no empty `sessions` folder: one another process still uses is not
         // empty, and is left.
         if let Some(folder) = self.path.parent() {
@@ -588,6 +677,29 @@ mod elsewhere {
     use std::collections::BTreeSet;
     use std::path::Path;
 
+    /// No inbox for local peers is served on this platform yet.
+    pub struct Inbox;
+
+    impl Inbox {
+        pub fn bind(_: Option<&str>) -> Result<Option<Inbox>, String> {
+            Ok(None)
+        }
+
+        pub fn path(&self) -> &str {
+            ""
+        }
+
+        pub fn update(&self, _: bool, _: &str) {}
+    }
+
+    pub fn send(_: &Path, _: &str, _: &Value) -> Result<(), String> {
+        Err("no inbox for local peers on this platform".into())
+    }
+
+    pub fn pid_domain() -> String {
+        format!("{}:{}", std::env::consts::OS, super::process::host_name())
+    }
+
     pub fn running(_: &Profile) -> bool {
         false
     }
@@ -618,7 +730,7 @@ mod elsewhere {
 }
 
 #[cfg(not(windows))]
-pub use elsewhere::{dispatch, host, running, start, supervise};
+pub use elsewhere::{dispatch, host, pid_domain, running, send, start, supervise, Inbox};
 #[cfg(not(windows))]
 use elsewhere::{held, kill};
 
@@ -639,5 +751,117 @@ mod tests {
         assert_eq!(name("--Ünïcode--"), "n-code-3f");
         assert_eq!(name("___"), "ryuzi-3f");
         assert_eq!(name(&"a".repeat(50)), format!("{}-3f", "a".repeat(40)));
+    }
+
+    /// chunk-cappy2yf.js `v`, `Qja` and `pe`: the peers are the live registrations of other
+    /// processes that name an inbox, neither spare nor parked; a registration whose process
+    /// ended, or whose id names a process started at another time, routes nothing.
+    #[cfg(windows)]
+    #[test]
+    fn the_peers_are_the_other_live_sessions_with_an_inbox() {
+        use crate::adapters::output::profile::tests::Scratch;
+        use std::process::{Command, Stdio};
+        let scratch = Scratch::new("peers");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let sessions = profile.sessions();
+        fs::create_dir_all(&sessions).unwrap();
+        // Child::wait closes the piped stdin, ending set /p even on an assertion failure.
+        struct Waiting(std::process::Child);
+        impl Drop for Waiting {
+            fn drop(&mut self) {
+                let _ = self.0.wait();
+            }
+        }
+        let other = Waiting(
+            Command::new(r"C:\Windows\System32\cmd.exe")
+                .args(["/d", "/c", "set /p x="])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut ended = Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/d", "/c", "exit"])
+            .spawn()
+            .unwrap();
+        let gone = ended.id();
+        ended.wait().unwrap();
+        let pid = other.0.id();
+        let started = process::started(pid).unwrap();
+        let own = std::process::id();
+        let write = |pid: u32, record: Value| {
+            fs::write(sessions.join(format!("{pid}.json")), record.to_string()).unwrap();
+        };
+        let inbox = peer::default_path(&random_hex(16).unwrap());
+        let _listener = pipe::Listener::bind(&inbox).unwrap();
+        write(
+            own,
+            serde_json::json!({"messagingSocketPath": inbox, "kind": "interactive"}),
+        );
+        write(
+            gone,
+            serde_json::json!({"messagingSocketPath": inbox, "kind": "interactive"}),
+        );
+        let live = serde_json::json!({"procStart": started, "messagingSocketPath": inbox,
+            "kind": "interactive", "name": "worker"});
+        write(pid, live.clone());
+        let found = peers(&profile);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            (found[0]["pid"].as_u64(), found[0]["name"].as_str()),
+            (Some(pid.into()), Some("worker"))
+        );
+        assert!(!sessions.join(format!("{gone}.json")).exists());
+        let mut variants = Vec::new();
+        for (key, value) in [
+            (
+                "messagingSocketPath",
+                Value::from(peer::default_path(&random_hex(16).unwrap())),
+            ),
+            ("procStart", Value::from(started + 1)),
+            ("procStart", Value::from((started + 1).to_string())),
+            ("procStartFt", Value::from((started + 1).to_string())),
+            ("pidDomain", Value::from("win32:another-host")),
+            ("messagingSocketPath", Value::from("")),
+            // A live prefix before a NUL does not make the full name reachable.
+            (
+                "messagingSocketPath",
+                Value::from(format!("{inbox}\0extra")),
+            ),
+            ("parkedJobId", Value::from("abcd1234")),
+            ("spare", Value::from(true)),
+        ] {
+            let mut record = live.clone();
+            record[key] = value;
+            variants.push(record);
+        }
+        let mut without = live.clone();
+        without
+            .as_object_mut()
+            .unwrap()
+            .remove("messagingSocketPath");
+        variants.push(without);
+        for record in variants {
+            write(pid, record.clone());
+            assert!(peers(&profile).is_empty(), "{record}");
+        }
+        drop(other);
+        assert!(process::gone(pid));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_peer_directory_lookup_leaves_another_hosts_registration_alone() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("peers-foreign");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        fs::create_dir_all(profile.sessions()).unwrap();
+        let foreign = profile.sessions().join("0.json");
+        fs::write(&foreign, r#"{"pidDomain":"win32:another-host"}"#).unwrap();
+        assert!(peers(&profile).is_empty());
+        assert!(foreign.exists(), "removed another host's registration");
     }
 }

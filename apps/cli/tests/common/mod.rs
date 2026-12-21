@@ -37,9 +37,11 @@ pub const OFFERED: [&str; 10] = [
     "Workflow",
     "Write",
 ];
-/// A sub-agent's offer in fixtures/background/subagent-run-print.json, restricted to Ryuzi: no
-/// Agent (F12 R6) and no Workflow, which only the main conversation is offered.
-pub const SUBAGENT_OFFERED: [&str; 8] = [
+/// A sub-agent's offer in fixtures/background/subagent-run-print.json, restricted to Ryuzi: Agent
+/// too, below the spawn depth limit (f12-background-and-delegated-work/02), and no Workflow, which
+/// only the main conversation is offered (f12-background-and-delegated-work/43).
+pub const SUBAGENT_OFFERED: [&str; 9] = [
+    "Agent",
     "Bash",
     "Edit",
     "Glob",

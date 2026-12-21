@@ -257,6 +257,7 @@ pub fn shell(session_id: String) -> Invocation {
         prefill: None,
         worktree: None,
         agents: Default::default(),
+        messaging: None,
     }
 }
 

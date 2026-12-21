@@ -173,7 +173,16 @@ impl<E: Effects> Actions<E> {
                     protect_result();
                     return self.started(call, command, grant, task, Start::Asked, started);
                 }
-                let run = self.effects.bash(&shell, cancel);
+                // Print mode's main conversation moves a command that reaches its timeout to the
+                // background (fixtures/background/bg-switch-auto-print.json).
+                let moving = shell.interactive.is_none()
+                    && self.agent_owner.is_none()
+                    && !self.judged().no_background
+                    && bash::moves_at_timeout(command);
+                let run = match moving {
+                    true => self.effects.bash_moving(&shell, cancel, session),
+                    false => self.effects.bash(&shell, cancel),
+                };
                 protect_result();
                 // Exit or timeout can win before the worker takes the move. Keep
                 // the command's result and carry Escape through to the Turn.
@@ -183,6 +192,15 @@ impl<E: Effects> Actions<E> {
                     cancel.cancel();
                 }
                 match run {
+                    Ok(ShellRun {
+                        moved: Some(task),
+                        timed_out: true,
+                        output,
+                        ..
+                    }) => {
+                        let how = Start::TimedOut(shell.timeout, output);
+                        self.started(call, command, grant, Ok(task), how, started)
+                    }
                     Ok(ShellRun {
                         moved: Some(task), ..
                     }) => self.started(call, command, grant, Ok(task), Start::Moved, started),
@@ -415,8 +433,18 @@ impl<E: Effects> Actions<E> {
             Ok(task) => {
                 // A monitor's result has no error member, as recorded
                 // (fixtures/background/bg-monitor-print.json, expected.toolResults[1]).
+                let moved_at_timeout = match &how {
+                    Start::TimedOut(limit, output) => {
+                        Some((output.trim_end().to_owned(), limit.as_millis() as u64))
+                    }
+                    _ => None,
+                };
                 let (text, is_error, watch) = match how {
                     Start::Moved => (bash::moved(&task.id, &task.file), Some(false), None),
+                    Start::TimedOut(limit, output) => {
+                        let text = bash::moved_at_timeout(&task.id, &task.file, limit, &output);
+                        (text, Some(false), None)
+                    }
                     Start::Asked => {
                         let shell = self.judged().entrypoint == Entrypoint::Shell;
                         let text = bash::started(&task.id, &task.file, shell);
@@ -436,6 +464,7 @@ impl<E: Effects> Actions<E> {
                         description: call.text("description").unwrap_or(command).to_owned(),
                         command: command.to_owned(),
                         started,
+                        moved_at_timeout,
                     },
                     task,
                     call: call.id.clone(),

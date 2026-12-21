@@ -265,6 +265,18 @@ pub trait Effects {
     /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
     /// A manual move instead returns the task that now owns the live process tree.
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Runs `command` as [`Effects::bash`] does, but moves a command still running at its
+    /// timeout to the background for Session `session` instead of ending it: the run then
+    /// holds that task, what the command printed until then, and `timed_out`. Effects without
+    /// background commands end it as [`Effects::bash`] does.
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        _session: &str,
+    ) -> Result<ShellRun, String> {
+        self.bash(command, cancel)
+    }
     /// Starts `command` in the background for Session `session`, in a process tree of its own
     /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
     /// its exit code.
@@ -670,6 +682,15 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         (**self).bash(command, cancel)
+    }
+
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        session: &str,
+    ) -> Result<ShellRun, String> {
+        (**self).bash_moving(command, cancel, session)
     }
 
     fn start_task(&mut self, command: &ShellCommand<'_>, session: &str) -> Result<Task, String> {

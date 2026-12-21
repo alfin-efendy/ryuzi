@@ -1194,8 +1194,92 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
-fn background_ceiling(value: Option<&str>) -> Duration {
-    Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
+/// How long print mode waits after its last Turn before it stops the monitors and background
+/// sub-agents still running: `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's
+/// `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, ADR 0004) as the comparator reads it, a finite number
+/// of 0 or more, else 600000 ms (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is none.
+fn background_ceiling(var: impl Fn(&str) -> Option<String>) -> Duration {
+    let ms = var("RYUZI_PRINT_BG_WAIT_CEILING_MS").map_or(f64::NAN, |value| js_integer(&value));
+    match ms.is_finite() && ms >= 0.0 {
+        true => Duration::from_millis(ms as u64),
+        false => Duration::from_millis(600_000),
+    }
+}
+
+/// The number the comparator's `k_` reads from `value` (chunk-71qygjwr.js, `k_` and `DRl`): the
+/// text trimmed of JavaScript's white space; of at most 32 UTF-16 units, one in exponent form
+/// gives its number when it is whole and NaN otherwise, and digits grouped by threes with one
+/// separator (`_`, `,`, a space or a no-break space) give their number; anything else gives
+/// what a decimal parseInt reads at its start.
+fn js_integer(value: &str) -> f64 {
+    let text =
+        value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    if text.encode_utf16().count() <= 32 {
+        if exponent_form(text) {
+            let number: f64 = text.parse().unwrap_or(f64::NAN);
+            return match number.is_finite() && number.fract() == 0.0 {
+                true => number,
+                false => f64::NAN,
+            };
+        }
+        if grouped_form(text) {
+            return parse_int(&text.replace(['_', ',', '\u{a0}', '\u{202f}', ' '], ""));
+        }
+    }
+    parse_int(text)
+}
+
+/// Whether `text` is `[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+`, whole.
+fn exponent_form(text: &str) -> bool {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
+        return false;
+    };
+    let mantissa = match mantissa.split_once('.') {
+        Some((whole, part)) => {
+            digits(whole) == whole.len()
+                && digits(part) == part.len()
+                && (!whole.is_empty() || !part.is_empty())
+        }
+        None => !mantissa.is_empty() && digits(mantissa) == mantissa.len(),
+    };
+    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    mantissa && !exponent.is_empty() && digits(exponent) == exponent.len()
+}
+
+/// Whether `text` is `[+-]?\d{1,3}(S\d{3})+` for one separator S of `_`, `,`, a no-break space,
+/// a narrow no-break space or a space.
+fn grouped_form(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let lead = text.bytes().take_while(u8::is_ascii_digit).count();
+    let Some(separator) = text[lead..].chars().next() else {
+        return false;
+    };
+    if !(1..=3).contains(&lead) || !['_', ',', '\u{a0}', '\u{202f}', ' '].contains(&separator) {
+        return false;
+    }
+    text[lead..]
+        .split(separator)
+        .skip(1)
+        .all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What JavaScript's `parseInt(text, 10)` gives: after leading white space and a sign, the
+/// digits up to the first other character, NaN without any.
+fn parse_int(text: &str) -> f64 {
+    let text =
+        text.trim_start_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let digits = &text[..text.bytes().take_while(u8::is_ascii_digit).count()];
+    let number: f64 = digits.parse().unwrap_or(f64::NAN);
+    match negative {
+        true => -number,
+        false => number,
+    }
 }
 
 /// A task as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
@@ -1252,7 +1336,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     turn: &mut NotificationTurn<'_, P, E, T>,
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
-    let ceiling = background_ceiling(env::var("RYUZI_PRINT_BG_WAIT_CEILING_MS").ok().as_deref());
+    let ceiling = background_ceiling(|name| env::var(name).ok());
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
@@ -2594,8 +2678,8 @@ fn subagent_stats(stats: &agent::Stats) -> String {
             ]),
         ),
         ("started_in_background", stats.launched.to_string()),
-        ("max_depth", usize::from(spawned != 0).to_string()),
-        ("spawned_by_subagents", zero()),
+        ("max_depth", stats.max_depth.to_string()),
+        ("spawned_by_subagents", stats.by_subagents.to_string()),
         ("completed", stats.completed.to_string()),
         ("failed", stats.failed.to_string()),
         (
@@ -2606,9 +2690,15 @@ fn subagent_stats(stats: &agent::Stats) -> String {
                 ("system", stats.stopped_by_system.to_string()),
             ]),
         ),
+        // A sub-agent at the spawn depth limit is offered no Agent tool, so no launch is refused
+        // for its depth (fixtures/background/subagent-limits-print.json, depth-fg).
         (
             "refused",
-            object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
+            object(&[
+                ("depth_limit", zero()),
+                ("concurrency_limit", stats.refused_concurrency.to_string()),
+                ("budget", zero()),
+            ]),
         ),
         ("by_type", object(&by_type)),
     ])
@@ -2706,6 +2796,52 @@ mod tests {
         let units = whole.encode_utf16().count();
         assert!(read_text(&mut Trickle(&bytes, 2), units).is_ok());
         assert!(read_text(&mut Trickle(&bytes, 2), units - 1).is_err());
+    }
+
+    /// RYUZI_PRINT_BG_WAIT_CEILING_MS read as the comparator reads its
+    /// CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: `k_` first (chunk-71qygjwr.js: a trimmed text in
+    /// exponent form gives its number when whole and none otherwise, digits grouped by one
+    /// separator give their number, anything else what a decimal parseInt gives), then a finite
+    /// number of 0 or more is the ceiling and anything else the default of 600000 ms
+    /// (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is no ceiling. Unset, `abc`, `-1`,
+    /// `3000` and `1.5` are the ticket's; the other forms are read from the source, not measured.
+    #[test]
+    fn the_wait_ceiling_reads_its_variable_as_the_comparator_does() {
+        let ceiling = |value: Option<&str>| {
+            let value = value.map(str::to_owned);
+            background_ceiling(|name| {
+                assert_eq!(name, "RYUZI_PRINT_BG_WAIT_CEILING_MS");
+                value.clone()
+            })
+            .as_millis()
+        };
+        let cases: [(Option<&str>, u128); 22] = [
+            (None, 600_000),
+            (Some("abc"), 600_000),
+            (Some("-1"), 600_000),
+            (Some("0"), 0),
+            (Some("3000"), 3000),
+            (Some("1.5"), 1),
+            (Some(""), 600_000),
+            (Some("  3000\t"), 3000),
+            (Some("\u{feff}3000"), 3000),
+            (Some("\u{85}3000"), 600_000),
+            (Some("3000abc"), 3000),
+            (Some("+5"), 5),
+            (Some("-0"), 0),
+            (Some("0x10"), 0),
+            (Some("3e3"), 3000),
+            (Some(".5e1"), 5),
+            (Some("1.5e0"), 600_000),
+            (Some("1e400"), 600_000),
+            (Some("1,000"), 1000),
+            (Some("1 000 000"), 1_000_000),
+            (Some("1,000_000"), 1),
+            (Some("12,34"), 12),
+        ];
+        for (value, ms) in cases {
+            assert_eq!(ceiling(value), ms, "{value:?}");
+        }
     }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its

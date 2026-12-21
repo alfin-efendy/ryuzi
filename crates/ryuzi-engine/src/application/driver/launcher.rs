@@ -6,20 +6,22 @@
 //! take up its end, as the notification of a Turn of its own, and the caller gets its completion:
 //! its usage and how it ended. What a Client shows of it stays with the Client.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread;
 use std::time::Duration;
 
 use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
 use crate::application::chat::Outgoing;
+use crate::application::retry::Interrupt;
 use crate::application::tools::agent::Final;
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::session::Message;
-use crate::domain::turn::{TurnError, Usage};
+use crate::domain::turn::{Event as Streamed, Reply, TurnError, Usage};
 
 /// How often a sub-agent that waits for its Client's answer looks whether it was stopped.
 const ANSWER_STEP: Duration = Duration::from_millis(50);
@@ -48,8 +50,39 @@ pub trait Transcript: Send {
 pub struct ChildRequest<E: Effects> {
     pub task: Background,
     worker: Actions<E>,
+    parent_arrival: Sender<Arrived>,
     hooks: Option<TurnHooks>,
     transcript: Option<Box<dyn Transcript>>,
+    nesting: Option<Nesting<E>>,
+    /// How long a request of the sub-agent may show no progress
+    /// (RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS).
+    stall: Option<Duration>,
+}
+
+/// What a background sub-agent's calls launch sub-agents of their own with (spec
+/// f12-background-and-delegated-work R6): the Effects each one's Actions run on; where their ends
+/// go, the main conversation's Actions, which take each over at its launch (print mode,
+/// subagent-limits-print.json, nested-bg), or, without, the launching sub-agent's own (the shell,
+/// nested-agents-120x40.json); what the Client keeps of each; and where each asks its Client.
+pub struct Nesting<E> {
+    pub effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub main: Option<(Sender<Arrived>, fn())>,
+    pub keep: Option<Keep>,
+    pub ask: Option<Sender<Asked>>,
+}
+
+/// What a Client keeps of a sub-agent's run, made for its task, if it keeps anything.
+pub type Keep = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+
+impl<E> Clone for Nesting<E> {
+    fn clone(&self) -> Self {
+        Nesting {
+            effects: self.effects.clone(),
+            main: self.main.clone(),
+            keep: self.keep.clone(),
+            ask: self.ask.clone(),
+        }
+    }
 }
 
 impl<E: Effects> ChildRequest<E> {
@@ -62,10 +95,19 @@ impl<E: Effects> ChildRequest<E> {
         let child = Self {
             task,
             worker,
+            parent_arrival: parent.arrival(),
             hooks: None,
             transcript: None,
+            nesting: None,
+            stall: parent.agents.stall(),
         };
         Some((child, cancel))
+    }
+
+    /// Lets the sub-agent's calls launch sub-agents of their own with `nesting`.
+    pub fn with_nesting(mut self, nesting: Nesting<E>) -> Self {
+        self.nesting = Some(nesting);
+        self
     }
 
     /// Runs the sub-agent's calls with the PreToolUse hooks of `hooks`.
@@ -151,7 +193,21 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         ask: Sender<Asked>,
         cancel: Cancel,
     ) -> (String, Receiver<Completion>) {
-        let (id, completion, _) = self.spawn(child, ask, cancel);
+        let mut workers = lock(&self.session.workers);
+        if workers.closed {
+            drop(workers);
+            cancel.stop();
+            let id = child.task.task.id;
+            let (done, completion) = mpsc::channel();
+            let _ = done.send(Completion {
+                usage: Usage::default(),
+                outcome: Outcome::Stopped,
+            });
+            return (id, completion);
+        }
+        workers.active.retain(|(_, thread)| !thread.is_finished());
+        let (id, completion, worker) = self.spawn(child, ask, cancel.clone());
+        workers.active.push((cancel, worker));
         (id, completion)
     }
 
@@ -164,9 +220,31 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let ChildRequest {
             task,
             mut worker,
+            parent_arrival,
             hooks,
             mut transcript,
+            nesting,
+            stall,
         } = child;
+        if let Some(nesting) = nesting {
+            let (arrival, arrived, adopt) = match &nesting.main {
+                Some((main, arrived)) => (main.clone(), *arrived, true),
+                None => (worker.arrival(), quiet as fn(), false),
+            };
+            let launching = Launching {
+                outgoing: self.outgoing.clone(),
+                hooks: hooks.clone(),
+            };
+            let starting = Starting {
+                session: self.session.clone(),
+                arrival,
+                arrived,
+                launching: Some(launching),
+                adopt,
+                nesting,
+            };
+            worker.start_agents_with(start::<E>, Box::new(starting));
+        }
         let id = task.task.id;
         let (done, completion) = mpsc::channel();
         let parent = match &self.parent {
@@ -186,7 +264,12 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     if let Err(why) = &opened {
                         return Err(TurnError::Failed(why.clone()));
                     }
-                    let reply = outgoing.isolated(request, agent, &mut |_| {}, interrupt);
+                    // A tool's helper request and a foreground Agent call run on this same
+                    // thread. Only the background agent's own requests have a watchdog.
+                    let timeout = stall.filter(|_| agent.is_some_and(|turn| turn.id == id));
+                    let reply = watched(timeout, interrupt, |interrupt, event| {
+                        outgoing.isolated(request, agent, event, interrupt)
+                    });
                     let replied = match &reply {
                         Ok(reply) => {
                             // The Session's running total counts each reply as it comes, as it
@@ -247,12 +330,27 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             match parent {
                 Parent::Locked(parent) => {
                     let end = match parent.upgrade() {
-                        Some(parent) => {
-                            let mut parent = lock(&parent);
+                        Some(parent) => loop {
+                            // A Turn may hold Actions while the shell closes and joins us.
+                            // In that case leave the stop for the next poll instead of
+                            // waiting for a Turn that may itself need the shell.
+                            let mut parent = match parent.try_lock() {
+                                Ok(parent) => parent,
+                                Err(TryLockError::Poisoned(p)) => p.into_inner(),
+                                Err(TryLockError::WouldBlock) => {
+                                    if lock(&session.workers).closed {
+                                        let stopped = Arrived::ended(id, None, Box::new(quiet));
+                                        let _ = parent_arrival.send(stopped);
+                                        break None;
+                                    }
+                                    thread::park_timeout(ANSWER_STEP);
+                                    continue;
+                                }
+                            };
                             let end = end.filter(|_| !cancel.is_cancelled());
                             parent.finish_agent(&id, end.clone());
-                            end
-                        }
+                            break end;
+                        },
                         None => end.filter(|_| !cancel.is_cancelled()),
                     };
                     let outcome = outcome(&end);
@@ -265,7 +363,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         let _ = done.send(Completion { usage, outcome });
                     });
                     // Actions that are gone take up nothing.
-                    if arrival.send(Arrived { id, end, then }).is_ok() {
+                    if arrival.send(Arrived::ended(id, end, then)).is_ok() {
                         arrived();
                     }
                 }
@@ -273,6 +371,59 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         });
         (id, completion, worker)
     }
+}
+
+/// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
+fn quiet() {}
+
+/// Sends a background sub-agent's request with `send`, on an interrupt of its own that the
+/// sub-agent's `interrupt` sets too. With a stall timeout, a request that shows no progress, no
+/// event of its reply, for that long is given up, and the sub-agent fails with the comparator's
+/// reason (fixtures/background/subagent-limits-print.json, stall; chunk-4zpg8dzx.js, `Qt`).
+fn watched(
+    stall: Option<Duration>,
+    interrupt: &Interrupt,
+    send: impl FnOnce(&Interrupt, &mut dyn FnMut(Streamed)) -> Result<Reply, TurnError>,
+) -> Result<Reply, TurnError> {
+    let Some(stall) = stall else {
+        return send(interrupt, &mut |_| {});
+    };
+    let request = Interrupt::default();
+    let stop = request.clone();
+    interrupt.on_set(Box::new(move || stop.set()));
+    let stalled = Arc::new(AtomicBool::new(false));
+    let (progress, seen) = mpsc::channel::<()>();
+    let watch = {
+        let (request, stalled) = (request.clone(), stalled.clone());
+        thread::spawn(move || loop {
+            match seen.recv_timeout(stall) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    stalled.store(true, Ordering::SeqCst);
+                    request.set();
+                    break;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        })
+    };
+    let reply = send(&request, &mut |_| {
+        let _ = progress.send(());
+    });
+    drop(progress);
+    let _ = watch.join();
+    interrupt.clear_close();
+    match reply {
+        Err(_) if stalled.load(Ordering::SeqCst) => Err(TurnError::Failed(stalled_reason(stall))),
+        reply => reply,
+    }
+}
+
+/// Why a sub-agent with no progress for `stall` failed: the comparator's reason, the seconds
+/// rounded (subagent-limits-print.json, stall).
+fn stalled_reason(stall: Duration) -> String {
+    let seconds = (stall.as_millis() as f64 / 1000.0).round();
+    format!("Agent stalled: no progress for {seconds}s (stream watchdog did not recover)")
 }
 
 /// Asks the Client on `ask` what sub-agent `id`'s `question` about `call` needs, and waits for
@@ -311,13 +462,17 @@ pub(super) struct Launching {
     pub(super) hooks: Option<TurnHooks>,
 }
 
-/// What starts print mode's background sub-agents at their calls ([`start`]): the Session, where
-/// their ends arrive and the Effects each one's Actions run on.
+/// What starts background sub-agents at their calls ([`start`]): the Session, where their ends
+/// arrive, what they run with, the running Turn's (print mode's main conversation, `None`) or a
+/// launching sub-agent's, whether the main conversation's Actions take each over at its launch,
+/// and what their own sub-agents launch with.
 pub(super) struct Starting<E> {
     pub(super) session: Arc<SessionState>,
     pub(super) arrival: Sender<Arrived>,
     pub(super) arrived: fn(),
-    pub(super) effects: Box<dyn Fn() -> E + Send>,
+    pub(super) launching: Option<Launching>,
+    pub(super) adopt: bool,
+    pub(super) nesting: Nesting<E>,
 }
 
 /// Starts each background sub-agent queued in `parent`, at the call that launched it, on Actions
@@ -332,9 +487,12 @@ pub(super) fn start<E: Effects + Send + 'static>(
     let Some(starting) = with.downcast_mut::<Starting<E>>() else {
         return;
     };
-    let (outgoing, hooks) = match &*lock(&starting.session.launching) {
-        Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
-        None => return,
+    let (outgoing, hooks) = match &starting.launching {
+        Some(fixed) => (fixed.outgoing.clone(), fixed.hooks.clone()),
+        None => match &*lock(&starting.session.launching) {
+            Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
+            None => return,
+        },
     };
     let session = starting.session.clone();
     let launcher = Launcher::arriving(
@@ -343,21 +501,23 @@ pub(super) fn start<E: Effects + Send + 'static>(
         outgoing,
         session,
     );
-    while let Some((child, cancel)) = ChildRequest::next(parent, &starting.effects) {
-        let (ask, _) = mpsc::channel();
-        let mut workers = lock(&starting.session.workers);
-        if workers.closed {
-            drop(workers);
-            cancel.stop();
-            return;
+    let effects = starting.nesting.effects.clone();
+    while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
+        // Before it starts, so that its end cannot come before it is held as running there.
+        if starting.adopt && parent.hand_over_agent(&starting.arrival) {
+            (starting.arrived)();
         }
-        workers.active.retain(|(_, thread)| !thread.is_finished());
-        let (_, _, worker) = launcher.spawn(child.with_hooks(hooks.clone()), ask, cancel.clone());
-        workers.active.push((cancel, worker));
+        let ask = (starting.nesting.ask.clone()).unwrap_or_else(|| mpsc::channel().0);
+        let nesting = starting.nesting.clone();
+        let mut child = child.with_hooks(hooks.clone()).with_nesting(nesting);
+        if let Some(kept) = (starting.nesting.keep.as_ref()).and_then(|keep| keep(&child.task)) {
+            child = child.with_transcript(kept);
+        }
+        launcher.launch(child, ask, cancel);
     }
 }
 
-/// Print mode owns the workers even after TaskStop removes a task from Actions.
+/// The Session owns every worker even after TaskStop removes its task from Actions.
 #[derive(Default)]
 pub(super) struct Workers {
     closed: bool,
@@ -366,7 +526,7 @@ pub(super) struct Workers {
 
 /// Prevent new launches before cancelling all remaining work. No Session or
 /// Actions lock is held while a worker finishes its request and drops its Effects.
-pub(super) fn shutdown(session: &SessionState) {
+pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
     let active = {
         let mut workers = lock(&session.workers);
         workers.closed = true;
@@ -375,11 +535,10 @@ pub(super) fn shutdown(session: &SessionState) {
     for (cancel, _) in &active {
         cancel.stop();
     }
+    // Keep the first panic but always join the remaining workers.
+    let mut result = Ok(());
     for (_, worker) in active {
-        if let Err(panic) = worker.join() {
-            if !thread::panicking() {
-                std::panic::resume_unwind(panic);
-            }
-        }
+        result = result.and(worker.join());
     }
+    result
 }
