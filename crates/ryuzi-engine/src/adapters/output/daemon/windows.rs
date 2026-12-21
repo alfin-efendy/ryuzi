@@ -787,6 +787,16 @@ impl Service {
             return refuse(&mut connection, "ENOJOB", ENDED);
         };
         // A saved job must still name this Session and a trusted Workspace (ADR 0089).
+        if job
+            .get("resumeSessionId")
+            .is_some_and(|id| id != &job["sessionId"])
+        {
+            return refuse(
+                &mut connection,
+                "EPROTO",
+                "the job and its conversation name different Sessions",
+            );
+        }
         let launch = match requested_launch(&json!({
             "proto": 1, "short": short, "sessionId": job["sessionId"],
             "cwd": job["cwd"], "createdAt": job["createdAt"], "options": [],

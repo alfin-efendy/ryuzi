@@ -486,30 +486,42 @@ fn check_child_console(short: &str) {
 
 #[test]
 fn wake_refuses_a_job_for_another_session() {
-    invalid_wake("sessionId");
+    invalid_wake(|_, short, job| {
+        let other = if short == "11111111" {
+            "22222222"
+        } else {
+            "11111111"
+        };
+        job["sessionId"] = format!("{other}-1111-4111-8111-111111111111").into();
+        job["resumeSessionId"] = job["sessionId"].clone();
+    });
+}
+
+#[test]
+fn wake_refuses_a_different_session_with_the_same_short_id() {
+    invalid_wake(|_, short, job| {
+        job["sessionId"] = format!("{short}-1111-4222-8333-c12c12c00001").into();
+        assert_ne!(job["sessionId"], job["resumeSessionId"]);
+    });
 }
 
 #[test]
 fn wake_refuses_an_untrusted_workspace() {
-    invalid_wake("cwd");
+    invalid_wake(|bench, _, job| job["cwd"] = json!(bench.term.dir("untrusted")));
 }
 
-fn invalid_wake(key: &str) {
+fn invalid_wake(change: impl FnOnce(&Bench, &str, &mut Value)) {
     let (bench, short) = Bench::idle();
     assert!(bench.piped(&["stop", &short]).status.success());
     let mut job = bench.job(&short);
-    job[key] = if key == "cwd" {
-        json!(bench.term.dir("untrusted"))
-    } else {
-        json!("11111111-1111-4111-8111-111111111111")
-    };
+    change(&bench, &short, &mut job);
     fs::write(
         bench.term.profile.join(format!("jobs/{short}/state.json")),
         job.to_string(),
     )
     .unwrap();
     let answer = bench.control(json!({"op":"wake","short":short,"cols":120,"rows":40}));
-    assert_eq!(answer["ok"], false, "{key}: {answer}");
+    assert_eq!(answer["ok"], false, "{answer}");
     assert_eq!(answer["code"], "EPROTO");
     assert_eq!(bench.job(&short), job);
     bench.owned.end();
