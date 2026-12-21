@@ -188,6 +188,35 @@ fn spelling_ignores_an_answer_after_the_word_was_corrected() {
     assert_eq!(wire.borrow().sent, ["!\n", "^teh\n", "^the\n"]);
 }
 
+/// Outside the prompt mode no word is asked for or marked: not one already answered, nor one whose
+/// answer comes after the switch to shell mode. Back in the prompt mode the new words are asked
+/// for once the draft settles, and the known ones are marked at once (chunk-7efwbsvy.js `$Ie`,
+/// `active`; fixtures/terminal/prompt-review-120x40.json, spell).
+#[test]
+fn shell_mode_asks_for_and_marks_no_word() {
+    let start = Instant::now();
+    let (mut spelling, wire) = spelling();
+    spelling.follow("teh ", 4, &[], start);
+    let at = start + SETTLE;
+    spelling.follow("teh ", 4, &[], at);
+    assert_eq!(wire.borrow().sent, ["!\n", "^teh\n"]);
+    spelling.set_active(false);
+    answer(&wire, &["& teh 3 0: the, ten, tea", ""]);
+    assert!(spelling.follow("teh ", 4, &[], at));
+    assert_eq!(spelling.misspelled("teh ", 4, &[]), []);
+    let text = "teh wrold ";
+    spelling.follow(text, 10, &[], at);
+    spelling.follow(text, 10, &[], at + SETTLE);
+    assert_eq!(wire.borrow().sent, ["!\n", "^teh\n"]);
+    assert_eq!(spelling.misspelled(text, 10, &[]), []);
+    spelling.set_active(true);
+    let back = at + SETTLE;
+    spelling.follow(text, 10, &[], back);
+    assert_eq!(spelling.misspelled(text, 10, &[]), [(0, 3)]);
+    spelling.follow(text, 10, &[], back + SETTLE);
+    assert_eq!(wire.borrow().sent, ["!\n", "^teh\n", "^wrold\n"]);
+}
+
 #[test]
 fn spell_checking_is_off_unless_enabled() {
     let mut spelling = Spelling::new(&Spellcheck::default());

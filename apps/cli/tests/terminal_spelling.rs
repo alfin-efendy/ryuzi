@@ -281,3 +281,103 @@ fn classic_renderer() {
 fn cursor_in_a_misspelled_word() {
     check("cursor-in-word");
 }
+
+/// The underlined cells of `row` of `screen`, as runs of (first column, end column, style).
+fn underlined(screen: &Json, row: usize) -> Vec<(usize, usize, String)> {
+    let mut runs: Vec<(usize, usize, String)> = Vec::new();
+    for (column, cell) in cell_styles(screen, row).into_iter().enumerate() {
+        if !cell.split(',').any(|attr| attr == "underline") {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, end, style)) if *end == column && *style == cell => *end += 1,
+            _ => runs.push((column, column + 1, cell)),
+        }
+    }
+    runs
+}
+
+/// fixtures/terminal/prompt-review-120x40.json, spell: the same misspellings typed in the prompt
+/// mode, after `!` in shell mode and back in the prompt mode. Shell text is neither asked for nor
+/// marked, also a word already known as misspelled; back in the prompt mode the new words are asked
+/// for and every misspelling is marked (chunk-7efwbsvy.js `$Ie`, `active` only in the prompt
+/// mode). The sleeps are the recording's: what it shows is that nothing comes in that time.
+#[test]
+#[ignore]
+fn shell_mode_turns_spell_checking_off() {
+    let fixture = common::fixture("terminal/prompt-review-120x40.json");
+    let case = &fixture["cases"]["spell"];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(
+        r#"{"theme":"auto","disableAutoMode":"disable","spellcheck":{"enabled":true}}"#,
+    );
+    let folder = probe.dir("bin");
+    for checker in ["aspell", "hunspell", "ispell"] {
+        fs::copy(spell_peer::peer(), folder.join(format!("{checker}.exe"))).unwrap();
+    }
+    let mut steps = vec![composer()];
+    let mut labels = Vec::new();
+    let mut at = 0;
+    for recorded in fixture["steps"]["spell"].array() {
+        if let Some(typed) = recorded.get("type") {
+            steps.push(text(&format!("send-{at}"), typed.str()));
+        } else if let Some(names) = recorded.get("keys") {
+            let names: Vec<&str> = names.array().iter().map(Json::str).collect();
+            steps.push(keys(&format!("send-{at}"), &names));
+        } else if let Some(ms) = recorded.get("sleepMs") {
+            let label = fixture["steps"]["spell"].array()[at + 1]["snapshot"].str();
+            steps.push(sleep(label, ms.integer() as u64));
+            labels.push(label);
+        }
+        at += 1;
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let path = format!(r"{};C:\Windows\System32;C:\Windows", folder.display());
+    let capture = probe.launch_coloured(&[], &workspace, SIZE, &steps, &[("PATH", path)]);
+    for label in labels {
+        let shown = &case[label];
+        let screen = capture.screen(label);
+        let draft = shown["rows"]["37"].str();
+        // The space after the prompt is a no-break space or not, as either side wrote the row.
+        let plain = |row: &str| row.replace('\u{a0}', " ").trim_end().to_owned();
+        assert_eq!(plain(&row(screen, 37)), plain(draft), "{label}: draft row");
+        let recorded_screen = Json::Object(vec![
+            (
+                "rows".to_owned(),
+                Json::Array(
+                    (0..SIZE.1)
+                        .map(|at| match at {
+                            37 => Json::String(draft.to_owned()),
+                            _ => Json::String(String::new()),
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "size".to_owned(),
+                Json::parse(r#"{"columns":120,"rows":40}"#),
+            ),
+            ("styles".to_owned(), shown["styles"].clone()),
+        ]);
+        assert_eq!(
+            underlined(screen, 37),
+            underlined(&recorded_screen, 37),
+            "{label}: the marked words"
+        );
+    }
+    let log = fs::read_to_string(folder.join("aspell.log")).unwrap();
+    let read: Vec<String> = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("in\t"))
+        .map(|line| Json::parse(line).str().to_owned())
+        .collect();
+    let expected: Vec<String> = case["checker"]
+        .array()
+        .iter()
+        .filter_map(|line| line.str().strip_prefix("in\t"))
+        .map(|line| Json::parse(line).str().to_owned())
+        .collect();
+    assert_eq!(read, expected, "the lines the checker read");
+}

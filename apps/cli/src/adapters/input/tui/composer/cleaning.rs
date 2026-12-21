@@ -9,8 +9,9 @@ impl Composer {
     /// Cleans the draft on Enter. With nothing removed the draft is left as it is and `None`
     /// lets Enter go on; otherwise the cleaned draft replaces it, the cursor at its end, and the
     /// notice is posted for 5 s. `Some` holds the draft: nothing is sent, nothing kept in the
-    /// history. Ryuzi's composer has no shell mode yet (ticket f02-terminal-interaction/13), so
-    /// every draft is in the prompt mode.
+    /// history. A draft in shell mode is held whatever it reads (`DFn`'s mode guard;
+    /// fixtures/terminal/prompt-review-120x40.json, shell). Enter while a Turn runs cleans the
+    /// same way before the shell queues anything (prompt-review-120x40.json, turn cases).
     pub(super) fn clean_prompt(&mut self, now: Instant) -> Option<Vec<Effect>> {
         let (cleaned, removed) = self.draft.without_invisible();
         if removed.total == 0 {
@@ -19,7 +20,7 @@ impl Composer {
         let text = cleaned.text();
         let outcome = if text.trim().is_empty() {
             Outcome::Empty
-        } else if prompt_cleaning::held_for_review(&text, &removed, true) {
+        } else if prompt_cleaning::held_for_review(&text, &removed, !self.shell) {
             Outcome::Review
         } else {
             Outcome::Cleaned
@@ -136,6 +137,33 @@ mod tests {
                 Effect::Transcript(Entry::Notice("Unknown command: /zzq".into()))
             ]
         );
+    }
+
+    /// fixtures/terminal/prompt-cleaning-120x40.json, shell: in shell mode a cleaned draft is held
+    /// for review whatever it reads (chunk-19h2agpx.js `DFn`, its mode guard); the first Enter
+    /// runs nothing and keeps no history line, the next runs it.
+    #[test]
+    fn enter_holds_a_shell_draft_for_review() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        press(&mut composer, Key::Char('!'), start);
+        assert!(composer.shell_mode());
+        paste(&mut composer, "echo\u{200b} hi", start);
+        assert!(press(&mut composer, Key::Enter, start).is_empty());
+        assert_eq!(composer.draft().text(), "echo hi");
+        assert!(composer.shell_mode());
+        assert_eq!(
+            composer.notice().as_deref(),
+            Some("Removed 1 invisible character \u{b7} review and press Enter to send")
+        );
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("!echo hi".into()),
+                Effect::Shell("echo hi".into())
+            ]
+        );
+        assert!(!composer.shell_mode());
     }
 
     /// fixtures/terminal/prompt-cleaning-120x40.json, empty: nothing is sent and the draft is

@@ -3107,14 +3107,12 @@ fn hidden_characters_follow_the_variable_as_recorded() {
             "{context}: echo row {}",
             moved(10)
         );
-        // Row 12 is the grouped call's row. Its label waits for the ticket on read and search
-        // commands in grouped tool rows (the comparator groups `cat sample.txt` as "Read 1
-        // file"), so only its place, its two leading spaces and the absence of marker text are
-        // compared, not the comparator's label nor Ryuzi's.
-        let call = row(shown, moved(12));
-        assert!(
-            call.starts_with("  ") && !call.trim().is_empty() && !call.contains("<U+"),
-            "{context}: call row {}: {call:?}",
+        // Row 12 is the grouped call's row: the comparator groups `cat sample.txt` as
+        // "  Read 1 file", with no marker text in any case.
+        assert_eq!(
+            row(shown, moved(12)),
+            answered["rows"]["12"].str(),
+            "{context}: call row {}",
             moved(12)
         );
         let runs: Vec<(usize, usize, usize)> = answered["inverse"]
@@ -3394,6 +3392,447 @@ fn prompt_cleaning_holds_the_draft_for_review_as_recorded() {
 fn prompt_cleaning_sends_nothing_when_nothing_is_left() {
     let fixture = common::fixture("terminal/prompt-cleaning-120x40.json");
     assert_cleaning_case(&fixture, "empty");
+}
+
+/// fixtures/terminal/prompt-cleaning-120x40.json, shell, and prompt-review-120x40.json, shell: in
+/// shell mode the cleaned draft is held for review whatever it reads (chunk-19h2agpx.js `DFn`, its
+/// mode guard): the first Enter runs nothing and keeps no history line, the second runs it and
+/// keeps `!echo hi` once.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_cleaning_holds_a_shell_draft_for_review() {
+    let fixture = common::fixture("terminal/prompt-cleaning-120x40.json");
+    let recorded = &fixture["cases"]["shell"];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "R-SHELL");
+    let mut steps = vec![
+        composer(),
+        text("bang", "!"),
+        wait_for("shell-mode", "! for shell mode"),
+        paste("shell-paste", "echo\u{200b} hi"),
+        // The draft holds the U+200B between "echo" and " hi" until Enter cleans it.
+        wait_for("shell-ready", "echo"),
+        keys("shell-enter-act", &["Enter"]),
+        wait_for("shell-enter", "review and press Enter to send"),
+        keys("shell-confirm-act", &["Enter"]),
+        wait_for("shell-confirm", "\u{25cf} R-SHELL"),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+    let plain = |row: String| row.replace('\u{a0}', " ").trim_end().to_owned();
+    let held = capture.screen("shell-enter");
+    let shown = &recorded["shell-enter"];
+    assert_eq!(
+        row(held, 35),
+        shown["rows"]["35"].str(),
+        "shell-enter: notice"
+    );
+    assert_eq!(
+        plain(row(held, 37)),
+        plain(shown["rows"]["37"].str().to_owned()),
+        "shell-enter: the draft held in shell mode"
+    );
+    let drawn: Vec<(usize, usize, usize)> = inverse_runs(held)
+        .into_iter()
+        .filter(|run| run.0 == 37)
+        .collect();
+    assert_eq!(drawn, [(37, 9, 10)], "shell-enter: drawn cursor");
+    // Nothing ran on the first Enter: the transcript is empty.
+    for at in 5..35 {
+        assert_eq!(row(held, at), "", "shell-enter: row {at}");
+    }
+    let ran = capture.screen("shell-confirm");
+    let shown = &recorded["shell-confirm"];
+    for at in [6, 7] {
+        let recorded_row = shown["rows"].get(&at.to_string()).expect("a recorded row");
+        assert_eq!(
+            plain(row(ran, at)),
+            plain(recorded_row.str().to_owned()),
+            "shell-confirm: row {at}"
+        );
+    }
+    assert_eq!(capture.exit_code(), 0, "exit");
+    let review = common::fixture("terminal/prompt-review-120x40.json");
+    assert_eq!(
+        history_texts(&probe),
+        review["cases"]["shell"]["history"].strings(),
+        "history"
+    );
+}
+
+/// The fixture of the review cases while a Turn runs, in the question's Other input and in shell
+/// mode.
+const REVIEW: &str = "terminal/prompt-review-120x40.json";
+
+/// Launches Ryuzi on a mock whose main replies are `replies` in order, each stream held until a
+/// step releases it; sends "Hold on." and waits for its Turn to run, then takes the steps `then`
+/// builds. Returns the capture, the prompts sent and the history lines.
+fn replay_review(
+    replies: &[&str],
+    then: impl FnOnce(&MockProvider) -> Vec<Step>,
+) -> (Capture, Vec<String>, Vec<String>) {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let dir = probe.dir("mock");
+    let mut args = vec![
+        "--manual-ticks".to_owned(),
+        "--reply".to_owned(),
+        "ok".to_owned(),
+        "--target-model".to_owned(),
+        "claude-opus-5-5".to_owned(),
+    ];
+    for (at, reply) in replies.iter().enumerate() {
+        let path = dir.join(format!("reply-{at}.sse"));
+        let script = common::mock::text_script(&format!("msg_review_{at}"), reply);
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let mut steps = vec![
+        composer(),
+        text("type-hold", "Hold on."),
+        quick(keys("submit-hold", &["Enter"])),
+        quick(wait_for("held", "esc to interrupt")),
+    ];
+    steps.extend(then(&mock));
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+    assert_eq!(capture.exit_code(), 0, "exit");
+    (capture, sent_prompts(&mock), history_texts(&probe))
+}
+
+/// Releases every held event of the mock's streams.
+fn release_all(mock: &MockProvider) -> Step {
+    quick(common::shell::post(
+        "release",
+        &format!("{}/__mock/tick?n=1000", mock.base_url()),
+    ))
+}
+
+/// Compares the snapshot `label` of the review case `case` with `screen`: the rows 5 to 35 and the
+/// draft row 37, each recorded row as it is and every other row blank (the composer's rules are
+/// left out of the recording), but for the spinner and completion rows
+/// (masked in the recording, Ryuzi's own verbs) and row 35, which is compared only where the
+/// recording shows the cleaning notice (elsewhere it holds the timed effort hint, or a notice the
+/// replay, which does not idle between steps, may still show); then the draft row's drawn cursor.
+fn assert_review_snapshot(screen: &Json, fixture: &Json, case: &str, label: &str) {
+    let shown = &fixture["cases"][case][label];
+    let context = format!("{case}, {label}");
+    let plain = |row: String| row.replace('\u{a0}', " ").trim_end().to_owned();
+    for at in (5..36).chain([37]) {
+        let expected = shown["rows"]
+            .get(&at.to_string())
+            .map_or(String::new(), |row| row.str().to_owned());
+        if expected == "{spinner}" || expected.starts_with("\u{273b} {pastVerb}") {
+            continue;
+        }
+        if at == 35 && !expected.contains("invisible character") {
+            continue;
+        }
+        if at == 34 && expected.is_empty() && row(screen, 34).ends_with('\u{2026}') {
+            // Ryuzi's spinner row while the Turn runs, where the recording's was between frames.
+            continue;
+        }
+        assert_eq!(
+            plain(row(screen, at)),
+            plain(expected),
+            "{context}: row {at}"
+        );
+    }
+    let drawn = |runs: Vec<(usize, usize, usize)>| -> Vec<(usize, usize, usize)> {
+        runs.into_iter().filter(|run| run.0 == 37).collect()
+    };
+    let runs: Vec<(usize, usize, usize)> = shown["inverse"]
+        .array()
+        .iter()
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
+        .collect();
+    assert_eq!(
+        drawn(inverse_runs(screen)),
+        drawn(runs),
+        "{context}: drawn cursor"
+    );
+}
+
+/// fixtures/terminal/prompt-review-120x40.json, turn-clean, turn-one and turn-bidi-edit: while a
+/// Turn runs, Enter cleans the draft before it is queued (chunk-7efwbsvy.js, the
+/// `prompt-invisible-removed` branch comes before the queue). A clean or cleaned prompt is queued
+/// at once, with the notice; a draft held for review is not queued until Enter confirms it, and
+/// then once, with the edits made meanwhile. The queued prompt is the next request.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_review_queues_only_the_confirmed_prompt() {
+    let fixture = common::fixture(REVIEW);
+    let recorded = |case: &str| &fixture["cases"][case];
+
+    // A clean prompt and one cleaned of a zero-width space are queued on the first Enter.
+    for (case, label, draft, shows) in [
+        ("turn-clean", "clean", "Plain words here", "here"),
+        ("turn-one", "one", "Mint\u{200b}Bee", "Bee"),
+    ] {
+        let (capture, prompts, history) = replay_review(&["R-HOLD", "R-NEXT"], |mock| {
+            let mut steps = vec![
+                quick(paste("draft", draft)),
+                quick(wait_for(&format!("{label}-ready"), shows)),
+                quick(keys("enter", &["Enter"])),
+            ];
+            if case == "turn-one" {
+                steps.push(quick(wait_for(
+                    &format!("{label}-notice"),
+                    "from your prompt",
+                )));
+            }
+            steps.extend([
+                quick(wait_for(
+                    &format!("{label}-enter"),
+                    "Press up to edit queued messages",
+                )),
+                release_all(mock),
+                wait_for(&format!("{label}-release"), "R-NEXT"),
+                wait_gone("done", "esc to interrupt"),
+            ]);
+            steps
+        });
+        let mut labels = vec![format!("{label}-enter"), format!("{label}-release")];
+        if case == "turn-one" {
+            labels.push(format!("{label}-notice"));
+        }
+        for label in &labels {
+            assert_review_snapshot(capture.screen(label), &fixture, case, label);
+        }
+        assert_eq!(
+            prompts,
+            recorded(case)["requests"].strings(),
+            "{case}: requests"
+        );
+        assert_eq!(
+            history,
+            recorded(case)["history"].strings(),
+            "{case}: history"
+        );
+    }
+
+    // A bidi control holds the cleaned draft: nothing is queued; the edited draft is queued on
+    // the confirming Enter and sent once after the Turn.
+    let case = "turn-bidi-edit";
+    let (capture, prompts, history) = replay_review(&["R-HOLD", "R-NEXT"], |mock| {
+        vec![
+            quick(paste("draft", "abc\u{202e}def")),
+            quick(wait_for("bidi-ready", "def")),
+            quick(keys("enter", &["Enter"])),
+            quick(wait_for("bidi-notice", "review and press Enter to send")),
+            quick(text("edit", " more")),
+            quick(wait_for("bidi-edited", "abcdef more")),
+            quick(keys("confirm", &["Enter"])),
+            quick(wait_for("bidi-confirm", "Press up to edit queued messages")),
+            release_all(mock),
+            wait_for("bidi-release", "R-NEXT"),
+            wait_gone("done", "esc to interrupt"),
+        ]
+    });
+    for label in ["bidi-notice", "bidi-edited", "bidi-confirm", "bidi-release"] {
+        assert_review_snapshot(capture.screen(label), &fixture, case, label);
+    }
+    assert_eq!(
+        prompts,
+        recorded(case)["requests"].strings(),
+        "{case}: requests"
+    );
+    assert_eq!(
+        history,
+        recorded(case)["history"].strings(),
+        "{case}: history"
+    );
+}
+
+/// fixtures/terminal/prompt-review-120x40.json, turn-empty and turn-bidi-release: a draft left
+/// with nothing to send is neither queued nor sent; a draft held for review stays in the composer
+/// through the end of the Turn, unsent, and the next Enter sends it as a new prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_review_holds_through_the_turn_end() {
+    let fixture = common::fixture(REVIEW);
+    let recorded = |case: &str| &fixture["cases"][case];
+
+    let case = "turn-empty";
+    let (capture, prompts, history) = replay_review(&["R-HOLD", "R-NEXT"], |mock| {
+        vec![
+            quick(paste("draft", "\u{200b}")),
+            quick(keys("enter", &["Enter"])),
+            quick(wait_for("empty-notice", "nothing left to send")),
+            release_all(mock),
+            wait_for("empty-release", "R-HOLD"),
+            wait_gone("done", "esc to interrupt"),
+        ]
+    });
+    for label in ["empty-notice", "empty-release"] {
+        assert_review_snapshot(capture.screen(label), &fixture, case, label);
+    }
+    assert_eq!(
+        prompts,
+        recorded(case)["requests"].strings(),
+        "{case}: requests"
+    );
+    assert_eq!(
+        history,
+        recorded(case)["history"].strings(),
+        "{case}: history"
+    );
+
+    let case = "turn-bidi-release";
+    let (capture, prompts, history) = replay_review(&["R-HOLD", "R-NEXT"], |mock| {
+        vec![
+            quick(paste("draft", "abc\u{202e}def")),
+            quick(wait_for("bidi-ready", "def")),
+            quick(keys("enter", &["Enter"])),
+            quick(wait_for("bidi-notice", "review and press Enter to send")),
+            release_all(mock),
+            wait_for("bidi-release", "R-HOLD"),
+            wait_gone("bidi-after", "esc to interrupt"),
+            keys("confirm", &["Enter"]),
+            wait_for("bidi-next", "R-NEXT"),
+            wait_gone("done", "esc to interrupt"),
+        ]
+    });
+    for label in ["bidi-notice", "bidi-release", "bidi-after", "bidi-next"] {
+        assert_review_snapshot(capture.screen(label), &fixture, case, label);
+    }
+    assert_eq!(
+        prompts,
+        recorded(case)["requests"].strings(),
+        "{case}: requests"
+    );
+    assert_eq!(
+        history,
+        recorded(case)["history"].strings(),
+        "{case}: history"
+    );
+}
+
+/// fixtures/terminal/prompt-review-120x40.json, other-bidi: Enter in the question's Other input
+/// answers the question with the text as typed (U+202E kept); the composer's cleaning takes no
+/// part: no notice, no prompt queued, no request but the answer's (question.rs `Dialog::key`).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_review_keeps_question_enter_on_the_answer() {
+    let fixture = common::fixture(REVIEW);
+    let recorded = &fixture["cases"]["other-bidi"];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let dir = probe.dir("mock");
+    let question = r#"{"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"Red option"},{"label":"Blue","description":"Blue option"}]}]}"#;
+    let ask = dir.join("ask.sse");
+    fs::write(
+        &ask,
+        common::mock::tool_use_script("msg_ask", "toolu_other", "AskUserQuestion", question),
+    )
+    .unwrap();
+    let answer = dir.join("answer.sse");
+    fs::write(&answer, common::mock::text_script("msg_other", "R-OTHER")).unwrap();
+    let mock = MockProvider::start_with(
+        &dir,
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            "claude-opus-5-5",
+            "--queue-events",
+            &ask.display().to_string(),
+            "--queue-events",
+            &answer.display().to_string(),
+        ],
+    );
+    let mut steps = vec![
+        composer(),
+        text("type-ask", "Ask me."),
+        keys("submit-ask", &["Enter"]),
+        wait_for("dialog", "Which color?"),
+        keys("down-1", &["Down"]),
+        keys("down-2", &["Down"]),
+        paste("other-paste", "abc\u{202e}def"),
+        wait_for("other-ready", "def"),
+        keys("other-enter", &["Enter"]),
+        wait_for("other-reply", "R-OTHER"),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &env);
+    assert_eq!(capture.exit_code(), 0, "exit");
+    for label in ["other-enter", "other-reply"] {
+        let screen = capture.screen(label);
+        for at in 0..40 {
+            let shown = row(screen, at);
+            assert!(
+                !shown.contains("invisible character") && !shown.contains("Queued"),
+                "{label}: row {at}: {shown:?}"
+            );
+        }
+    }
+    // The composer is left empty, as recorded.
+    assert_eq!(
+        row(capture.screen("other-reply"), 37).trim_end(),
+        recorded["other-reply"]["rows"]["37"].str(),
+        "composer row"
+    );
+    // The requests: the prompt, then the answer's, whose tool result carries the text as typed.
+    let bodies: Vec<Json> = request_bodies(&mock)
+        .into_iter()
+        .filter(|body| body.get("tools").is_some())
+        .collect();
+    let requests = recorded["requests"].array();
+    assert_eq!(bodies.len(), requests.len(), "requests");
+    let recorded_answer = requests[1]["tool_result"].str();
+    let typed = "abc\u{202e}def";
+    assert!(recorded_answer.contains(&format!("=\"{typed}\"")));
+    let messages = bodies[1]["messages"].array();
+    let last = messages.last().expect("a message");
+    let result = last["content"]
+        .array()
+        .iter()
+        .find(|block| block["type"].str() == "tool_result")
+        .expect("the answer's tool result");
+    let text = match &result["content"] {
+        Json::String(text) => text.clone(),
+        blocks => blocks
+            .array()
+            .iter()
+            .map(|block| block["text"].str())
+            .collect(),
+    };
+    assert!(
+        text.contains(&format!("\"Which color?\"=\"{typed}\"")),
+        "the answer as typed: {text:?}"
+    );
+    assert_eq!(
+        history_texts(&probe),
+        recorded["history"].strings(),
+        "history"
+    );
 }
 
 /// Cmd+K as the kitty keyboard encodes it: k with the super modifier.
