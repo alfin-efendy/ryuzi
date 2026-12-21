@@ -48,6 +48,9 @@ pub struct Judgement {
     pub background_agents: bool,
     /// The list of agent types a request carries while it offers the Agent tool.
     pub(super) agent_list: String,
+    /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
+    /// agent types give it.
+    pub(super) agent_spec: Option<ToolSpec>,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
@@ -258,6 +261,11 @@ impl Judgement {
                     || matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
+            // EnterWorktree and ExitWorktree move print mode's main conversation alone: the
+            // shell's and a sub-agent's are not built yet (F12 R58; ticket 26).
+            || (worktree::is_tool(name)
+                && (self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
             || self.policy.disables(name, server)
     }
 
@@ -271,7 +279,8 @@ impl Judgement {
 
     pub(crate) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
         let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
-            .then_some(self.agent_list.as_str());
+            .then_some(self.agent_list.as_str())
+            .filter(|list| !list.is_empty());
         for text in [self.skill_listing(), agents, announcement]
             .into_iter()
             .flatten()
@@ -303,6 +312,11 @@ impl Judgement {
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
+        // A main conversation that runs as an agent lists its tools in declared order
+        // (fixtures/background/agent-options-print.json, main-agent, init).
+        if let Some(declared) = &self.agent_tools {
+            tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
+        }
         tools
     }
 
@@ -341,9 +355,13 @@ impl Judgement {
             .filter(|tool| !needs_shell(tool.name) || shell)
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
-        if self.background_agents {
+        let spec = match self.background_agents {
+            true => Some(agent::SHELL),
+            false => self.agent_spec,
+        };
+        if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
-                *agent = agent::SHELL;
+                *agent = spec;
             }
         }
         if let Some(question) = tools
@@ -557,6 +575,7 @@ impl<E: Effects> Actions<E> {
                 active_agent: None,
                 background_agents: false,
                 agent_list: String::new(),
+                agent_spec: None,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 task_tools: Default::default(),
@@ -601,6 +620,8 @@ impl<E: Effects> Actions<E> {
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
+            worktree: None,
+            moved: None,
         }
     }
 

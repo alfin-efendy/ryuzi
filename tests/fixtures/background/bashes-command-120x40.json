@@ -1,0 +1,421 @@
+{
+  "case": "bashes-command-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c2436e09-95c3-574b-b1bf-46c9352f82e7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measured on the host through the offline harness (stock/f12-11, driver/f12_11_cases.py, case bashes), one comparator process at a time, with a loopback mock Provider and a dead proxy; no sign-in.",
+    "Fresh home, profile, app data and temporary directories per run; the workspace {ws} starts empty and is trusted; onboarding is done. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The steps and scripts repeat fixtures/background/subagent-tasks-120x40.json with /bashes in the place of /tasks, after the command list for /bas and /bashes."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "/bashes is listed as /tasks (bashes) for /bas and /bashes, so it is not hidden. With one running background sub-agent /bashes opens its detail, as /tasks does; after it ended it opens the Background list, as /tasks does (subagent-tasks-120x40.json, tasks-running and tasks-ended).",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "id": "msg_toolu_f12_11_bg",
+            "toolUse": {
+              "id": "toolu_f12_11_bg",
+              "name": "Agent",
+              "input": {
+                "description": "Say SUB_TASKS",
+                "prompt": "Say SUB_TASKS.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 2
+          },
+          {
+            "id": "msg_f12_11_bg_main1",
+            "text": "TASKS_LAUNCHED",
+            "request": 3
+          },
+          {
+            "id": "msg_f12_11_bg_sub",
+            "delayMs": 10000,
+            "text": "SUB_TASKS done",
+            "request": 4
+          },
+          {
+            "id": "msg_f12_11_bg_main2",
+            "text": "TASKS_DONE",
+            "request": 5
+          },
+          {
+            "id": "msg_f12_11_bg_spare",
+            "text": "SPARE_REPLY",
+            "request": null
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "list-bas",
+          "input": [
+            {
+              "text": "/bas"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "34": "  ❯ /tasks (bashes){pad13}View and manage this session's background work",
+            "35": "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /bas",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "label": "list-bashes",
+          "input": [
+            {
+              "text": "hes"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "35": "  ❯ /tasks (bashes){pad13}View and manage this session's background work",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /bashes",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "label": "list-clear",
+          "input": [
+            {
+              "keys": [
+                "Backspace",
+                "Backspace",
+                "Backspace",
+                "Backspace",
+                "Backspace",
+                "Backspace",
+                "Backspace"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "launched",
+          "input": [
+            {
+              "text": "Run the sub-agent."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "TASKS_LAUNCHED",
+              "timeoutMs": 20000,
+              "required": false
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_TASKS)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TASKS_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_TASKS{pad82}3s"
+          }
+        },
+        {
+          "label": "bashes-running",
+          "input": [
+            {
+              "text": "/bashes"
+            },
+            {
+              "sleepMs": 500
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_TASKS)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TASKS_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{overlineFullWidth}",
+            "33": "  Say SUB_TASKS",
+            "34": "  general-purpose · 7s · Opus 5.5",
+            "36": "  Prompt",
+            "37": "  Say SUB_TASKS.",
+            "39": "  ← to go back · x to stop · f to foreground · Enter/Space to close · Esc to close"
+          }
+        },
+        {
+          "label": "bashes-esc-1",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            },
+            {
+              "sleepMs": 1000
+            }
+          ],
+          "rows": {
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_TASKS)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TASKS_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_TASKS{pad82}8s"
+          }
+        },
+        {
+          "label": "bashes-ended",
+          "input": [
+            {
+              "waitFor": "TASKS_DONE",
+              "timeoutMs": 20000,
+              "required": false
+            },
+            {
+              "sleepMs": 1000
+            },
+            {
+              "text": "/bashes"
+            },
+            {
+              "sleepMs": 500
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_TASKS)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TASKS_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Say SUB_TASKS\" finished · 10s",
+            "17": "● TASKS_DONE",
+            "19": "✻ Cooked for 10s · done {clock}",
+            "31": "{overlineFullWidth}",
+            "32": "  Background",
+            "34": "    Completed",
+            "35": "  ❯ ✔ Say SUB_TASKS   done · Opus 5.5",
+            "37": "      Earlier in this session (0)",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          }
+        },
+        {
+          "label": "bashes-esc-2",
+          "input": [
+            {
+              "keys": [
+                "Escape"
+              ]
+            },
+            {
+              "sleepMs": 1000
+            }
+          ],
+          "rows": {
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_TASKS)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TASKS_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Say SUB_TASKS\" finished · 10s",
+            "17": "● TASKS_DONE",
+            "19": "✻ Cooked for 10s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "title",
+          "model": "claude-haiku-5-5",
+          "effort": "medium",
+          "toolsOffered": [],
+          "roles": [
+            "user"
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ]
+    }
+  ],
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory. Header rows 1 to 3 are left out.",
+    "Rows are selected from the snapshots: non-blank rows other than 1 to 3, trailing ordinary spaces removed, U+00A0 retained. {ruleFullWidth} is 120 '─', {overlineFullWidth} 120 '▔', {padN} N ordinary spaces, {clock} the displayed time. Durations, spinner glyphs and verbs are observations."
+  ],
+  "coverage": "One run of bashes. /bashes with several running items, with a background shell, and its keys inside the views (x, f, Left) were not measured; they are those of /tasks."
+}

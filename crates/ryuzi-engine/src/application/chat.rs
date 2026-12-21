@@ -652,9 +652,12 @@ impl Inventory {
 }
 
 /// The agent owns its turn across tool rounds. Its parent supplies the Session on first send.
+/// A fork's requests carry its parent's context (fixtures/background/subagent-types-print.json,
+/// fork-unset, request 2).
 pub struct AgentTurn {
     pub id: String,
     turn: OnceLock<Arc<RequestTurn>>,
+    fork: bool,
 }
 
 impl AgentTurn {
@@ -662,6 +665,14 @@ impl AgentTurn {
         Self {
             id,
             turn: OnceLock::new(),
+            fork: false,
+        }
+    }
+
+    pub fn fork(id: String) -> Self {
+        Self {
+            fork: true,
+            ..Self::new(id)
         }
     }
 }
@@ -772,6 +783,9 @@ impl Outgoing {
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
         model.clone_into(&mut request.model);
+        if agent.is_some_and(|agent| agent.fork) {
+            request.context = self.request.context.clone();
+        }
         let turn = match agent {
             Some(agent) => {
                 let parent = self
@@ -1890,6 +1904,18 @@ impl Chat {
                 context: Arc::default(),
             },
         })
+    }
+
+    /// The main conversation's request so far, as /subtask's fork carries it: the history with
+    /// the context and the tools of the Session's Model, starting no Turn. An explicit command,
+    /// so it may precede the first prompt (ADR 0026), as the comparator's /subtask does
+    /// (fixtures/background/subtask-command-120x40.json, subtask-first).
+    pub fn fork_request(&self) -> Result<Outgoing, Denied> {
+        let mut outgoing = self.history_request(self.session.context_model()?)?;
+        let model = outgoing.request.model.clone();
+        outgoing.request.tools = self.offered_for(&model);
+        outgoing.request.context = self.request_context(&model);
+        Ok(outgoing)
     }
 
     /// An explicit /compact runs on the current route without starting a Turn or

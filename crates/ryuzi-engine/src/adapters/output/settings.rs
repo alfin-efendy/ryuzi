@@ -1272,6 +1272,19 @@ pub fn worktree_settings(workspace: &Path) -> crate::domain::worktree::Settings 
     }
 }
 
+/// The `daemonColdStart` setting, from the first of the local, project and user settings files
+/// that sets it to a string (chunk-5kmbjrwz.js `Psi`).
+pub fn daemon_cold_start(workspace: &Path) -> Option<String> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .filter_map(|file| read_settings(file.as_deref()))
+    .find_map(|settings| settings["daemonColdStart"].as_str().map(str::to_owned))
+}
+
 /// A `maxProseWidth` value as cells: an integer of at least 40, however it is written.
 fn prose_width(value: &Value) -> Option<usize> {
     let number = value.as_f64()?;
@@ -1583,6 +1596,22 @@ pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
         let settings = serde_json::from_slice::<Value>(&fs::read(file?).ok()?).ok()?;
         model(&settings)
     })
+}
+
+/// The `agent` setting: the agent the main conversation runs as, from the first of the local,
+/// the project and the user settings file of `workspace` that sets it as a string
+/// (fixtures/background/agent-options-print.json, set-user and set-project).
+pub fn agent_setting(workspace: &Path) -> Option<String> {
+    let project = workspace.join(".ryuzi");
+    [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| Some(settings.get("agent")?.as_str()?.to_owned()))
 }
 
 fn model(settings: &Value) -> Option<String> {
@@ -2563,6 +2592,30 @@ mod tests {
         }
         fs::write(workspace.join(LOCAL_FILE), r#"{"editorMode": 1}"#).unwrap();
         assert!(editor_settings(&workspace).vim);
+    }
+
+    /// chunk-5kmbjrwz.js `Psi` reads `daemonColdStart` from the merged settings: here the first
+    /// of the local and project files that sets it to a string.
+    #[test]
+    fn the_cold_start_setting_comes_from_the_first_file_that_sets_it() {
+        let scratch = profile::tests::Scratch::new("daemon-cold-start");
+        let workspace = scratch.0.join("ws");
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        assert_eq!(daemon_cold_start(&workspace), None);
+        fs::write(
+            workspace.join(PROJECT_FILE),
+            r#"{"daemonColdStart": "ask"}"#,
+        )
+        .unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("ask"));
+        fs::write(workspace.join(LOCAL_FILE), r#"{"daemonColdStart": 1}"#).unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("ask"));
+        fs::write(
+            workspace.join(LOCAL_FILE),
+            r#"{"daemonColdStart": "transient"}"#,
+        )
+        .unwrap();
+        assert_eq!(daemon_cold_start(&workspace).as_deref(), Some("transient"));
     }
 
     #[test]

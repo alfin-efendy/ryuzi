@@ -2,10 +2,13 @@
 //! comparator makes it (fixtures/background/worktree-print.json and worktree-settings-print.json;
 //! the commands by static reading of chunk-nxp9v23a.js): under `.ryuzi/worktrees` of the
 //! repository, on branch `worktree-<folder>` reset to its base, with the `worktree` settings
-//! applied, its base commit recorded and a git lock for the Session's process (ADR 0087).
+//! applied, its base commit recorded and a git lock for the Session's process (ADR 0087). The
+//! same layout for EnterWorktree, with a fresh branch and folder. ExitWorktree uses the worktrees git lists,
+//! a lock taken off, what removal would discard and the removal itself
+//! (fixtures/background/worktree-tools-print.json).
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
@@ -26,13 +29,36 @@ pub enum Refusal {
 const FETCHED_LATELY: Duration = Duration::from_secs(86_400);
 
 /// Makes the worktree for the Session of process `pid` in the repository that holds `working`,
-/// named `name` or a generated name, and returns its folder.
+/// named `name` or a generated name. Only -w reuses a branch (ADR 0087, taken).
 pub fn create(
     working: &Path,
     name: Option<&str>,
     settings: &Settings,
     pid: u32,
-) -> Result<PathBuf, Refusal> {
+) -> Result<worktree::Made, Refusal> {
+    add(working, name, settings, pid, false)
+}
+
+/// EnterWorktree can later remove what it made. Require a fresh branch and folder.
+pub fn make(
+    working: &Path,
+    name: Option<&str>,
+    settings: &Settings,
+    pid: u32,
+) -> Result<worktree::Made, worktree::Unmade> {
+    add(working, name, settings, pid, true).map_err(|refusal| match refusal {
+        Refusal::NotARepository => worktree::Unmade::NotARepository,
+        Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
+    })
+}
+
+fn add(
+    working: &Path,
+    name: Option<&str>,
+    settings: &Settings,
+    pid: u32,
+    fresh: bool,
+) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
         Some(name) => {
@@ -52,17 +78,28 @@ pub fn create(
         .join("worktrees")
         .join(worktree::folder(&name));
     let base = git.base(settings.base_ref_head)?;
+    let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
+    if fresh {
+        prepare_folder(&git.root, &path).map_err(failure)?;
+    } else {
+        fs::create_dir_all(path.parent().unwrap()).map_err(failure)?;
+    }
     let sparse = !settings.sparse_paths.is_empty();
-    fs::create_dir_all(path.parent().unwrap())
-        .map_err(|error| Refusal::Creating(format!("Failed to create worktree: {error}")))?;
     let branch = worktree::branch(&name);
     let target = path.to_string_lossy().into_owned();
     let commit = format!("{base}^{{commit}}");
-    let mut add = vec!["worktree", "add"];
+    let lock = worktree::lock_reason(&name, pid);
+    let mut add = vec!["worktree", "add", "--lock", "--reason", &lock];
     if sparse {
         add.push("--no-checkout");
     }
-    add.extend(["--no-track", "-B", &branch, &target, &commit]);
+    add.extend([
+        "--no-track",
+        if fresh { "-b" } else { "-B" },
+        &branch,
+        &target,
+        &commit,
+    ]);
     git.run(&git.root, &add)
         .map_err(|error| Refusal::Creating(format!("Failed to create worktree: {error}")))?;
     if sparse {
@@ -72,12 +109,201 @@ pub fn create(
     if let Ok(file) = git.run(&path, &["rev-parse", "--git-path", worktree::BASE_FILE]) {
         let _ = fs::write(path.join(file.trim()), &base);
     }
-    let reason = worktree::lock_reason(&name, pid);
-    let _ = git.run(
-        &git.root,
-        &["worktree", "lock", "--reason", &reason, &target],
-    );
-    Ok(path)
+    Ok(worktree::Made {
+        branch,
+        repository: git.root,
+        path,
+        base,
+        lock,
+    })
+}
+
+/// Check each parent before creating anything below it. Git accepts an existing empty
+/// destination, but that directory would not be the Session's to remove.
+fn prepare_folder(root: &Path, path: &Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let mut parent = root.to_owned();
+    let mut expected = fs::canonicalize(root)?;
+    for part in [".ryuzi", "worktrees"] {
+        parent.push(part);
+        expected.push(part);
+        match fs::create_dir(&parent) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if fs::canonicalize(&parent)? != expected {
+            return Err(Error::other("the worktree directory leads elsewhere"));
+        }
+    }
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(Error::new(
+            ErrorKind::AlreadyExists,
+            "the worktree folder already exists",
+        )),
+    }
+}
+
+/// The worktree at `path`, resolved from `working`, as `git worktree list` of the repository that
+/// holds `working` shows it; None when it shows none there.
+pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
+    let git = Git::here(working)?;
+    let listed = git.registered(&working.join(path)).ok()??;
+    Some(worktree::Found {
+        managed: listed.managed,
+        path: listed.path,
+        branch: listed.branch,
+        repository: git.root,
+    })
+}
+
+/// The live registration, including the lock. Only a real child of the repository's
+/// worktree directory can be managed, even if the directory itself was redirected.
+struct Registration {
+    path: PathBuf,
+    branch: Option<String>,
+    head: String,
+    lock: Option<String>,
+    managed: bool,
+}
+
+/// A linked worktree as git lists it, before its folder is looked at.
+struct Listed {
+    path: PathBuf,
+    branch: Option<String>,
+    head: Option<String>,
+    lock: Option<String>,
+}
+
+impl Git {
+    fn linked(&self) -> Result<Vec<Listed>, String> {
+        let listed = self.run(&self.root, &["worktree", "list", "--porcelain", "-z"])?;
+        // Git lists the main checkout first. It is never a target for these tools.
+        let linked = listed.split("\0\0").skip(1).filter_map(|entry| {
+            let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
+            Some(Listed {
+                path: PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR)),
+                branch: field("branch refs/heads/").map(str::to_owned),
+                head: field("HEAD ").map(str::to_owned),
+                lock: field("locked ").map(str::to_owned),
+            })
+        });
+        Ok(linked.collect())
+    }
+
+    fn registered(&self, path: &Path) -> Result<Option<Registration>, String> {
+        let wanted = fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let root = fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
+        let managed = root.join(".ryuzi/worktrees");
+        Ok(self.linked()?.into_iter().find_map(|entry| {
+            if fs::canonicalize(&entry.path).ok()? != wanted {
+                return None;
+            }
+            Some(Registration {
+                managed: wanted == managed.join(entry.path.file_name()?),
+                path: entry.path,
+                branch: entry.branch,
+                head: entry.head?,
+                lock: entry.lock,
+            })
+        }))
+    }
+
+    /// A path or a branch name alone is not proof of ownership. Git records the real path, which
+    /// the Session may spell otherwise (letter case, a linked folder above the repository): the
+    /// folders are compared resolved, and the folder name must be the one the Session made.
+    fn held(&self, session: &worktree::Session) -> Result<Option<Registration>, String> {
+        let Some(lock) = &session.lock else {
+            return Ok(None);
+        };
+        let listed = self.registered(&session.path)?;
+        Ok(listed.filter(|entry| {
+            entry.managed
+                && entry.path.file_name() == session.path.file_name()
+                && entry.lock.as_ref() == Some(lock)
+        }))
+    }
+
+    fn unlock(&self, path: &Path) -> Result<(), String> {
+        self.run(&self.root, &["worktree", "unlock", &path.to_string_lossy()])?;
+        Ok(())
+    }
+}
+
+/// Keeping or switching away never releases another owner's lock. The Session's lock names its
+/// worktree and process, and is released where git lists it, also when the folder is gone.
+pub fn unlock(session: &worktree::Session) -> Result<(), String> {
+    let Some(lock) = &session.lock else {
+        return Ok(());
+    };
+    let git = Git::at(&session.repository).ok_or("git was not found on PATH")?;
+    let ours = git.linked()?.into_iter().find(|entry| {
+        entry.lock.as_ref() == Some(lock) && entry.path.file_name() == session.path.file_name()
+    });
+    if let Some(entry) = ours {
+        git.unlock(&entry.path)?;
+    }
+    Ok(())
+}
+
+/// What removing the worktree at `path` would discard: the files `git status` lists and the
+/// commits since `base`. None when git cannot tell.
+pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
+    if base.is_empty() {
+        return None;
+    }
+    let git = Git::here(path)?;
+    let status = git.run(path, &["status", "--porcelain"]).ok()?;
+    let range = format!("{base}..HEAD");
+    let commits = git
+        .run(path, &["rev-list", "--count", &range])
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(worktree::Changes {
+        files: status.lines().filter(|line| !line.is_empty()).count(),
+        commits,
+    })
+}
+
+/// Check the lock, directory and branch together before unlocking. Git rechecks cleanliness
+/// unless discarding was approved. Delete the branch only at the commit we checked.
+pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree::RemovalError> {
+    use worktree::RemovalError::{Branch, Worktree};
+    let repository = &session.repository;
+    let git = Git::at(repository).ok_or_else(|| Worktree("git was not found on PATH".into()))?;
+    let refused = || Worktree(worktree::not_owner(&session.path, &session.original));
+    let base = session.made_from.as_deref().ok_or_else(refused)?;
+    let branch = session.branch.as_deref().ok_or_else(refused)?;
+    let entry = git.held(session).map_err(Worktree)?.ok_or_else(refused)?;
+    if entry.branch.as_deref() != Some(branch) {
+        return Err(refused());
+    }
+    if !discard && entry.head != base {
+        return Err(Worktree(worktree::unverified(&session.path)));
+    }
+    let target = session.path.to_string_lossy();
+    let mut args = vec!["worktree", "remove"];
+    if discard {
+        args.push("--force");
+    }
+    args.push(&target);
+    git.unlock(&session.path).map_err(Worktree)?;
+    git.run(repository, &args).map_err(Worktree)?;
+    let reference = format!("refs/heads/{branch}");
+    git.run(
+        repository,
+        &["update-ref", "--no-deref", "-d", &reference, &entry.head],
+    )
+    .map_err(|error| {
+        Branch(format!(
+            "Removed the worktree but could not delete branch {branch}: {error}"
+        ))
+    })?;
+    Ok(())
 }
 
 /// Three random numbers for a generated name.
@@ -95,6 +321,30 @@ struct Git {
 }
 
 impl Git {
+    /// git, for the main checkout `root`.
+    fn at(root: &Path) -> Option<Git> {
+        let program = files::find_on_path(if cfg!(windows) { "git.exe" } else { "git" })?;
+        Some(Git {
+            program,
+            root: root.to_path_buf(),
+        })
+    }
+
+    /// git, for the main checkout of the repository that holds `dir`, also from one of its
+    /// worktrees: the folder that holds its common git directory.
+    fn here(dir: &Path) -> Option<Git> {
+        let mut git = Git::at(dir)?;
+        let common = git
+            .run(
+                dir,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .ok()?;
+        let common = PathBuf::from(common.trim().replace('/', MAIN_SEPARATOR_STR));
+        git.root = common.parent()?.to_path_buf();
+        Some(git)
+    }
+
     /// Runs git in `dir`: what it printed, or the first line of what it said on failure.
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         let output = Command::new(&self.program)

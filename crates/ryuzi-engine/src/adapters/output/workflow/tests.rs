@@ -864,6 +864,22 @@ fn a_body_up_to_the_script_bound_runs_and_a_longer_one_is_refused() {
     );
 }
 
+#[test]
+fn the_runner_counts_utf16_code_units_for_a_non_ascii_body() {
+    let start = "return 1; //";
+    // Each é uses one UTF-16 code unit, and the final character uses two.
+    let longest = format!("{start}{}\u{1f600}", "é".repeat(524_288 - start.len() - 2));
+    assert_eq!(run(&longest), Outcome::Returned(Some(json!(1))));
+
+    let longer = format!("{longest}é");
+    assert_eq!(
+        run(&longer),
+        Outcome::Refused(Refusal::TooLarge {
+            bytes: longer.len()
+        })
+    );
+}
+
 // AC4: the application layer does not name the engine.
 
 #[test]

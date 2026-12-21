@@ -3312,10 +3312,10 @@ fn an_added_folder_changes_how_a_call_in_it_is_judged() {
 /// fixtures/context/tool-search-select-print.json puts a separate paragraph after
 /// the directory listing in the environment. These tests run another vendor's Model, which is
 /// offered the four Task tools by default (ADR 0059), with Actions that are not marked as the
-/// interactive shell's, which lists Monitor.
+/// interactive shell's, which lists Monitor, EnterWorktree and ExitWorktree.
 #[cfg(windows)]
 fn announced_environment(environment: &Environment) -> String {
-    format!("{}\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nMonitor\nNotebookEdit\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch", environment_text(environment))
+    format!("{}\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch", environment_text(environment))
 }
 
 /// A folder the Workspace tab removes before the Session's first request is no longer listed in

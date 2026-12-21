@@ -1,7 +1,7 @@
 mod adapters;
 
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::{env, process::ExitCode};
 
@@ -29,7 +29,7 @@ use application::chat::{
 use application::client::ClientCapabilities;
 use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
-use application::workspace::{Opening, Profile};
+use application::workspace::Opening;
 use domain::context::SystemOptions;
 use domain::model::ModelRef;
 use domain::permission::Source;
@@ -58,11 +58,13 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(options)) => options.worktree.as_ref(),
         _ => None,
     };
-    if let Some(name) = worktree {
-        if let Err(code) = enter_worktree(name.as_deref()) {
-            return code;
-        }
-    }
+    let launched = match worktree
+        .map(|name| enter_worktree(name.as_deref()))
+        .transpose()
+    {
+        Ok(launched) => launched,
+        Err(code) => return code,
+    };
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -95,6 +97,7 @@ fn main() -> ExitCode {
             spinner_settings,
             prefill,
             worktree: _,
+            agents,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -121,6 +124,13 @@ fn main() -> ExitCode {
                     Ok(servers) => servers,
                     Err(message) => {
                         return cli::refuse(&format!("Error: --mcp-config: {message}"), 1)
+                    }
+                };
+                let (agents, agent_model) = match launch_agents(&agents, opening.workspace()) {
+                    Ok(agents) => agents,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
                     }
                 };
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
@@ -196,7 +206,7 @@ fn main() -> ExitCode {
                 );
                 let models = tui::Models {
                     effort,
-                    option: model,
+                    option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
                 let launched = tui::Launched {
@@ -215,6 +225,7 @@ fn main() -> ExitCode {
                     resume_flags: cli::resume_flags(&args),
                     prefill,
                     screen_reader: cli::screen_reader(&args),
+                    agents,
                 };
                 tui::run(opening, launched)
             }
@@ -234,6 +245,10 @@ fn main() -> ExitCode {
                 Err(message) => return cli::refuse(&message, 1),
             };
             let workspace = env::current_dir().unwrap_or_default();
+            let (agents, agent_model) = match launch_agents(&options.agents, &workspace) {
+                Ok(agents) => agents,
+                Err(message) => return cli::refuse(&message, 1),
+            };
             let added: Vec<PathBuf> = options
                 .permissions
                 .directories
@@ -274,7 +289,7 @@ fn main() -> ExitCode {
             };
             // Print mode uses the shell resolver without granting history consent.
             let sources = ModelSources {
-                option: options.model.take(),
+                option: options.model.take().or(agent_model),
                 environment: var("ANTHROPIC_MODEL"),
                 settings: env::current_dir()
                     .map(|workspace| settings::model_settings(&workspace))
@@ -365,6 +380,7 @@ fn main() -> ExitCode {
                 system,
                 plugins: &plugins,
                 agent_turns: options.limits.max_turns.filter(|&n| n > 0),
+                agents,
                 discard_outputs: !options.persist,
                 skills,
                 environment: &|name| env::var(name).ok(),
@@ -387,6 +403,10 @@ fn main() -> ExitCode {
                 Ok(opened) => opened,
                 Err(failure) => return cli::refuse(&failure.message, failure.code),
             };
+            if let Some(launched) = launched {
+                assembled.actions.lock().unwrap_or_else(PoisonError::into_inner)
+                    .started_in_worktree(launched);
+            }
             let notices = print::notices(
                 opened,
                 &profile::project_key(&key),
@@ -616,6 +636,13 @@ fn main() -> ExitCode {
             let (report, status) = cli::doctor::report();
             cli::answer_with(&report, status)
         }
+        Ok(Invocation::Background { prompt, session_id }) => {
+            cli::background::launch(prompt, session_id)
+        }
+        Ok(Invocation::Service { origin, spawned_by }) => {
+            cli::background::serve(&origin, &spawned_by)
+        }
+        Ok(Invocation::Worker { session }) => cli::background::host(&session),
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
             let config = profile::data_dir();
@@ -701,6 +728,27 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The definitions of `--agents` and the agent the main conversation runs as, `--agent`'s or
+/// else the `agent` setting's, with the Model a definition of that name selects
+/// (fixtures/background/agent-options-print.json, main-model); or the text the launch ends with.
+fn launch_agents(
+    options: &cli::AgentOptions,
+    workspace: &Path,
+) -> Result<(assembly::LaunchAgents, Option<String>), String> {
+    let definitions = match &options.definitions {
+        Some(value) => adapters::output::agents::from_option(value, workspace)?,
+        None => Vec::new(),
+    };
+    let main = (options.agent.clone().map(assembly::MainAgent::Option))
+        .or_else(|| settings::agent_setting(workspace).map(assembly::MainAgent::Setting));
+    let model = main.as_ref().and_then(|main| {
+        let (assembly::MainAgent::Option(name) | assembly::MainAgent::Setting(name)) = main;
+        let definition = definitions.iter().find(|agent| agent.name == *name)?;
+        definition.definition.model.clone()
+    });
+    Ok((assembly::LaunchAgents { definitions, main }, model))
 }
 
 /// The system prompt options with their files read: a file's text as it is, joined to the text
@@ -883,13 +931,7 @@ fn headless_access(
 
 /// Whether a trust record trusts the current directory, as a launch decides it.
 pub(crate) fn workspace_trusted() -> bool {
-    let Ok(workspace) = env::current_dir() else {
-        return false;
-    };
-    let home = profile::home_dir();
-    let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
-    GlobalState::load()
-        .is_some_and(|state| root.trusts(&workspace, |folder| state.accepted(folder)))
+    env::current_dir().is_ok_and(|workspace| profile::workspace_trusted(&workspace))
 }
 
 /// The current directory as a Workspace to open in the shell. A profile without a global
@@ -910,11 +952,12 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
 /// `-w, --worktree [name]`: makes the Session's git worktree with the `worktree` settings and
 /// makes it the current directory, or refuses with exit status 1 in the comparator's words
 /// (fixtures/background/worktree-print.json, nogit and backslash; ADR 0087).
-fn enter_worktree(name: Option<&str>) -> Result<(), ExitCode> {
+fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitCode> {
     let workspace = env::current_dir().unwrap_or_default();
     let settings = settings::worktree_settings(&workspace);
     match git::worktree::create(&workspace, name, &settings, std::process::id()) {
-        Ok(path) => env::set_current_dir(&path)
+        Ok(made) => env::set_current_dir(&made.path)
+            .map(|()| made.launched(workspace))
             .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
         Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
             &format!(

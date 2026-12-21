@@ -51,8 +51,8 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Runtime, Value};
 
 use crate::application::workflow::{
-    Bound, Bounds, Call, Host, Outcome, Refusal, Returns, Runner, Script, Settlement, Stop, BOUNDS,
-    SCRIPT_BYTES,
+    overlong_script, Bound, Bounds, Call, Host, Outcome, Refusal, Returns, Runner, Script,
+    Settlement, Stop, BOUNDS,
 };
 
 /// The built-ins of a run's context. `Eval` lets the runner compile the body; the script itself
@@ -105,7 +105,7 @@ impl Runner for QuickJs {
     /// counts its bound from where the runtime starts, and the host functions the deepest call
     /// reaches still need room below it.
     fn run(&self, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Outcome {
-        if script.body.len() > SCRIPT_BYTES {
+        if overlong_script(&script.body).is_some() {
             return Outcome::Refused(Refusal::TooLarge {
                 bytes: script.body.len(),
             });
@@ -123,6 +123,10 @@ impl Runner for QuickJs {
                     .unwrap_or_else(|panic| panic::resume_unwind(panic))
             })
         })
+    }
+
+    fn check(&self, body: &str) -> Result<(), crate::application::workflow::Diagnostic> {
+        check::compile_only(self.bounds, body)
     }
 }
 
@@ -617,5 +621,6 @@ fn settle<'js>(
     }
 }
 
+mod check;
 #[cfg(test)]
 mod tests;

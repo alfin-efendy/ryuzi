@@ -1,0 +1,249 @@
+//! The named pipes of the background service (ADR 0089): one request line and one answer line
+//! per connection, each read before a deadline, on pipes no remote client may open.
+
+use std::ffi::{c_void, OsStr};
+use std::fs::{File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::ptr;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+const PIPE_ACCESS_DUPLEX: u32 = 0x0000_0003;
+const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
+const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
+const PIPE_UNLIMITED_INSTANCES: u32 = 255;
+const BUFFER: u32 = 64 * 1024;
+const ERROR_PIPE_BUSY: i32 = 231;
+const ERROR_PIPE_CONNECTED: i32 = 535;
+const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+/// The longest line either end reads.
+const LONGEST: usize = 1 << 20;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateNamedPipeW(
+        name: *const u16,
+        open_mode: u32,
+        pipe_mode: u32,
+        instances: u32,
+        out_size: u32,
+        in_size: u32,
+        timeout: u32,
+        attributes: *const windows_sys::Win32::Security::SECURITY_ATTRIBUTES,
+    ) -> *mut c_void;
+    fn ConnectNamedPipe(pipe: *mut c_void, overlapped: *mut c_void) -> i32;
+    fn PeekNamedPipe(
+        pipe: *mut c_void,
+        buffer: *mut c_void,
+        size: u32,
+        read: *mut u32,
+        available: *mut u32,
+        left: *mut u32,
+    ) -> i32;
+    fn WaitNamedPipeW(name: *const u16, timeout: u32) -> i32;
+}
+
+fn wide(name: &str) -> Vec<u16> {
+    OsStr::new(name).encode_wide().chain(Some(0)).collect()
+}
+
+/// The server end of a pipe name, with one instance always waiting for the next client.
+pub struct Listener {
+    name: Vec<u16>,
+    waiting: OwnedHandle,
+}
+
+impl Listener {
+    /// Creates the first instance of `name`, which fails when another process owns the name.
+    pub fn bind(name: &str) -> io::Result<Listener> {
+        let name = wide(name);
+        let waiting = instance(&name, FILE_FLAG_FIRST_PIPE_INSTANCE)?;
+        Ok(Listener { name, waiting })
+    }
+
+    /// The next client's connection. Another instance waits before this one is handed out, so a
+    /// client finds the pipe busy at worst, never missing.
+    pub fn accept(&mut self) -> io::Result<Connection> {
+        loop {
+            // SAFETY: the instance is open; without an OVERLAPPED the call waits for a client.
+            let connected =
+                unsafe { ConnectNamedPipe(self.waiting.as_raw_handle(), ptr::null_mut()) } != 0
+                    || io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED);
+            let next = instance(&self.name, 0)?;
+            let pipe = std::mem::replace(&mut self.waiting, next);
+            // A client that left before it was connected leaves nothing to answer.
+            if connected {
+                return Ok(Connection(File::from(pipe)));
+            }
+        }
+    }
+}
+
+fn instance(name: &[u16], flags: u32) -> io::Result<OwnedHandle> {
+    super::private::pipe(|attributes| {
+        // SAFETY: the name ends with NUL and the descriptor is valid through creation.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_DUPLEX | flags,
+                PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                BUFFER,
+                BUFFER,
+                0,
+                attributes,
+            )
+        };
+        if handle as isize == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the handle is new and nothing else owns it.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    })
+}
+
+/// One end of a connected pipe.
+pub struct Connection(File);
+
+impl Connection {
+    /// Check the Windows peer before sending the control key on this connection.
+    pub(super) fn verify(&self, holder: &super::Holder) -> io::Result<()> {
+        use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+        let mut pid = 0;
+        // SAFETY: the pipe is open and pid is writable.
+        if unsafe { GetNamedPipeServerProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if pid != holder.pid || !holder.alive() {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                "the service does not match daemon.lock",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Connects to the pipe `name`, waiting while all its instances are busy until `deadline`.
+    /// A pipe nobody serves fails at once with the not-found error.
+    pub fn connect(name: &str, deadline: Instant) -> io::Result<Connection> {
+        loop {
+            let opened = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .security_qos_flags(SECURITY_IDENTIFICATION)
+                .open(name);
+            match opened {
+                Ok(file) => return Ok(Connection(file)),
+                Err(error)
+                    if error.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                        && Instant::now() < deadline =>
+                {
+                    // SAFETY: the name ends with NUL.
+                    unsafe { WaitNamedPipeW(wide(name).as_ptr(), 100) };
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Sends `message` as one line.
+    pub fn send(&mut self, message: &Value) -> io::Result<()> {
+        self.0.write_all(format!("{message}\n").as_bytes())
+    }
+
+    /// The next line, read before `deadline`.
+    pub fn receive(&mut self, deadline: Instant) -> io::Result<String> {
+        read_line(&mut self.0, deadline)
+    }
+
+    /// Waits until the other end has read everything sent, which fails once it has closed.
+    pub fn delivered(&mut self) -> io::Result<()> {
+        self.0.sync_all()
+    }
+}
+
+/// One line from the pipe `reader`, named or anonymous, before `deadline`: `TimedOut` when it
+/// does not come in time, `UnexpectedEof` when the other end closes first. Bytes after the
+/// line's end are dropped: each end sends one line.
+pub fn read_line<R: Read + AsRawHandle>(reader: &mut R, deadline: Instant) -> io::Result<String> {
+    let mut line = Vec::new();
+    loop {
+        let mut available = 0u32;
+        // SAFETY: the handle is open, and only the count of bytes available is written.
+        let peeked = unsafe {
+            PeekNamedPipe(
+                reader.as_raw_handle(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                &mut available,
+                ptr::null_mut(),
+            )
+        };
+        if peeked == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        if available > 0 {
+            let mut buffer = vec![0; available.min(4096) as usize];
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            if let Some(end) = buffer[..read].iter().position(|&byte| byte == b'\n') {
+                line.extend_from_slice(&buffer[..end]);
+                return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
+            }
+            line.extend_from_slice(&buffer[..read]);
+            if line.len() > LONGEST {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            continue;
+        }
+        if Instant::now() >= deadline {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::{history, process};
+
+    fn name() -> String {
+        format!(r"\\.\pipe\ryuzi-test-{}", history::new_session_id())
+    }
+
+    #[test]
+    fn the_control_pipe_is_private_and_first_instance_only() {
+        let name = name();
+        let listener = Listener::bind(&name).unwrap();
+        assert!(Listener::bind(&name).is_err());
+        super::super::private::check_private(&listener.waiting);
+    }
+
+    #[test]
+    fn the_connected_server_must_be_the_live_lock_holder() {
+        use super::super::Holder;
+        let name = name();
+        let mut listener = Listener::bind(&name).unwrap();
+        let client = Connection::connect(&name, Instant::now() + Duration::from_secs(5)).unwrap();
+        let _server = listener.accept().unwrap();
+        let pid = std::process::id();
+        let started = process::started(pid).unwrap();
+        client.verify(&Holder { pid, started }).unwrap();
+        assert!(client.verify(&Holder { pid: 0, started }).is_err());
+        assert!(client
+            .verify(&Holder {
+                pid,
+                started: started - 1
+            })
+            .is_err());
+    }
+}

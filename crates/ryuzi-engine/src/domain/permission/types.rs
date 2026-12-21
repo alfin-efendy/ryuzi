@@ -342,6 +342,10 @@ pub enum Ask {
         host: String,
         rule: Option<(Rule, Source)>,
     },
+    /// EnterWorktree's move into a folder outside the repository's `.ryuzi/worktrees`, or
+    /// ExitWorktree's removal of work: the question's text, which is also the text of the
+    /// refusal where nobody can be asked.
+    Worktree(String),
 }
 
 impl Rule {

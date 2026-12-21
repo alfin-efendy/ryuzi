@@ -1,0 +1,152 @@
+{
+ "case": "agent-options-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conhost through the capture tool, 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-05 tty-main with the offline harness on the host (driver f12_05_agents.py). Fresh home and profile, trusted workspace {ws}, onboarding done. User settings {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+  "One launch with the arguments below; the prompt Do the work. is typed and submitted, the reply TTY_DONE_05 awaited, then two Ctrl+C end the shell."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": [
+   {
+    "text": "TTY_DONE_05"
+   }
+  ]
+ },
+ "args": [
+  "--model",
+  "claude-opus-5-5",
+  "--agents",
+  "{\"reviewer\": {\"description\": \"REVIEWER_DESC\", \"prompt\": \"REVIEWER_PROMPT line one.\\nREVIEWER_PROMPT line two.\", \"tools\": [\"Read\", \"Grep\", \"Bash\"], \"disallowedTools\": [\"Bash\"]}}",
+  "--agent",
+  "reviewer"
+ ],
+ "summary": "The shell started with --agents and --agent reviewer sends its first request as print mode does: the definition's prompt alone as the instructions, only Read and Grep (and the comparator's placeholder), the prompt as a plain string and the environment in the sub-agent form. The header's third row starts with @reviewer and the composer's top border ends with the agent's name.",
+ "normalizations": [
+  "{ws} is the run's workspace. Screen rows are kept with their trailing spaces removed; the clock of the done row is masked as {time}."
+ ],
+ "coverage": "One launch. Not covered: the agent's color, a definition's model in the shell, a sub-agent launched from the shell.",
+ "expected": {
+  "providerRequests": 1,
+  "requests": [
+   {
+    "seq": 1,
+    "conversation": "main",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "systemChars": [
+     70,
+     57,
+     51
+    ],
+    "toolsOffered": [
+     "Read",
+     "DeferredToolPlaceholder",
+     "Grep"
+    ],
+    "instructions": "REVIEWER_PROMPT line one.\nREVIEWER_PROMPT line two.",
+    "roles": [
+     "user",
+     "system"
+    ],
+    "firstMessage": {
+     "string": "Do the work."
+    },
+    "environmentChars": 967,
+    "agentTypes": null
+   }
+  ],
+  "screens": {
+   "start": [
+    "",
+    " ▐▛███▛█   Claude Code v2.1.337",
+    "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    " ▝▝   ▝▝   @reviewer · ~\\ws",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "                                                                                                    ◐ medium · /effort",
+    "───────────────────────────────────────────────────────────────────────────────────────────────────────────── reviewer ─",
+    "❯",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   ],
+   "prompt": [
+    "",
+    " ▐▛███▛█   Claude Code v2.1.337",
+    "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    " ▝▝   ▝▝   @reviewer · ~\\ws",
+    "",
+    "",
+    "❯ Do the work.",
+    "",
+    "● TTY_DONE_05",
+    "",
+    "✻ Worked for 0s · done {time}",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "                                                                                                    ◐ medium · /effort",
+    "───────────────────────────────────────────────────────────────────────────────────────────────────────────── reviewer ─",
+    "❯",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   ]
+  }
+ }
+}

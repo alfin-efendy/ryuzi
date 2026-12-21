@@ -386,7 +386,8 @@ const EVENT_NOTICE: &str = "A monitor sent an event. Ryuzi sent this notice on i
 /// expected.notifications[3], has none), or a sub-agent's note, result and usage. A Turn still
 /// running carries it as it is, a system message (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
 /// o19); otherwise it is the prompt of a Turn of its own, as a system reminder
-/// ([`notification`]).
+/// ([`notification`]). A task that no call started, /subtask's fork, names no call
+/// (fixtures/background/subtask-command-120x40.json, notified).
 pub fn notice(
     sentence: &str,
     task: &str,
@@ -397,10 +398,14 @@ pub fn notice(
     after: &[String],
 ) -> String {
     let after: String = after.iter().map(|line| format!("\n{line}")).collect();
+    let call = match call {
+        "" => String::new(),
+        call => format!("\n<tool-use-id>{call}</tool-use-id>"),
+    };
     format!(
-        "{sentence}\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}\
-         </tool-use-id>\n<output-file>{}</output-file>\n<status>{status}</status>\n<summary>\
-         {summary}</summary>{after}\n</task-notification>",
+        "{sentence}\n\n<task-notification>\n<task-id>{task}</task-id>{call}\n<output-file>{}\
+         </output-file>\n<status>{status}</status>\n<summary>{summary}</summary>{after}\n\
+         </task-notification>",
         file.display()
     )
 }

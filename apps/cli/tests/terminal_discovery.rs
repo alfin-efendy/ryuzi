@@ -3893,6 +3893,11 @@ fn each_refusal_names_its_arguments_with_secrets_masked() {
             row(screen, index)
         );
     }
+    // /agents runs, printing its notice, and keeps its line (launch 8, historyAfterLaunch).
+    assert!(launch_of(&fixture, "launch 8")["historyAfterLaunch"]
+        .strings()
+        .contains(&"/agents now".to_owned()));
+    expected_history.push("/agents now".to_owned());
     assert_eq!(history(&probe), expected_history);
     assert_profile(&probe, &["history.jsonl"], "refusals");
     probe.assert_no_provider_request();

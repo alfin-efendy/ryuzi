@@ -111,6 +111,11 @@ pub enum Effect {
     PluginPanel(String),
     Hooks,
     Tasks,
+    /// /subtask: its line and its task, empty when none was given.
+    Subtask {
+        line: String,
+        task: String,
+    },
     Mcp,
     Powerup,
     SkillPanel(Vec<super::super::skill_panel::Skill>),
