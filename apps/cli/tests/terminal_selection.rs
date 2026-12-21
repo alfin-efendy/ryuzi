@@ -400,13 +400,27 @@ fn replay(name: &str) {
             shown = now;
             continue;
         };
-        steps.push(match input.get("raw") {
-            Some(bytes) => raw(label, bytes.str()),
+        // Wait for a new copy notice before checking its row. Measure its lifetime from
+        // the input that posted it, including the time it took to draw.
+        let new_notice = now.as_deref().filter(|_| now != shown);
+        let sent = if new_notice.is_some() {
+            format!("{label} input")
+        } else {
+            label.to_owned()
+        };
+        let action = match input.get("raw") {
+            Some(bytes) => raw(&sent, bytes.str()),
             None => {
                 let names = input["keys"].strings();
-                keys(label, &names.iter().map(String::as_str).collect::<Vec<_>>())
+                keys(&sent, &names.iter().map(String::as_str).collect::<Vec<_>>())
             }
-        });
+        };
+        if let Some(notice) = new_notice {
+            steps.push(quick(action));
+            steps.push(wait_for(label, notice));
+        } else {
+            steps.push(action);
+        }
         checked.push(Checked {
             step,
             before: shown.clone(),
@@ -414,7 +428,7 @@ fn replay(name: &str) {
         if let Some(text) = &now {
             let hinted = text.ends_with(notices["autoCopyHint"].str());
             let lasts = notices[if hinted { "hintedMs" } else { "plainMs" }].integer();
-            posted = Some((label.to_owned(), lasts));
+            posted = Some((sent, lasts));
         }
         shown = now;
         selected = !recorded_selection(step).is_empty();
