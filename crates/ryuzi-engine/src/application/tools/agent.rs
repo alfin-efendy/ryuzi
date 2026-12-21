@@ -1687,7 +1687,7 @@ fn settle<E: Effects>(
             }
             Err(worktree::RemovalError::Worktree(detail)) => {
                 warn(format!(
-                    "could not remove {}: {detail}",
+                    "could not remove {}: {detail}. The remaining folder may be incomplete.",
                     made.path.display()
                 ));
             }

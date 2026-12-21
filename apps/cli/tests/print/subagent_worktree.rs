@@ -609,6 +609,36 @@ fn a_definitions_isolation_makes_the_worktree() {
     }
 }
 
+/// Outside a repository the two choices differ: remote falls back to a local run,
+/// worktree is refused. The call wins in both directions (chunk-g998fret.js, co).
+#[test]
+fn the_calls_isolation_overrides_the_definition() {
+    for (defined, called) in [("worktree", "remote"), ("remote", "worktree")] {
+        let (mut case, recorded) = by_definition("fg-noop", json!({"isolation":defined}));
+        let events = case["queueEvents"].as_array_mut().unwrap();
+        events[0]["queuedToolUse"]["input"]["isolation"] = json!(called);
+        events.remove(1); // No pwd call.
+        let refused = called == "worktree";
+        if refused {
+            events.remove(1); // No child reply.
+        }
+        let dirs = FreshDirs::new();
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        let run = launch(&dirs, &case, &recorded);
+        assert_eq!(run.status, Some(0), "{}", run.stderr);
+        let (result, error) = tool_result(&run.bodies, "toolu_a1");
+        assert_eq!(error, refused, "{result}");
+        if refused {
+            assert_eq!(run.bodies.len(), 2);
+            assert!(result.contains("not in a git repository"), "{result}");
+        } else {
+            assert_eq!(run.bodies.len(), 3);
+            assert_eq!(conversation(&run.bodies[1]), "sub-agent");
+            assert!(result.contains("CHILD-DONE"), "{result}");
+        }
+    }
+}
+
 /// A definition refused as unsupported (a hook, ticket 05) that names isolation starts nothing:
 /// the Agent call fails with the refusal, no sub-agent asks the Model, and no worktree, folder or
 /// branch is made.

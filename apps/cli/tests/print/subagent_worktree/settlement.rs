@@ -408,7 +408,9 @@ fn partial_removal_reports_the_failure_and_keeps_the_branch() {
         .unwrap();
     let result = run.finish();
     assert!(run.path.join("README.md").exists() && run.branches().contains(&run.branch));
+    assert!(!run.path.join(".git").exists());
     assert!(result.contains("could not remove"), "{result}");
+    assert!(result.contains("may be incomplete"), "{result}");
 }
 
 /// Git deletes the checkout first and its administrative folder after it. When only the latter
@@ -426,6 +428,8 @@ fn a_removal_that_fails_after_the_folder_is_gone_names_no_path() {
     assert!(!run.path.exists() && run.branches().contains(&run.branch));
     assert!(!result.contains("worktreePath:"), "{result}");
     assert!(!result.contains("worktreeBranch:"), "{result}");
+    assert!(result.contains("Worktree cleanup: removed "), "{result}");
+    assert!(result.contains("git could not finish: error:"), "{result}");
     assert!(
         result.contains(&format!("Branch {} was kept", run.branch)),
         "{result}"

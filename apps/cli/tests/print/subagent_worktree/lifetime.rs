@@ -1,5 +1,5 @@
-//! Drive the engine's cancellation handles and workers directly. Print mode normally drains its
-//! queue serially. Run this test's engine in a process with the repository's private Git environment.
+//! Drive the engine's cancellation handles and workers directly in a process with the
+//! repository's private Git environment.
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
 use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
@@ -367,6 +367,37 @@ fn provider_error_removes_the_clean_checkout() {
 #[test]
 fn turn_limit_keeps_pending_work_unlocked() {
     failed_child("turn_limit_keeps_pending_work_unlocked", true);
+}
+
+#[test]
+fn a_refused_removal_can_be_retried_by_the_same_session() {
+    checkout(
+        "a_refused_removal_can_be_retried_by_the_same_session",
+        |root, parent| {
+            let mut run = |tool, input| {
+                let mut calls = vec![call("call", tool, input)];
+                turn(parent, &Cancel::default(), |_| {
+                    Ok(reply(std::mem::take(&mut calls)))
+                })
+                .unwrap();
+            };
+            run("EnterWorktree", json!({"name":"retry"}));
+            let path = root.join(".ryuzi/worktrees/retry");
+            let admin = root.join(".git/worktrees/retry");
+            let lock = admin.join("locked");
+            let reason = fs::read(&lock).unwrap();
+            // Git refuses removal of a worktree with submodules before deleting any files.
+            let modules = admin.join("modules");
+            fs::create_dir(&modules).unwrap();
+            run("ExitWorktree", json!({"action":"remove"}));
+            assert!(path.join(".git").is_file());
+            assert_eq!(fs::read(&lock).ok(), Some(reason));
+            fs::remove_dir(modules).unwrap();
+            run("ExitWorktree", json!({"action":"remove"}));
+            assert!(!path.exists() && !admin.exists());
+            assert!(!root.join(".git/refs/heads/worktree-retry").exists());
+        },
+    );
 }
 
 #[test]

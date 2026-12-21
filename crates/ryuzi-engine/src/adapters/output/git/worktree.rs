@@ -335,7 +335,34 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     }
     args.push(&target);
     git.unlock(&session.path).map_err(Worktree)?;
-    git.run(repository, &args).map_err(Worktree)?;
+    if let Err(error) = git.run(repository, &args) {
+        // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
+        // only if Git still lists the same checkout and nobody else has locked it.
+        if session.path.join(".git").is_file() {
+            let current = git.registered(&session.path).map_err(|why| {
+                Worktree(format!("{error}. Could not check the worktree lock: {why}"))
+            })?;
+            if current.is_some_and(|now| {
+                now.managed
+                    && now.path == entry.path
+                    && now.branch == entry.branch
+                    && now.head == entry.head
+                    && now.lock.is_none()
+            }) {
+                let reason = entry.lock.as_deref().expect("held lock");
+                git.run(
+                    repository,
+                    &["worktree", "lock", "--reason", reason, &target],
+                )
+                .map_err(|why| {
+                    Worktree(format!(
+                        "{error}. Could not restore the worktree lock: {why}"
+                    ))
+                })?;
+            }
+        }
+        return Err(Worktree(error));
+    }
     let reference = format!("refs/heads/{branch}");
     git.run(
         repository,
