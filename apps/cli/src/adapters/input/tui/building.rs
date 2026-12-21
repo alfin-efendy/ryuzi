@@ -637,11 +637,14 @@ pub(super) fn session<P: Profile>(
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }
-    let registration = hosted.and_then(|hosted| {
-        let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
-        let busy = initial_prompt.is_some();
-        daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy)
-    });
+    let busy = initial_prompt.is_some();
+    let registration = match hosted {
+        Some(hosted) => {
+            let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy)
+        }
+        None => daemon::Registration::interactive(&opened.id, &workspace, busy),
+    };
     let mut shell = Shell {
         first_composer: true,
         announcement_layout: None,
@@ -679,6 +682,7 @@ pub(super) fn session<P: Profile>(
         registration,
         selection: Default::default(),
         expanded: Default::default(),
+        draft_press: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

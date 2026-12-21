@@ -1,10 +1,9 @@
 //! A flowchart placed and painted (research/mermaid-fences.md, section 4, "Placement and
 //! routing": `Re`, `Oe`, `ht`, `De`, `pe`, `gt`, `xt`, `_e`, `O` and `Ft`). Nodes are ranked by
 //! the longest path to them, a link across ranks passes a crossing at each rank between, the
-//! ranks are ordered and centred by four sweeps each, the links between two ranks share tracks in
-//! the gap, and a drawing too wide at normal spacing is tried once more at compact spacing.
-//! Return links (ticket 95) decline, and their fences stay source: the ranks, the gaps with their
-//! tracks and [`Layout::at`] are what their channels will be routed by.
+//! ranks are ordered and centred by four sweeps each, each return link runs through a channel of
+//! its own beside the ranks, the links between two ranks share tracks in the gap, and a drawing too
+//! wide at normal spacing is tried once more at compact spacing.
 
 use std::collections::BTreeMap;
 
@@ -46,7 +45,7 @@ pub(super) enum Refusal {
     /// It grew wider than the columns offered before it was done: compact spacing may fit.
     TooWide,
     /// Its shape cannot be drawn (a labelled join, too many spans, segments or groups in a gap,
-    /// no track order, a return link): no spacing helps.
+    /// no track order): no spacing helps.
     Unfit,
 }
 
@@ -57,12 +56,15 @@ pub(super) enum Kind {
     Box(usize),
     /// A link passing the rank, stroked as the link is.
     Crossing(Stroke),
+    /// The channel of a return link beside the ranks, stroked as the link is.
+    Channel(Stroke),
 }
 
-/// A box or a crossing on its rank.
+/// A box or a crossing on its rank, or a channel beside the ranks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Item {
     pub(super) kind: Kind,
+    /// Its rank; a channel stands on none, and its rank is not read.
     pub(super) rank: usize,
     /// Its centre across the ranks.
     pub(super) centre: isize,
@@ -89,11 +91,33 @@ impl Item {
             start: 0,
         }
     }
+
+    /// The channel of a return link stroked `stroke`, centred at `centre` past the ranks' items.
+    fn channel(stroke: Stroke, centre: isize) -> Item {
+        Item {
+            kind: Kind::Channel(stroke),
+            centre,
+            ..Item::crossing(stroke, 0)
+        }
+    }
+}
+
+/// Which part of its link a segment is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Route {
+    /// A forward link's part between two neighbouring ranks.
+    Plain,
+    /// A return link leaving its source for its channel, in the gap after the source's rank.
+    Out,
+    /// A return link entering its target from its channel, in the gap before the target's rank.
+    In,
 }
 
 /// A link's part between two neighbouring ranks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Segment {
+    /// Whether it is a forward link's or a return link's exit or entry.
+    pub(super) route: Route,
     /// The gap it crosses: the one after rank `gap`.
     pub(super) gap: isize,
     /// The item it leaves and the one it reaches, by index.
@@ -255,6 +279,7 @@ fn segments(
                 }
             };
             segments.push(Segment {
+                route: Route::Plain,
                 gap: signed(at - 1),
                 from,
                 to,
@@ -357,8 +382,9 @@ enum Group {
 /// share them. A straight segment (source and target on one centre) takes none. The bent ones
 /// are grouped by [`Group`], at most [`MAX_GROUPS`] groups, ordered stably by the centre of their
 /// first segment's source; the first group that waits for no other takes the next track, from
-/// zero. A group waits while a segment of another starts on the centre one of its own ends on.
-/// Returns the number of tracks taken.
+/// zero. A group waits while a segment of another starts on the centre one of its own ends on,
+/// unless that segment enters from a channel or its own leaves for one. Returns the number of
+/// tracks taken.
 fn tracks(segments: &mut [Segment], members: &[usize], items: &[Item]) -> Option<isize> {
     let centre = |item: usize| items[item].centre;
     let bent: Vec<usize> = members
@@ -388,8 +414,11 @@ fn tracks(segments: &mut [Segment], members: &[usize], items: &[Item]) -> Option
     while !groups.is_empty() {
         let waits = |own: &[usize], other: &[usize]| {
             other.iter().any(|&starts| {
-                own.iter()
-                    .any(|&ends| centre(segments[starts].from) == centre(segments[ends].to))
+                own.iter().any(|&ends| {
+                    centre(segments[starts].from) == centre(segments[ends].to)
+                        && segments[starts].route != Route::In
+                        && segments[ends].route != Route::Out
+                })
             })
         };
         let ready = (0..groups.len()).find(|&index| {
@@ -406,12 +435,15 @@ fn tracks(segments: &mut [Segment], members: &[usize], items: &[Item]) -> Option
     Some(track)
 }
 
-/// The layout of `chart` at `spacing` within `budget` columns (`Re`, section 4, steps 1 to 4, 6
-/// and 7). It is [`Refusal::Unfit`] for a labelled link into a node with more than one link in,
-/// more than [`MAX_SPANS`] ranks spanned, a gap of more than [`MAX_SEGMENTS`] segments or tracks
-/// that cannot be ordered, and for a return link until ticket 95; [`Refusal::TooWide`] when a
-/// vertical layout is wider than `budget` across its ranks, or a horizontal one gets wider along
-/// them before its last gap.
+/// The layout of `chart` at `spacing` within `budget` columns (`Re`, section 4, steps 1 to 7).
+/// Each return link takes a channel past the ranks' items, two cells further out than the one
+/// before, the links spanning fewest ranks nearest and ties in link order; it leaves its source
+/// in the gap after the source's rank and enters its target in the gap before the target's, gaps
+/// that may lie outside the first and the last rank. It is [`Refusal::Unfit`] for a labelled link
+/// into a node with more than one link in, more than [`MAX_SPANS`] ranks spanned, a gap of more
+/// than [`MAX_SEGMENTS`] segments or tracks that cannot be ordered; [`Refusal::TooWide`] when a
+/// vertical layout, its channels included, is wider than `budget` across its ranks, or a
+/// horizontal one gets wider along them before its last gap.
 pub(super) fn layout(chart: &Chart, spacing: Spacing, budget: usize) -> Result<Layout, Refusal> {
     let vertical = matches!(chart.direction, Direction::Down | Direction::Up);
     let count = chart.nodes.len();
@@ -474,10 +506,6 @@ pub(super) fn layout(chart: &Chart, spacing: Spacing, budget: usize) -> Result<L
     if spans > MAX_SPANS {
         return Err(Refusal::Unfit);
     }
-    // Return links take channels beside the ranks: ticket 95's.
-    if returns.contains(&true) {
-        return Err(Refusal::Unfit);
-    }
     let mut segments = segments(chart, &rank, &returns, &mut items);
     let mut ranked: Vec<Vec<usize>> =
         vec![Vec::new(); rank.iter().max().map_or(0, |last| last + 1)];
@@ -537,11 +565,39 @@ pub(super) fn layout(chart: &Chart, spacing: Spacing, budget: usize) -> Result<L
     for item in &mut items {
         item.centre -= shift;
     }
-    let order_extent = items
+    let mut order_extent = items
         .iter()
         .map(|item| item.centre - item.slot / 2 + item.slot)
         .max()
         .unwrap_or(0);
+    let mut loops: Vec<usize> = (0..chart.links.len()).filter(|&at| returns[at]).collect();
+    loops.sort_by_key(|&at| signed(rank[chart.links[at].from]) - signed(rank[chart.links[at].to]));
+    for at in loops {
+        let link = &chart.links[at];
+        items.push(Item::channel(link.stroke, order_extent + 1));
+        order_extent += 2;
+        let channel = items.len() - 1;
+        segments.push(Segment {
+            route: Route::Out,
+            gap: signed(rank[link.from]),
+            from: link.from,
+            to: channel,
+            stroke: link.stroke,
+            label: String::new(),
+            head: false,
+            track: None,
+        });
+        segments.push(Segment {
+            route: Route::In,
+            gap: signed(rank[link.to]) - 1,
+            from: channel,
+            to: link.to,
+            stroke: link.stroke,
+            label: link.label.clone(),
+            head: link.head,
+            track: None,
+        });
+    }
     if vertical && order_extent > signed(budget) {
         return Err(Refusal::TooWide);
     }
@@ -646,13 +702,16 @@ fn fit(
 
 /// The rows of a `layout` of `chart` (`Ft`): each box and crossing; each segment along the ranks
 /// from the last cell of its source to its track, across to its target's centre and on to the
-/// target's first cell, or the cell before it for a head, a straight one directly; each label in
-/// its gap's label band; and last the heads, each target's link back to its head taken off.
+/// target's first cell, or the cell before it for a head, a straight one directly, a return
+/// link's exit ending at its channel and its entry starting there; each label in its gap's label
+/// band; each channel along the ranks between its two tracks; and last the heads, each target's
+/// link back to its head taken off.
 fn paint(chart: &Chart, layout: &Layout) -> Option<Vec<String>> {
     let (width, height) = layout.size()?;
     let mut grid = Canvas::new(width, height)?;
     for item in &layout.items {
         match item.kind {
+            Kind::Channel(_) => {}
             Kind::Crossing(stroke) => {
                 let points: Vec<Point> = (item.start..item.start + item.depth)
                     .map(|rank| layout.at(rank, item.centre))
@@ -675,6 +734,8 @@ fn paint(chart: &Chart, layout: &Layout) -> Option<Vec<String>> {
         }
     }
     let mut heads = Vec::new();
+    // Each channel's item and the turns of its exit and its entry, in the order first met.
+    let mut channels: Vec<(usize, Vec<isize>)> = Vec::new();
     for segment in &layout.segments {
         let source = &layout.items[segment.from];
         let target = &layout.items[segment.to];
@@ -689,17 +750,36 @@ fn paint(chart: &Chart, layout: &Layout) -> Option<Vec<String>> {
             Some(track) => gap.start + 1 + track * gap.stride,
             None => end,
         };
-        let mut points: Vec<Point> = (source.start + source.depth - 1..=turn)
-            .map(|rank| layout.at(rank, source.centre))
-            .collect();
+        let mut points: Vec<Point> = Vec::new();
+        if segment.route != Route::In {
+            points.extend(
+                (source.start + source.depth - 1..=turn).map(|rank| layout.at(rank, source.centre)),
+            );
+        }
         let step = (target.centre - source.centre).signum();
-        let mut order = source.centre + step;
+        let mut order = match segment.route {
+            Route::In => source.centre,
+            _ => source.centre + step,
+        };
         while order != target.centre + step {
             points.push(layout.at(turn, order));
             order += step;
         }
-        points.extend((turn + 1..=end).map(|rank| layout.at(rank, target.centre)));
+        if segment.route != Route::Out {
+            points.extend((turn + 1..=end).map(|rank| layout.at(rank, target.centre)));
+        }
         grid.path(&points, segment.stroke);
+        let channel = match segment.route {
+            Route::Plain => None,
+            Route::Out => Some(segment.to),
+            Route::In => Some(segment.from),
+        };
+        if let Some(channel) = channel {
+            match channels.iter_mut().find(|(item, _)| *item == channel) {
+                Some((_, turns)) => turns.push(turn),
+                None => channels.push((channel, vec![turn])),
+            }
+        }
         if segment.head {
             heads.push((
                 layout.at(end, target.centre),
@@ -722,6 +802,17 @@ fn paint(chart: &Chart, layout: &Layout) -> Option<Vec<String>> {
             };
             grid.write(at, &format!(" {} ", segment.label));
         }
+    }
+    for (channel, turns) in channels {
+        let item = &layout.items[channel];
+        let Kind::Channel(stroke) = item.kind else {
+            continue;
+        };
+        let (first, last) = (turns[0], turns.get(1).copied().unwrap_or(0));
+        let points: Vec<Point> = (first.min(last)..=first.max(last))
+            .map(|rank| layout.at(rank, item.centre))
+            .collect();
+        grid.path(&points, stroke);
     }
     for (at, toward) in heads {
         let glyph = match (toward.x.cmp(&at.x), toward.y > at.y) {

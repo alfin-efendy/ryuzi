@@ -56,6 +56,43 @@ pub fn moved(id: &str, file: &Path) -> String {
     )
 }
 
+/// Whether print mode moves `command` to the background when it reaches its timeout instead of
+/// ending it: unless the first word of its first part is `sleep` (chunk-apeq4vjx.js, `Y9i` and
+/// `W9i`; fixtures/background/bg-switch-auto-print.json records the move,
+/// fixtures/authorization/bash-failures-print.json the end of `sleep 8; echo c08-late`).
+pub fn moves_at_timeout(command: &str) -> bool {
+    let parts = split_command(command);
+    let first = parts
+        .first()
+        .and_then(|part| part.split_whitespace().next());
+    first != Some("sleep")
+}
+
+/// The result of a command that reached its `limit` and was moved to the background as `id`, its
+/// output going to `file`, after it printed `output`: what it printed, without trailing white
+/// space, on a line of its own, then the comparator's functional sentences, with the limit in
+/// whole seconds rounded and at least 1, then Ryuzi's own guidance (ADR 0025, ADR 0079) with the
+/// recorded facts: the end is notified, a command still running after the background limit is
+/// stopped and notified, it must not be started a second time, TaskStop stops it and Read reads
+/// its file (fixtures/background/bg-switch-auto-print.json, expect.moveResult).
+pub fn moved_at_timeout(id: &str, file: &Path, limit: Duration, output: &str) -> String {
+    let seconds = ((limit.as_millis() as f64 / 1000.0 + 0.5).floor() as u64).max(1);
+    let minutes = background_timeout(None).as_secs() / 60;
+    let before = match output.trim_end() {
+        "" => String::new(),
+        printed => format!("{printed}\n"),
+    };
+    format!(
+        "{before}Command did not complete within its {seconds}s timeout and was moved to the \
+         background (ID: {id}). Output is being written to: {}. The command goes on running, and \
+         a notification will tell you when it has ended. A command still running {minutes} \
+         minutes after this move is stopped, and the notification says so. Since it is running, \
+         starting it again would run a second copy: do not. TaskStop ends it if you no longer \
+         need it, and Read on its output file shows what it has printed so far.",
+        file.display()
+    )
+}
+
 /// How long a command may run: the default for a call that names no timeout and the most any
 /// call gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -445,6 +482,17 @@ pub fn background_record(id: &str, file: &Path, command: &str) -> Value {
         "backgroundTaskId": id,
         "backgroundOutputPath": file.display().to_string(),
     })
+}
+
+/// What a Bash call whose command print mode moved to the background at its `timeout_ms` gives
+/// besides its result text: the start's object with what the command printed until then,
+/// `output`, and that timeout last (fixtures/background/bg-switch-auto-print.json,
+/// stdout.userRecords).
+pub fn moved_record(id: &str, file: &Path, command: &str, output: &str, timeout_ms: u64) -> Value {
+    let mut record = background_record(id, file, command);
+    record["stdout"] = Value::from(output);
+    record["timedOutAfterMs"] = Value::from(timeout_ms);
+    record
 }
 
 /// The prompt a background command's [`notice`] sends when no Turn runs: a system reminder.

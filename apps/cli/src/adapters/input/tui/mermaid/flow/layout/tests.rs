@@ -1,7 +1,7 @@
-//! Forward graphs placed (ticket 94; research/mermaid-fences.md, section 4, steps 1 to 9):
-//! crossings, the ordering and centring sweeps, tracks, the gaps and the compact retry. Expected
-//! values are worked out by hand from the traced rules; the recorded drawings (`branch`,
-//! `compact`) are in `flow/tests.rs`.
+//! Flowcharts placed (tickets 94 and 95; research/mermaid-fences.md, section 4, steps 1 to 9):
+//! crossings, the ordering and centring sweeps, return channels, tracks, the gaps and the compact
+//! retry. Expected values are worked out by hand from the traced rules; the recorded drawings
+//! (`branch`, `compact`, `cycle`, `group`) are in `flow/tests.rs`.
 
 use super::super::{chart, diagram, Link, Node};
 use super::*;
@@ -30,7 +30,7 @@ fn centres(statements: &[&str], spacing: Spacing) -> Vec<(String, isize)> {
         .iter()
         .filter_map(|item| match item.kind {
             Kind::Box(node) => Some((chart.nodes[node].id.clone(), item.centre)),
-            Kind::Crossing(_) => None,
+            Kind::Crossing(_) | Kind::Channel(_) => None,
         })
         .collect()
 }
@@ -101,6 +101,7 @@ fn a_long_link_keeps_its_label_and_head_for_its_last_segment_and_its_stroke_thro
             link(0, 3, "go", Stroke::Dotted),
             link(1, 3, "on", Stroke::Thick),
         ],
+        groups: Vec::new(),
     };
     let mut items: Vec<Item> = (0..4)
         .map(|node| Item {
@@ -354,6 +355,7 @@ fn at(centre: isize) -> Item {
 /// A segment from item `from` to item `to` in gap 0.
 fn segment(from: usize, to: usize) -> Segment {
     Segment {
+        route: Route::Plain,
         gap: 0,
         from,
         to,
@@ -366,8 +368,26 @@ fn segment(from: usize, to: usize) -> Segment {
 
 /// The tracks `segments` take between items centred at `centres`, and each one's track.
 fn tracked(centres: &[isize], pairs: &[(usize, usize)]) -> (Option<isize>, Vec<Option<isize>>) {
+    let routed: Vec<(usize, usize, Route)> = pairs
+        .iter()
+        .map(|&(from, to)| (from, to, Route::Plain))
+        .collect();
+    tracked_as(centres, &routed)
+}
+
+/// [`tracked`] for segments of the routes given.
+fn tracked_as(
+    centres: &[isize],
+    routed: &[(usize, usize, Route)],
+) -> (Option<isize>, Vec<Option<isize>>) {
     let items: Vec<Item> = centres.iter().map(|&centre| at(centre)).collect();
-    let mut segments: Vec<Segment> = pairs.iter().map(|&(from, to)| segment(from, to)).collect();
+    let mut segments: Vec<Segment> = routed
+        .iter()
+        .map(|&(from, to, route)| Segment {
+            route,
+            ..segment(from, to)
+        })
+        .collect();
     let members: Vec<usize> = (0..segments.len()).collect();
     let taken = tracks(&mut segments, &members, &items);
     (
@@ -604,4 +624,162 @@ fn a_drawing_over_400000_cells_is_retried_compact_before_its_grid_is_made() {
     assert_eq!((rows.len(), text::width(&rows[0])), (640, 625));
     let rows = diagram(&tall_pair(311, 641), 100_000).unwrap();
     assert_eq!((rows.len(), text::width(&rows[0])), (641, 623));
+}
+
+// Ticket 95: return links.
+
+/// Each return channel's centre, with the identifiers of the source and the target of the link it
+/// carries, in item order.
+fn channels(chart: &Chart, layout: &Layout) -> Vec<(isize, String, String)> {
+    let id = |item: usize| match layout.items[item].kind {
+        Kind::Box(node) => chart.nodes[node].id.clone(),
+        other => panic!("{other:?}"),
+    };
+    layout
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item.kind, Kind::Channel(_)))
+        .map(|(channel, item)| {
+            let out = layout
+                .segments
+                .iter()
+                .find(|s| s.route == Route::Out && s.to == channel);
+            let entry = layout
+                .segments
+                .iter()
+                .find(|s| s.route == Route::In && s.from == channel);
+            (item.centre, id(out.unwrap().from), id(entry.unwrap().to))
+        })
+        .collect()
+}
+
+#[test]
+fn return_channels_are_ordered_by_rank_difference_and_ties_keep_link_order() {
+    // C --> A is read before C --> C, and spans two ranks against none: C --> C takes the channel
+    // next to the boxes, two cells past them.
+    let chart = read(&["graph TD", "A --> B --> C --> A", "C --> C"]);
+    let laid = layout(&chart, Spacing::Normal, 100_000).unwrap();
+    assert_eq!(
+        channels(&chart, &laid),
+        [(6, "C".into(), "C".into()), (8, "C".into(), "A".into())]
+    );
+    assert_eq!(laid.order_extent, 9);
+    // Two returns of one rank each keep the order of their links.
+    for (statements, first, second) in [
+        (["graph TD", "A --> B --> A", "C --> D --> C"], "B", "D"),
+        (["graph TD", "C --> D --> C", "A --> B --> A"], "D", "B"),
+    ] {
+        let chart = read(&statements);
+        let laid = layout(&chart, Spacing::Normal, 100_000).unwrap();
+        let sources: Vec<String> = channels(&chart, &laid)
+            .into_iter()
+            .map(|(_, source, _)| source)
+            .collect();
+        assert_eq!(sources, [first, second], "{statements:?}");
+    }
+}
+
+#[test]
+fn a_return_leaves_after_its_source_and_enters_before_its_target() {
+    // B --> A leaves in the gap after B's rank and enters in the gap before A's: both outside
+    // the ranks, each with its own track.
+    let laid = laid(&["graph TD", "A --> B --> A"], Spacing::Normal);
+    let routes: Vec<(Route, isize, Option<isize>)> = laid
+        .segments
+        .iter()
+        .map(|segment| (segment.route, segment.gap, segment.track))
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            (Route::Plain, 0, None),
+            (Route::Out, 1, Some(0)),
+            (Route::In, -1, Some(0))
+        ]
+    );
+    let gap = |start, label_start| Gap {
+        start,
+        label_start,
+        label_size: 0,
+        stride: 1,
+    };
+    // Before the first rank the gap starts a row early; after the last it ends at its labels.
+    assert_eq!(
+        laid.gaps.clone().into_iter().collect::<Vec<_>>(),
+        [(-1, gap(-1, 1)), (0, gap(5, 6)), (1, gap(10, 12))]
+    );
+    assert_eq!((laid.rank_extent, laid.order_extent), (12, 7));
+}
+
+#[test]
+fn a_return_takes_a_track_beside_forward_links_by_its_sources_centre() {
+    // A --> B and A --> C share a track from A; C's self link enters in the same gap from its
+    // channel, past every box, and takes the next track; it leaves in the gap after C alone.
+    let chart = read(&["graph LR", "A --> B", "A --> C", "C --> C"]);
+    let laid = layout(&chart, Spacing::Normal, 100_000).unwrap();
+    assert_eq!(
+        centres(
+            &["graph LR", "A --> B", "A --> C", "C --> C"],
+            Spacing::Normal
+        ),
+        named(&[("A", 3), ("B", 1), ("C", 5)])
+    );
+    assert_eq!(channels(&chart, &laid), [(8, "C".into(), "C".into())]);
+    let tracks: Vec<(Route, isize, Option<isize>)> = laid
+        .segments
+        .iter()
+        .map(|segment| (segment.route, segment.gap, segment.track))
+        .collect();
+    assert_eq!(
+        tracks,
+        [
+            (Route::Plain, 0, Some(0)),
+            (Route::Plain, 0, Some(0)),
+            (Route::Out, 1, Some(0)),
+            (Route::In, 0, Some(1))
+        ]
+    );
+    assert_eq!(laid.gaps[&0].label_start, laid.gaps[&0].start + 1 + 2 * 2);
+}
+
+#[test]
+fn a_loop_entry_or_exit_does_not_make_a_group_wait() {
+    // 0 -> 1 ends on centre 10, where 2 -> 3 starts: plain, 2 -> 3 takes the first track.
+    let plain = [(0, 1, Route::Plain), (2, 3, Route::Plain)];
+    assert_eq!(
+        tracked_as(&[0, 10, 10, 20], &plain),
+        (Some(2), vec![Some(1), Some(0)])
+    );
+    // Not when the segment ending there leaves for a channel, nor when the one starting there
+    // enters from one: the groups keep their order by source centre.
+    for routed in [
+        [(0, 1, Route::Out), (2, 3, Route::Plain)],
+        [(0, 1, Route::Plain), (2, 3, Route::In)],
+    ] {
+        assert_eq!(
+            tracked_as(&[0, 10, 10, 20], &routed),
+            (Some(2), vec![Some(0), Some(1)]),
+            "{routed:?}"
+        );
+    }
+    // Two groups that would wait for each other: only the wait the exceptions leave counts.
+    assert_eq!(
+        tracked_as(&[0, 10, 10, 0], &[(0, 1, Route::Out), (2, 3, Route::In)]),
+        (Some(2), vec![Some(0), Some(1)])
+    );
+    assert_eq!(
+        tracked_as(&[0, 10, 10, 0], &[(0, 1, Route::In), (2, 3, Route::Out)]),
+        (Some(2), vec![Some(1), Some(0)])
+    );
+}
+
+#[test]
+fn return_channels_widen_a_vertical_layout_before_its_gaps() {
+    let chart = read(&["graph TD", "A --> A"]);
+    assert_eq!(
+        layout(&chart, Spacing::Normal, 6).err(),
+        Some(Refusal::TooWide)
+    );
+    assert_eq!(layout(&chart, Spacing::Normal, 7).unwrap().order_extent, 7);
 }

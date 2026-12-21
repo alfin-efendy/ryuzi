@@ -4,27 +4,39 @@ use super::*;
 
 /// What the call that started the background command `began` gives besides its result text, in
 /// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
-/// monitor's. An Agent call that launched a sub-agent gives, in the stream alone, the launch's
-/// object, with the ID of the Model its requests go to: the one chosen for it, else `model`, the
-/// Turn's (fixtures/background/subagent-model-print.json, x-bg-c).
-pub fn start_record(call: &ToolUse, began: &Background, model: &str) -> Value {
+/// monitor's, with the timeout in force under `entrypoint`. An Agent call that launched a
+/// sub-agent gives, in the stream alone, the launch's object, with the ID of the Model its
+/// requests go to: the one chosen for it, else `model`, the Turn's
+/// (fixtures/background/subagent-model-print.json, x-bg-c).
+pub fn start_record(
+    call: &ToolUse,
+    began: &Background,
+    model: &str,
+    entrypoint: Entrypoint,
+) -> Value {
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
         return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
     }
-    match monitor::input(&call.input) {
+    match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
-        _ => bash::background_record(&task.id, &task.file, &began.shell.command),
+        _ => match &began.shell.moved_at_timeout {
+            Some((output, ms)) => {
+                bash::moved_record(&task.id, &task.file, &began.shell.command, output, *ms)
+            }
+            None => bash::background_record(&task.id, &task.file, &began.shell.command),
+        },
     }
 }
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, the summary
 /// that names the command and how it ended, its exit code, the command with the background
 /// commands still running after it, and whether a sub-agent started it. A monitor's event and
-/// its stop by Ryuzi are told the same way, and `told` says which this is. So is the end of a
-/// sub-agent launched in the background, with 1 as the code of one that failed: `ended` names
-/// it as such ([`Background::launched`]).
+/// its stop by Ryuzi are told the same way, and `told` says which this is, with the event or the
+/// notice of the stop as the monitor gave it in `event`, which the interactive shell's row shows.
+/// So is the end of a sub-agent launched in the background, with 1 as the code of one that
+/// failed: `ended` names it as such ([`Background::launched`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
     pub told: Told,
@@ -34,6 +46,7 @@ pub struct Notification {
     pub code: i32,
     pub ended: Background,
     pub agent: bool,
+    pub event: Option<String>,
 }
 
 /// What a [`Notification`] tells.
@@ -66,6 +79,8 @@ pub(super) enum Start {
     Asked,
     Moved,
     Monitor(f64, monitor::Shared),
+    /// Print mode moved a command that reached this timeout, after it printed this.
+    TimedOut(Duration, String),
 }
 
 /// A background command that started, that a TaskStop call ended or that ended by itself: its
@@ -89,6 +104,9 @@ pub struct RunningShell {
     pub description: String,
     pub command: String,
     pub started: Instant,
+    /// For a command print mode moved at its timeout: what it printed until then, without
+    /// trailing white space, and that timeout in milliseconds.
+    pub moved_at_timeout: Option<(String, u64)>,
 }
 
 impl<E: Effects> Actions<E> {
@@ -238,15 +256,18 @@ impl<E: Effects> Actions<E> {
             .collect()
     }
 
-    /// Stop without scheduling another Turn, as for an explicit TaskStop.
-    pub fn stop_monitors(&mut self) -> Vec<Background> {
-        let ids: Vec<_> = self
-            .tasks
+    pub(in crate::application) fn monitor_ids(&self) -> Vec<String> {
+        self.tasks
             .iter()
             .filter(|t| t.watch.is_some())
             .map(|t| t.task.id.clone())
-            .collect();
-        ids.iter()
+            .collect()
+    }
+
+    /// Stop without scheduling another Turn, as for an explicit TaskStop.
+    pub fn stop_monitors(&mut self) -> Vec<Background> {
+        self.monitor_ids()
+            .iter()
             .filter_map(|id| self.stop_background(id))
             .collect()
     }
@@ -334,7 +355,11 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Agent completions already waiting together form a single notification Turn.
-    /// Do not cross a command notification or wait for an unfinished agent.
+    /// Do not cross a command notification or wait for an unfinished agent. In the interactive
+    /// shell, so do the events of monitors that wait together, with the end of a monitor whose
+    /// event is among them (fixtures/background/bg-monitor-tty-120x40.json, request 4: three
+    /// events and the end); print mode gives each its own Turn
+    /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
         let Some(first) = self.notification() else {
             return Vec::new();
@@ -342,6 +367,16 @@ impl<E: Effects> Actions<E> {
         let mut batch = vec![first];
         if batch[0].ended.launched.is_some() {
             while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
+                batch.push(next);
+            }
+        } else if batch[0].event.is_some() && self.judged().entrypoint == Entrypoint::Shell {
+            while let Some(next) = self.notification() {
+                let watched = |told: &Notification| told.ended.task.id == next.ended.task.id;
+                let ends = next.told == Told::Ended && batch.iter().any(watched);
+                if next.event.is_none() && !ends {
+                    self.taken.push_front(next);
+                    break;
+                }
                 batch.push(next);
             }
         }
@@ -417,6 +452,7 @@ impl<E: Effects> Actions<E> {
                 code,
                 ended,
                 agent: started.owner.is_some(),
+                event: None,
             };
             // If the process finished before the foreground owner's cleanup reached
             // it, report the natural end without delivering it to the parent Model.
@@ -462,7 +498,15 @@ impl<E: Effects> Actions<E> {
             }
             match last {
                 Some(text) => {
-                    let mut stopped = self.event(at, &text, Told::Expired, Some(&file));
+                    let guidance = (self.judged().entrypoint == Entrypoint::Shell)
+                        .then(|| monitor::locked(&watch).shell_stop(&file));
+                    let mut stopped = self.event(
+                        at,
+                        guidance.as_deref().unwrap_or(&text),
+                        Told::Expired,
+                        Some(&file),
+                    );
+                    stopped.event = Some(text);
                     self.tasks.remove(at);
                     stopped.ended.running = self.running_tasks();
                     self.taken.push_back(stopped);
@@ -496,6 +540,7 @@ impl<E: Effects> Actions<E> {
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
             },
             agent: started.owner.is_some(),
+            event: Some(text.to_owned()),
         }
     }
 
@@ -533,13 +578,21 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A start reported in print mode: the main conversation's command or launched
-    /// Agent, or a foreground Agent's own command.
+    /// Agent, or a foreground Agent's own command. In the interactive shell, the main
+    /// conversation's monitor, whose start the journal keeps
+    /// (fixtures/background/bg-monitor-tty-120x40.json, expected.journal.toolUseResults[1]).
     pub(super) fn began(&self, call: &str) -> Option<Background> {
         let foreground = self
             .agent_owner
             .as_ref()
             .is_some_and(|owner| owner.foreground);
-        if !(self.takes_up_ends() || foreground && self.judged().entrypoint == Entrypoint::Print) {
+        let shell_monitor = self.judged().entrypoint == Entrypoint::Shell
+            && self.agent_owner.is_none()
+            && (self.tasks.iter()).any(|started| started.call == call && started.watch.is_some());
+        if !(self.takes_up_ends()
+            || foreground && self.judged().entrypoint == Entrypoint::Print
+            || shell_monitor)
+        {
             return None;
         }
         if self.agent_owner.is_none() {
@@ -603,7 +656,7 @@ mod tests {
         assert_eq!(began.shell.description, "m");
         assert_eq!(began.shell.command, command);
         assert_eq!(
-            start_record(&watch, &began, "").to_string(),
+            start_record(&watch, &began, "", Entrypoint::Print).to_string(),
             r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
         );
         assert_eq!(notifications(&mut actions), [], "nothing written yet");
@@ -634,5 +687,81 @@ mod tests {
         assert_eq!((last.summary.as_str(), last.code), (summary, 0));
         assert!(last.ended.running.is_empty());
         assert!(!actions.running());
+    }
+
+    /// In the interactive shell, the main conversation's monitor gives the start the journal
+    /// keeps, and the events and the end that wait together once the Turn is over are one
+    /// notification Turn, in order (fixtures/background/bg-monitor-tty-120x40.json,
+    /// expected.journal.toolUseResults[1] and request 4); the row of each event shows it as the
+    /// monitor gave it.
+    #[test]
+    fn a_shells_monitor_is_journaled_and_what_waits_together_is_one_batch() {
+        let command = "for i in 1 2 3; do echo MON_$i; sleep 1; done";
+        let watch = monitor("m1", command);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        let began = actions
+            .began("m1")
+            .expect("the shell's monitor start is journaled");
+        assert_eq!(
+            start_record(&watch, &began, "", Entrypoint::Shell).to_string(),
+            r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
+        );
+        let lines = [(0, "MON_1\n"), (1_000, "MON_2\n"), (2_000, "a < b\n")];
+        wrote(&mut actions, &task, &lines, Some(3_000));
+        exited(&mut actions, &task, 0);
+        let batch = actions.notification_batch();
+        let told: Vec<(Told, Option<&str>)> = (batch.iter())
+            .map(|told| (told.told, told.event.as_deref()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Told::Event, Some("MON_1")),
+                (Told::Event, Some("MON_2")),
+                (Told::Event, Some("a < b")),
+                (Told::Ended, None)
+            ]
+        );
+        assert_eq!(batch[3].summary, "Monitor \"m\" stream ended");
+        assert!(actions.notification_batch().is_empty());
+    }
+
+    /// Print mode keeps a Turn for each of its monitor's events and one for the end
+    /// (fixtures/background/bg-monitor-print.json): the shell's batching is not print's.
+    #[test]
+    fn print_modes_monitor_events_are_one_notification_each() {
+        let watch = monitor("m1", "for i in 1 2; do echo MON_$i; sleep 1; done");
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::none(), Entrypoint::Print);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        wrote(
+            &mut actions,
+            &task,
+            &[
+                (
+                    0, "MON_1
+",
+                ),
+                (
+                    1_000, "MON_2
+",
+                ),
+            ],
+            Some(2_000),
+        );
+        exited(&mut actions, &task, 0);
+        let batches: Vec<Vec<Told>> = std::iter::from_fn(|| {
+            let batch = actions.notification_batch();
+            (!batch.is_empty()).then(|| batch.iter().map(|told| told.told).collect())
+        })
+        .collect();
+        assert_eq!(
+            batches,
+            [vec![Told::Event], vec![Told::Event], vec![Told::Ended]]
+        );
     }
 }

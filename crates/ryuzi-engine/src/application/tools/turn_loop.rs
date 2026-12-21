@@ -62,6 +62,22 @@ pub fn waiting_blocks(prompts: &[String]) -> Vec<Content> {
         .collect()
 }
 
+/// The response a PostToolUse hook gets for a Bash call of print mode's main conversation that
+/// started its command in the background, `began`: the start's object, as the user record and
+/// the journal keep it (fixtures/background/background-task-read-print.json, bs-read-ended,
+/// hooks.note). A sub-agent's call, a sub-agent's launch and the shell, which nothing recorded,
+/// get none.
+fn background_response(
+    call: &ToolUse,
+    began: Option<&Background>,
+    model: &str,
+    print_main: bool,
+) -> Option<Value> {
+    began
+        .filter(|began| print_main && call.name == "Bash" && began.launched.is_none())
+        .map(|began| start_record(call, began, model, Entrypoint::Print))
+}
+
 pub fn delivered_prompt(text: &str) -> Option<&str> {
     let body = text.strip_prefix(WAITING_PREFIX)?;
     body.strip_suffix('\n')
@@ -889,7 +905,9 @@ pub fn run_with_hooks<E: Effects>(
                 // (fixtures/background/bg-start-1-print.json, expected.journal). A sub-agent's
                 // launch is recorded as an ordinary result.
                 if let Some(began) = began.as_ref().filter(|began| began.launched.is_none()) {
-                    tool_record = Some(ToolRecord::Background(start_record(call, began, &model)));
+                    let entrypoint = actions.judged().entrypoint;
+                    let record = start_record(call, began, &model, entrypoint);
+                    tool_record = Some(ToolRecord::Background(record));
                 }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
@@ -920,6 +938,8 @@ pub fn run_with_hooks<E: Effects>(
             cancel.pause_step(ToolStep::Recorded);
             if let (Some(after), Report::Ran { shell, change, .. }) = (after, &report) {
                 use crate::domain::action::Outcome::Ran;
+                let print_main = !child && actions.judged().entrypoint == Entrypoint::Print;
+                let start = background_response(call, began.as_ref(), &model, print_main);
                 let completion = match (shell, change, answered.outcome) {
                     (Some(run), _, Ran(Some(false))) => Some(Completion::Bash(run)),
                     (Some(run), _, Ran(Some(true)))
@@ -929,7 +949,7 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     (_, Some(change), Ran(None)) if !child => Some(Completion::Change(change)),
                     (_, _, Ran(None)) => selection,
-                    _ => None,
+                    _ => start.as_ref().map(Completion::Background),
                 };
                 if let Some(completion) = completion {
                     let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));

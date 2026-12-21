@@ -41,6 +41,7 @@ use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
+use crate::domain::session::Entrypoint;
 use crate::domain::turn::{
     is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
 };
@@ -676,6 +677,10 @@ impl Records {
     /// sub-agent's ID as its parent (the comparator's agent-bash-foreground recording).
     fn began(&self, began: &Background) {
         self.began.borrow_mut().push(began.clone());
+        if began.shell.moved_at_timeout.is_some() {
+            self.moved(began);
+            return;
+        }
         self.tasks_changed(&began.running, process::now_ms());
         let task = &began.task.id;
         let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
@@ -701,6 +706,27 @@ impl Records {
                 record["task_type"] = json!("local_bash");
             }
         }
+        system(record, &self.session);
+    }
+
+    /// Writes the records of a command moved to the background at its timeout, before that call's
+    /// user record: its start as a task not in the background, the background tasks running with
+    /// it, and its move (fixtures/background/bg-switch-auto-print.json, records 3, 8 and 9; the
+    /// comparator writes the start when the command starts and its heartbeats in between, which
+    /// Ryuzi does not write).
+    fn moved(&self, began: &Background) {
+        let task = &began.task.id;
+        let run = self.run_id(task);
+        let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
+            "run_id":run});
+        record["tool_use_id"] = json!(began.call);
+        record["description"] = json!(began.shell.description);
+        record["is_backgrounded"] = json!(false);
+        record["task_type"] = json!("local_bash");
+        system(record, &self.session);
+        self.tasks_changed(&began.running, process::now_ms());
+        let record = json!({"type":"system","subtype":"task_updated","task_id":task,
+            "run_id":run,"patch":{"is_backgrounded":true}});
         system(record, &self.session);
     }
 
@@ -867,7 +893,7 @@ impl Records {
                                 "" => self.model.as_str(),
                                 answering => answering,
                             };
-                            tools::start_record(call, began, model).to_string()
+                            tools::start_record(call, began, model, Entrypoint::Print).to_string()
                         }
                         None => string(&result.content),
                     },

@@ -133,7 +133,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 13] = [
+const ACTIONS: [&str; 14] = [
     "keys",
     "text",
     "paste",
@@ -142,6 +142,7 @@ const ACTIONS: [&str; 13] = [
     "post",
     "sleepMs",
     "waitFor",
+    "waitForInverse",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -448,6 +449,17 @@ impl Runner {
             let found = self.wait_until(timeout, |r| {
                 let screen = r.screen_text();
                 texts.iter().any(|t| screen.contains(t.as_str()))
+            })?;
+            outcome.insert("matched".into(), json!(found));
+        } else if let Some(cell) = step.get("waitForInverse") {
+            let [row, column]: [usize; 2] = serde_json::from_value(cell.clone())
+                .map_err(|_| "waitForInverse needs [row, column]")?;
+            let found = self.wait_until(timeout, |r| {
+                r.screen
+                    .visible()
+                    .get(row)
+                    .and_then(|line| line.cells.get(column))
+                    .is_some_and(|cell| cell.attrs.inverse)
             })?;
             outcome.insert("matched".into(), json!(found));
         } else if let Some(gone) = str_field(step, "waitForGone") {

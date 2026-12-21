@@ -135,7 +135,7 @@ fn replay_skill(resume: bool) {
         "The conversation before this point was summarized. These skills were loaded in it, and their instructions still apply:\n\n\
          Skill: compact-skill\n\n{body}\n{listing}\
          The following deferred tools are available via ToolSearch. Their schemas are NOT loaded. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n\
-         EnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch"
+         EnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch"
     );
     assert_eq!(requests.len(), 6 + usize::from(resume));
     if resume {

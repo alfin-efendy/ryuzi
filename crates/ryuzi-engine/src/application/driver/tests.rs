@@ -2106,11 +2106,13 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
 }
 
 /// Effects that start every background command as task `b1`, which ends with exit code 0 once
-/// the test sets `ended`, and that stop it on a TaskStop; otherwise they act as [`Ran`].
+/// the test sets `ended`, and that stop it on a TaskStop, keeping each stop in `stopped`; a
+/// watched command starts as any other; otherwise they act as [`Ran`].
 #[derive(Clone, Default)]
 struct Tasks {
     ran: Ran,
     ended: Arc<AtomicBool>,
+    stopped: Arc<Mutex<Vec<String>>>,
 }
 
 impl Effects for Tasks {
@@ -2129,8 +2131,20 @@ impl Effects for Tasks {
     fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
         (self.ended.swap(false, Ordering::SeqCst)).then(|| ("b1".to_owned(), 0))
     }
+    fn start_monitor(
+        &mut self,
+        command: &ShellCommand<'_>,
+        session: &str,
+        _: &tools::monitor::Shared,
+    ) -> Result<tools::Task, String> {
+        self.start_task(command, session)
+    }
     fn stop_task(&mut self, id: &str) -> bool {
+        self.stopped.lock().unwrap().push(id.to_owned());
         id == "b1"
+    }
+    fn agent_output(&mut self, id: &str, cwd: &Path, session: &str) -> Result<PathBuf, String> {
+        self.ran.agent_output(id, cwd, session)
     }
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         self.ran.read(path)

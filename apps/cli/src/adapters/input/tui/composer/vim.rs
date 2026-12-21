@@ -204,6 +204,12 @@ impl Vim {
         self.entered = Some(draft.text());
     }
 
+    /// A click moved the cursor: `j` and `k` aim for its column (chunk-7efwbsvy.js `Jk` calls
+    /// `forgetColumnRef`; fixtures/terminal/draft-clicks-120x40.json, vim).
+    pub(super) fn forget_column(&mut self) {
+        self.wanted = None;
+    }
+
     /// NORMAL with no command waiting and no column kept.
     fn enter_normal(&mut self) {
         self.mode = Mode::Normal;
@@ -1079,6 +1085,24 @@ mod tests {
     #[test]
     fn j_and_k_keep_their_column_as_recorded() {
         replay_case(&motions_fixture(), "lines");
+    }
+
+    /// fixtures/terminal/draft-clicks-120x40.json, vim: after a click `j` aims for the clicked
+    /// column, also when the click leaves the cursor where it was (chunk-7efwbsvy.js `Jk` calls
+    /// `forgetColumnRef`).
+    #[test]
+    fn a_click_forgets_the_column_j_and_k_kept() {
+        let mut composer = composer_for(&serde_json::json!({"editorMode": "vim"}));
+        let at = Instant::now();
+        composer.prefill("alpha bravo charlie\ndelta echo foxtrot golf hotel", at);
+        press(&mut composer, Key::Esc, at);
+        press(&mut composer, Key::Char('k'), at);
+        // On the shorter first line's last character, keeping the column of 'l' in "hotel".
+        assert_eq!(composer.draft().cursor(), 18);
+        composer.click_draft(0, 18, WIDTH);
+        assert_eq!(composer.draft().cursor(), 18);
+        press(&mut composer, Key::Char('j'), at);
+        assert_eq!(composer.draft().cursor(), 20 + 18);
     }
 
     #[test]

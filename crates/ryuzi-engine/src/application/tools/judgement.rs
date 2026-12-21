@@ -51,6 +51,10 @@ pub struct Judgement {
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
+    /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
+    /// run_in_background, and a Bash call that names it is refused
+    /// (fixtures/background/bg-switch-disable-print.json, disable).
+    pub(super) no_background: bool,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
@@ -255,12 +259,12 @@ impl Judgement {
                 && !self.capabilities.plan_approval)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
-            // Monitor is print mode's main conversation's alone, and a deny rule for the whole
-            // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
-            // does: it is deferred, so that the search for deferred tools must not find it.
+            // Monitor is the main conversation's alone, in print mode and in the shell (ADR
+            // 0092), and a deny rule for the whole Bash tool takes it away too
+            // (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell does: it is deferred, so that
+            // the search for deferred tools must not find it.
             || (name == monitor::SPEC.name
-                && (self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))
+                && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
             // EnterWorktree and ExitWorktree are print mode's: the shell's are not built yet (F12
@@ -368,11 +372,23 @@ impl Judgement {
                 *agent = spec;
             }
         }
+        if let Some(bash) = tools
+            .iter_mut()
+            .find(|tool| self.no_background && tool.name == BASH_FOREGROUND.name)
+        {
+            *bash = BASH_FOREGROUND;
+        }
         if let Some(question) = tools
             .iter_mut()
             .find(|tool| tool.name == question::SPEC.name)
         {
             *question = self.question_format.spec();
+        }
+        // The shell's Monitor states the shell's cap (ADR 0092).
+        if let Some(watch) = (tools.iter_mut())
+            .find(|tool| tool.name == monitor::SPEC.name && self.entrypoint == Entrypoint::Shell)
+        {
+            *watch = monitor::SHELL;
         }
         tools.sort_by_key(|tool| tool.name);
         if searching {
@@ -580,6 +596,7 @@ impl<E: Effects> Actions<E> {
                 background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
+                no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 task_tools: Default::default(),
