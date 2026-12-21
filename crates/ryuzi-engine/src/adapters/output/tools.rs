@@ -73,6 +73,9 @@ pub struct Local {
     /// Only for print runs without Session persistence. Separate from background tasks,
     /// since the Session's folder can already contain another run's files.
     transient: Option<Transient>,
+    /// The Session whose background the running [`Effects::bash_moving`] command moves to at
+    /// its timeout.
+    move_at_timeout: Option<String>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -153,6 +156,7 @@ impl Local {
             ended,
             output: background::Owner::default(),
             transient: None,
+            move_at_timeout: None,
         }
     }
 
@@ -952,6 +956,22 @@ impl Effects for Local {
                 break (None, true, false);
             }
             if started.elapsed() >= shell.timeout {
+                // A command moved at its timeout keeps running in the background with what it
+                // printed so far at the start of its task file; a failed move ends it as before.
+                if let Some(session) = self.move_at_timeout.take() {
+                    if let Ok((task, out)) = self.task_output(shell, &session) {
+                        if let Some(out) = self.write_prefix(&task, out, &output) {
+                            let limit = bash::background_timeout(None);
+                            self.track(&task, job, child, out, chunks, Some(limit));
+                            return Ok(ShellRun {
+                                moved: Some(task),
+                                output: String::from_utf8_lossy(&output).into_owned(),
+                                timed_out: true,
+                                ..ShellRun::default()
+                            });
+                        }
+                    }
+                }
                 job.end();
                 let _ = child.kill();
                 let _ = child.wait();
@@ -1037,6 +1057,20 @@ impl Effects for Local {
             interrupted,
             timed_out,
         })
+    }
+
+    /// Runs `command` as [`Effects::bash`] does, until its timeout moves it to the background of
+    /// Session `session` (fixtures/background/bg-switch-auto-print.json).
+    fn bash_moving(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        cancel: &Cancel,
+        session: &str,
+    ) -> Result<ShellRun, String> {
+        self.move_at_timeout = Some(session.to_owned());
+        let run = self.bash(shell, cancel);
+        self.move_at_timeout = None;
+        run
     }
 
     /// Starts `command` through `bash -c` (see [`spawn`]) in a job of its own, its output written

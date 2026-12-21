@@ -100,6 +100,14 @@ pub const TOOLS: [ToolSpec; 23] = [
     worktree::EXIT,
 ];
 
+/// Bash while RYUZI_DISABLE_BACKGROUND_TASKS is set in print mode: the comparator offers it
+/// without run_in_background, and nothing in its descriptions names it
+/// (fixtures/background/bg-switch-disable-print.json, disable).
+pub const BASH_FOREGROUND: ToolSpec = ToolSpec {
+    schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"}},"required":["command"],"additionalProperties":false}"#,
+    ..TOOLS[0]
+};
+
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
 /// see it: the members its tool's schema names in the schema's order, a default the schema gives
 /// for a missing member added in its place, then any other member as streamed (differential,

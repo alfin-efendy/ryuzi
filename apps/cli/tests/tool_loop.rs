@@ -8200,6 +8200,8 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
     }
 }
 
+/// The command's first word is `sleep`, so that print mode ends it at its timeout instead of
+/// moving it to the background (fixtures/background/bg-switch-auto-print.json moves any other).
 #[test]
 #[cfg(windows)]
 fn print_bash_timeout_ends_descendants_and_releases_the_callers_pipes() {
@@ -8231,7 +8233,7 @@ fn timed_out_tree(background: bool) -> String {
         alias = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
             .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     }
-    let command = r#""$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
+    let command = r#"sleep 0; "$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
 $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot/System32/findstr.exe", "marker")
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
@@ -9309,18 +9311,112 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         );
     }
 
-    /// background-task-read-print.json, bs-read-running: a Read of a running background command's
-    /// output file, which a PreToolUse hook names. The command prints three ticks, then waits for
-    /// that hook and ends half a second later, while the mock holds each event 400 ms, so that it
-    /// ends while the request after the Read is out, as the recording's held reply let it: stdout
-    /// has the recorded records, the start's user record its object, and the end's notification
-    /// starts a Turn of its own. bs-read-ended is left out: its comparator's command ended before
-    /// the Bash call's user record, while a PostToolUse hook ran that Ryuzi does not run for a
-    /// background start.
+    /// background-task-read-print.json: a Read of a background command's output file while it
+    /// runs (bs-read-running) and after it ended (bs-read-ended).
     #[test]
     fn background_task_read_print() {
         let fixture = common::fixture("background/background-task-read-print.json");
-        let case = &fixture["cases"][0];
+        read_running(&fixture["cases"][0]);
+        read_ended(&fixture["cases"][1]);
+    }
+
+    /// A PostToolUse hook for the background start that keeps its input in `../hook-note.jsonl`,
+    /// the start's output file, as its input names it, in `../bg-file.txt`, and returns once the
+    /// file holds the command's exit marker and a moment more, as the recording's hook took the
+    /// time in which the command ended.
+    const NOTE: &str = r#"input=$(cat)
+printf '%s\n' "$input" >> ../hook-note.jsonl
+file=$(printf '%s' "$input" | sed -e 's/.*"backgroundOutputPath": *"//' -e 's/".*//')
+printf '%s' "$file" > ../bg-file.txt
+path=$(cygpath -u "$(printf '%s' "$file" | sed -e 's/\\\\/\\/g')")
+for i in $(seq 300); do grep -q 'exited with code' "$path" 2>/dev/null && break; sleep 0.1; done
+sleep 0.3
+"#;
+
+    /// A PreToolUse hook for Read that puts the file [`NOTE`] kept into the call's file_path.
+    const FILL_FROM_NOTE: &str = r#"cat > /dev/null
+file=$(cat ../bg-file.txt)
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"file_path":"%s"}}}' "$file"
+"#;
+
+    /// bs-read-ended: the recorded PostToolUse hook for Bash runs once at the background start,
+    /// with the start's object as its tool_response, and the command ends while it runs, so that
+    /// the end's records and its notice come before the call's result; a Read whose path a
+    /// PreToolUse hook takes from what the first hook saw then reads the whole output with its
+    /// exit marker, in the recorded three requests and stream order.
+    fn read_ended(case: &Json) {
+        assert_eq!(case["name"].str(), "bs-read-ended");
+        let expect = &case["expect"];
+        let seeded = &case["seeded"]["{ws}\\.claude\\settings.local.json"];
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        let hook = |script: &str| json!([{"type":"command","command":format!("bash ../{script}")}]);
+        let hooks = json!({"PostToolUse":[{"matcher":"Bash","hooks":hook("note.sh")}],
+            "PreToolUse":[{"matcher":"Read","hooks":hook("fill.sh")}]});
+        let permissions = seeded["permissions"].to_text();
+        let local = format!("{{\"permissions\":{permissions},\"hooks\":{hooks}}}");
+        setup.settings.push(("local", local));
+        for (name, body) in [("note.sh", NOTE), ("fill.sh", FILL_FROM_NOTE)] {
+            setup
+                .contents
+                .push((format!("root/{name}"), body.as_bytes().to_vec()));
+        }
+        let run = replay(&case["argv"], &setup, case["queue"].array(), &|input| input);
+
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer()
+        );
+        let call = case["queue"][0]["queuedToolUse"]["id"].str();
+        let (task, file) = started(&run, call);
+        let note = fs::read_to_string(run.dirs.harness().join("hook-note.jsonl")).unwrap();
+        let notes: Vec<Json> = note.lines().map(Json::parse).collect();
+        assert_eq!(notes.len(), 1, "the hook ran once: {note}");
+        let recorded = &expect["hooks"]["note"];
+        for key in ["hook_event_name", "tool_name", "tool_use_id"] {
+            assert_eq!(notes[0][key], recorded[key], "{key}");
+        }
+        let response = &notes[0]["tool_response"];
+        assert_eq!(names(response), recorded["tool_response_keys"].strings());
+        assert_eq!(response["backgroundTaskId"].str(), task);
+        assert_eq!(response["backgroundOutputPath"].str(), file);
+        let summary = "Background command \"BS_OUT\" completed (exit code 0)";
+        let reminder = notification(&task, call, &file, summary);
+        let notice = reminder
+            .strip_prefix("<system-reminder>\n")
+            .and_then(|rest| rest.strip_suffix("\n</system-reminder>"))
+            .unwrap();
+        let last = run.bodies()[1]["messages"].array().last().unwrap().clone();
+        assert_eq!(last["role"].str(), "system");
+        assert_eq!(last["content"][0]["text"].str(), notice);
+        let read = case["queue"][1]["queuedToolUse"]["id"].str();
+        let content = &expect["toolResults"][1]["content"];
+        assert_eq!(&sent_result(&run, 2, read)["content"], content);
+        let stdout = &expect["stdout"];
+        let records = records(&run);
+        assert_eq!(kinds(&records), stdout["sequence"].strings());
+        let run_id = assert_task_records(
+            &records,
+            stdout["taskRecords"].array(),
+            &UNTIMED,
+            (&task, &file),
+        );
+        assert_eq!(
+            journaled(&run, call).as_ref(),
+            Some(&user_record(&records, call)["tool_use_result"])
+        );
+        assert_results(&records, stdout["resultRecords"].array(), &run_id);
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+    }
+
+    /// bs-read-running: a Read of a running background command's output file, which a PreToolUse
+    /// hook names. The command prints three ticks, then waits for that hook and ends half a second
+    /// later, while the mock holds each event 400 ms, so that it ends while the request after the
+    /// Read is out, as the recording's held reply let it: stdout has the recorded records, the
+    /// start's user record its object, and the end's notification starts a Turn of its own.
+    fn read_running(case: &Json) {
         assert_eq!(case["name"].str(), "bs-read-running");
         let expect = &case["expect"];
         let permissions = &case["seeded"]["{ws}\\.claude\\settings.local.json"]["permissions"];

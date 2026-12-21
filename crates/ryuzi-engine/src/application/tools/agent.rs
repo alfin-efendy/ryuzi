@@ -61,6 +61,11 @@ macro_rules! apart {
         " Every sub-agent runs in the background: the call returns at once and the answer comes in a notification when the sub-agent finishes. Until it comes you know nothing of the answer, so do not report or guess it. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
     };
 }
+macro_rules! alone {
+    () => {
+        " Every call waits for its sub-agent, and its result holds the sub-agent's final answer. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."
+    };
+}
 macro_rules! fork {
     () => {
         r#" subagent_type "fork" starts a fork instead: a copy of you that carries this whole conversation so far and always runs on your Model and effort, whatever model or effort the call names. Its tool calls stay out of this conversation, and only its answer comes back. A fork does its task itself and starts no sub-agent."#
@@ -99,6 +104,28 @@ const APART: ToolSpec = ToolSpec {
     description: concat!(intro!(), general!(), apart!(), fork!()),
     schema: schema!(""),
 };
+/// With RYUZI_DISABLE_BACKGROUND_TASKS set: no run_in_background, and every sub-agent runs in
+/// the foreground (bg-switch-disable-print.json, disable, disable-agent and disable-agent-bg),
+/// with a general-purpose type and the fork type, with the first alone, without a
+/// general-purpose type and with the fork type, and with neither.
+const FOREGROUND: [ToolSpec; 4] = [
+    ToolSpec {
+        description: concat!(intro!(), general!(), alone!(), fork!()),
+        ..APART
+    },
+    ToolSpec {
+        description: concat!(intro!(), general!(), alone!()),
+        ..APART
+    },
+    ToolSpec {
+        description: concat!(intro!(), required!(), r#" or "fork"."#, alone!(), fork!()),
+        ..APART
+    },
+    ToolSpec {
+        description: concat!(intro!(), required!(), ".", alone!()),
+        ..APART
+    },
+];
 /// Without a general-purpose type (RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS,
 /// subagent-types-print.json, disable-builtin-gp), with each state of the fork type.
 const REQUIRED: [ToolSpec; 3] = [
@@ -240,6 +267,9 @@ pub struct Switches {
     /// `RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS`: no built-in type outside the shell.
     pub no_built_in: bool,
     pub fork: Fork,
+    /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
+    /// background.
+    pub no_background: bool,
 }
 
 impl Switches {
@@ -258,6 +288,7 @@ impl Switches {
             no_explore_plan: truthy("RYUZI_DISABLE_EXPLORE_PLAN_AGENTS"),
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
+            no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
         }
     }
 }
@@ -397,6 +428,9 @@ pub struct Runner {
     built_ins: Vec<BuiltIn>,
     /// How the fork type is offered, `Off` in the shell, whose description says it has none.
     fork: Fork,
+    /// Whether every sub-agent runs in the foreground: RYUZI_DISABLE_BACKGROUND_TASKS in print
+    /// mode.
+    foreground: bool,
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
@@ -743,6 +777,7 @@ impl Child {
             description: description.to_owned(),
             command: String::new(),
             started: self.started,
+            moved_at_timeout: None,
         }
     }
 }
@@ -789,6 +824,7 @@ impl<E: Effects> Actions<E> {
             true => Fork::Off,
             false => fork,
         };
+        let foreground = switches.no_background && !shell;
         {
             let mut judged = self.judged();
             judged.agents = Scope::Main;
@@ -802,12 +838,24 @@ impl<E: Effects> Actions<E> {
                 (false, Fork::Off) => Some(REQUIRED[1]),
                 (false, Fork::Apart) => Some(REQUIRED[2]),
             };
+            if foreground {
+                judged.no_background = true;
+                judged.agent_spec = Some(
+                    FOREGROUND[match (general, fork) {
+                        (true, Fork::Off) => 1,
+                        (true, _) => 0,
+                        (false, Fork::Off) => 3,
+                        (false, _) => 2,
+                    }],
+                );
+            }
         }
         self.agents = Runner {
             context,
             file_agents: agents,
             built_ins,
             fork,
+            foreground,
             max_turns,
             stats: Stats::default(),
             ..Runner::default()
@@ -1832,10 +1880,11 @@ pub(super) fn run_with_questions<E: Effects>(
         Ok(child) => child,
         Err(text) => return refused(text),
     };
-    if actions.judged().background_agents
-        || actions.agents.fork == Fork::Apart
-        || child.background
-        || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
+    if !actions.agents.foreground
+        && (actions.judged().background_agents
+            || actions.agents.fork == Fork::Apart
+            || child.background
+            || !matches!(call.input.get("run_in_background"), Some(value) if value == false))
     {
         let description = call.text("description").unwrap_or_default();
         return match launch(actions, &call.id, description, child) {

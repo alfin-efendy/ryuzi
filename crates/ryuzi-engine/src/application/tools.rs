@@ -50,7 +50,7 @@ use shell_control::{Start, Started};
 mod specs;
 pub mod structured_output;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
-use specs::{DECLINED, DONT_ASK_GUIDANCE};
+use specs::{BASH_FOREGROUND, DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
 mod tool_search;
 pub mod web_fetch;

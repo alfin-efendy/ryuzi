@@ -33,6 +33,9 @@ mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
 #[cfg(windows)]
+#[path = "print/switches.rs"]
+mod switches;
+#[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
