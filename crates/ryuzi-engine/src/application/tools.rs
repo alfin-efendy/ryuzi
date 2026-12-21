@@ -1177,7 +1177,11 @@ mod tests {
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        assert!(actions.offered().contains(&agent::SPEC));
+        // The shell has no fork type, so its Agent tool is the description without it.
+        assert!(actions
+            .offered()
+            .iter()
+            .any(|tool| tool.name == agent::SPEC.name && !tool.description.contains("fork")));
         let write = call(
             "w",
             "Write",
