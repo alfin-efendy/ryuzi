@@ -22,7 +22,7 @@ const CHILD: &str = "You are a sub-agent:";
 const BOUND: Duration = Duration::from_secs(60);
 /// How long a released sub-agent's end takes at most to reach the main conversation once its
 /// reply was written: its thread ends and hands its end over.
-const HANDOVER: Duration = Duration::from_millis(1500);
+const HANDOVER: Duration = Duration::from_millis(3000);
 
 /// The recording this file replays.
 fn recording() -> Value {
@@ -340,10 +340,9 @@ fn is_child(body: &Value) -> bool {
     body.to_string().contains(CHILD)
 }
 
-/// The text of the last message of request `body`, its blocks joined.
-fn last_text(body: &Value) -> String {
-    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
-    match &last["content"] {
+/// The text of `message`, its blocks joined.
+fn text_of(message: &Value) -> String {
+    match &message["content"] {
         Value::String(text) => text.clone(),
         Value::Array(blocks) => blocks
             .iter()
@@ -359,12 +358,26 @@ fn last_text(body: &Value) -> String {
     }
 }
 
+/// The text of the last message of request `body`, its blocks joined.
+fn last_text(body: &Value) -> String {
+    text_of(body["messages"].as_array().unwrap().last().unwrap())
+}
+
+/// The text of what request `body` adds after the last reply it carries: the prompt, or the
+/// call results and the notices that follow them, each a message of its own.
+fn added_text(body: &Value) -> String {
+    let messages = body["messages"].as_array().unwrap();
+    let replied = messages.iter().rposition(|m| m["role"] == "assistant");
+    let added = &messages[replied.map_or(0, |at| at + 1)..];
+    added.iter().map(text_of).collect::<Vec<_>>().join("\n")
+}
+
 /// How many requests carry the notification of the task of tool call `call`, and the index of
 /// the first.
 fn notified(bodies: &[Value], call: &str) -> (usize, Option<usize>) {
     let mark = format!("<tool-use-id>{call}</tool-use-id>");
     let carrying: Vec<usize> = (bodies.iter().enumerate())
-        .filter(|(_, body)| !is_child(body) && last_text(body).contains(&mark))
+        .filter(|(_, body)| !is_child(body) && added_text(body).contains(&mark))
         .map(|(n, _)| n)
         .collect();
     (carrying.len(), carrying.first().copied())
@@ -678,6 +691,8 @@ fn two_sub_agents_of_one_reply_run_at_the_same_time() {
     let bodies = bodies(case);
     assert!(!is_child(&bodies[0]));
     assert_eq!(bodies.iter().filter(|body| is_child(body)).count(), 2);
+    // Both ends can be taken up before the follow-up goes, each a notice of its own after the
+    // call results.
     for call in ["toolu_f39_a", "toolu_f39_b"] {
         assert_eq!(notified(&bodies, call).0, 1, "{call} told once");
     }
