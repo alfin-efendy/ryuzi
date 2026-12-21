@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/03
 type: story
 title: "The built-in agent types and the fork type are offered"
-status: ready-for-agent
+status: done
 blocked_by: [01]
 covers: [R10, R11]
 areas: [agent-types]
