@@ -2,7 +2,7 @@ use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
 use super::*;
-use crate::application::driver::launcher::{Asked, ChildRequest, Transcript};
+use crate::application::driver::launcher::{Asked, ChildRequest, Keep, Nesting, Transcript};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -77,7 +77,7 @@ impl Conversation {
         if !self.modal() && self.agent_input(input, empty) {
             return true;
         }
-        if self.modal() || !empty || self.mode() != Mode::Default {
+        if self.modal() || !empty {
             return false;
         }
         match input {
@@ -178,7 +178,7 @@ fn shells_left(left: &[tools::RunningShell], focus: &mut bool, transcript: &mut 
     }
 }
 
-type AgentEffects = Box<dyn Fn() -> Box<dyn Effects + Send>>;
+type AgentEffects = Arc<dyn Fn() -> Box<dyn Effects + Send> + Send + Sync>;
 
 /// Each launch owns its provider interrupt, effects and inventory. Only the
 /// main thread draws and answers questions, including between main Turns.
@@ -576,10 +576,58 @@ impl Conversation {
 
     pub(in super::super) fn background_agents(
         &mut self,
-        effects: impl Fn() -> Box<dyn Effects + Send> + 'static,
+        effects: impl Fn() -> Box<dyn Effects + Send> + Send + Sync + 'static,
     ) {
         tools::judged(&self.judgement).background_agents = true;
-        self.agents.factory = Some(Box::new(effects));
+        self.agents.factory = Some(Arc::new(effects));
+    }
+
+    /// What the shell keeps of each background agent a Turn on `outgoing` launched, its own
+    /// sub-agents included ([`AgentJournal`]): its conversation beside the Session's transcript,
+    /// and its metadata with its depth and, for a nested one, the agent that launched it
+    /// (fixtures/background/nested-agents-120x40.json, expected.files.metadata).
+    fn agent_keeper(&self, outgoing: &Outgoing) -> Option<Keep> {
+        let path = self.journal.as_ref()?.lock().ok()?.transcript_path()?;
+        let folder = path.with_extension("").join("subagents");
+        let cwd = self.places.as_ref()?.root()?.to_owned();
+        let mask = self.credential_mask().clone();
+        let model = outgoing.model();
+        let send = self.agents.send.clone();
+        Some(Arc::new(move |task: &tools::Background| {
+            let agent = task.launched.clone()?;
+            let id = task.task.id.clone();
+            let mut meta = serde_json::json!({
+                "agentType": mask.redact(&agent.kind),
+                "isBuiltIn": agent.built_in,
+                "launchedWithDefaults": true,
+                "description": mask.redact(&task.shell.description),
+                "toolUseId": mask.redact(&task.call),
+                "spawnDepth": agent.depth,
+                "requestShape": "background",
+                "requestNonInteractive": true,
+                "model": model.id,
+                "modelNotNamed": true,
+                "pickedEffortModel": model.id,
+                "finished": false,
+            });
+            if let Some(parent) = &agent.parent {
+                meta["parentAgentId"] = mask.redact(parent).into();
+            }
+            let journal = AgentJournal {
+                path: folder.join(format!("agent-{id}.jsonl")),
+                id,
+                cwd: cwd.clone(),
+                prompt: agent.prompt,
+                model: model.clone(),
+                mask: mask.clone(),
+                meta,
+                send: send.clone(),
+                log: TurnLog::default(),
+                journal: None,
+                metadata: None,
+            };
+            Some(Box::new(journal) as Box<dyn Transcript>)
+        }))
     }
 
     pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
@@ -587,47 +635,14 @@ impl Conversation {
             return;
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
+        let keep = self.agent_keeper(&outgoing);
         let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
         self.agents.stopped.clear();
         let mut titles = Vec::new();
-        while let Some((child, cancel)) = ChildRequest::next(&mut actions, factory) {
+        while let Some((child, cancel)) = ChildRequest::next(&mut actions, || factory()) {
             let task = child.task.clone();
             let id = task.task.id.clone();
-            let journal = self.journal.as_ref().and_then(|journal| {
-                let path = journal.lock().ok()?.transcript_path()?;
-                let folder = path.with_extension("").join("subagents");
-                let cwd = self.places.as_ref()?.root()?.to_owned();
-                let agent = task.launched.clone()?;
-                let mask = self.credential_mask().clone();
-                let model = outgoing.model();
-                let meta = serde_json::json!({
-                    "agentType": mask.redact(&agent.kind),
-                    "isBuiltIn": agent.built_in,
-                    "launchedWithDefaults": true,
-                    "description": mask.redact(&task.shell.description),
-                    "toolUseId": mask.redact(&task.call),
-                    "spawnDepth": 1,
-                    "requestShape": "background",
-                    "requestNonInteractive": true,
-                    "model": model.id,
-                    "modelNotNamed": true,
-                    "pickedEffortModel": model.id,
-                    "finished": false,
-                });
-                Some(AgentJournal {
-                    id: id.clone(),
-                    path: folder.join(format!("agent-{id}.jsonl")),
-                    cwd,
-                    prompt: agent.prompt,
-                    model,
-                    mask,
-                    meta,
-                    send: self.agents.send.clone(),
-                    log: TurnLog::default(),
-                    journal: None,
-                    metadata: None,
-                })
-            });
+            let journal = keep.as_ref().and_then(|keep| keep(&task));
             titles.push(web_permission_text(&task.shell.description, false).into_owned());
             // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
             let start = std::time::SystemTime::now()
@@ -647,9 +662,17 @@ impl Conversation {
             }
             self.agents.active.push(task);
             self.agents.cancels.insert(id.clone(), cancel.clone());
-            let mut child = child.with_hooks(self.turn_hooks());
+            // Its own sub-agents' ends come back to it, and it waits for them
+            // (nested-agents-120x40.json).
+            let nesting = Nesting {
+                effects: factory.clone(),
+                main: None,
+                keep: keep.clone(),
+                ask: Some(self.agents.send.clone()),
+            };
+            let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
             if let Some(journal) = journal {
-                child = child.with_transcript(Box::new(journal));
+                child = child.with_transcript(journal);
             }
             launcher.launch(child, self.agents.send.clone(), cancel);
         }

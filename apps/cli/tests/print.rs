@@ -11,6 +11,9 @@ mod agent_gates;
 #[cfg(windows)]
 #[path = "print/agents.rs"]
 mod agents;
+#[cfg(windows)]
+#[path = "print/batch_command.rs"]
+mod batch_command;
 mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
@@ -19,6 +22,9 @@ mod concurrency;
 mod debug;
 #[path = "print/hooks.rs"]
 mod hooks;
+#[cfg(windows)]
+#[path = "print/limits.rs"]
+mod limits;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 #[cfg(windows)]
@@ -33,11 +39,21 @@ mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
 #[cfg(windows)]
+#[path = "print/subagent_worktree.rs"]
+mod subagent_worktree;
+#[cfg(windows)]
+#[path = "print/switches.rs"]
+mod switches;
+#[path = "print/workflow.rs"]
+mod workflow;
+#[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
 #[path = "print/worktree_tools.rs"]
 mod worktree_tools;
+#[path = "print/yield_poll.rs"]
+mod yield_poll;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -999,8 +1015,8 @@ fn print_joins_the_argument_and_stdin() {
 /// between two nonempty parts, stdin's CRLF is kept unchanged, an empty part adds no separator, and
 /// the streams, JSON result's recorded fields and key order, headers, model, prompt block and
 /// entries are compared with the recording. The recording's `toolsOffered` names 14 tools; Ryuzi
-/// offers 10 in the same relative order (Agent, Bash, Edit, Glob, Grep, ListAgents, Read, Skill,
-/// ToolSearch, Write), omitting ReportFindings, ScheduleWakeup, Workflow and
+/// offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep, ListAgents, Read, Skill,
+/// ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup and
 /// DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
@@ -1057,8 +1073,8 @@ fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
 /// fixtures/print/input-limit.json: the recorded prefix, repeated line and suffix make 2,250,000,
 /// 2,500,000 and 2,750,000 bytes of stdin that reach the Provider unchanged as one prompt block,
 /// with the recorded reply, result and prompt block offsets. The recording's `toolsOffered` names
-/// 14 tools; Ryuzi offers 10 in the same relative order (Agent, Bash, Edit, Glob, Grep,
-/// ListAgents, Read, Skill, ToolSearch, Write), omitting ReportFindings, ScheduleWakeup, Workflow
+/// 14 tools; Ryuzi offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep,
+/// ListAgents, Read, Skill, ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup
 /// and DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_input_limit_cases_reach_the_provider_unchanged() {
@@ -4251,6 +4267,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",
+                        "Workflow",
                         "Write",
                     ]
                     .map(|name| Json::String(name.to_owned()));

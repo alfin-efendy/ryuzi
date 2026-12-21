@@ -1,0 +1,441 @@
+//! Drive the engine's cancellation handles and workers directly in a process with the
+//! repository's private Git environment.
+use super::*;
+use ryuzi_engine::adapters::output::tools::Local;
+use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
+use ryuzi_engine::domain::action::{Content, ToolUse};
+use ryuzi_engine::domain::permission::Places;
+use ryuzi_engine::domain::session::Message;
+use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
+use std::time::Instant;
+
+fn local() -> Local {
+    Local::new(|name| std::env::var(name).ok(), false)
+}
+
+fn checkout(test: &str, run: impl FnOnce(&Path, &mut Actions<Local>)) {
+    const MARK: &str = "RYUZI_TEST_AGENT_CHECKOUT";
+    if std::env::var(MARK).as_deref() == Ok(test) {
+        let root = std::env::current_dir().unwrap();
+        let places = Places {
+            working: vec![root.clone()],
+            home: None,
+        };
+        let mut parent = Actions::new(Default::default(), places, local());
+        parent.enable_agents(&Default::default(), Vec::new(), Some(1));
+        run(&root, &mut parent);
+        assert_eq!(parent.places().root(), Some(root.as_path()));
+        return;
+    }
+    let dirs = FreshDirs::new();
+    repository(&dirs, &[]);
+    let name = format!("subagent_worktree::lifetime::{test}");
+    let out = dirs
+        .command_of(
+            std::env::current_exe().unwrap(),
+            &[&name, "--exact", "--nocapture"],
+        )
+        .env(MARK, test)
+        .env("PATH", path_with_git())
+        .envs(git_environment(&dirs))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        "{out:?}"
+    );
+    assert_eq!(dirs.ssh_log(), "");
+}
+
+fn call(id: &str, name: &str, input: Value) -> Content {
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: name.into(),
+        input: input.as_object().unwrap().clone(),
+    })
+}
+
+fn agent(id: &str, background: bool) -> Content {
+    call(
+        id,
+        "Agent",
+        json!({"description":"Work apart","prompt":"Check","isolation":"worktree","run_in_background":background}),
+    )
+}
+
+fn reply(calls: Vec<Content>) -> Reply {
+    let now = Instant::now();
+    let done = calls.is_empty();
+    let text = if done { "OK" } else { "" }.to_owned();
+    Reply {
+        model: "m".into(),
+        text: text.clone(),
+        requests: 1,
+        stop_reason: Some(if done { "end_turn" } else { "tool_use" }.into()),
+        usage: Default::default(),
+        timeline: Timeline {
+            sent: now,
+            first_event: now,
+            first_text: None,
+            finished: now,
+        },
+        content: if done {
+            vec![Content::Text(text)]
+        } else {
+            calls
+        },
+    }
+}
+
+fn turn(
+    parent: &mut Actions<Local>,
+    cancel: &Cancel,
+    mut send: impl FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+) -> Result<tools::Turn, TurnError> {
+    tools::run_with_hooks(
+        parent,
+        &[Message::User("Check".into())],
+        &mut send,
+        &mut |_, _| Answer::Yes,
+        &mut |_, _| {},
+        cancel,
+        &mut |_, _| Ok(()),
+        &mut |_, _, _| None,
+    )
+}
+
+#[test]
+fn simultaneous_workers_keep_their_own_places_and_locks() {
+    checkout(
+        "simultaneous_workers_keep_their_own_places_and_locks",
+        |root, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            fs::write(root.join("README.md"), "parent only").unwrap();
+            tools::judged(&parent.judgement()).background_agents = true;
+            let mut calls = vec![agent("a", true), agent("b", true)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut first, stop) = parent.next_agent(local).unwrap();
+            let (mut second, finish) = parent.next_agent(local).unwrap();
+            let paths = root.join(".ryuzi/worktrees");
+            let mut ids = Vec::new();
+            let note = first.run_agent(
+                &stop,
+                &mut |_, a, _| {
+                    let id = &a.unwrap().id;
+                    let name = format!("agent-{id}");
+                    let lock = root.join(".git/worktrees").join(&name).join("locked");
+                    let one = paths.join(&name);
+                    assert!(lock.exists());
+                    ids.push(id.clone());
+                    fs::write(one.join("pending"), "keep").unwrap();
+                    let mut read = false;
+                    let notification = second
+                        .run_agent(
+                            &finish,
+                            &mut |request, b, _| {
+                                let id = &b.unwrap().id;
+                                let other = format!("agent-{id}");
+                                assert_ne!(name, other);
+                                assert!(
+                                    lock.exists()
+                                        && root
+                                            .join(".git/worktrees")
+                                            .join(other)
+                                            .join("locked")
+                                            .exists()
+                                );
+                                if !read {
+                                    read = true;
+                                    ids.push(id.clone());
+                                    return Ok(reply(vec![call(
+                                        "r",
+                                        "Read",
+                                        json!({"file_path":"README.md"}),
+                                    )]));
+                                }
+                                let Some(Message::UserBlocks(blocks)) = request.messages.last()
+                                else {
+                                    panic!("no Read result")
+                                };
+                                let Some(Content::ToolResult(read)) = blocks.first() else {
+                                    panic!("no Read result")
+                                };
+                                assert_eq!(read.content, "1\tprobe\n2\t");
+                                Ok(reply(vec![]))
+                            },
+                            &mut |_, _| Ok(()),
+                            &mut |_, _| Answer::Yes,
+                            &mut |_, _, _| None,
+                        )
+                        .unwrap();
+                    assert_eq!(notification.code, 0);
+                    assert!(!paths.join(format!("agent-{}", ids[1])).exists());
+                    assert!(one.is_dir() && lock.exists());
+                    assert!(parent.agents.stop(id).is_some());
+                    assert!(stop.stopped());
+                    Err(TurnError::Interrupted)
+                },
+                &mut |_, _| Ok(()),
+                &mut |_, _| Answer::Yes,
+                &mut |_, _, _| None,
+            );
+            assert!(note.is_none());
+            let name = format!("agent-{}", ids[0]);
+            assert!(paths.join(&name).join("pending").exists());
+            assert!(!root
+                .join(".git/worktrees")
+                .join(&name)
+                .join("locked")
+                .exists());
+            assert_eq!(ids.len(), 2);
+        },
+    );
+}
+
+#[test]
+fn parent_interrupt_removes_the_clean_checkout() {
+    checkout(
+        "parent_interrupt_removes_the_clean_checkout",
+        |root, parent| {
+            let cancel = Cancel::default();
+            let mut seen = false;
+            let result = turn(parent, &cancel, |req| {
+                if let TurnRequest::Isolated(_, Some(child), _) = req {
+                    assert!(root
+                        .join(".ryuzi/worktrees")
+                        .join(format!("agent-{}", child.id))
+                        .is_dir());
+                    seen = true;
+                    cancel.stop();
+                    return Err(TurnError::Interrupted);
+                }
+                Ok(reply(vec![agent("a", false)]))
+            });
+            assert!(
+                seen && (matches!(result, Err(TurnError::Interrupted))
+                    || result.is_ok_and(|turn| turn.stopped))
+            );
+            assert!(fs::read_dir(root.join(".ryuzi/worktrees"))
+                .unwrap()
+                .next()
+                .is_none());
+            assert!(
+                !root.join(".git/worktrees").exists()
+                    || fs::read_dir(root.join(".git/worktrees"))
+                        .unwrap()
+                        .next()
+                        .is_none()
+            );
+        },
+    );
+}
+
+/// The background command outlives its Agent reply (chunk-g998fret.js, findOccupant).
+/// Keep the checkout intact, even before the command writes anything. The worker stops
+/// its own job on drop as well as on the explicit stop below.
+#[test]
+fn a_running_command_keeps_the_checkout_intact() {
+    checkout(
+        "a_running_command_keeps_the_checkout_intact",
+        |root, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            {
+                let shared = parent.judgement();
+                let mut judged = tools::judged(&shared);
+                judged.background_agents = true;
+                judged.policy.mode = ryuzi_engine::domain::permission::Mode::BypassPermissions;
+            }
+            let mut calls = vec![agent("a", true)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let mut command = vec![call(
+                "hold",
+                "Bash",
+                json!({
+                    "command":"sleep 30", "run_in_background":true, "timeout":30000
+                }),
+            )];
+            let mut name = String::new();
+            let end = worker
+                .run_agent(
+                    &cancel,
+                    &mut |_, agent, _| {
+                        name = format!("agent-{}", agent.unwrap().id);
+                        Ok(reply(std::mem::take(&mut command)))
+                    },
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::Yes,
+                    &mut |_, _, _| None,
+                )
+                .unwrap();
+            let task = worker.shells().next().expect("live command").id.clone();
+            let lock = root.join(".git/worktrees").join(&name).join("locked");
+            let held = lock.exists();
+            assert!(worker.stop_shell(&task));
+            assert!(
+                held && !lock.exists(),
+                "release only once the last command ends"
+            );
+            let path = root.join(".ryuzi/worktrees").join(&name);
+            assert!(
+                path.join("README.md").is_file() && path.join(".git").is_file(),
+                "partial removal: {}",
+                end.notice
+            );
+            assert!(root
+                .join(".git/refs/heads")
+                .join(format!("worktree-{name}"))
+                .exists());
+            assert!(
+                end.notice.contains("<worktreePath>") && !end.notice.contains("could not remove")
+            );
+        },
+    );
+}
+
+fn failed_child(test: &str, limit: bool) {
+    checkout(test, |root, parent| {
+        let mut main = vec![agent("a", false)];
+        let mut name = String::new();
+        turn(parent, &Cancel::default(), |req| match req {
+            TurnRequest::Isolated(_, Some(child), _) => {
+                name = format!("agent-{}", child.id);
+                let path = root.join(".ryuzi/worktrees").join(&name);
+                assert!(path.is_dir());
+                if limit {
+                    fs::write(path.join("pending"), "work").unwrap();
+                    Ok(reply(vec![call(
+                        "read",
+                        "Read",
+                        json!({"file_path":"pending"}),
+                    )]))
+                } else {
+                    Err(TurnError::Failed("provider failed".into()))
+                }
+            }
+            TurnRequest::Conversation(messages, ..) => {
+                if main.is_empty() {
+                    let expected = if limit {
+                        "Reached max turns (1)"
+                    } else {
+                        "provider failed"
+                    };
+                    let Some(Message::UserBlocks(blocks)) = messages.last() else {
+                        panic!("no Agent result")
+                    };
+                    let Some(Content::ToolResult(result)) = blocks.first() else {
+                        panic!("no Agent result")
+                    };
+                    assert!(result.content.contains(expected), "{}", result.content);
+                }
+                Ok(reply(std::mem::take(&mut main)))
+            }
+            _ => unreachable!(),
+        })
+        .unwrap();
+        assert!(!name.is_empty());
+        assert!(!root
+            .join(".git/worktrees")
+            .join(&name)
+            .join("locked")
+            .exists());
+        let path = root.join(".ryuzi/worktrees").join(&name);
+        assert_eq!(path.is_dir(), limit);
+        assert_eq!(
+            root.join(".git/refs/heads")
+                .join(format!("worktree-{name}"))
+                .exists(),
+            limit
+        );
+        if limit {
+            assert_eq!(fs::read_to_string(path.join("pending")).unwrap(), "work");
+        }
+    });
+}
+
+#[test]
+fn provider_error_removes_the_clean_checkout() {
+    failed_child("provider_error_removes_the_clean_checkout", false);
+}
+
+#[test]
+fn turn_limit_keeps_pending_work_unlocked() {
+    failed_child("turn_limit_keeps_pending_work_unlocked", true);
+}
+
+#[test]
+fn a_refused_removal_can_be_retried_by_the_same_session() {
+    checkout(
+        "a_refused_removal_can_be_retried_by_the_same_session",
+        |root, parent| {
+            let mut run = |tool, input| {
+                let mut calls = vec![call("call", tool, input)];
+                turn(parent, &Cancel::default(), |_| {
+                    Ok(reply(std::mem::take(&mut calls)))
+                })
+                .unwrap();
+            };
+            run("EnterWorktree", json!({"name":"retry"}));
+            let path = root.join(".ryuzi/worktrees/retry");
+            let admin = root.join(".git/worktrees/retry");
+            let lock = admin.join("locked");
+            let reason = fs::read(&lock).unwrap();
+            // Git refuses removal of a worktree with submodules before deleting any files.
+            let modules = admin.join("modules");
+            fs::create_dir(&modules).unwrap();
+            run("ExitWorktree", json!({"action":"remove"}));
+            assert!(path.join(".git").is_file());
+            assert_eq!(fs::read(&lock).ok(), Some(reason));
+            fs::remove_dir(modules).unwrap();
+            run("ExitWorktree", json!({"action":"remove"}));
+            assert!(!path.exists() && !admin.exists());
+            assert!(!root.join(".git/refs/heads/worktree-retry").exists());
+        },
+    );
+}
+
+#[test]
+fn a_child_leaves_the_sessions_entered_worktree_alone() {
+    checkout(
+        "a_child_leaves_the_sessions_entered_worktree_alone",
+        |root, parent| {
+            let mut calls = vec![call("enter", "EnterWorktree", json!({"name":"parent"}))];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let entered = root.join(".ryuzi/worktrees/parent");
+            assert_eq!(parent.places().root(), Some(entered.as_path()));
+            let lock = root.join(".git/worktrees/parent/locked");
+            let before = fs::read(&lock).unwrap();
+            let mut queue = vec![agent("a", false)];
+            let mut child_path = None;
+            turn(parent, &Cancel::default(), |req| {
+                if let TurnRequest::Isolated(_, Some(child), _) = req {
+                    let path = entered
+                        .join(".ryuzi/worktrees")
+                        .join(format!("agent-{}", child.id));
+                    assert!(path.is_dir());
+                    child_path = Some(path);
+                }
+                Ok(reply(std::mem::take(&mut queue)))
+            })
+            .unwrap();
+            assert!(!child_path.unwrap().exists());
+            assert_eq!(parent.places().root(), Some(entered.as_path()));
+            assert_eq!(fs::read(&lock).unwrap(), before);
+            let mut exit = vec![call("exit", "ExitWorktree", json!({"action":"keep"}))];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut exit)))
+            })
+            .unwrap();
+            assert!(entered.exists() && !lock.exists());
+        },
+    );
+}

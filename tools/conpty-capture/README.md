@@ -53,6 +53,7 @@ Each step has exactly one action:
 - `post`: an `http://` URL on a loopback address. The harness sends an empty POST and records the response status, for example to release a mock provider's held events (`http://127.0.0.1:<port>/__mock/tick?n=1`). Other hosts are refused.
 - `sleepMs`
 - `waitFor` (string or list) and `waitForGone`, matched against the visible text.
+- `waitForInverse` waits for inverse video at the zero-based cell `[row, column]`.
 - `waitExit`
 - `terminate`: an exit code. With `whenRaw`, the harness first waits up to `timeoutMs` for output that arrives after the step starts and contains that text, even across chunks, then terminates at once. The step outcome records the chunk that completed the match, the time and raw offset of the termination, and whether a synchronized update (DECSET 2026) was still open then.
 - `closeConsole`

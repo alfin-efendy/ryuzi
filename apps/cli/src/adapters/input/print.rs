@@ -27,9 +27,10 @@ use super::failure;
 use super::selection;
 use super::session::{self, Opened};
 use crate::adapters::output::assembly::Disk;
+use crate::adapters::output::commands as output_commands;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
-use crate::adapters::output::{journal, profile, temporary};
+use crate::adapters::output::{files, journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
@@ -43,6 +44,7 @@ use crate::application::tools::{
     agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
 };
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
@@ -275,7 +277,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         }
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
-        let pending = Message::User(prompt.to_owned());
+        let pending = command(prompt, root.as_deref(), options.slash_commands);
         if let Some(compaction) = self
             .session
             .chat
@@ -344,7 +346,15 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         for message in &notes {
             self.session.chat.note_prompt_context(message.clone());
         }
-        let outgoing = match self.submit(prompt, attached.to_vec()) {
+        let mentioned = Mentioned {
+            attached: attached.to_vec(),
+            ..Mentioned::default()
+        };
+        let outgoing = match self
+            .session
+            .chat
+            .submit_message(pending.clone(), &mentioned)
+        {
             Ok(outgoing) => outgoing,
             // Without a credential json and stream-json output answer with records, stream-json's
             // system/init naming no key source (fixtures/print/no-key-json-and-stream-json.json).
@@ -367,7 +377,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.start_turn(
             session,
             outgoing,
-            (&Message::User(prompt.to_owned()), true),
+            (&pending, true),
             attached.to_vec(),
             &mut |actions, key_source| {
                 if !initialized {
@@ -375,18 +385,6 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 }
             },
         )
-    }
-
-    /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
-    /// request from the Session's history, the files the prompt's mentions `attached` and the
-    /// prompt; the files join the history with it, so a later request of the run carries them
-    /// too (measured with two stream-json user records 2026-12-14; ticket 30).
-    fn submit(&mut self, prompt: &str, attached: Vec<Attachment>) -> Result<Outgoing, Denied> {
-        let mentioned = Mentioned {
-            attached,
-            ..Mentioned::default()
-        };
-        self.session.chat.submit_with(prompt, &mentioned)
     }
 
     /// Submits the notifications `told` through the chat's dispatch check, as the prompt of one
@@ -415,6 +413,11 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         attached: Vec<Attachment>,
         ready: &mut Ready<'_, E>,
     ) -> Result<Pending, ExitCode> {
+        let typed = match prompt {
+            Message::ExpandedPrompt { line, .. } => line.as_str(),
+            Message::User(text) => text.as_str(),
+            _ => "",
+        };
         // The Turn takes the Actions once print mode has written what goes before it.
         let shared = self.session.actions.clone();
         let actions = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -438,10 +441,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
-            prompt: match prompt {
-                Message::User(text) if user => Some(text.clone()),
-                _ => None,
-            },
+            prompt: user.then(|| typed.to_owned()),
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
             recorded: prompt.clone(),
@@ -625,6 +625,21 @@ impl<E: Effects + Send + 'static> Priced for Handle<E> {
 }
 
 const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+
+/// The message `prompt` sends: the bundled `/batch` as the shell sends a command, its tags and
+/// then its prompt, which depends on whether the working directory `cwd` is in a git repository
+/// (fixtures/background/batch-command-print.json); any other prompt as it was typed. Without
+/// slash commands (`commands` false) every prompt is sent as typed.
+fn command(prompt: &str, cwd: Option<&Path>, commands: bool) -> Message {
+    match batch::invoked(prompt).filter(|_| commands) {
+        Some(args) => Message::ExpandedPrompt {
+            line: prompt.to_owned(),
+            metadata: output_commands::tags(batch::NAME, args),
+            body: batch::expansion(args, cwd.and_then(files::repository_root).is_some()),
+        },
+        None => Message::User(prompt.to_owned()),
+    }
+}
 
 /// Whether `prompt` is the /add-dir command, with or without a path.
 fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
@@ -1197,8 +1212,92 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
-fn background_ceiling(value: Option<&str>) -> Duration {
-    Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
+/// How long print mode waits after its last Turn before it stops the monitors and background
+/// sub-agents still running: `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's
+/// `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, ADR 0004) as the comparator reads it, a finite number
+/// of 0 or more, else 600000 ms (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is none.
+fn background_ceiling(var: impl Fn(&str) -> Option<String>) -> Duration {
+    let ms = var("RYUZI_PRINT_BG_WAIT_CEILING_MS").map_or(f64::NAN, |value| js_integer(&value));
+    match ms.is_finite() && ms >= 0.0 {
+        true => Duration::from_millis(ms as u64),
+        false => Duration::from_millis(600_000),
+    }
+}
+
+/// The number the comparator's `k_` reads from `value` (chunk-71qygjwr.js, `k_` and `DRl`): the
+/// text trimmed of JavaScript's white space; of at most 32 UTF-16 units, one in exponent form
+/// gives its number when it is whole and NaN otherwise, and digits grouped by threes with one
+/// separator (`_`, `,`, a space or a no-break space) give their number; anything else gives
+/// what a decimal parseInt reads at its start.
+fn js_integer(value: &str) -> f64 {
+    let text =
+        value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    if text.encode_utf16().count() <= 32 {
+        if exponent_form(text) {
+            let number: f64 = text.parse().unwrap_or(f64::NAN);
+            return match number.is_finite() && number.fract() == 0.0 {
+                true => number,
+                false => f64::NAN,
+            };
+        }
+        if grouped_form(text) {
+            return parse_int(&text.replace(['_', ',', '\u{a0}', '\u{202f}', ' '], ""));
+        }
+    }
+    parse_int(text)
+}
+
+/// Whether `text` is `[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+`, whole.
+fn exponent_form(text: &str) -> bool {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
+        return false;
+    };
+    let mantissa = match mantissa.split_once('.') {
+        Some((whole, part)) => {
+            digits(whole) == whole.len()
+                && digits(part) == part.len()
+                && (!whole.is_empty() || !part.is_empty())
+        }
+        None => !mantissa.is_empty() && digits(mantissa) == mantissa.len(),
+    };
+    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    mantissa && !exponent.is_empty() && digits(exponent) == exponent.len()
+}
+
+/// Whether `text` is `[+-]?\d{1,3}(S\d{3})+` for one separator S of `_`, `,`, a no-break space,
+/// a narrow no-break space or a space.
+fn grouped_form(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let lead = text.bytes().take_while(u8::is_ascii_digit).count();
+    let Some(separator) = text[lead..].chars().next() else {
+        return false;
+    };
+    if !(1..=3).contains(&lead) || !['_', ',', '\u{a0}', '\u{202f}', ' '].contains(&separator) {
+        return false;
+    }
+    text[lead..]
+        .split(separator)
+        .skip(1)
+        .all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What JavaScript's `parseInt(text, 10)` gives: after leading white space and a sign, the
+/// digits up to the first other character, NaN without any.
+fn parse_int(text: &str) -> f64 {
+    let text =
+        text.trim_start_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let digits = &text[..text.bytes().take_while(u8::is_ascii_digit).count()];
+    let number: f64 = digits.parse().unwrap_or(f64::NAN);
+    match negative {
+        true => -number,
+        false => number,
+    }
 }
 
 /// A task as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
@@ -1255,7 +1354,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     turn: &mut NotificationTurn<'_, P, E, T>,
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
-    let ceiling = background_ceiling(env::var("RYUZI_PRINT_BG_WAIT_CEILING_MS").ok().as_deref());
+    let ceiling = background_ceiling(|name| env::var(name).ok());
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
@@ -1274,18 +1373,32 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
                 stopped.extend(actions.stop_monitors());
                 stopped.extend(actions.stop_agents());
+                // A workflow's task records are F01's shapes, not written yet: it is only listed.
+                let workflows = actions.stop_workflows();
                 drop(actions);
-                if !stopped.is_empty() {
-                    let tasks = stopped
-                        .iter()
+                if !stopped.is_empty() || !workflows.is_empty() {
+                    let kind = |task: &Background| match task.launched {
+                        Some(_) => "subagent",
+                        None => "monitor",
+                    };
+                    let mut tasks: Vec<(Instant, String)> = (stopped.iter())
                         .map(|task| {
-                            let kind = if task.launched.is_some() {
-                                "subagent"
-                            } else {
-                                "monitor"
-                            };
-                            listed(kind, &task.shell.description)
+                            (
+                                task.shell.started,
+                                listed(kind(task), &task.shell.description),
+                            )
                         })
+                        .chain(workflows.iter().map(|task| {
+                            (
+                                task.shell.started,
+                                listed("workflow", &task.shell.description),
+                            )
+                        }))
+                        .collect();
+                    // In the order the tasks started (chunk-jweyq8hm.js, `jwe`).
+                    tasks.sort_by_key(|(started, _)| *started);
+                    let tasks = (tasks.into_iter())
+                        .map(|(_, task)| task)
                         .collect::<Vec<_>>()
                         .join(", ");
                     let time = monitor::shown(ceiling.as_millis() as f64);
@@ -1581,7 +1694,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             // leave its notification waiting until the next prompt or EOF.
             if !closed {
                 let mut actions = run.actions();
-                if actions.agents.active().next().is_some() {
+                if runs_beside(&actions) {
                     actions.take_up_ends();
                 }
             }
@@ -1599,7 +1712,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             if closed || run.interrupt.is_set() {
                 return ExitCode::SUCCESS;
             }
-            if run.actions().agents.active().next().is_none() {
+            if !runs_beside(&run.actions()) {
                 next = input.next();
                 break;
             }
@@ -1607,6 +1720,13 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Whether background work runs beside the main conversation whose end starts a Turn of its
+/// own: a sub-agent launched in the background, or a workflow, also one that ended with that
+/// Turn still to run ([`Actions::awaits_workflow`]).
+fn runs_beside<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.agents.active().next().is_some() || actions.awaits_workflow()
 }
 
 /// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
@@ -1622,7 +1742,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
     last: bool,
 ) -> Result<End, ExitCode> {
     let awaited: fn(&Actions<E>) -> bool = match last {
-        true => |actions| actions.awaits_agent_turn() || actions.agents.active().next().is_some(),
+        true => |actions| actions.awaits_agent_turn() || runs_beside(actions),
         false => Actions::awaits_agent_turn,
     };
     let mut stopped = Vec::new();
@@ -2576,8 +2696,8 @@ fn subagent_stats(stats: &agent::Stats) -> String {
             ]),
         ),
         ("started_in_background", stats.launched.to_string()),
-        ("max_depth", usize::from(spawned != 0).to_string()),
-        ("spawned_by_subagents", zero()),
+        ("max_depth", stats.max_depth.to_string()),
+        ("spawned_by_subagents", stats.by_subagents.to_string()),
         ("completed", stats.completed.to_string()),
         ("failed", stats.failed.to_string()),
         (
@@ -2588,9 +2708,15 @@ fn subagent_stats(stats: &agent::Stats) -> String {
                 ("system", stats.stopped_by_system.to_string()),
             ]),
         ),
+        // A sub-agent at the spawn depth limit is offered no Agent tool, so no launch is refused
+        // for its depth (fixtures/background/subagent-limits-print.json, depth-fg).
         (
             "refused",
-            object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
+            object(&[
+                ("depth_limit", zero()),
+                ("concurrency_limit", stats.refused_concurrency.to_string()),
+                ("budget", zero()),
+            ]),
         ),
         ("by_type", object(&by_type)),
     ])
@@ -2688,6 +2814,52 @@ mod tests {
         let units = whole.encode_utf16().count();
         assert!(read_text(&mut Trickle(&bytes, 2), units).is_ok());
         assert!(read_text(&mut Trickle(&bytes, 2), units - 1).is_err());
+    }
+
+    /// RYUZI_PRINT_BG_WAIT_CEILING_MS read as the comparator reads its
+    /// CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: `k_` first (chunk-71qygjwr.js: a trimmed text in
+    /// exponent form gives its number when whole and none otherwise, digits grouped by one
+    /// separator give their number, anything else what a decimal parseInt gives), then a finite
+    /// number of 0 or more is the ceiling and anything else the default of 600000 ms
+    /// (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is no ceiling. Unset, `abc`, `-1`,
+    /// `3000` and `1.5` are the ticket's; the other forms are read from the source, not measured.
+    #[test]
+    fn the_wait_ceiling_reads_its_variable_as_the_comparator_does() {
+        let ceiling = |value: Option<&str>| {
+            let value = value.map(str::to_owned);
+            background_ceiling(|name| {
+                assert_eq!(name, "RYUZI_PRINT_BG_WAIT_CEILING_MS");
+                value.clone()
+            })
+            .as_millis()
+        };
+        let cases: [(Option<&str>, u128); 22] = [
+            (None, 600_000),
+            (Some("abc"), 600_000),
+            (Some("-1"), 600_000),
+            (Some("0"), 0),
+            (Some("3000"), 3000),
+            (Some("1.5"), 1),
+            (Some(""), 600_000),
+            (Some("  3000\t"), 3000),
+            (Some("\u{feff}3000"), 3000),
+            (Some("\u{85}3000"), 600_000),
+            (Some("3000abc"), 3000),
+            (Some("+5"), 5),
+            (Some("-0"), 0),
+            (Some("0x10"), 0),
+            (Some("3e3"), 3000),
+            (Some(".5e1"), 5),
+            (Some("1.5e0"), 600_000),
+            (Some("1e400"), 600_000),
+            (Some("1,000"), 1000),
+            (Some("1 000 000"), 1_000_000),
+            (Some("1,000_000"), 1),
+            (Some("12,34"), 12),
+        ];
+        for (value, ms) in cases {
+            assert_eq!(ceiling(value), ms, "{value:?}");
+        }
     }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its

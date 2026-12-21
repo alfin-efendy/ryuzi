@@ -209,13 +209,14 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         assert_eq!(schema["type"].str(), "object");
         assert_eq!(schema["additionalProperties"], Json::Bool(false));
         // ListAgents names no required member (list-agents-and-send-message-120x40.json,
-        // expected.definitions.ListAgents).
-        if function["name"].str() == "ListAgents" {
+        // expected.definitions.ListAgents), nor does Workflow
+        // (fixtures/background/workflow-inline-print.json, wf-quick).
+        if matches!(function["name"].str(), "ListAgents" | "Workflow") {
             assert!(schema.get("required").is_none());
-        } else {
-            for required in schema["required"].array() {
-                assert!(schema["properties"].get(required.str()).is_some());
-            }
+            continue;
+        }
+        for required in schema["required"].array() {
+            assert!(schema["properties"].get(required.str()).is_some());
         }
     }
     assert_eq!(names, common::OFFERED);

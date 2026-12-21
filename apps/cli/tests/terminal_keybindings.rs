@@ -451,6 +451,9 @@ fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
             let expected = match label {
                 "panel-left" => "No custom commands yet",
                 "panel-right" => "Shortcuts",
+                // Up recalls the submitted prompt. Compare both encodings on that draft
+                // through the cursor moves, after the running Turn has redrawn it.
+                "turn-up" | "turn-left" | "turn-right" => "❯\u{a0}Say hi.",
                 "turn-esc" => "Interrupted",
                 _ => {
                     steps.push(raw(label, bytes));

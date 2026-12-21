@@ -1808,7 +1808,7 @@ fn mcp_stdio_tools_prompts_and_resources_print() {
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.
-const NO_TOOL_SEARCH: [&str; 17] = [
+const NO_TOOL_SEARCH: [&str; 18] = [
     "Agent",
     "Bash",
     "Edit",
@@ -1825,6 +1825,7 @@ const NO_TOOL_SEARCH: [&str; 17] = [
     "TaskStop",
     "WebFetch",
     "WebSearch",
+    "Workflow",
     "Write",
 ];
 

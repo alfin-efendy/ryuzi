@@ -78,6 +78,18 @@ pub fn lock_reason(name: &str, pid: u32) -> String {
     format!("ryuzi session {name} (pid {pid})")
 }
 
+/// The name of the worktree an Agent call with isolation "worktree" makes for its sub-agent
+/// `id` (fixtures/background/subagent-worktree-print.json; chunk-w5hzhzjk.js, `hYn`).
+pub fn agent_name(id: &str) -> String {
+    format!("agent-{id}")
+}
+
+/// The reason of the git lock a sub-agent holds on the worktree made for it while it runs
+/// (subagent-worktree-print.json, fg-lock; ADR 0087 as amended).
+pub fn agent_lock_reason(name: &str, pid: u32) -> String {
+    format!("ryuzi agent {name} (pid {pid})")
+}
+
 const ADJECTIVES: [&str; 16] = [
     "amber", "bold", "brisk", "calm", "clever", "gentle", "golden", "happy", "lively", "lucky",
     "mellow", "quiet", "rapid", "silver", "sunny", "witty",
@@ -434,6 +446,17 @@ pub fn removed(path: &Path, discarded: Changes, original: &Path) -> String {
     )
 }
 
+/// Ryuzi's guidance for working in a worktree, as lines of an environment message: run commands
+/// there, and keep away from the stash stack all checkouts share (ADR 0025).
+pub const IN_WORKTREE_LINES: &str = " - This folder is a git worktree, a separate checkout of the \
+     same repository. Run every command here; do not `cd` back to the main checkout.\n - The main \
+     checkout and every worktree share one git stash stack, and other sessions may change it at \
+     any time. Never run a bare `git stash` or `git stash pop`: another session's entry could \
+     come back instead of yours. Set work aside in a temporary commit instead. If a stash cannot \
+     be avoided, use `git stash push -u -m \"<unique-tag>\"`, note its SHA at once from `git \
+     stash list --format='%H %gs'`, bring it back with `git stash apply <sha>` rather than pop, \
+     and drop the entry afterwards, after finding its current `stash@{n}` by the tag.";
+
 /// The environment update the next request carries after the session moved from `from` into
 /// the worktree at `to`: the comparator's line, and, coming from outside every worktree, Ryuzi's
 /// guidance for working in one (enter-named; already-and-switch for a move between worktrees).
@@ -444,19 +467,52 @@ pub fn moved_in(to: &Path, from: &Path, first: bool) -> String {
         from.display()
     );
     if first {
-        text.push_str(
-            "\n - This folder is a git worktree, a separate checkout of the same repository. Run \
-             every command here; do not `cd` back to the main checkout.\n - The main checkout \
-             and every worktree share one git stash stack, and other sessions may change it at \
-             any time. Never run a bare `git stash` or `git stash pop`: another session's entry \
-             could come back instead of yours. Set work aside in a temporary commit instead. If \
-             a stash cannot be avoided, use `git stash push -u -m \"<unique-tag>\"`, note its \
-             SHA at once from `git stash list --format='%H %gs'`, bring it back with `git stash \
-             apply <sha>` rather than pop, and drop the entry afterwards, after finding its \
-             current `stash@{n}` by the tag.",
-        );
+        text.push('\n');
+        text.push_str(IN_WORKTREE_LINES);
     }
     text
+}
+
+/// A sub-agent's EnterWorktree without `path`: the comparator's first sentence, then Ryuzi's
+/// words (fixtures/background/subagent-worktree-print.json, child-enter and plain-child-enter).
+/// The comparator goes on to point at a `path` switch or an Agent `cwd`, which its own sub-agents
+/// cannot use (child-switch, plain-child-switch; cwd-iso): Ryuzi's words do not.
+pub const CHILD_CREATE: &str = "EnterWorktree cannot create a worktree from a subagent with a cwd \
+     override (isolation: \"worktree\" or explicit cwd) \u{2014} it would mutate the parent \
+     session's process-wide working directory. A sub-agent keeps the working directory its Agent \
+     call gave it: do the task there, and say in your answer what should happen elsewhere.";
+
+/// A sub-agent's ExitWorktree: the comparator's first sentence, then Ryuzi's words
+/// (child-enter, plain-child-switch).
+pub const CHILD_EXIT: &str = "ExitWorktree cannot be called from a subagent with a cwd override \
+     (isolation: \"worktree\" or explicit cwd) \u{2014} it would mutate the parent session's \
+     process-wide working directory. A sub-agent stays in the working directory its Agent call \
+     gave it; to move within that folder, use `cd` in Bash.";
+
+/// A sub-agent's EnterWorktree `path` while its working directory `cwd` is the repository's main
+/// checkout: the comparator's sentence (plain-child-switch).
+pub fn child_at_root(cwd: &Path) -> String {
+    format!(
+        "Cannot enter worktree: the current working directory {} is the repository root, not an \
+         isolated worktree \u{2014} switching is only available to sessions whose working \
+         directory is inside a worktree of this repository.",
+        cwd.display()
+    )
+}
+
+/// A sub-agent's EnterWorktree `path` to the worktree `path` while it works in the worktree
+/// `cwd`, its own or its session's: the comparator's first sentence, then Ryuzi's words with
+/// both folders (child-switch, plain-child-in-wt).
+pub fn child_elsewhere(path: &Path, cwd: &Path) -> String {
+    format!(
+        "Entering {} would not give this agent write access there, so the switch was not made. \
+         This sub-agent writes only in the worktree {}, where it works; {} is another worktree. \
+         Make the change in the copy under {} instead.",
+        quoted(&path.display().to_string()),
+        cwd.display(),
+        path.display(),
+        cwd.display()
+    )
 }
 
 /// The environment update after ExitWorktree brought the session back to `to` from the worktree
@@ -509,6 +565,33 @@ mod tests {
         assert_eq!(folder("feat/c12"), "feat+c12");
         assert_eq!(branch("feat/c12"), "worktree-feat+c12");
         assert_eq!(lock_reason("feat/c12", 7), "ryuzi session feat/c12 (pid 7)");
+    }
+
+    /// subagent-worktree-print.json, fg-noop and fg-lock: `agent-<agentId>` on
+    /// `worktree-agent-<agentId>`, locked for the sub-agent's process.
+    #[test]
+    fn an_agent_worktree_is_named_after_its_sub_agent() {
+        let name = agent_name("a0123456789abcdef");
+        assert_eq!(name, "agent-a0123456789abcdef");
+        assert_eq!(refusal(&name), None);
+        assert_eq!(branch(&name), "worktree-agent-a0123456789abcdef");
+        assert_eq!(
+            agent_lock_reason(&name, 7),
+            "ryuzi agent agent-a0123456789abcdef (pid 7)"
+        );
+    }
+
+    /// The guidance a move into a worktree adds is the one a sub-agent's worktree environment
+    /// carries.
+    #[test]
+    fn the_first_move_in_carries_the_worktree_lines() {
+        let text = moved_in(Path::new("w"), Path::new("o"), true);
+        assert_eq!(
+            text,
+            format!("# Environment update\n - Primary working directory: w (was o)\n{IN_WORKTREE_LINES}")
+        );
+        assert!(IN_WORKTREE_LINES.contains("separate checkout of the same repository. Run every"));
+        assert!(IN_WORKTREE_LINES.contains("`git stash list --format='%H %gs'`"));
     }
 
     #[test]

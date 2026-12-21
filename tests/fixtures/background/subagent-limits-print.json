@@ -1,0 +1,3016 @@
+{
+  "case": "subagent-limits-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "2dcb7fc2-a0e4-57f8-838a-ca85966a4f85",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-02 with the offline harness on the host (driver f12_02_limits.py). Each run has a fresh home, profile, app data and temporary directory; the trusted workspace {ws} starts empty; user settings hold disableAutoMode disable. Each case's env names the variables set for it.",
+    "The mock answers every streamed request for the target Model from one queue: each request takes the next entry when it arrives, whatever conversation it belongs to; an entry with heldMs is answered that long after its request arrived."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "argv": [
+    "-p",
+    "Run the sub-agent.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "Nested sub-agents and the limits on sub-agents in print mode. A sub-agent at the spawn depth limit is offered no Agent tool, and its Agent call is refused as a tool not available here; refused.depth_limit stays 0. Below the limit a sub-agent's Agent call runs its sub-agent within the call unless it asks for the background; a background sub-agent's own background sub-agent outlives it, and its end is told to the main conversation. A launch beyond the limit on sub-agents running at once gets an error result and counts under refused.concurrency_limit, not under requested. A background sub-agent with no progress for the stall timeout is ended as failed.",
+  "cases": [
+    {
+      "name": "depth-fg",
+      "note": "AC4 and the edge case of a foreground sub-agent under a limit of one: the sub-agent (depth 1) is offered no Agent tool (request 2, the main conversation's tools less Agent, ScheduleWakeup and Workflow); its Agent call is refused as a tool that is not among the tools available here (request 3), nothing is launched, no task record is written for it and refused.depth_limit stays 0. The text 'Subagent nesting limit reached' does not appear.",
+      "env": {
+        "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_outer",
+            "name": "Agent",
+            "input": {
+              "description": "Outer agent",
+              "prompt": "Spawn a nested agent.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_inner",
+            "name": "Agent",
+            "input": {
+              "description": "Inner agent",
+              "prompt": "Say NESTED_DONE.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "OUTER-DONE"
+        },
+        {
+          "text": "MAIN-DONE"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 0.9,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 6,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9264
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 60,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 63,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7626
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 86,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 90,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_inner",
+                  "is_error": true,
+                  "text": "<tool_use_error>Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have.</tool_use_error>"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 159,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 162,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_outer",
+                  "handBack": "OUTER-DONE"
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_outer",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Outer agent",
+            "is_backgrounded": false,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user (sub-agent)",
+            "text": "Spawn a nested agent.",
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_progress",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Inner agent"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "tool_use": [
+              {
+                "id": "toolu_f02_inner",
+                "name": "Agent"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "user (sub-agent)",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_inner",
+                "is_error": true,
+                "text": "<tool_use_error>Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have.</tool_use_error>"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer",
+            "tool_use_result": "Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have."
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Outer agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "status": "completed",
+            "summary": "OUTER-DONE"
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_outer",
+                "is_error": false,
+                "handBack": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 0
+              },
+              "started_in_background": 0,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "depth-bg",
+      "note": "AC4 with the outer sub-agent launched in the background: as depth-fg, its request (3, after the main follow-up 2) offers no Agent tool, its Agent call is refused as not available (4), and refused.depth_limit stays 0; its end is told by a notification Turn (5).",
+      "env": {
+        "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_outer",
+            "name": "Agent",
+            "input": {
+              "description": "Outer agent",
+              "prompt": "Spawn a nested agent.",
+              "subagent_type": "general-purpose",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_inner",
+            "name": "Agent",
+            "input": {
+              "description": "Inner agent",
+              "prompt": "Say NESTED_DONE.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "OUTER-DONE"
+        },
+        {
+          "text": "NOTIFIED"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 0.88,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 6,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9264
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 63,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 67,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_outer",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 83,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 87,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7595
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 105,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 108,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_inner",
+                  "is_error": true,
+                  "text": "<tool_use_error>Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have.</tool_use_error>"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 184,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 189,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_outer",
+                    "taskId": "{agentId:Outer agent}",
+                    "status": "completed",
+                    "summary": "Agent \"Outer agent\" finished",
+                    "result": "OUTER-DONE",
+                    "inSystemReminder": true,
+                    "length": 1259
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_outer",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Outer agent",
+                      "prompt": "Spawn a nested agent.",
+                      "subagent_type": "general-purpose",
+                      "run_in_background": true
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_outer",
+                    "launch": "Async agent launched successfully."
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "MAIN-DONE"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_outer",
+                      "taskId": "{agentId:Outer agent}",
+                      "status": "completed",
+                      "summary": "Agent \"Outer agent\" finished",
+                      "result": "OUTER-DONE",
+                      "inSystemReminder": true,
+                      "length": 1259
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_outer",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Outer agent",
+            "is_backgrounded": true,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_outer",
+                "is_error": false,
+                "launch": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "tool_use": [
+              {
+                "id": "toolu_f02_inner",
+                "name": "Agent"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_progress",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Inner agent"
+          },
+          {
+            "record": "user (sub-agent)",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_inner",
+                "is_error": true,
+                "text": "<tool_use_error>Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have.</tool_use_error>"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer",
+            "tool_use_result": "Error: No such tool available: Agent. Agent is not among the tools available here. Continue with the tools you have."
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "OUTER-DONE",
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Outer agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "status": "completed",
+            "summary": "OUTER-DONE"
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 1,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 1,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 1,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "nested-fg",
+      "note": "No limit set: a foreground sub-agent's Agent call without run_in_background runs its sub-agent within the call (requests 3, the inner sub-agent, then 4, the outer one with the hand-back): in print mode a sub-agent's call is launched in the background only when it asks for it. Both sub-agents are offered Agent; spawned 2, max_depth 2, spawned_by_subagents 1.",
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_outer",
+            "name": "Agent",
+            "input": {
+              "description": "Outer agent",
+              "prompt": "Spawn a nested agent.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_inner",
+            "name": "Agent",
+            "input": {
+              "description": "Inner agent",
+              "prompt": "Say NESTED_DONE.",
+              "subagent_type": "general-purpose"
+            }
+          }
+        },
+        {
+          "text": "NEST-R3"
+        },
+        {
+          "text": "NEST-R4"
+        },
+        {
+          "text": "NEST-R5"
+        },
+        {
+          "text": "NEST-R6 (not taken)"
+        },
+        {
+          "text": "NEST-R7 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 0.83,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 6,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9265
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 59,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 63,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7627
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 96,
+            "conversation": "inner",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 100,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7627
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 157,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 161,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "agentTypes": {
+                    "length": 1636
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_inner",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Inner agent",
+                      "prompt": "Say NESTED_DONE.",
+                      "subagent_type": "general-purpose"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_inner",
+                    "handBack": "NEST-R3"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "agentTypes": {
+                      "length": 1636
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 183,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 188,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_outer",
+                  "handBack": "NEST-R4"
+                }
+              ]
+            }
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/task_started",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "system/task_started",
+          "system/task_updated",
+          "system/task_notification",
+          "user (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_outer",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Outer agent",
+            "is_backgrounded": false,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user (sub-agent)",
+            "text": "Spawn a nested agent.",
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_progress",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Inner agent"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "tool_use": [
+              {
+                "id": "toolu_f02_inner",
+                "name": "Agent"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Inner agent}",
+            "tool_use_id": "toolu_f02_inner",
+            "description": "Inner agent",
+            "is_backgrounded": false,
+            "spawn_depth": 2
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Inner agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Inner agent}",
+            "tool_use_id": "toolu_f02_inner",
+            "status": "completed",
+            "summary": "NEST-R3"
+          },
+          {
+            "record": "user (sub-agent)",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_inner",
+                "is_error": false,
+                "handBack": true
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Outer agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "status": "completed",
+            "summary": "NEST-R4"
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_outer",
+                "is_error": false,
+                "handBack": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "NEST-R5"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NEST-R5",
+            "num_turns": 2,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 1,
+                "unset": 1
+              },
+              "started_in_background": 0,
+              "max_depth": 2,
+              "spawned_by_subagents": 1,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "nested-bg",
+      "note": "No limit set: a background sub-agent launches its own with run_in_background true (request 3), gets the launch text (4) and ends its Turn while the inner one's reply is held 3 s: in print mode it ends at once (its notification, with its tool-use ID, is request 6 of the main conversation) and the inner sub-agent's end is told to the main conversation (request 7, with the inner call's tool-use ID). spawned 2, max_depth 2, spawned_by_subagents 1.",
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_outer",
+            "name": "Agent",
+            "input": {
+              "description": "Outer agent",
+              "prompt": "Spawn a nested agent.",
+              "subagent_type": "general-purpose",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "NEST-LAUNCHED"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_inner",
+            "name": "Agent",
+            "input": {
+              "description": "Inner agent",
+              "prompt": "Say NESTED_DONE.",
+              "subagent_type": "general-purpose",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "NEST-R4"
+        },
+        {
+          "text": "NEST-R5",
+          "heldMs": 3000
+        },
+        {
+          "text": "NEST-R6"
+        },
+        {
+          "text": "NEST-R7"
+        },
+        {
+          "text": "NEST-R8 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "exitCode": 0,
+        "seconds": 3.79,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 5,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9265
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 66,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 74,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_outer",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 69,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 74,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7596
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 109,
+            "conversation": "outer",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 112,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "agentTypes": {
+                    "length": 1636
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_inner",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Inner agent",
+                      "prompt": "Say NESTED_DONE.",
+                      "subagent_type": "general-purpose",
+                      "run_in_background": true
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_inner",
+                    "launch": "Async agent launched successfully."
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "agentTypes": {
+                      "length": 1636
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 159,
+            "conversation": "inner",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 3000,
+            "answeredMs": 3164,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7596
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 223,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 227,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_outer",
+                    "taskId": "{agentId:Outer agent}",
+                    "status": "completed",
+                    "summary": "Agent \"Outer agent\" finished",
+                    "result": "NEST-R4",
+                    "inSystemReminder": true,
+                    "length": 1257
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_outer",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Outer agent",
+                      "prompt": "Spawn a nested agent.",
+                      "subagent_type": "general-purpose",
+                      "run_in_background": true
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_outer",
+                    "launch": "Async agent launched successfully."
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "NEST-LAUNCHED"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_outer",
+                      "taskId": "{agentId:Outer agent}",
+                      "status": "completed",
+                      "summary": "Agent \"Outer agent\" finished",
+                      "result": "NEST-R4",
+                      "inSystemReminder": true,
+                      "length": 1257
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 3195,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 3200,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_inner",
+                    "taskId": "{agentId:Inner agent}",
+                    "status": "completed",
+                    "summary": "Agent \"Inner agent\" finished",
+                    "result": "NEST-R5",
+                    "inSystemReminder": true,
+                    "length": 1258
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_outer",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Outer agent",
+                      "prompt": "Spawn a nested agent.",
+                      "subagent_type": "general-purpose",
+                      "run_in_background": true
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_outer",
+                    "launch": "Async agent launched successfully."
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "NEST-LAUNCHED"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_outer",
+                      "taskId": "{agentId:Outer agent}",
+                      "status": "completed",
+                      "summary": "Agent \"Outer agent\" finished",
+                      "result": "NEST-R4",
+                      "inSystemReminder": true,
+                      "length": 1257
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "NEST-R6"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_inner",
+                      "taskId": "{agentId:Inner agent}",
+                      "status": "completed",
+                      "summary": "Agent \"Inner agent\" finished",
+                      "result": "NEST-R5",
+                      "inSystemReminder": true,
+                      "length": 1258
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user (sub-agent)",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_outer",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Outer agent",
+            "is_backgrounded": true,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_outer",
+                "is_error": false,
+                "launch": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "NEST-LAUNCHED"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "tool_use": [
+              {
+                "id": "toolu_f02_inner",
+                "name": "Agent"
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_progress",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "description": "Inner agent"
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Inner agent}",
+            "tool_use_id": "toolu_f02_inner",
+            "description": "Inner agent",
+            "is_backgrounded": true,
+            "spawn_depth": 2
+          },
+          {
+            "record": "user (sub-agent)",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_inner",
+                "is_error": false,
+                "launch": true
+              }
+            ],
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "NEST-R4",
+            "parent_tool_use_id": "toolu_f02_outer"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Outer agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Outer agent}",
+            "tool_use_id": "toolu_f02_outer",
+            "status": "completed",
+            "summary": "NEST-R4"
+          },
+          {
+            "record": "assistant",
+            "text": "NEST-R6"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "NEST-R5",
+            "parent_tool_use_id": "toolu_f02_inner"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Inner agent}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Inner agent}",
+            "tool_use_id": "toolu_f02_inner",
+            "status": "completed",
+            "summary": "NEST-R5"
+          },
+          {
+            "record": "assistant",
+            "text": "NEST-R7"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NEST-LAUNCHED",
+            "num_turns": 2,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 2,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 2,
+              "max_depth": 2,
+              "spawned_by_subagents": 1,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NEST-R6",
+            "num_turns": 1,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 2,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 2,
+              "max_depth": 2,
+              "spawned_by_subagents": 1,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NEST-R7",
+            "num_turns": 1,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 2,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 2,
+              "max_depth": 2,
+              "spawned_by_subagents": 1,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "concurrency",
+      "note": "AC5, CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=2 and one reply with three Agent calls: the first two are launched, the third gets an error result, is not counted under requested or by_type and has no task record; refused.concurrency_limit is 1. The main follow-up (2) arrived before both sub-agents' requests (3, 4); all three were held 5 s, so both sub-agents still ran at the third call. Both ends go in one notification request (5).",
+      "env": {
+        "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "2"
+      },
+      "queue": [
+        {
+          "queuedToolUses": [
+            {
+              "id": "toolu_f02_a",
+              "name": "Agent",
+              "input": {
+                "description": "Say ALPHA",
+                "prompt": "Say the word ALPHA."
+              }
+            },
+            {
+              "id": "toolu_f02_b",
+              "name": "Agent",
+              "input": {
+                "description": "Say BRAVO",
+                "prompt": "Say the word BRAVO."
+              }
+            },
+            {
+              "id": "toolu_f02_c",
+              "name": "Agent",
+              "input": {
+                "description": "Say CHARLIE",
+                "prompt": "Say the word CHARLIE."
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-02",
+          "heldMs": 5000
+        },
+        {
+          "text": "DONE-02",
+          "heldMs": 5000
+        },
+        {
+          "text": "DONE-02",
+          "heldMs": 5000
+        },
+        {
+          "text": "NOTIFIED-1"
+        },
+        {
+          "text": "NOTIFIED-2 (not taken)"
+        },
+        {
+          "text": "NOTIFIED-3 (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "exitCode": 0,
+        "seconds": 6.58,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 8,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9267
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 136,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5143,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_a",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_b",
+                  "launch": "Async agent launched successfully."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_c",
+                  "is_error": true,
+                  "text": "Concurrent subagent limit reached. You can run 2 subagents at once. Do not retry. If the user wants more concurrent subagents, ask them to increase CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 207,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5216,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7598
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 209,
+            "conversation": "sub-agent BRAVO",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 5000,
+            "answeredMs": 5223,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7598
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 5416,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 5422,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_a",
+                    "taskId": "{agentId:Say ALPHA}",
+                    "status": "completed",
+                    "summary": "Agent \"Say ALPHA\" finished",
+                    "result": "DONE-02",
+                    "inSystemReminder": true,
+                    "length": 1255
+                  }
+                },
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_b",
+                    "taskId": "{agentId:Say BRAVO}",
+                    "status": "completed",
+                    "summary": "Agent \"Say BRAVO\" finished",
+                    "result": "DONE-02",
+                    "inSystemReminder": true,
+                    "length": 1254
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_a",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Say ALPHA",
+                      "prompt": "Say the word ALPHA."
+                    }
+                  },
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_b",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Say BRAVO",
+                      "prompt": "Say the word BRAVO."
+                    }
+                  },
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_c",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Say CHARLIE",
+                      "prompt": "Say the word CHARLIE."
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_a",
+                    "launch": "Async agent launched successfully."
+                  },
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_b",
+                    "launch": "Async agent launched successfully."
+                  },
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_c",
+                    "is_error": true,
+                    "text": "Concurrent subagent limit reached. You can run 2 subagents at once. Do not retry. If the user wants more concurrent subagents, ask them to increase CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS."
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "DONE-02"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_a",
+                      "taskId": "{agentId:Say ALPHA}",
+                      "status": "completed",
+                      "summary": "Agent \"Say ALPHA\" finished",
+                      "result": "DONE-02",
+                      "inSystemReminder": true,
+                      "length": 1255
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_b",
+                      "taskId": "{agentId:Say BRAVO}",
+                      "status": "completed",
+                      "summary": "Agent \"Say BRAVO\" finished",
+                      "result": "DONE-02",
+                      "inSystemReminder": true,
+                      "length": 1254
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "result/success",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_a",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Say ALPHA}",
+            "tool_use_id": "toolu_f02_a",
+            "description": "Say ALPHA",
+            "is_backgrounded": true,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_a",
+                "is_error": false,
+                "launch": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_b",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Say BRAVO}",
+            "tool_use_id": "toolu_f02_b",
+            "description": "Say BRAVO",
+            "is_backgrounded": true,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_b",
+                "is_error": false,
+                "launch": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_c",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_c",
+                "is_error": true,
+                "text": "Concurrent subagent limit reached. You can run 2 subagents at once. Do not retry. If the user wants more concurrent subagents, ask them to increase CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS."
+              }
+            ],
+            "tool_use_result": "Error: Concurrent subagent limit reached. You can run 2 subagents at once. Do not retry. If the user wants more concurrent subagents, ask them to increase CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS."
+          },
+          {
+            "record": "assistant",
+            "text": "DONE-02"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "DONE-02",
+            "parent_tool_use_id": "toolu_f02_a"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Say ALPHA}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Say ALPHA}",
+            "tool_use_id": "toolu_f02_a",
+            "status": "completed",
+            "summary": "DONE-02"
+          },
+          {
+            "record": "assistant (sub-agent)",
+            "text": "DONE-02",
+            "parent_tool_use_id": "toolu_f02_b"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Say BRAVO}",
+            "patch": {
+              "status": "completed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Say BRAVO}",
+            "tool_use_id": "toolu_f02_b",
+            "status": "completed",
+            "summary": "DONE-02"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "DONE-02",
+            "num_turns": 4,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 1,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "",
+            "num_turns": 0,
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 1,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED-1"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED-1",
+            "num_turns": 1,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 2,
+              "requested": {
+                "background": 0,
+                "foreground": 0,
+                "unset": 2
+              },
+              "started_in_background": 2,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 2,
+              "failed": 0,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 1,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 2
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "stall",
+      "note": "AC6, CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS=3000 and the sub-agent's reply held 12 s: 3 s after its request the sub-agent is ended as failed; its notification (request 4) has status failed and the summary 'Agent \"Say ALPHA\" failed: Agent stalled: no progress for 3s (stream watchdog did not recover)'; the task_notification record's summary is the reason alone; failed 1.",
+      "env": {
+        "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS": "3000"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_f02_stall",
+            "name": "Agent",
+            "input": {
+              "description": "Say ALPHA",
+              "prompt": "Say the word ALPHA.",
+              "subagent_type": "general-purpose",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "MAIN-DONE"
+        },
+        {
+          "text": "CHILD-DONE (not answered)",
+          "heldMs": 12000
+        },
+        {
+          "text": "NOTIFIED"
+        },
+        {
+          "text": "MORE (not taken)"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 3.88,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 7,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "environment": {
+                    "length": 9261
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 77,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 82,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_f02_stall",
+                  "launch": "Async agent launched successfully."
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 102,
+            "conversation": "sub-agent ALPHA",
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 12000,
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "deferredTools": {
+                    "length": 7592
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 3113,
+            "conversation": "main",
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 3118,
+            "lastMessage": {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "toolUseId": "toolu_f02_stall",
+                    "taskId": "{agentId:Say ALPHA}",
+                    "status": "failed",
+                    "summary": "Agent \"Say ALPHA\" failed: Agent stalled: no progress for 3s (stream watchdog did not recover)",
+                    "result": null,
+                    "inSystemReminder": true,
+                    "length": 1183
+                  }
+                }
+              ]
+            },
+            "messages": [
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_f02_stall",
+                    "name": "Agent",
+                    "input": {
+                      "description": "Say ALPHA",
+                      "prompt": "Say the word ALPHA.",
+                      "subagent_type": "general-purpose",
+                      "run_in_background": true
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_f02_stall",
+                    "launch": "Async agent launched successfully."
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "text": "MAIN-DONE"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "taskNotification": {
+                      "toolUseId": "toolu_f02_stall",
+                      "taskId": "{agentId:Say ALPHA}",
+                      "status": "failed",
+                      "summary": "Agent \"Say ALPHA\" failed: Agent stalled: no progress for 3s (stream watchdog did not recover)",
+                      "result": null,
+                      "inSystemReminder": true,
+                      "length": 1183
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "user (sub-agent)",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "stdoutPicked": [
+          {
+            "record": "assistant",
+            "tool_use": [
+              {
+                "id": "toolu_f02_stall",
+                "name": "Agent"
+              }
+            ]
+          },
+          {
+            "record": "system/task_started",
+            "task_id": "{agentId:Say ALPHA}",
+            "tool_use_id": "toolu_f02_stall",
+            "description": "Say ALPHA",
+            "is_backgrounded": true,
+            "spawn_depth": 1
+          },
+          {
+            "record": "user",
+            "tool_result": [
+              {
+                "tool_use_id": "toolu_f02_stall",
+                "is_error": false,
+                "launch": true
+              }
+            ]
+          },
+          {
+            "record": "assistant",
+            "text": "MAIN-DONE"
+          },
+          {
+            "record": "system/task_updated",
+            "task_id": "{agentId:Say ALPHA}",
+            "patch": {
+              "status": "failed"
+            }
+          },
+          {
+            "record": "system/task_notification",
+            "task_id": "{agentId:Say ALPHA}",
+            "tool_use_id": "toolu_f02_stall",
+            "status": "failed",
+            "summary": "Agent stalled: no progress for 3s (stream watchdog did not recover)"
+          },
+          {
+            "record": "user (sub-agent)",
+            "text": "[Request interrupted by user]",
+            "parent_tool_use_id": "toolu_f02_stall"
+          },
+          {
+            "record": "assistant",
+            "text": "NOTIFIED"
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "MAIN-DONE",
+            "num_turns": 2,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 1,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 1,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "is_error": false,
+            "result": "NOTIFIED",
+            "num_turns": 1,
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 1,
+              "requested": {
+                "background": 1,
+                "foreground": 0,
+                "unset": 0
+              },
+              "started_in_background": 1,
+              "max_depth": 1,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 1,
+              "killed": {
+                "parent": 0,
+                "user": 0,
+                "system": 0
+              },
+              "refused": {
+                "depth_limit": 0,
+                "concurrency_limit": 0,
+                "budget": 0
+              },
+              "by_type": {
+                "general-purpose": 1
+              }
+            }
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and the variable names.",
+      "paths": "The temporary folder claude."
+    }
+  },
+  "normalizations": [
+    "{run} is the run's folder, {ws} its workspace. {agentId:DESCRIPTION} is the ID of the sub-agent launched with that description.",
+    "requests lists the streamed requests for the target Model in arrival order with the mock's seq; arrivalMs and answeredMs are ms from the first request, heldMs the hold. conversation is main, outer, inner or the sub-agent by the word its prompt asks for. tools lists the offered tool names. lastMessage holds facts of the request's last message: a launch by its first line, a hand-back by its final message, a notification by its tool-use ID, task ID, status, summary, result and length; refusals as sent. messages holds the same facts for the messages after the first two of a long request.",
+    "stdoutRecords lists the stream-json records by type and subtype, a record of a sub-agent's own conversation marked (sub-agent). stdoutPicked holds the task records without times, the assistant and user records' blocks by facts and the results' selected fields with subagent_stats whole."
+  ],
+  "coverage": "One run per case. Measured with general-purpose sub-agents only. Not measured: a limit above one with nesting deeper than two; the default limits (3 and 20, from the reference's code); a sub-agent's nested background launch that ends while the sub-agent still runs; the stall timeout of a sub-agent waiting for a tool; the concurrency limit with foreground sub-agents."
+}

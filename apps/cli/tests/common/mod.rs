@@ -23,9 +23,10 @@ use json::Json;
 
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
 /// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
-/// fixtures/background/subagent-offer-print.json offers Agent first, and
-/// fixtures/background/list-agents-command-120x40.json ListAgents directly.
-pub const OFFERED: [&str; 10] = [
+/// fixtures/background/subagent-offer-print.json offers Agent first,
+/// fixtures/background/list-agents-command-120x40.json ListAgents directly, and Workflow between
+/// ToolSearch and Write (fixtures/background/workflow-inline-print.json, wf-quick).
+pub const OFFERED: [&str; 11] = [
     "Agent",
     "Bash",
     "Edit",
@@ -35,12 +36,16 @@ pub const OFFERED: [&str; 10] = [
     "Read",
     "Skill",
     "ToolSearch",
+    "Workflow",
     "Write",
 ];
-/// A sub-agent's offer in print mode: [`OFFERED`] without Agent, which Ryuzi offers no
-/// sub-agent, and without ListAgents, the main conversation's alone
+/// A sub-agent's offer in fixtures/background/subagent-run-print.json, restricted to Ryuzi: Agent
+/// too, below the spawn depth limit (f12-background-and-delegated-work/02), no Workflow, which
+/// only the main conversation is offered (f12-background-and-delegated-work/43), and no
+/// ListAgents, the main conversation's alone
 /// (fixtures/background/list-agents-command-120x40.json, expected.requests.subagentTools).
-pub const SUBAGENT_OFFERED: [&str; 8] = [
+pub const SUBAGENT_OFFERED: [&str; 9] = [
+    "Agent",
     "Bash",
     "Edit",
     "Glob",
@@ -85,7 +90,8 @@ pub fn agent_type_line(name: &str) -> &'static str {
 
 /// Deferred paragraph in fixtures/context/tool-search-120x40.json, restricted to Ryuzi.
 /// EnterPlanMode and ExitPlanMode are deferred even in fixtures/authorization/plan-mode-120x40.json.
-pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
+/// Monitor is the shell's too (fixtures/background/bg-monitor-tty-120x40.json, ADR 0092).
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
 /// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.
