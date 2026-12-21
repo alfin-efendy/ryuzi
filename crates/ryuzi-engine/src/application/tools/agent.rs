@@ -172,6 +172,14 @@ impl<E: Effects> Actions<E> {
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
         if self.agents.stop(id).is_some() {
             if let Some(end) = end {
+                // The worker counted how it ended in statistics of its own; the Session's count
+                // it once its end is taken up.
+                let stats = &mut self.agents.stats;
+                match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+                    Some(Ok(_)) => stats.completed += 1,
+                    Some(Err(_)) => stats.failed += 1,
+                    None => {}
+                }
                 self.taken.push_back(end);
             }
         }

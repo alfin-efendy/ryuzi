@@ -3362,3 +3362,5 @@ fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
     let (_, result) = until_end(&submitted.events, &mut |_| None);
     assert!(matches!(result, Err(TurnError::Failed(why)) if why == "cannot save retry"));
 }
+
+mod launcher;
