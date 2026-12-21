@@ -472,6 +472,22 @@ impl Effort {
         self.resolve(provider, model, &levels)
     }
 
+    /// The level a request to `model` asks for when `asked` names one of its levels, as a
+    /// sub-agent's call, type or RYUZI_SUBAGENT_EFFORT does; otherwise [`Effort::level`]
+    /// (fixtures/background/subagent-model-print.json, the e cases, x-e-inherit and x-e-bad).
+    pub fn level_asked(
+        &self,
+        provider: &str,
+        model: &str,
+        asked: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let levels = self.levels(provider, model);
+        match asked.and_then(|asked| levels.resolve(asked)) {
+            Some(level) => Ok(Some(level)),
+            None => self.resolve(provider, model, &levels),
+        }
+    }
+
     pub(super) fn openai_level(
         &self,
         model: &str,

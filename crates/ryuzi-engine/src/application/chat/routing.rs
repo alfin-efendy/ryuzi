@@ -456,6 +456,14 @@ impl Attempts {
         Some((&*destination.provider, &destination.key, &destination.model))
     }
 
+    /// The [`Attempts::responder`] the Turn's background sub-agents send on.
+    pub(super) fn responding(&self) -> Option<(Arc<dyn Provider>, Credential, String)> {
+        let slot = self.current.load(Ordering::Acquire).checked_sub(1)?;
+        let (_, destination) = self.routes.get(slot)?;
+        let provider = destination.provider.clone();
+        Some((provider, destination.key.clone(), destination.model.clone()))
+    }
+
     /// A first request to `d` is a change-over under the standing consent: it sends the history
     /// to another account than the Session's recipient.
     fn changes_over(&self, d: &Destination) -> bool {

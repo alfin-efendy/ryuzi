@@ -40,7 +40,7 @@ use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
-use crate::domain::action::ToolUse;
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
@@ -124,6 +124,24 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
             Err(selection::refused(&Refused::Consent { model, name }))
         }
     }
+}
+
+/// How a sub-agent's chosen Model is resolved: as `--model` is, against the run's Providers
+/// (ADR 0036). Its requests stay with the Provider of the run's Model `model`; a Model of another
+/// Provider would need consent, which print mode cannot give (ADR 0010).
+fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
+    let resolve = chat.resolver();
+    let provider = model.provider.clone();
+    let names = chat.providers();
+    Arc::new(move |selected| match resolve(selected) {
+        Ok(model) if model.provider == provider => Ok(model.id),
+        Ok(model) => {
+            let name = names.iter().find(|(id, _)| *id == model.provider);
+            let name = name.map(|(_, name)| name.clone()).unwrap_or_default();
+            Err(selection::refused(&Refused::Consent { model, name }))
+        }
+        Err(why) => Err(selection::unresolved(&why)),
+    })
 }
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
@@ -347,7 +365,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.start_turn(
             session,
             outgoing,
-            (prompt, true),
+            (&Message::User(prompt.to_owned()), true),
             attached.to_vec(),
             &mut |actions, key_source| {
                 if !initialized {
@@ -369,6 +387,17 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         self.session.chat.submit_with(prompt, &mentioned)
     }
 
+    /// Submits the notifications `told` through the chat's dispatch check, as the prompt of one
+    /// Turn: one notification's prompt, or the prompts of the background sub-agents' ends waiting
+    /// together, each a block of one message (fixtures/background/print-concurrency-print.json,
+    /// two-held, request 5).
+    fn submit_told(&mut self, told: &[Notification]) -> Result<Outgoing, Denied> {
+        let prompt = told_prompt(told);
+        self.session
+            .chat
+            .submit_message(prompt, &Mentioned::default())
+    }
+
     /// Submits the Turn of the checked request `outgoing` through the Session's handle, as the
     /// prompt `prompt` after the files its mentions `attached`: a user's prompt, whose prompt
     /// hooks ran (`user`), runs the Stop hooks; a notification's runs neither. The Turn runs with
@@ -380,7 +409,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         &mut self,
         session: &mut Held<'_>,
         outgoing: Outgoing,
-        (prompt, user): (&str, bool),
+        (prompt, user): (&Message, bool),
         attached: Vec<Attachment>,
         ready: &mut Ready<'_, E>,
     ) -> Result<Pending, ExitCode> {
@@ -407,10 +436,13 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 tool_use_summaries: debug::truthy(env::var("RYUZI_EMIT_TOOL_USE_SUMMARIES").ok()),
             },
             outgoing,
-            prompt: user.then(|| prompt.to_owned()),
+            prompt: match prompt {
+                Message::User(text) if user => Some(text.clone()),
+                _ => None,
+            },
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
-            recorded: Message::User(prompt.to_owned()),
+            recorded: prompt.clone(),
             mode,
             attached,
             hooks,
@@ -802,6 +834,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            actions.resolve_subagent_models(subagent_models(&run.session.chat, &run.model));
             if let Some(schema) = &options.limits.json_schema {
                 actions.set_structured_output(schema.clone());
             }
@@ -919,14 +952,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             |outcome| matches!(outcome, Ok(End::Completed(_))),
             Actions::running,
             &mut stopped,
-            &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
+            &mut |(run, session), outgoing, told, _| {
+                let prompt = told_prompt(told);
                 let mut init = |actions: &Actions<E>, key_source: &str| {
-                    records.ended(notification);
+                    for notification in told {
+                        records.ended(notification);
+                    }
                     records.init(actions, key_source);
                 };
+                let prompt = (&prompt, false);
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), told.last()))
             },
         );
         for task in &stopped {
@@ -948,6 +984,14 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     );
     let mut notices = Notices::new(started);
     let outcome = print_turn(&mut run, pending, (&mut notices, console));
+    if let Ok(Printed {
+        end: End::Budget(limit),
+        ..
+    }) = &outcome
+    {
+        let mut actions = run.actions();
+        stop_for_budget(&mut actions, &run.session.turns, *limit);
+    }
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
     // running ([`notification_turns`]): each one's end sends its notification as the next prompt,
@@ -966,14 +1010,14 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
         Actions::running,
         &mut Vec::new(),
-        &mut |(run, session), outgoing, notification, previous| {
-            let prompt = (notification.prompt.as_str(), false);
+        &mut |(run, session), outgoing, notifications, previous| {
+            let prompt = (&told_prompt(notifications), false);
             let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
-            told = notification.told;
+            told = notifications.last().expect("a notification").told;
             Ok(print_turn(run, pending, (&mut notices, console)))
         },
     );
@@ -983,7 +1027,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     };
     match outcome {
         Ok(turn) => {
-            let spent = turn.spent();
+            let spent = turn.spent() + turn.stats.usage.clone();
             let cost = run
                 .session
                 .turns
@@ -1086,6 +1130,24 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     }
 }
 
+/// Stops the background sub-agents still running once a Turn reached the budget `limit`, with
+/// the reference's notice on stderr, which names the run's total in cents (chunk-jweyq8hm.js,
+/// `F_`; fixtures/background/print-concurrency-print.json, budget-within): their tasks.
+fn stop_for_budget<E: Effects>(
+    actions: &mut Actions<E>,
+    prices: &dyn Priced,
+    limit: Usd,
+) -> Vec<Background> {
+    let stopped = actions.stop_agents();
+    if !stopped.is_empty() {
+        let total: f64 = prices.total().to_string().parse().unwrap_or_default();
+        cli::report(format_args!(
+            "Budget limit reached (${total:.2} of ${limit}); stopping background agents."
+        ));
+    }
+    stopped
+}
+
 /// Reads a submitted Turn, `pending`, in text and json output: a retry's wait is noticed on a
 /// console that `notices` tells.
 fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
@@ -1105,24 +1167,27 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 /// What a notification Turn runs with: the configured Model and the Session.
 type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
-/// Runs a notification Turn with what it runs with, its checked request, the end that started it
-/// and the last Turn's outcome, and gives its own, or the exit code of a prompt not recorded.
+/// Runs a notification Turn with what it runs with, its checked request, the ends that started
+/// it, the last of which names its origin, and the last Turn's outcome, and gives its own, or the
+/// exit code of a prompt not recorded.
 type NotificationTurn<'a, P, E, T> =
-    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> Result<T, ExitCode> + 'a;
+    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &[Notification], T) -> Result<T, ExitCode> + 'a;
 
 /// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
 /// Actions the Turn takes next and the source of the key it is sent with.
 type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
+const WAIT_STEP: Duration = Duration::from_millis(50);
+
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
 }
 
-/// A monitor as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
+/// A task as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
 /// description in quotes, without colour sequences or control characters, its white space as
 /// single spaces, cut to 60 UTF-16 units without splitting a character; `monitor` alone when
 /// nothing of the description is left (chunk-wpg1dt0m.js `Uj`).
-fn listed(description: &str) -> String {
+fn listed(kind: &str, description: &str) -> String {
     let mut plain = String::new();
     let mut chars = description.chars().peekable();
     while let Some(c) = chars.next() {
@@ -1149,8 +1214,8 @@ fn listed(description: &str) -> String {
         shown.push(c);
     }
     match shown.is_empty() {
-        true => "monitor".into(),
-        false => format!("monitor \"{shown}\""),
+        true => kind.into(),
+        false => format!("{kind} \"{shown}\""),
     }
 }
 
@@ -1174,34 +1239,68 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(env::var("RYUZI_PRINT_BG_WAIT_CEILING_MS").ok().as_deref());
     while completed(&outcome) && awaited(&run.actions()) {
-        // No Turn runs while print mode waits: the wait holds the Actions.
-        let mut actions = run.actions();
         let idle = Instant::now();
-        let limited = !ceiling.is_zero() && actions.only_monitors_running();
-        let expired = || limited && idle.elapsed() >= ceiling;
-        let Some(notification) = actions.notification(Some(&|| interrupt.is_set() || expired()))
-        else {
-            if !interrupt.is_set() && expired() {
-                *stopped = actions.stop_monitors();
+        let mut waiting = false;
+        let told = loop {
+            if interrupt.is_set() {
+                return Ok(outcome);
+            }
+            let mut actions = run.actions();
+            let told = actions.notification_batch();
+            if !told.is_empty() {
+                break told;
+            }
+            if !awaited(&actions) {
+                return Ok(outcome);
+            }
+            if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
+                stopped.extend(actions.stop_monitors());
+                stopped.extend(actions.stop_agents());
+                drop(actions);
                 if !stopped.is_empty() {
                     let tasks = stopped
                         .iter()
-                        .map(|task| listed(&task.shell.description))
+                        .map(|task| {
+                            let kind = if task.launched.is_some() {
+                                "subagent"
+                            } else {
+                                "monitor"
+                            };
+                            listed(kind, &task.shell.description)
+                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
+                return Ok(outcome);
             }
-            break;
+            drop(actions);
+            if !waiting {
+                debug::log(Level::Debug, "[engine] waiting for background tasks");
+                waiting = true;
+            }
+            std::thread::sleep(WAIT_STEP);
         };
-        drop(actions);
         let outgoing = run
-            .submit(&notification.prompt, Vec::new())
+            .submit_told(&told)
             .map_err(|denied| refused(&denied, output))?;
-        outcome = turn((&mut *run, &mut *session), outgoing, &notification, outcome)?;
+        outcome = turn((&mut *run, &mut *session), outgoing, &told, outcome)?;
     }
     Ok(outcome)
+}
+
+/// The prompt of a Turn the notifications `told` start: one notification's prompt, or the
+/// prompts of several, each a block of one message.
+fn told_prompt(told: &[Notification]) -> Message {
+    match told {
+        [one] => Message::User(one.prompt.clone()),
+        many => Message::UserBlocks(
+            many.iter()
+                .map(|told| Content::Text(told.prompt.clone()))
+                .collect(),
+        ),
+    }
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -1395,12 +1494,13 @@ fn failure_usage() -> String {
 /// come alone, until stdin ends ([`records::Input`]); each Turn's request carries the Session's
 /// exchanges before it. A line that is not JSON ends the run before any Turn, or at once once one
 /// ran; no record at all ends it without output. The files a record's mentions name are attached before it as
-/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). A sub-agent a
-/// Turn launched in the background has ended when that Turn has: its notification is the prompt
-/// of a Turn of its own right after it, before the next Turn of user records and before the run
-/// ends, and the launching Turn's result is held until then, as with a prompt argument
-/// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent; with
-/// stream-json input not measured). Background commands are not waited for here, as before.
+/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). The user
+/// records already waiting when a Turn ends come first; then the ends of the sub-agents launched
+/// in the background that ended by then start their notification Turns, before the next record
+/// read; and once stdin has ended, the run waits for the sub-agents still running and runs their
+/// notification Turns before it ends, as with a prompt argument
+/// (fixtures/background/print-concurrency-print.json, input-held and input-early). Background
+/// commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     (prompts, mut input): Prompts,
@@ -1449,37 +1549,94 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Ok(pending) => pending,
             Err(code) => return code,
         };
-        let outcome = records.turn(&mut run, pending, started, None);
-        let mut stopped = Vec::new();
-        let outcome = notification_turns(
-            (&mut run, &mut *session),
-            options.output,
-            outcome,
-            |outcome| matches!(outcome, Ok(End::Completed(_))),
-            Actions::awaits_agent_turn,
-            &mut stopped,
-            &mut |(run, session), outgoing, notification, _| {
-                let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>, key_source: &str| {
-                    records.ended(notification);
-                    records.init(actions, key_source);
-                };
-                let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
-            },
-        );
-        for task in &stopped {
-            records.stopped(task);
-        }
-        // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&run.session.turns, &run.actions().agents.stats);
-        if let Ok(Err(code)) | Err(code) = outcome {
-            return code;
-        }
+        let mut outcome = records.turn(&mut run, pending, started, None);
         index += 1;
-        next = input.next();
+        loop {
+            let closed = input.closed();
+            if matches!(outcome, Ok(End::Completed(_))) {
+                if let Some(waiting) = input.waiting() {
+                    next = Some(waiting);
+                    break;
+                }
+            }
+            // Keep reading while a sub-agent runs. A blocking stdin read would
+            // leave its notification waiting until the next prompt or EOF.
+            if !closed {
+                let mut actions = run.actions();
+                if actions.agents.active().next().is_some() {
+                    actions.take_up_ends();
+                }
+            }
+            outcome = match told_turns(
+                &mut run,
+                session,
+                &mut records,
+                options.output,
+                outcome,
+                closed,
+            ) {
+                Ok(end) => Ok(end),
+                Err(code) => return code,
+            };
+            if closed || run.interrupt.is_set() {
+                return ExitCode::SUCCESS;
+            }
+            if run.actions().agents.active().next().is_none() {
+                next = input.next();
+                break;
+            }
+            std::thread::sleep(WAIT_STEP);
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
+/// the background sub-agents' ends already taken up start; once stdin has ended (`last`), also
+/// those of the sub-agents still running, waited for. A result still held when the wait ends is
+/// written then. Gives the last Turn's outcome or the exit code that ends the run.
+fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
+    run: &mut Configured<P, E>,
+    session: &mut Held<'_>,
+    records: &mut Records,
+    output: OutputFormat,
+    outcome: Result<End, ExitCode>,
+    last: bool,
+) -> Result<End, ExitCode> {
+    let awaited: fn(&Actions<E>) -> bool = match last {
+        true => |actions| actions.awaits_agent_turn() || actions.agents.active().next().is_some(),
+        false => Actions::awaits_agent_turn,
+    };
+    let mut stopped = Vec::new();
+    let outcome = notification_turns(
+        (&mut *run, session),
+        output,
+        outcome,
+        |outcome| matches!(outcome, Ok(End::Completed(_))),
+        awaited,
+        &mut stopped,
+        &mut |(run, session), outgoing, told, _| {
+            let prompt = told_prompt(told);
+            let mut init = |actions: &Actions<E>, key_source: &str| {
+                for notification in told {
+                    records.ended(notification);
+                }
+                records.init(actions, key_source);
+            };
+            let prompt = (&prompt, false);
+            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
+            Ok(records.turn(run, pending, Instant::now(), told.last()))
+        },
+    );
+    for task in &stopped {
+        records.stopped(task);
+    }
+    // A result still held when the wait ends, whatever ended it, is written now.
+    records.release(&run.session.turns, &run.actions().agents.stats);
+    match outcome {
+        Ok(Ok(end)) => Ok(end),
+        Ok(Err(code)) | Err(code) => Err(code),
+    }
 }
 
 /// The user's `modelPricing` table, which only the user's settings file holds, after the
@@ -2007,11 +2164,13 @@ fn result(
     session: &str,
 ) -> String {
     let reply = &turn.reply;
+    // The run's usage counts the background sub-agents' replies (ADR 0091).
+    let spent = turn.spent() + turn.stats.usage.clone();
     let result = Turn {
         stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
-        model_usage: model_usage(&reply.model, provider, &turn.spent(), cost),
+        model_usage: model_usage(&reply.model, provider, &spent, cost),
         total: cost.unwrap_or_default(),
         index: 0,
         started,
@@ -2035,7 +2194,7 @@ fn notification_result(
     (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
-    let total = earlier.clone() + turn.spent();
+    let total = earlier.clone() + turn.spent() + turn.stats.usage.clone();
     let cost = prices.cost(provider, &reply.model, &total);
     let result = Turn {
         stats: turn.stats.clone(),
@@ -2403,7 +2562,14 @@ fn subagent_stats(stats: &agent::Stats) -> String {
         ("spawned_by_subagents", zero()),
         ("completed", stats.completed.to_string()),
         ("failed", stats.failed.to_string()),
-        ("killed", object(&zeros(&["parent", "user", "system"]))),
+        (
+            "killed",
+            object(&[
+                ("parent", zero()),
+                ("user", zero()),
+                ("system", stats.stopped_by_system.to_string()),
+            ]),
+        ),
         (
             "refused",
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
@@ -2510,17 +2676,26 @@ mod tests {
     /// kind alone without a description (chunk-jweyq8hm.js `Nv`, chunk-wpg1dt0m.js `Uj`).
     #[test]
     fn the_ceiling_warning_lists_a_monitor_on_one_short_line() {
-        assert_eq!(listed("watch"), r#"monitor "watch""#);
+        assert_eq!(listed("monitor", "watch"), r#"monitor "watch""#);
         let long = "a".repeat(70);
-        assert_eq!(listed(&long), format!("monitor \"{}\"", "a".repeat(60)));
         assert_eq!(
-            listed("two\n  lines\t here "),
+            listed("monitor", &long),
+            format!("monitor \"{}\"", "a".repeat(60))
+        );
+        assert_eq!(
+            listed("monitor", "two\n  lines\t here "),
             r#"monitor "two lines here""#
         );
-        assert_eq!(listed("\u{1b}[31mred\u{1b}[0m\u{7}"), r#"monitor "red""#);
+        assert_eq!(
+            listed("monitor", "\u{1b}[31mred\u{1b}[0m\u{7}"),
+            r#"monitor "red""#
+        );
         let pair = format!("{}\u{1f600}", "a".repeat(59));
-        assert_eq!(listed(&pair), format!("monitor \"{}\"", "a".repeat(59)));
-        assert_eq!(listed(" \n "), "monitor");
+        assert_eq!(
+            listed("monitor", &pair),
+            format!("monitor \"{}\"", "a".repeat(59))
+        );
+        assert_eq!(listed("monitor", " \n "), "monitor");
     }
 
     /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.

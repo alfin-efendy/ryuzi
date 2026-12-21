@@ -191,10 +191,14 @@ pub struct Options {
     pub tool_use_summaries: bool,
 }
 
-/// What a Session's Turns share besides their Actions: the pricing and the running total.
+/// What a Session's Turns share besides their Actions: the pricing and the running total, and
+/// what the background sub-agents print mode starts at their calls run with, as the Turn that
+/// runs last left it.
 #[derive(Default)]
 struct SessionState {
     spending: Mutex<Spending>,
+    launching: Mutex<Option<launcher::Launching>>,
+    workers: Mutex<launcher::Workers>,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -694,6 +698,7 @@ impl SessionHooks {
 }
 
 /// The hooks of one Turn ([`SessionHooks::turn`]).
+#[derive(Clone)]
 pub struct TurnHooks {
     /// Where the Turn sends what its hooks report, once the driver runs it.
     events: Option<Sender<Event>>,
@@ -710,6 +715,15 @@ pub struct TurnHooks {
 impl TurnHooks {
     pub fn prompt_id(&self) -> &str {
         &self.prompt_id
+    }
+
+    /// The hooks of the tool calls of a background sub-agent the Turn starts: the Turn's, which
+    /// report to no Turn.
+    fn for_sub_agents(&self) -> TurnHooks {
+        TurnHooks {
+            events: None,
+            ..self.clone()
+        }
     }
 
     /// Runs the UserPromptSubmit hooks of `prompt` in `mode`: the context the prompt carries,
@@ -1209,6 +1223,20 @@ fn run<E: Effects>(
                 control.steps.clone_from(&actions.steps);
                 control
             };
+            // What the background sub-agents this Turn starts at their calls run with: they send
+            // on the Model that answers the Turn then, a fallback's after a fallback.
+            let starts = actions.starts_agents();
+            let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
+            let launching = |outgoing: &Outgoing| {
+                if starts {
+                    *lock(&session.launching) =
+                        outgoing.launching().map(|outgoing| launcher::Launching {
+                            outgoing: Arc::new(outgoing),
+                            hooks: sub_hooks.clone(),
+                        });
+                }
+            };
+            launching(&outgoing);
             let mut messages = outgoing.messages().to_vec();
             let (asks, steps) = (send.clone(), send.clone());
             let compact_settings = (environment.auto_compact)(actions.places().root());
@@ -1251,6 +1279,37 @@ fn run<E: Effects>(
                             added,
                             save_compaction,
                         ) => {
+                            // A background reply can exhaust the Session budget between
+                            // Turns. The notification still gets its result, with zero
+                            // usage and one prevented round (budget-after).
+                            if print && !sent_main {
+                                if let Some(limit) =
+                                    options.budget.filter(|limit| spending().total >= *limit)
+                                {
+                                    let now = Instant::now();
+                                    let reply = Reply {
+                                        model: outgoing.model().id,
+                                        text: String::new(),
+                                        stop_reason: None,
+                                        usage: Usage::default(),
+                                        timeline: turn::Timeline {
+                                            sent: now,
+                                            first_event: now,
+                                            first_text: None,
+                                            finished: now,
+                                        },
+                                        requests: 1,
+                                        content: Vec::new(),
+                                    };
+                                    reached = Some((
+                                        reply,
+                                        added.to_vec(),
+                                        denials.to_vec(),
+                                        Ending::Budget(limit),
+                                    ));
+                                    return Err(TurnError::Invalid(exceeded(limit)));
+                                }
+                            }
                             count_saved(&outgoing, counts, &ended);
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
@@ -1415,6 +1474,7 @@ fn run<E: Effects>(
                                 }
                             });
                             let reply = reply?;
+                            launching(&outgoing);
                             if let Some(event) = summary {
                                 let _ = send.send(event);
                             }
@@ -2293,6 +2353,25 @@ impl<E: Effects + Send + 'static> Handle<E> {
         spending.charge(provider, model, usage)
     }
 
+    /// Starts each background sub-agent of the Session's main conversation at the Agent call
+    /// that launches it, beside the Turn and the other sub-agents, on Actions of its own on
+    /// `effects` (print mode): it sends on the Provider, account and Model that answer the Turn
+    /// then, and its end arrives for the Session's Actions to take up between their own steps,
+    /// while a Turn runs or while the client waits ([`Actions::notification`]).
+    pub fn start_agents_at_launch(&self, effects: impl Fn() -> E + Send + 'static, arrived: fn()) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let mut actions = lock(actions);
+        let starting = launcher::Starting {
+            session: self.owner.session.clone(),
+            arrival: actions.arrival(),
+            arrived,
+            effects: Box::new(effects),
+        };
+        actions.start_agents_with(launcher::start::<E>, Box::new(starting));
+    }
+
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the
     /// Session's Actions, whose requests go out on that Turn's `outgoing` ([`Event::End`]).
     pub fn launcher(
@@ -2351,6 +2430,7 @@ impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;
+        launcher::shutdown(&self.owner.session);
     }
 }
 
