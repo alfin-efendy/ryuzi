@@ -16,6 +16,7 @@ use super::super::super::{bash, Actions, Cancel, Content, Grant, Message, Policy
 use super::super::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
 use super::super::State;
 use super::{workflow, WATCHDOG};
+use crate::application::workflow::lookup::Catalog;
 use crate::domain::turn::Usage;
 
 /// One attempt a run asked for, held until the test ends it.
@@ -68,6 +69,9 @@ fn attempts<const N: usize>(asked: &Receiver<Held>) -> [Held; N] {
 fn launched(actions: &mut Actions<&mut Memory>, name: &str, body: &str) -> String {
     let script = format!("export const meta = {{name:'a', description:'{name}'}};\n{body}");
     let call = workflow(json!({ "script": script }));
+    // A launch takes the catalog its permission check found (ticket 45); an inline script
+    // needs none of it.
+    actions.reviewed = Some((call.id.clone(), Catalog::default()));
     let (result, _) = actions.run_workflow(&call, Grant::Mode);
     assert!(
         result.content.contains("runs in the background"),
