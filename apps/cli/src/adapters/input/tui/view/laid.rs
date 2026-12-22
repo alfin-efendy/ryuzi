@@ -69,9 +69,8 @@ impl Laid {
     /// reference draws a call's bullet as text (chunk-cmp2kfjv.js `Ipe`), and that of any other
     /// row, such as '● Entered plan mode', where no selection takes it (chunk-mkqsfv3s.js `Qi`).
     pub fn selectable_call(self) -> Self {
-        let call = |row: &String| {
-            row.starts_with("● ") && (row.contains('(') || row == "● Updated plan")
-        };
+        let call =
+            |row: &String| row.starts_with("● ") && (row.contains('(') || row == "● Updated plan");
         if self.rows.first().is_some_and(call) {
             self.selectable()
         } else {
