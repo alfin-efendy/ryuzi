@@ -26,6 +26,7 @@ use crate::application::tools::{
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
 
+mod scripts;
 mod transient;
 use transient::Transient;
 
@@ -923,6 +924,17 @@ impl Effects for Local {
         Some(std::sync::Arc::new(super::workflow::QuickJs::default()))
     }
 
+    fn script_files(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        Some(std::sync::Arc::new(scripts::Files))
+    }
+
+    /// A schema's patterns are read by the same engine.
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        super::patterns::test
+    }
+
     /// The workflow files of the profile and the projects (ticket 45).
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         super::workflows::discover(cwd, print).found
@@ -997,6 +1009,14 @@ impl Effects for Local {
 
     fn discard_outputs_on_exit(&mut self) {
         Local::discard_outputs_on_exit(self);
+    }
+
+    fn local_offset_ms(&self, at: i64) -> i64 {
+        super::process::local_offset_ms(at)
+    }
+
+    fn process_started(&self) -> Option<u64> {
+        super::process::started(std::process::id())
     }
 
     fn web_search(
@@ -1364,6 +1384,13 @@ impl Effects for Local {
             fs::create_dir_all(folder)?;
         }
         fs::write(path, content)
+    }
+
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        super::profile::replace(path, |file| file.write_all(content))
     }
 
     fn write_plan(

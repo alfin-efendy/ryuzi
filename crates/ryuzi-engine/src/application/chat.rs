@@ -656,9 +656,11 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
+/// A progress summary shares the turn even when it starts before the first response.
+#[derive(Clone)]
 pub struct AgentTurn {
     pub id: String,
-    turn: OnceLock<Arc<RequestTurn>>,
+    turn: Arc<OnceLock<Arc<RequestTurn>>>,
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
@@ -668,7 +670,7 @@ impl AgentTurn {
     pub fn new(id: String) -> Self {
         Self {
             id,
-            turn: OnceLock::new(),
+            turn: Arc::default(),
             fork: false,
             model: None,
             effort: None,
@@ -695,6 +697,15 @@ impl AgentTurn {
     /// The Model ID chosen for its requests, if any ([`AgentTurn::chosen`]).
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
+    }
+
+    /// The same sub-agent for a run a message resumes: its next request is its first again, on
+    /// the Provider and account of the Turn that resumes it.
+    pub(super) fn fresh(&self) -> Self {
+        Self {
+            turn: Arc::default(),
+            ..self.clone()
+        }
     }
 }
 
@@ -838,7 +849,11 @@ impl Outgoing {
         let chosen = agent.and_then(|agent| agent.model.as_deref());
         chosen.unwrap_or(model).clone_into(&mut request.model);
         if agent.is_some_and(|agent| agent.fork) {
+            let summary = request.context.compacting;
             request.context = self.request.context.clone();
+            if summary {
+                Arc::make_mut(&mut request.context).compacting = true;
+            }
         }
         let turn = match agent {
             Some(agent) => {

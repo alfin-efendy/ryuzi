@@ -3822,6 +3822,27 @@ fn requests_follow_the_model_for_tool_search() {
     chat.finish(&reply);
 }
 
+/// A fork sends with its parent's context, and a progress summary on it keeps the summary's
+/// cache boundary all the same (agent-progress-print.json, cacheMarkerOnNewContent false).
+#[test]
+fn a_fork_summary_keeps_its_cache_boundary_on_the_parents_context() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    let outgoing = f.chat.submit("prompt").unwrap();
+    let fork = AgentTurn::fork("child".into());
+    for summary in [false, true] {
+        let mut request = outgoing.request.clone();
+        Arc::make_mut(&mut request.context).compacting = summary;
+        outgoing
+            .isolated(request, Some(&fork), &mut |_| {}, &Interrupt::default())
+            .unwrap();
+    }
+    let sent: Vec<bool> = (f.anthropic.requests().iter())
+        .map(|request| request.context.compacting)
+        .collect();
+    assert_eq!(sent, [false, true]);
+}
+
 #[test]
 fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
     use crate::application::combo::parse_combos;

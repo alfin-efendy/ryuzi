@@ -255,7 +255,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
-    selection: Option<selection::Highlight>,
+    selection: Option<selection::Placement>,
     opened: Vec<usize>,
     hover: Hover,
 }
@@ -1118,10 +1118,14 @@ impl Shell<'_> {
         let link = frame.reply_link(&view, width, height, mouse);
         let (_, skipped, shown) = &view;
         let cell = Cell {
-            row: skipped + mouse.row.min(height - 1),
+            row: mouse.row.min(height - 1),
             column: mouse.column.min(width - 1),
         };
-        let fixed = mouse.row >= *shown;
+        let at = selection::View {
+            skipped: *skipped,
+            shown: *shown,
+        };
+        let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
             frame.word_row(&view, screen, mouse.row)
@@ -1140,16 +1144,12 @@ impl Shell<'_> {
                     width,
                     height - *shown,
                 );
-                self.selection.start(cell, now, screen, inset, word);
-                self.selection.fixed = fixed;
+                self.selection.start(cell, at, now, screen, inset, word);
             }
-            MouseAction::Drag => {
-                self.selection.motion(cell, word);
-                self.selection.fixed |= fixed;
-            }
+            MouseAction::Drag => self.selection.motion(cell, at, word),
             MouseAction::Release => {
                 let pressed = self.selection.held();
-                if self.selection.release() && self.selection.copy_on_select != Some(false) {
+                if self.selection.release(at) && self.selection.copy_on_select != Some(false) {
                     let text = self.selected_text();
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
@@ -1157,7 +1157,7 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !fixed {
+                if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
                         return;
@@ -1453,6 +1453,7 @@ impl Shell<'_> {
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
             keybindings.as_mut(),
+            None,
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1850,11 +1851,26 @@ impl Shell<'_> {
         true
     }
 
-    /// Takes the running Turn's events at `now`, reporting whether any were taken.
+    /// Takes the running Turn's events at `now`, reporting whether any were taken. A Cron job that
+    /// came due runs once nothing the user sent waits.
     pub(super) fn tick(&mut self, now: Instant) -> bool {
         let took = self.poll(now, false);
         self.drain_queue(now);
-        took
+        self.fire_scheduled(now) || took
+    }
+
+    /// Runs a due Cron job, but not before what the user queued, unless that queue is paused, nor
+    /// while the skill the user named is still read, whose Turn starts when it was.
+    fn fire_scheduled(&mut self, now: Instant) -> bool {
+        let queued = !self.queue.is_empty() && !self.conversation.queue_paused;
+        if queued || self.checking_skills() {
+            return false;
+        }
+        let fired = self.conversation.fire_scheduled(now, &mut self.transcript);
+        if fired {
+            self.composer.cancel_chord();
+        }
+        fired
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
@@ -2904,7 +2920,7 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
-            selection: self.selection.highlight(),
+            selection: self.selection.placement(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
         };

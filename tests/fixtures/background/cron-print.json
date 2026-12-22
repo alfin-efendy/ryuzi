@@ -1,0 +1,3207 @@
+{
+ "case": "cron-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_33_cron.py of the stock harness, cases main, fifty-one, durable and disabled; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/f12-33 -File driver/f12_33_cron.py -Case <case>",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from scriptedReplies in order and any other request (a title) with 'ok'. Local time zone of the machine: UTC+7 without daylight saving."
+ ],
+ "summary": "CronCreate, CronList and CronDelete in print mode with stream-json output, loaded with ToolSearch select: the deferred-tool announcement, the definitions, recurring (omitted and true), one-shot and spaced creations, the invalid field count, a date with no match, a duplicate prompt, the list empty and with jobs, an unknown id, the 51st job, durable creation and the disable switch.",
+ "expected": {
+  "announcement": "CronCreate, CronDelete and CronList stand once each in the environment's deferred-tool list, alphabetically before EnterWorktree and Monitor; CLAUDE_CODE_DISABLE_CRON=1 leaves them out, and select: and the query cron then find nothing ('No matching deferred tools found').",
+  "permission": "every call runs without a question in print mode; its stream record's tool_result_meta is [{id, permission_decision: {decision: accept, source: config}}]; refused input has no meta.",
+  "create": "'Scheduled recurring job {id} ({humanSchedule}). Next run: {nextRun}. {scope}. Auto-expires after 30 days. Use CronDelete to cancel sooner.' for a recurring job (recurring omitted or true); 'Scheduled one-shot task {id} ({humanSchedule}). Next run: {nextRun}. {scope}. It will fire once then auto-delete.' for recurring false. {scope} is 'Session-only (not written to disk, dies when Claude exits)' or, with durable true, 'Persisted to .claude/scheduled_tasks.json'.",
+  "ids": "8 lowercase hex digits; the same prompt created twice gets two ids.",
+  "humanSchedule": "*/5 * * * * -> Every 5 minutes; 7 * * * * -> Every hour at :07; '  13   9  * *   1-5 ' (extra spaces) -> Weekdays at 9:13 AM; 17 8 * * * -> Every day at 8:17 AM; 19 * * * * -> Every hour at :19; a pinned date such as 23 14 2 3 * is shown as written.",
+  "list": "'No scheduled jobs.' when empty; else one line per job, file jobs first: '{id} — {humanSchedule} (recurring|one-shot)[ [session-only]], next run {nextRun}: {prompt}'.",
+  "errors": "<tool_use_error>Invalid cron expression '* * *'. Expected 5 fields: M H DoM Mon DoW.</tool_use_error>; <tool_use_error>Cron expression '0 0 31 2 *' does not match any calendar date in the next year.</tool_use_error>; <tool_use_error>Too many scheduled jobs (max 50). Cancel one first.</tool_use_error>; <tool_use_error>No scheduled job with id 'deadbeef'</tool_use_error>; each with is_error true and a stream record whose tool_use_result is 'Error: ' and the text.",
+  "durable": "durable true writes {ws}\\.claude\\scheduled_tasks.json (LF, two-space indent, final LF) holding {tasks: [...]} with id, cron, prompt, createdAt, recurring (recurring jobs only), createdBySessionId, createdByPid, createdByProcStart, createdInProject, createdUnderSignIn 'none' and maxAgeMs 2592000000 (recurring jobs only); durable false or omitted writes nothing.",
+  "nextRun": "{nextRun} is the next run in local time, to the nearest minute, as 'Dec 22 5:24am'. A */5 job runs 285 s after its creation; any other recurring job up to half its period late (at most 30 minutes) by a fraction its id fixes; a one-shot job at its minute (rawSchedule keeps the numbers)."
+ },
+ "normalizations": [
+  "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder.",
+  "{id1}, {id2}, ... are the job ids in order of appearance; {nextRun} masks a run time and {nextFireAt} the number behind it; rawSchedule keeps the unmasked ids and nextFireAt numbers of a case for the schedule arithmetic.",
+  "requests lists the main Model's requests that carry tools; newToolResults are the tool results of the newest user message that holds any, cache_control left out; a result without is_error is written 'no is_error member'. A case's definitions are the complete entries of the Cron tools as sent, their description replaced by its length.",
+  "The comparator also sends a system reminder ('The user hasn't heard from you in a while...') after some tool rounds; trailingTexts shows where. It belongs to another family and is not compared here."
+ ],
+ "coverage": "Covered: the four print cases above. Not covered: a successful CronDelete, since the harness cannot feed a job id it does not know in advance back to the Model (read from chunk-5pzn55q5.js: 'Cancelled job {id}.'); deleting one of fifty jobs to make room; a job firing in print mode; classifier review in auto mode; teammates and self-hosted runners.",
+ "cases": [
+  {
+   "name": "main",
+   "argv": [
+    "-p",
+    "Schedule the jobs.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_list_empty",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_rec_omitted",
+      "name": "CronCreate",
+      "input": {
+       "cron": "*/5 * * * *",
+       "prompt": "Check the build."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_rec_true",
+      "name": "CronCreate",
+      "input": {
+       "cron": "7 * * * *",
+       "prompt": "Check the build.",
+       "recurring": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_once",
+      "name": "CronCreate",
+      "input": {
+       "cron": "23 14 2 3 *",
+       "prompt": "Remind me once.",
+       "recurring": false
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_spaces",
+      "name": "CronCreate",
+      "input": {
+       "cron": "  13   9  * *   1-5 ",
+       "prompt": "Spaced fields."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_fields",
+      "name": "CronCreate",
+      "input": {
+       "cron": "* * *",
+       "prompt": "Three fields."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_never",
+      "name": "CronCreate",
+      "input": {
+       "cron": "0 0 31 2 *",
+       "prompt": "Never."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_list_four",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_delete_unknown",
+      "name": "CronDelete",
+      "input": {
+       "id": "deadbeef"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "announcements": [
+     "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+    ],
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 2,
+      "lastRole": "system",
+      "newToolResults": [],
+      "trailingTexts": [
+       {
+        "length": 9260,
+        "start": "# Environment\nYou have been invoked in the following environ"
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 4,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_select",
+        "content": [
+         {
+          "type": "tool_reference",
+          "tool_name": "CronCreate"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronDelete"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronList"
+         }
+        ],
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": [
+       "Tool loaded."
+      ]
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 6,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_list_empty",
+        "content": "No scheduled jobs.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 8,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_rec_omitted",
+        "content": "Scheduled recurring job {id1} (Every 5 minutes). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 10,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_rec_true",
+        "content": "Scheduled recurring job {id2} (Every hour at :07). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 6,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 13,
+      "lastRole": "system",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_once",
+        "content": "Scheduled one-shot task {id3} (23 14 2 3 *). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": [
+       "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+      ]
+     },
+     {
+      "n": 7,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 15,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_spaces",
+        "content": "Scheduled recurring job {id4} (Weekdays at 9:13 AM). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 8,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 17,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_fields",
+        "content": "<tool_use_error>Invalid cron expression '* * *'. Expected 5 fields: M H DoM Mon DoW.</tool_use_error>",
+        "is_error": true
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 9,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 19,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_never",
+        "content": "<tool_use_error>Cron expression '0 0 31 2 *' does not match any calendar date in the next year.</tool_use_error>",
+        "is_error": true
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 10,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 21,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_list_four",
+        "content": "{id1} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Check the build.\n{id2} — Every hour at :07 (recurring) [session-only], next run {nextRun}: Check the build.\n{id3} — 23 14 2 3 * (one-shot) [session-only], next run {nextRun}: Remind me once.\n{id4} — Weekdays at 9:13 AM (recurring) [session-only], next run {nextRun}: Spaced fields.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 11,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 24,
+      "lastRole": "system",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_delete_unknown",
+        "content": "<tool_use_error>No scheduled job with id 'deadbeef'</tool_use_error>",
+        "is_error": true
+       }
+      ],
+      "trailingTexts": [
+       "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+      ]
+     }
+    ],
+    "definitions": {
+     "CronCreate": {
+      "name": "CronCreate",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "cron": {
+         "description": "Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (e.g. \"*/5 * * * *\" = every 5 minutes, \"30 14 28 2 *\" = Feb 28 at 2:30pm local once).",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The prompt to enqueue at each fire time.",
+         "type": "string"
+        },
+        "recurring": {
+         "description": "true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for \"remind me at X\" one-shot requests with pinned minute/hour/dom/month.",
+         "type": "boolean"
+        },
+        "durable": {
+         "description": "true = persist to .claude/scheduled_tasks.json and survive restarts (the result says Session-only if the job could not be saved). false (default) = in-memory only, dies when this Claude session ends. Use true only when the user asks the task to survive across sessions.",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "cron",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 3716
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 167
+     },
+     "CronList": {
+      "name": "CronList",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 106
+     }
+    },
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_c_select",
+      "tool_use_result": {
+       "matches": [
+        "CronCreate",
+        "CronDelete",
+        "CronList"
+       ],
+       "query": "select:CronCreate,CronDelete,CronList",
+       "total_deferred_tools": 11
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_select",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_list_empty",
+      "tool_use_result": {
+       "jobs": []
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_list_empty",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_rec_omitted",
+      "tool_use_result": {
+       "id": "{id1}",
+       "humanSchedule": "Every 5 minutes",
+       "recurring": true,
+       "durable": false,
+       "nextFireAt": "{nextFireAt}",
+       "maxAgeMs": 2592000000
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_rec_omitted",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_rec_true",
+      "tool_use_result": {
+       "id": "{id2}",
+       "humanSchedule": "Every hour at :07",
+       "recurring": true,
+       "durable": false,
+       "nextFireAt": "{nextFireAt}",
+       "maxAgeMs": 2592000000
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_rec_true",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_once",
+      "tool_use_result": {
+       "id": "{id3}",
+       "humanSchedule": "23 14 2 3 *",
+       "recurring": false,
+       "durable": false,
+       "nextFireAt": "{nextFireAt}"
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_once",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_spaces",
+      "tool_use_result": {
+       "id": "{id4}",
+       "humanSchedule": "Weekdays at 9:13 AM",
+       "recurring": true,
+       "durable": false,
+       "nextFireAt": "{nextFireAt}",
+       "maxAgeMs": 2592000000
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_spaces",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_fields",
+      "tool_use_result": "Error: Invalid cron expression '* * *'. Expected 5 fields: M H DoM Mon DoW.",
+      "tool_result_meta": "no tool_result_meta member"
+     },
+     {
+      "tool_use_id": "toolu_c_never",
+      "tool_use_result": "Error: Cron expression '0 0 31 2 *' does not match any calendar date in the next year.",
+      "tool_result_meta": "no tool_result_meta member"
+     },
+     {
+      "tool_use_id": "toolu_c_list_four",
+      "tool_use_result": {
+       "jobs": [
+        {
+         "id": "{id1}",
+         "cron": "*/5 * * * *",
+         "humanSchedule": "Every 5 minutes",
+         "prompt": "Check the build.",
+         "recurring": true,
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        },
+        {
+         "id": "{id2}",
+         "cron": "7 * * * *",
+         "humanSchedule": "Every hour at :07",
+         "prompt": "Check the build.",
+         "recurring": true,
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        },
+        {
+         "id": "{id3}",
+         "cron": "23 14 2 3 *",
+         "humanSchedule": "23 14 2 3 *",
+         "prompt": "Remind me once.",
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        },
+        {
+         "id": "{id4}",
+         "cron": "  13   9  * *   1-5 ",
+         "humanSchedule": "Weekdays at 9:13 AM",
+         "prompt": "Spaced fields.",
+         "recurring": true,
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        }
+       ]
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_list_four",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_delete_unknown",
+      "tool_use_result": "Error: No scheduled job with id 'deadbeef'",
+      "tool_result_meta": "no tool_result_meta member"
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 11,
+     "result": "Done.",
+     "permission_denials": []
+    },
+    "workspaceFiles": {},
+    "jobIds": {
+     "{id1}": "8 lowercase hex digits",
+     "{id2}": "8 lowercase hex digits",
+     "{id3}": "8 lowercase hex digits",
+     "{id4}": "8 lowercase hex digits"
+    },
+    "rawSchedule": [
+     {
+      "id": "55ee650f",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891857714
+     },
+     {
+      "id": "530bf504",
+      "humanSchedule": "Every hour at :07",
+      "nextFireAt": 1797895003922.1614
+     },
+     {
+      "id": "b342988d",
+      "humanSchedule": "23 14 2 3 *",
+      "nextFireAt": 1803972180000
+     },
+     {
+      "id": "c3bf389f",
+      "humanSchedule": "Weekdays at 9:13 AM",
+      "nextFireAt": 1797907380000
+     }
+    ]
+   }
+  },
+  {
+   "name": "fifty-one",
+   "argv": [
+    "-p",
+    "Schedule many jobs.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_n_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_c_n01",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 1."
+       }
+      },
+      {
+       "id": "toolu_c_n02",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 2."
+       }
+      },
+      {
+       "id": "toolu_c_n03",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 3."
+       }
+      },
+      {
+       "id": "toolu_c_n04",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 4."
+       }
+      },
+      {
+       "id": "toolu_c_n05",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 5."
+       }
+      },
+      {
+       "id": "toolu_c_n06",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 6."
+       }
+      },
+      {
+       "id": "toolu_c_n07",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 7."
+       }
+      },
+      {
+       "id": "toolu_c_n08",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 8."
+       }
+      },
+      {
+       "id": "toolu_c_n09",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 9."
+       }
+      },
+      {
+       "id": "toolu_c_n10",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 10."
+       }
+      },
+      {
+       "id": "toolu_c_n11",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 11."
+       }
+      },
+      {
+       "id": "toolu_c_n12",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 12."
+       }
+      },
+      {
+       "id": "toolu_c_n13",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 13."
+       }
+      },
+      {
+       "id": "toolu_c_n14",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 14."
+       }
+      },
+      {
+       "id": "toolu_c_n15",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 15."
+       }
+      },
+      {
+       "id": "toolu_c_n16",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 16."
+       }
+      },
+      {
+       "id": "toolu_c_n17",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 17."
+       }
+      },
+      {
+       "id": "toolu_c_n18",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 18."
+       }
+      },
+      {
+       "id": "toolu_c_n19",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 19."
+       }
+      },
+      {
+       "id": "toolu_c_n20",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 20."
+       }
+      },
+      {
+       "id": "toolu_c_n21",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 21."
+       }
+      },
+      {
+       "id": "toolu_c_n22",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 22."
+       }
+      },
+      {
+       "id": "toolu_c_n23",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 23."
+       }
+      },
+      {
+       "id": "toolu_c_n24",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 24."
+       }
+      },
+      {
+       "id": "toolu_c_n25",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 25."
+       }
+      },
+      {
+       "id": "toolu_c_n26",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 26."
+       }
+      },
+      {
+       "id": "toolu_c_n27",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 27."
+       }
+      },
+      {
+       "id": "toolu_c_n28",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 28."
+       }
+      },
+      {
+       "id": "toolu_c_n29",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 29."
+       }
+      },
+      {
+       "id": "toolu_c_n30",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 30."
+       }
+      },
+      {
+       "id": "toolu_c_n31",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 31."
+       }
+      },
+      {
+       "id": "toolu_c_n32",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 32."
+       }
+      },
+      {
+       "id": "toolu_c_n33",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 33."
+       }
+      },
+      {
+       "id": "toolu_c_n34",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 34."
+       }
+      },
+      {
+       "id": "toolu_c_n35",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 35."
+       }
+      },
+      {
+       "id": "toolu_c_n36",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 36."
+       }
+      },
+      {
+       "id": "toolu_c_n37",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 37."
+       }
+      },
+      {
+       "id": "toolu_c_n38",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 38."
+       }
+      },
+      {
+       "id": "toolu_c_n39",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 39."
+       }
+      },
+      {
+       "id": "toolu_c_n40",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 40."
+       }
+      },
+      {
+       "id": "toolu_c_n41",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 41."
+       }
+      },
+      {
+       "id": "toolu_c_n42",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 42."
+       }
+      },
+      {
+       "id": "toolu_c_n43",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 43."
+       }
+      },
+      {
+       "id": "toolu_c_n44",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 44."
+       }
+      },
+      {
+       "id": "toolu_c_n45",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 45."
+       }
+      },
+      {
+       "id": "toolu_c_n46",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 46."
+       }
+      },
+      {
+       "id": "toolu_c_n47",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 47."
+       }
+      },
+      {
+       "id": "toolu_c_n48",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 48."
+       }
+      },
+      {
+       "id": "toolu_c_n49",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 49."
+       }
+      },
+      {
+       "id": "toolu_c_n50",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "Job 50."
+       }
+      }
+     ]
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_n51",
+      "name": "CronCreate",
+      "input": {
+       "cron": "*/5 * * * *",
+       "prompt": "Job 51."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_n_list",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "announcements": [
+     "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+    ],
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 2,
+      "lastRole": "system",
+      "newToolResults": [],
+      "trailingTexts": [
+       {
+        "length": 9265,
+        "start": "# Environment\nYou have been invoked in the following environ"
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 4,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_n_select",
+        "content": [
+         {
+          "type": "tool_reference",
+          "tool_name": "CronCreate"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronDelete"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronList"
+         }
+        ],
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": [
+       "Tool loaded."
+      ]
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 6,
+      "lastRole": "user",
+      "newToolResults": {
+       "count": 50,
+       "errors": 0,
+       "first": {
+        "tool_use_id": "toolu_c_n01",
+        "content": "Scheduled recurring job {id1} (Every 5 minutes). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       },
+       "last": {
+        "tool_use_id": "toolu_c_n50",
+        "content": "Scheduled recurring job {id50} (Every 5 minutes). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      },
+      "trailingTexts": []
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 8,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_n51",
+        "content": "<tool_use_error>Too many scheduled jobs (max 50). Cancel one first.</tool_use_error>",
+        "is_error": true
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 10,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_n_list",
+        "content": "{id1} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 1.\n{id2} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 2.\n{id3} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 3.\n{id4} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 4.\n{id5} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 5.\n{id6} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 6.\n{id7} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 7.\n{id8} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 8.\n{id9} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 9.\n{id10} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 10.\n{id11} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 11.\n{id12} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 12.\n{id13} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 13.\n{id14} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 14.\n{id15} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 15.\n{id16} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 16.\n{id17} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 17.\n{id18} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 18.\n{id19} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 19.\n{id20} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 20.\n{id21} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 21.\n{id22} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 22.\n{id23} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 23.\n{id24} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 24.\n{id25} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 25.\n{id26} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 26.\n{id27} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 27.\n{id28} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 28.\n{id29} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 29.\n{id30} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 30.\n{id31} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 31.\n{id32} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 32.\n{id33} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 33.\n{id34} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 34.\n{id35} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 35.\n{id36} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 36.\n{id37} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 37.\n{id38} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 38.\n{id39} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 39.\n{id40} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 40.\n{id41} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 41.\n{id42} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 42.\n{id43} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 43.\n{id44} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 44.\n{id45} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 45.\n{id46} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 46.\n{id47} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 47.\n{id48} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 48.\n{id49} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 49.\n{id50} — Every 5 minutes (recurring) [session-only], next run {nextRun}: Job 50.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     }
+    ],
+    "definitions": {
+     "CronCreate": {
+      "name": "CronCreate",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "cron": {
+         "description": "Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (e.g. \"*/5 * * * *\" = every 5 minutes, \"30 14 28 2 *\" = Feb 28 at 2:30pm local once).",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The prompt to enqueue at each fire time.",
+         "type": "string"
+        },
+        "recurring": {
+         "description": "true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for \"remind me at X\" one-shot requests with pinned minute/hour/dom/month.",
+         "type": "boolean"
+        },
+        "durable": {
+         "description": "true = persist to .claude/scheduled_tasks.json and survive restarts (the result says Session-only if the job could not be saved). false (default) = in-memory only, dies when this Claude session ends. Use true only when the user asks the task to survive across sessions.",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "cron",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 3716
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 167
+     },
+     "CronList": {
+      "name": "CronList",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 106
+     }
+    },
+    "userRecords": {
+     "count": 53,
+     "first": [
+      {
+       "tool_use_id": "toolu_c_n_select",
+       "tool_use_result": {
+        "matches": [
+         "CronCreate",
+         "CronDelete",
+         "CronList"
+        ],
+        "query": "select:CronCreate,CronDelete,CronList",
+        "total_deferred_tools": 11
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_c_n_select",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      },
+      {
+       "tool_use_id": "toolu_c_n01",
+       "tool_use_result": {
+        "id": "{id1}",
+        "humanSchedule": "Every 5 minutes",
+        "recurring": true,
+        "durable": false,
+        "nextFireAt": "{nextFireAt}",
+        "maxAgeMs": 2592000000
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_c_n01",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      },
+      {
+       "tool_use_id": "toolu_c_n02",
+       "tool_use_result": {
+        "id": "{id2}",
+        "humanSchedule": "Every 5 minutes",
+        "recurring": true,
+        "durable": false,
+        "nextFireAt": "{nextFireAt}",
+        "maxAgeMs": 2592000000
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_c_n02",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      }
+     ],
+     "last": [
+      {
+       "tool_use_id": "toolu_c_n50",
+       "tool_use_result": {
+        "id": "{id50}",
+        "humanSchedule": "Every 5 minutes",
+        "recurring": true,
+        "durable": false,
+        "nextFireAt": "{nextFireAt}",
+        "maxAgeMs": 2592000000
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_c_n50",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      },
+      {
+       "tool_use_id": "toolu_c_n51",
+       "tool_use_result": "Error: Too many scheduled jobs (max 50). Cancel one first.",
+       "tool_result_meta": "no tool_result_meta member"
+      },
+      {
+       "tool_use_id": "toolu_c_n_list",
+       "tool_use_result": {
+        "jobs": [
+         {
+          "id": "{id1}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 1.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id2}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 2.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id3}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 3.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id4}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 4.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id5}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 5.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id6}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 6.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id7}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 7.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id8}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 8.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id9}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 9.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id10}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 10.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id11}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 11.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id12}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 12.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id13}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 13.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id14}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 14.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id15}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 15.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id16}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 16.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id17}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 17.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id18}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 18.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id19}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 19.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id20}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 20.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id21}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 21.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id22}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 22.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id23}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 23.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id24}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 24.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id25}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 25.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id26}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 26.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id27}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 27.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id28}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 28.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id29}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 29.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id30}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 30.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id31}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 31.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id32}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 32.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id33}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 33.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id34}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 34.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id35}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 35.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id36}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 36.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id37}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 37.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id38}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 38.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id39}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 39.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id40}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 40.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id41}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 41.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id42}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 42.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id43}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 43.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id44}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 44.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id45}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 45.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id46}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 46.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id47}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 47.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id48}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 48.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id49}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 49.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         },
+         {
+          "id": "{id50}",
+          "cron": "*/5 * * * *",
+          "humanSchedule": "Every 5 minutes",
+          "prompt": "Job 50.",
+          "recurring": true,
+          "durable": false,
+          "nextFireAt": "{nextFireAt}"
+         }
+        ]
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_c_n_list",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 54,
+     "result": "Done.",
+     "permission_denials": []
+    },
+    "workspaceFiles": {},
+    "jobIds": {
+     "{id1}": "8 lowercase hex digits",
+     "{id2}": "8 lowercase hex digits",
+     "{id3}": "8 lowercase hex digits",
+     "{id4}": "8 lowercase hex digits",
+     "{id5}": "8 lowercase hex digits",
+     "{id6}": "8 lowercase hex digits",
+     "{id7}": "8 lowercase hex digits",
+     "{id8}": "8 lowercase hex digits",
+     "{id9}": "8 lowercase hex digits",
+     "{id10}": "8 lowercase hex digits",
+     "{id11}": "8 lowercase hex digits",
+     "{id12}": "8 lowercase hex digits",
+     "{id13}": "8 lowercase hex digits",
+     "{id14}": "8 lowercase hex digits",
+     "{id15}": "8 lowercase hex digits",
+     "{id16}": "8 lowercase hex digits",
+     "{id17}": "8 lowercase hex digits",
+     "{id18}": "8 lowercase hex digits",
+     "{id19}": "8 lowercase hex digits",
+     "{id20}": "8 lowercase hex digits",
+     "{id21}": "8 lowercase hex digits",
+     "{id22}": "8 lowercase hex digits",
+     "{id23}": "8 lowercase hex digits",
+     "{id24}": "8 lowercase hex digits",
+     "{id25}": "8 lowercase hex digits",
+     "{id26}": "8 lowercase hex digits",
+     "{id27}": "8 lowercase hex digits",
+     "{id28}": "8 lowercase hex digits",
+     "{id29}": "8 lowercase hex digits",
+     "{id30}": "8 lowercase hex digits",
+     "{id31}": "8 lowercase hex digits",
+     "{id32}": "8 lowercase hex digits",
+     "{id33}": "8 lowercase hex digits",
+     "{id34}": "8 lowercase hex digits",
+     "{id35}": "8 lowercase hex digits",
+     "{id36}": "8 lowercase hex digits",
+     "{id37}": "8 lowercase hex digits",
+     "{id38}": "8 lowercase hex digits",
+     "{id39}": "8 lowercase hex digits",
+     "{id40}": "8 lowercase hex digits",
+     "{id41}": "8 lowercase hex digits",
+     "{id42}": "8 lowercase hex digits",
+     "{id43}": "8 lowercase hex digits",
+     "{id44}": "8 lowercase hex digits",
+     "{id45}": "8 lowercase hex digits",
+     "{id46}": "8 lowercase hex digits",
+     "{id47}": "8 lowercase hex digits",
+     "{id48}": "8 lowercase hex digits",
+     "{id49}": "8 lowercase hex digits",
+     "{id50}": "8 lowercase hex digits"
+    },
+    "rawSchedule": [
+     {
+      "id": "b32403d1",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908258
+     },
+     {
+      "id": "e133dcb5",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908274
+     },
+     {
+      "id": "61e32c14",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908282
+     },
+     {
+      "id": "91621494",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908286
+     },
+     {
+      "id": "e113272e",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908291
+     },
+     {
+      "id": "3a22abd3",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908296
+     },
+     {
+      "id": "0224bdf7",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908303
+     },
+     {
+      "id": "e1a4ec20",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908308
+     },
+     {
+      "id": "b8d05474",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908312
+     },
+     {
+      "id": "38adc75a",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908315
+     },
+     {
+      "id": "719fe4d1",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908320
+     },
+     {
+      "id": "72d931c6",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908323
+     },
+     {
+      "id": "8b165287",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908326
+     },
+     {
+      "id": "b21da76c",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908330
+     },
+     {
+      "id": "a90801ee",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908334
+     },
+     {
+      "id": "7472203c",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908338
+     },
+     {
+      "id": "1ba1b49a",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908343
+     },
+     {
+      "id": "d7c0edd9",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908347
+     },
+     {
+      "id": "af285803",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908351
+     },
+     {
+      "id": "726170c1",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908354
+     },
+     {
+      "id": "edd550b7",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908358
+     },
+     {
+      "id": "7ddaf026",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908362
+     },
+     {
+      "id": "7608a0b8",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908366
+     },
+     {
+      "id": "6acf25c6",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908370
+     },
+     {
+      "id": "385a23b9",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908374
+     },
+     {
+      "id": "fa3727fe",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908378
+     },
+     {
+      "id": "48a5d881",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908381
+     },
+     {
+      "id": "ae5654bc",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908385
+     },
+     {
+      "id": "63c1a282",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908389
+     },
+     {
+      "id": "3fe338d8",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908393
+     },
+     {
+      "id": "51261d2f",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908397
+     },
+     {
+      "id": "85651714",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908401
+     },
+     {
+      "id": "2d6f59b9",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908404
+     },
+     {
+      "id": "adca79f9",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908408
+     },
+     {
+      "id": "98c7fef4",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908411
+     },
+     {
+      "id": "58a75772",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908415
+     },
+     {
+      "id": "42ddcc67",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908419
+     },
+     {
+      "id": "935f66e1",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908422
+     },
+     {
+      "id": "629e1fe8",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908426
+     },
+     {
+      "id": "2e4c9617",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908430
+     },
+     {
+      "id": "cbb3d5be",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908433
+     },
+     {
+      "id": "eec71596",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908436
+     },
+     {
+      "id": "b7afbf2f",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908440
+     },
+     {
+      "id": "537f0387",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908444
+     },
+     {
+      "id": "87db6ead",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908447
+     },
+     {
+      "id": "55bda99d",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908451
+     },
+     {
+      "id": "66d3d5dd",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908454
+     },
+     {
+      "id": "dc951b86",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908458
+     },
+     {
+      "id": "1d3249b9",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908461
+     },
+     {
+      "id": "1a2ddeb6",
+      "humanSchedule": "Every 5 minutes",
+      "nextFireAt": 1797891908464
+     }
+    ]
+   }
+  },
+  {
+   "name": "durable",
+   "argv": [
+    "-p",
+    "Schedule durable jobs.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_d_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_d_create",
+      "name": "CronCreate",
+      "input": {
+       "cron": "17 8 * * *",
+       "prompt": "Daily check.",
+       "durable": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_d_once",
+      "name": "CronCreate",
+      "input": {
+       "cron": "41 10 3 3 *",
+       "prompt": "Durable once.",
+       "recurring": false,
+       "durable": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_d_session",
+      "name": "CronCreate",
+      "input": {
+       "cron": "19 * * * *",
+       "prompt": "Session only.",
+       "durable": false
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_d_list",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "announcements": [
+     "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+    ],
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 2,
+      "lastRole": "system",
+      "newToolResults": [],
+      "trailingTexts": [
+       {
+        "length": 9263,
+        "start": "# Environment\nYou have been invoked in the following environ"
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 4,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_d_select",
+        "content": [
+         {
+          "type": "tool_reference",
+          "tool_name": "CronCreate"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronDelete"
+         },
+         {
+          "type": "tool_reference",
+          "tool_name": "CronList"
+         }
+        ],
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": [
+       "Tool loaded."
+      ]
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 6,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_d_create",
+        "content": "Scheduled recurring job {id1} (Every day at 8:17 AM). Next run: {nextRun}. Persisted to .claude/scheduled_tasks.json. Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 8,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_d_once",
+        "content": "Scheduled one-shot task {id2} (41 10 3 3 *). Next run: {nextRun}. Persisted to .claude/scheduled_tasks.json. It will fire once then auto-delete.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 10,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_d_session",
+        "content": "Scheduled recurring job {id3} (Every hour at :19). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 6,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 13,
+      "lastRole": "system",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_d_list",
+        "content": "{id1} — Every day at 8:17 AM (recurring), next run {nextRun}: Daily check.\n{id2} — 41 10 3 3 * (one-shot), next run {nextRun}: Durable once.\n{id3} — Every hour at :19 (recurring) [session-only], next run {nextRun}: Session only.",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": [
+       "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+      ]
+     }
+    ],
+    "definitions": {
+     "CronCreate": {
+      "name": "CronCreate",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "cron": {
+         "description": "Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (e.g. \"*/5 * * * *\" = every 5 minutes, \"30 14 28 2 *\" = Feb 28 at 2:30pm local once).",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The prompt to enqueue at each fire time.",
+         "type": "string"
+        },
+        "recurring": {
+         "description": "true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for \"remind me at X\" one-shot requests with pinned minute/hour/dom/month.",
+         "type": "boolean"
+        },
+        "durable": {
+         "description": "true = persist to .claude/scheduled_tasks.json and survive restarts (the result says Session-only if the job could not be saved). false (default) = in-memory only, dies when this Claude session ends. Use true only when the user asks the task to survive across sessions.",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "cron",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 3716
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 167
+     },
+     "CronList": {
+      "name": "CronList",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true,
+      "descriptionChars": 106
+     }
+    },
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_c_d_select",
+      "tool_use_result": {
+       "matches": [
+        "CronCreate",
+        "CronDelete",
+        "CronList"
+       ],
+       "query": "select:CronCreate,CronDelete,CronList",
+       "total_deferred_tools": 11
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_d_select",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_d_create",
+      "tool_use_result": {
+       "id": "{id1}",
+       "humanSchedule": "Every day at 8:17 AM",
+       "recurring": true,
+       "durable": true,
+       "nextFireAt": "{nextFireAt}",
+       "maxAgeMs": 2592000000
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_d_create",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_d_once",
+      "tool_use_result": {
+       "id": "{id2}",
+       "humanSchedule": "41 10 3 3 *",
+       "recurring": false,
+       "durable": true,
+       "nextFireAt": "{nextFireAt}"
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_d_once",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_d_session",
+      "tool_use_result": {
+       "id": "{id3}",
+       "humanSchedule": "Every hour at :19",
+       "recurring": true,
+       "durable": false,
+       "nextFireAt": "{nextFireAt}",
+       "maxAgeMs": 2592000000
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_d_session",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_d_list",
+      "tool_use_result": {
+       "jobs": [
+        {
+         "id": "{id1}",
+         "cron": "17 8 * * *",
+         "humanSchedule": "Every day at 8:17 AM",
+         "prompt": "Daily check.",
+         "recurring": true,
+         "nextFireAt": "{nextFireAt}"
+        },
+        {
+         "id": "{id2}",
+         "cron": "41 10 3 3 *",
+         "humanSchedule": "41 10 3 3 *",
+         "prompt": "Durable once.",
+         "nextFireAt": "{nextFireAt}"
+        },
+        {
+         "id": "{id3}",
+         "cron": "19 * * * *",
+         "humanSchedule": "Every hour at :19",
+         "prompt": "Session only.",
+         "recurring": true,
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        }
+       ]
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_d_list",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 6,
+     "result": "Done.",
+     "permission_denials": []
+    },
+    "workspaceFiles": {
+     "{ws}\\.claude\\scheduled_tasks.json": {
+      "bytes": 909,
+      "lineEnds": "LF",
+      "finalNewline": true,
+      "indent": 2,
+      "json": {
+       "tasks": [
+        {
+         "id": "{id1}",
+         "cron": "17 8 * * *",
+         "prompt": "Daily check.",
+         "createdAt": "{createdAt}",
+         "recurring": true,
+         "createdBySessionId": "{sessionId}",
+         "createdByPid": "{pid}",
+         "createdByProcStart": "{procStart}",
+         "createdInProject": "{ws}",
+         "createdUnderSignIn": "none",
+         "maxAgeMs": 2592000000
+        },
+        {
+         "id": "{id2}",
+         "cron": "41 10 3 3 *",
+         "prompt": "Durable once.",
+         "createdAt": "{createdAt}",
+         "createdBySessionId": "{sessionId}",
+         "createdByPid": "{pid}",
+         "createdByProcStart": "{procStart}",
+         "createdInProject": "{ws}",
+         "createdUnderSignIn": "none"
+        }
+       ]
+      }
+     }
+    },
+    "jobIds": {
+     "{id1}": "8 lowercase hex digits",
+     "{id2}": "8 lowercase hex digits",
+     "{id3}": "8 lowercase hex digits"
+    },
+    "rawSchedule": [
+     {
+      "id": "9065d2e0",
+      "humanSchedule": "Every day at 8:17 AM",
+      "nextFireAt": 1797904020000
+     },
+     {
+      "id": "d76138d8",
+      "humanSchedule": "41 10 3 3 *",
+      "nextFireAt": 1804045260000
+     },
+     {
+      "id": "9300d0a5",
+      "humanSchedule": "Every hour at :19",
+      "nextFireAt": 1797896173616.135
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "argv": [
+    "-p",
+    "Schedule with cron off.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_CRON": "1"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_x_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_x_search",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "announcements": [
+     "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+    ],
+    "initTools": [
+     "Task",
+     "Bash",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 2,
+      "lastRole": "system",
+      "newToolResults": [],
+      "trailingTexts": [
+       {
+        "length": 8888,
+        "start": "# Environment\nYou have been invoked in the following environ"
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 4,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_x_select",
+        "content": "No matching deferred tools found",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "messageCount": 6,
+      "lastRole": "user",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_c_x_search",
+        "content": "No matching deferred tools found",
+        "is_error": "no is_error member"
+       }
+      ],
+      "trailingTexts": []
+     }
+    ],
+    "definitions": {},
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_c_x_select",
+      "tool_use_result": {
+       "matches": [],
+       "query": "select:CronCreate,CronDelete,CronList",
+       "total_deferred_tools": 8
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_x_select",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_x_search",
+      "tool_use_result": {
+       "matches": [],
+       "query": "cron",
+       "total_deferred_tools": 8
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_x_search",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 3,
+     "result": "Done.",
+     "permission_denials": []
+    },
+    "workspaceFiles": {},
+    "jobIds": {},
+    "rawSchedule": []
+   }
+  }
+ ]
+}

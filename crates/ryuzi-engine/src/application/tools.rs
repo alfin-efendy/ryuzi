@@ -6,6 +6,8 @@
 
 pub mod agent;
 pub mod bash;
+pub mod coordinator;
+pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
@@ -121,9 +123,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
-    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
-    /// the script that was validated and allowed, whatever the file holds by then.
-    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
+    /// What the last checked Workflow call was decided on, with its ID: its launch runs the
+    /// script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, workflow::Reviewed)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
@@ -155,6 +157,10 @@ pub struct Actions<E: Effects> {
     /// many of a run's agents run at once, when the client set one
     /// ([`Actions::start_workflow_agents_with`]).
     workflow_agents: Option<(workflow::agents::Spawner, usize)>,
+    /// What a run's records are kept with ([`Actions::keep_workflow_records`]).
+    workflow_records: Option<workflow::records::Keeping>,
+    /// What watches the conversation whose turn these Actions run.
+    tap: Option<agent::observers::Tap>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -171,6 +177,8 @@ pub struct Arrived {
     /// A sub-agent's background sub-agent that these Actions take over as running in its place
     /// ([`Actions::hand_over_agent`]), with no end yet.
     adopted: Option<agent::Active>,
+    /// What stops the run the end is of.
+    run: Option<Cancel>,
 }
 
 impl Arrived {
@@ -181,7 +189,14 @@ impl Arrived {
             end,
             then,
             adopted: None,
+            run: None,
         }
+    }
+
+    /// The end as that of the run `run` stops ([`Actions::finish_run`]).
+    pub fn of(mut self, run: Cancel) -> Self {
+        self.run = Some(run);
+        self
     }
 
     fn adopting(active: agent::Active) -> Self {
@@ -190,6 +205,7 @@ impl Arrived {
             end: None,
             then: Box::new(|| {}),
             adopted: Some(active),
+            run: None,
         }
     }
 }
@@ -207,6 +223,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || cron::is_tool(name)
         || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
@@ -2691,6 +2708,9 @@ mod tests {
                 actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
                 [
                     "Bash",
+                    "CronCreate",
+                    "CronDelete",
+                    "CronList",
                     "Edit",
                     "EnterWorktree",
                     "ExitWorktree",
@@ -3057,6 +3077,9 @@ mod tests {
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
             [
+                "CronCreate",
+                "CronDelete",
+                "CronList",
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
@@ -3105,6 +3128,9 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "CronCreate");
+        add(&actions, Kind::Deny, "CronDelete");
+        add(&actions, Kind::Deny, "CronList");
         add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
@@ -3486,13 +3512,15 @@ mod tests {
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         unreadable: Option<PathBuf>,
-        during_bash: Option<Box<dyn FnOnce()>>,
+        /// The files a write to fails.
+        pub(super) unwritable: Vec<PathBuf>,
+        pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
         pub(super) folders: Vec<PathBuf>,
         pub(super) commands: Vec<String>,
-        links: Vec<(PathBuf, PathBuf)>,
+        pub(super) links: Vec<(PathBuf, PathBuf)>,
         missing: Vec<PathBuf>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
@@ -3628,6 +3656,9 @@ mod tests {
         }
 
         fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+            if self.unwritable.iter().any(|file| file == path) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             self.files.insert(path.to_path_buf(), content.to_owned());
             Ok(())
         }

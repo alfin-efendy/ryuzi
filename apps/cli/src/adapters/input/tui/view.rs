@@ -1512,8 +1512,8 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
-    /// The selected screen cells, drawn in inverse video.
-    pub(super) selection: Option<selection::Highlight>,
+    /// The selection, whose cells are drawn in inverse video.
+    pub(super) selection: Option<selection::Placement>,
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
@@ -1828,9 +1828,14 @@ impl Frame<'_> {
                 );
             }
             let under = above.get(skipped + last).map_or("", String::as_str);
-            // A selection hides the hint (chunk-95501bc6.js `Ig`;
-            // fixtures/terminal/mouse-selection-120x40.json, vars-none).
-            if let Some((column, hint)) = self.jump_pill(width) {
+            // A selection that shows hides the hint (chunk-95501bc6.js `Ig`;
+            // fixtures/terminal/mouse-selection-120x40.json, vars-none, and
+            // fixed-selection-scroll-120x40.json, wheel-inside).
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((column, hint)) = self.jump_pill(width, view) {
                 put(
                     last,
                     &overlay(under, column, &hint, width),
@@ -2136,6 +2141,14 @@ impl Frame<'_> {
             ) {
                 above.push(agent_label.take().unwrap_or_default());
             }
+            // A result row under an expanded Agent call goes above the blank line that ends
+            // the call's rows (fixtures/background/send-message-delivery-120x40.json, expanded).
+            let under_agent = agent_label.is_some()
+                && matches!(entry, Entry::Refusal(_))
+                && above.last().is_some_and(String::is_empty);
+            if under_agent {
+                above.pop();
+            }
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
             }
@@ -2294,6 +2307,9 @@ impl Frame<'_> {
                     above.extend(rows);
                 }
             }
+            if under_agent {
+                above.push(String::new());
+            }
             if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
             }
@@ -2396,14 +2412,16 @@ impl Frame<'_> {
         shown: usize,
     ) {
         let width = usize::from(area.width);
-        if let Some(range) = self.selection {
-            let limit = if range.fixed {
+        if let Some(selection) = self.selection {
+            let range = selection.highlight(selection::View { skipped, shown }, width);
+            let limit = if range.below {
                 usize::from(area.height)
             } else {
                 shown
             };
             for (row, from, to) in range.runs(above, width, skipped + shown) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < limit) else {
+                let drawn = row.checked_sub(skipped).filter(|_| row >= range.top);
+                let Some(y) = drawn.filter(|&y| y < limit) else {
                     continue;
                 };
                 for x in from..to.min(width) {
@@ -2500,8 +2518,20 @@ impl Frame<'_> {
         let Some((above, skipped, shown)) = self.transcript_view(screen.0, screen.1) else {
             return String::new();
         };
-        let (bottom, below) = if selection.fixed {
-            (skipped + shown, self.fixed_rows(&above, screen, shown))
+        let selection = selection.highlight(selection::View { skipped, shown }, screen.0);
+        // The spinner and its tip are drawn over the blank rows the transcript ends with, so
+        // those of them on the screen are read as drawn
+        // (fixtures/terminal/fixed-selection-scroll-120x40.json, up and down).
+        let written = above.rows.iter().rposition(|row| !row.is_empty());
+        let written = written.map_or(0, |last| last + 1);
+        let end = skipped + shown;
+        let (bottom, below) = if selection.below || written < end {
+            let bottom = written.clamp(skipped, end);
+            let mut rows = self.fixed_rows(&above, screen, bottom - skipped);
+            if !selection.below {
+                rows.truncate(end - bottom);
+            }
+            (bottom, rows)
         } else {
             (above.rows.len(), Vec::new())
         };
@@ -2577,8 +2607,8 @@ impl Frame<'_> {
         !self.detailed && !self.verbose && self.opened.contains(&index)
     }
 
-    fn jump_pill(&self, width: usize) -> Option<(usize, String)> {
-        if self.selection.is_some() {
+    fn jump_pill(&self, width: usize, view: selection::View) -> Option<(usize, String)> {
+        if self.selection.is_some_and(|held| !held.scrolled_away(view)) {
             return None;
         }
         // The hint clears one cell on each side of it.
@@ -2677,7 +2707,11 @@ impl Frame<'_> {
             return Some((row, false));
         }
         if skipped < bottom && mouse.row + 1 == end {
-            if let Some((start, hint)) = self.jump_pill(width) {
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((start, hint)) = self.jump_pill(width, view) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
                     return Some((row, true));
                 }
@@ -4704,6 +4738,40 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    /// A send's row goes right under an expanded Agent call, above the blank row that ends it
+    /// (fixtures/background/send-message-delivery-120x40.json, expanded), and takes no other
+    /// call's row when one stands between them.
+    #[test]
+    fn a_result_row_under_an_expanded_agent_call_takes_no_other_row() {
+        let agent = Entry::Agent {
+            managed: false,
+            row: "● Agent(Worker)".into(),
+            result: None,
+            prompt: "Look.".into(),
+            label: "label".into(),
+        };
+        let between = Entry::ToolError(vec!["Error: InputValidationError: bad".into()]);
+        for entries in [vec![], vec![between]] {
+            let mut transcript = vec![agent.clone()];
+            transcript.extend(entries.iter().cloned());
+            transcript.push(Entry::Refusal("Message queued.".into()));
+            let frame = Frame {
+                detailed: true,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 100, &frame);
+            let at = |text: &str| rows.iter().position(|row| row.contains(text)).unwrap();
+            let (prompt, queued) = (at("Look."), at("Message queued."));
+            if entries.is_empty() {
+                assert_eq!(queued, prompt + 1, "{rows:#?}");
+                assert_eq!(rows[queued + 1].trim(), "", "{rows:#?}");
+            } else {
+                assert!(at("InputValidationError") < queued, "{rows:#?}");
+            }
+        }
     }
 
     #[test]

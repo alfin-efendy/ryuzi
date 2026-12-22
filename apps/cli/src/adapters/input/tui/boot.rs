@@ -12,7 +12,7 @@ use super::terminal::{Console, Event};
 use super::{cli, glyphs, reader, view};
 use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::session::Opened;
-use crate::adapters::output::{frame_timing, mcp, process, profile, settings, temporary};
+use crate::adapters::output::{daemon, frame_timing, mcp, process, profile, settings, temporary};
 use crate::application::chat::{Chat, Credential};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::context::SystemOptions;
@@ -287,7 +287,7 @@ pub struct Launched {
     /// The background job this shell is the Session of, when its worker started it.
     pub hosted: Option<Hosted>,
     /// The Session's inbox for local peers, bound before the console opened.
-    pub inbox: Option<crate::adapters::output::daemon::Inbox>,
+    pub inbox: Option<daemon::Inbox>,
 }
 
 /// A background Session's shell (ADR 0089): the short id of its job and the prompt it submits
@@ -295,4 +295,23 @@ pub struct Launched {
 pub struct Hosted {
     pub job: String,
     pub prompt: Option<String>,
+}
+
+impl Hosted {
+    /// The name the Session registers under: its prompt, or else its job's id.
+    pub fn name(&self) -> &str {
+        self.prompt.as_deref().unwrap_or(&self.job)
+    }
+
+    /// Registers the Session `session_id` while it waits in `workspace` before its shell opens:
+    /// with no status at the session picker (bg-resume.json `expected.partialId`), or `asking` a
+    /// question, and so `waiting`.
+    pub(super) fn waiting(
+        &self,
+        session_id: &str,
+        workspace: &std::path::Path,
+        asking: bool,
+    ) -> Option<daemon::Registration> {
+        daemon::Registration::before_shell(&self.job, session_id, workspace, self.name(), asking)
+    }
 }

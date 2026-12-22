@@ -35,7 +35,7 @@ pub use shell_lexing::{command_substitution, hidden, split_command};
 mod wrappers;
 
 use globs::{bash_matches, has_wildcard, inside, normalize, path_matches, wildcard};
-pub use globs::{posix_path, read_folder_rule, same_path};
+pub use globs::{posix_path, read_folder_rule, same_path, same_spelling};
 use hook_paths::{
     check_hook_paths, hook_option_value, mentions_protected_name, protected_name,
     protected_pattern, shell_path, shell_targets_allowed, tree_names_root, tree_word_and_root,

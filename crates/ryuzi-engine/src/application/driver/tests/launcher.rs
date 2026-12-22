@@ -395,7 +395,8 @@ type Waiting = Arc<Mutex<Receiver<Replied>>>;
 /// A Provider whose conversations wait for the replies the test hands them: a request belongs to
 /// the conversation of its last prompt, the only prompt of a sub-agent's conversation, and takes
 /// that conversation's next reply, with its usage, once the test sends it, unless the request is
-/// interrupted first.
+/// interrupted first. A request's conversation is that of its last prompt, or of the words a
+/// resumed sub-agent's prompt holds.
 #[derive(Default)]
 struct Loopback {
     conversations: Mutex<HashMap<String, Waiting>>,
@@ -452,7 +453,16 @@ impl Provider for Loopback {
                 _ => None,
             })
             .expect("a prompt");
-        let replies = self.conversations.lock().unwrap()[&prompt].clone();
+        let conversations = self.conversations.lock().unwrap();
+        let prompt = match conversations.get(&prompt) {
+            Some(_) => prompt,
+            None => (conversations.keys())
+                .find(|words| prompt.contains(words.as_str()))
+                .expect("a conversation")
+                .clone(),
+        };
+        let replies = conversations[&prompt].clone();
+        drop(conversations);
         self.requests.lock().unwrap().push(prompt.clone());
         let replies = replies.lock().unwrap();
         let (content, usage) = loop {
@@ -699,6 +709,91 @@ fn two_held_sub_agents_run_across_a_main_request_and_each_ends_once() {
     let ids: Vec<&str> = told.iter().map(|n| n.ended.task.id.as_str()).collect();
     assert_eq!(ids, [b_id.as_str()]);
     assert_eq!(told[0].summary, "Agent \"B\" finished");
+}
+
+/// f12-background-and-delegated-work/57 AC2: whichever comes first, a message while a
+/// sub-agent's last reply is out or its end, the sub-agent is resumed with it once, and each of
+/// its two runs gives one completion and one notification.
+#[test]
+fn a_message_and_a_sub_agents_end_in_either_order_resume_it_once() {
+    for message_first in [true, false] {
+        let provider = Arc::new(Loopback::default());
+        let first = provider.conversation("Launch one.");
+        let main = provider.conversation("Send.");
+        let child = provider.conversation("Say C.");
+        let resumed = provider.conversation("MARKER-57");
+        let mut chat = signed_in_to(provider.clone());
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = launching(&ran);
+        let input = serde_json::json!({"name": "c", "description": "C", "prompt": "Say C."});
+        first
+            .send((vec![call("call-c", "Agent", input)], Usage::default()))
+            .unwrap();
+        first
+            .send((vec![text("Launched.")], Usage::default()))
+            .unwrap();
+        let outgoing = queue(&mut handle, &mut chat, "Launch one.", &actions);
+        let launcher = handle.launcher(&actions, outgoing);
+        let (ask, _asked) = mpsc::channel();
+        let launched = launch_all(&launcher, &actions, &ran, &ask);
+        let done = &launched[0].1;
+        until(|| provider.sent("Say C.") == 1);
+        let end = || {
+            child
+                .send((vec![text("C done.")], Usage::default()))
+                .unwrap();
+            done.recv_timeout(WAIT).expect("the first completion");
+        };
+        if !message_first {
+            end();
+        }
+        let search = serde_json::json!({"query": "select:SendMessage"});
+        let sent = serde_json::json!({"to": "c", "message": "MARKER-57"});
+        for reply in [
+            vec![call("find", "ToolSearch", search)],
+            vec![call("send", "SendMessage", sent)],
+            vec![text("Sent.")],
+        ] {
+            main.send((reply, Usage::default())).unwrap();
+        }
+        let (_, result, _, _) = limited(
+            &mut handle,
+            &mut chat,
+            "Send.",
+            actions.clone(),
+            Options::default(),
+        );
+        result.unwrap();
+        if message_first {
+            end();
+        }
+        resumed
+            .send((vec![text("C again.")], Usage::default()))
+            .unwrap();
+        let again = launch_all(&launcher, &actions, &ran, &ask);
+        assert_eq!(again.len(), 1, "message first: {message_first}");
+        assert_eq!(again[0].0, launched[0].0);
+        let completion = again[0].1.recv_timeout(WAIT).expect("the next completion");
+        let Outcome::Completed(report) = completion.outcome else {
+            panic!("{:?}", completion.outcome);
+        };
+        assert_eq!(report.text, "C again.");
+        assert!(launch_all(&launcher, &actions, &ran, &ask).is_empty());
+        assert_eq!(provider.sent("Say C."), 1);
+        assert_eq!(provider.sent("MARKER-57"), 1);
+        assert_eq!(counted(&actions), (1, 1, 0));
+        let told = actions.lock().unwrap().notification_batch();
+        assert_eq!(told.len(), 2, "message first: {message_first}");
+        assert!(told[0].notice.contains("<tool-use-id>call-c</tool-use-id>"));
+        // A run that went on by itself names no call; one a later send resumed names the send.
+        assert_eq!(
+            told[1].notice.contains("<tool-use-id>"),
+            !message_first,
+            "{}",
+            told[1].notice
+        );
+    }
 }
 
 /// The Session's sub-agent statistics in `actions`: launched, completed and failed.
