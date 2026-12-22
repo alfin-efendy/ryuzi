@@ -73,6 +73,16 @@ pub fn shared_head<'a>(prompt: &'a str, length: Option<&Value>) -> Option<&'a st
     split.then_some(head)
 }
 
+/// What `prompt` says after the head a call's `sharedHeadLength` names, when that is more than
+/// white space, also where the task does not split there: what tells the call from its siblings
+/// (chunk-dy1shxyf.js, `bt`). U+FFFD stands for the half of a character it may start with.
+pub fn after_head(prompt: &str, length: Option<&Value>) -> Option<String> {
+    let length = length?.as_f64()? as usize;
+    let rest: Vec<u16> = prompt.encode_utf16().skip(length).collect();
+    let rest = String::from_utf16_lossy(&rest);
+    (!rest.trim().is_empty()).then_some(rest)
+}
+
 /// The longest wait RYUZI_WORKFLOW_PREFIX_STAGGER_MS sets (the comparator's
 /// CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS, ADR 0004): milliseconds of at least 0, read as the
 /// comparator reads a whole number, so 1500ms is 1500; anything else leaves 5000 ms

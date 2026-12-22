@@ -145,6 +145,22 @@
       "arrivalMs": 5020,
       "firstEventToArrivalMs": -2986
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 8084
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 157
+     }
     ]
    }
   },
@@ -272,6 +288,22 @@
       "seq": 4,
       "arrivalMs": 2170,
       "firstEventToArrivalMs": 166
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 20,
+      "durationMs": 2194
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 21,
+      "durationMs": 176
      }
     ]
    }
@@ -402,6 +434,22 @@
       "arrivalMs": 7,
       "firstEventToArrivalMs": -2997
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 73,
+      "durationMs": 3179
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 74,
+      "durationMs": 260
+     }
     ]
    }
   },
@@ -530,6 +578,22 @@
       "seq": 4,
       "arrivalMs": 4993,
       "firstEventToArrivalMs": -3013
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 10,
+      "durationMs": 8088
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 10,
+      "durationMs": 157
      }
     ]
    }
@@ -660,6 +724,22 @@
       "arrivalMs": 4991,
       "firstEventToArrivalMs": -3013
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 8051
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 81
+     }
     ]
    }
   },
@@ -789,6 +869,22 @@
       "arrivalMs": 1515,
       "firstEventToArrivalMs": -4489
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 6,
+      "durationMs": 6054
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 134
+     }
     ]
    }
   },
@@ -917,6 +1013,22 @@
       "seq": 4,
       "arrivalMs": 978,
       "firstEventToArrivalMs": -5026
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 6079
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 178
      }
     ]
    }
@@ -1048,6 +1160,22 @@
       "arrivalMs": 5,
       "firstEventToArrivalMs": -6002
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 6124
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 18,
+      "durationMs": 191
+     }
     ]
    }
   },
@@ -1175,6 +1303,22 @@
       "seq": 4,
       "arrivalMs": 76,
       "firstEventToArrivalMs": 71
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 4087
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 148
      }
     ]
    }
@@ -1326,6 +1470,29 @@
       "seq": 5,
       "arrivalMs": 221,
       "firstEventToArrivalMs": 218
+     }
+    ],
+    "agents": [
+     {
+      "label": "Warm the prefix: answer with one word.",
+      "promptPreview": "Warm the prefix: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 145
+     },
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 3091
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 89
      }
     ]
    }
@@ -1483,6 +1650,22 @@
       "arrivalMs": 5499,
       "firstEventToArrivalMs": -2505
      }
+    ],
+    "agents": [
+     {
+      "label": "Run A: answer with one word.",
+      "promptPreview": "Run A: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 5,
+      "durationMs": 8043
+     },
+     {
+      "label": "Run B: answer with one word.",
+      "promptPreview": "Run B: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 5,
+      "durationMs": 74
+     }
     ]
    }
   },
@@ -1622,6 +1805,22 @@
       "seq": 4,
       "arrivalMs": 3101,
       "firstEventToArrivalMs": 97
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 3112
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 105
      }
     ]
    }
@@ -1763,6 +1962,22 @@
       "arrivalMs": 1,
       "firstEventToArrivalMs": -3002
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 3076
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 138
+     }
     ]
    }
   },
@@ -1897,6 +2112,22 @@
       "arrivalMs": 2,
       "firstEventToArrivalMs": -3005
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 130
+     },
+     {
+      "label": "Shared context for both siblings: the project is a terminal",
+      "promptPreview": "Shared context for both siblings: the project is a terminal client.\nSibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 3086
+     }
     ]
    }
   },
@@ -2027,6 +2258,22 @@
       "arrivalMs": 7,
       "firstEventToArrivalMs": -3001
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 37,
+      "durationMs": 3242
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 61,
+      "durationMs": 348
+     }
     ]
    }
   },
@@ -2155,6 +2402,22 @@
       "arrivalMs": 3,
       "firstEventToArrivalMs": -3001
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 3098
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 141
+     }
     ]
    }
   },
@@ -2282,6 +2545,22 @@
       "seq": 4,
       "arrivalMs": 16,
       "firstEventToArrivalMs": -2989
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 46,
+      "durationMs": 3139
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 50,
+      "durationMs": 297
      }
     ]
    }
@@ -2435,6 +2714,22 @@
       "arrivalMs": 3144,
       "firstEventToArrivalMs": 140
      }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 27,
+      "durationMs": 3191
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 30,
+      "durationMs": 159
+     }
     ]
    }
   },
@@ -2586,6 +2881,22 @@
       "seq": 4,
       "arrivalMs": 2,
       "firstEventToArrivalMs": -3001
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 129
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 13,
+      "durationMs": 3070
      }
     ]
    }
@@ -2925,6 +3236,57 @@
       "arrivalMs": 330,
       "firstEventToArrivalMs": 327
      }
+    ],
+    "agents": [
+     {
+      "label": "Head zero: answer.",
+      "promptPreview": "Head zero: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 122
+     },
+     {
+      "label": "Head past the end: answer.",
+      "promptPreview": "Head past the end: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 4,
+      "durationMs": 33
+     },
+     {
+      "label": "� cut pair: answer.",
+      "promptPreview": "AB😀 cut pair: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 43
+     },
+     {
+      "label": "blank head: answer.",
+      "promptPreview": "blank head: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 2,
+      "durationMs": 29
+     },
+     {
+      "label": "Blank tail.",
+      "promptPreview": "Blank tail.",
+      "state": "done",
+      "startedAfterQueuedMs": 2,
+      "durationMs": 37
+     },
+     {
+      "label": "line second line: answer.",
+      "promptPreview": "line\nsecond line: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 45
+     },
+     {
+      "label": "Tail line: answer.",
+      "promptPreview": "Tail line: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 48
+     }
     ]
    }
   }
@@ -2938,6 +3300,7 @@
  "normalizations": [
   "tMs, firstEventMs and respondedMs are the mock's milliseconds since it started: the request's arrival, its first streamed event and its end. expect.afterLeader gives, for each agent request after the first, how long after the first it arrived and how long after the first one's first event (negative: before it). A test compares these as inequalities.",
   "expect.requests[].taskBlocks holds the text blocks of an agent's first message that carry its task: the computed text after the frame, each line without its two-space indent, and the block's cache_control. The newline the comparator appends to a text block that another follows is dropped.",
+  "expect.agents holds what the run's snapshot (workflows/<runId>.json) tells of each agent, in the order of their calls: startedAfterQueuedMs is startedAt less queuedAt. Half a surrogate pair is U+FFFD (v-edges, the third label).",
   "{durationMs} replaces a duration in milliseconds. Whole request bodies are not kept."
  ],
  "coverage": "Recorded: the hold of 5000 ms by default and for an invalid value, a shorter value, a value with a suffix, 0 and DISABLE_PROMPT_CACHING, with two allowed slots; the release at the first reply's message_start; a warm prefix; a prefix shared between two runs; same and different sharedHeadLength heads, a head on one call only, and a second call of another model, effort, agentType or schema; the values sharedHeadLength refuses; a head of 0, past the end, cut through a surrogate pair, blank, with a blank tail (none of these splits) and two that split. Not recorded, source only (unmeasured): the 270000 ms a reply keeps a prefix warm and its expiry, a first request that fails before any reply, a run stopped while an agent waits, stall retries, which do not wait (chunk-dy1shxyf.js Ds, Xi, Zi, Un), a prefix that differs by working directory or tool list, and other forms of the variable (chunk-9684av70.js, U.int; chunk-71qygjwr.js k_). DISABLE_PROMPT_CACHING has no Ryuzi switch yet (f07/R29)."

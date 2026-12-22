@@ -118,6 +118,8 @@ pub struct Resolved {
     /// The Provider and the Model its requests go to.
     pub model: String,
     pub effort: String,
+    /// The name of its agent type.
+    pub agent_type: String,
     /// The names of the tools its requests offer, in order.
     pub tools: Vec<String>,
     pub cwd: PathBuf,
@@ -635,36 +637,42 @@ impl Crew {
         self.warmth.get_or_init(Default::default)
     }
 
-    /// What holds an attempt of `call`. A `first` attempt waits for a sibling's reply, until
-    /// `cancel` stops it; one that starts again after a stall does not (chunk-dy1shxyf.js `Un`).
-    /// Told in `released` when the agent may start.
+    /// What holds an attempt of `call`, numbered `index`. A `first` attempt waits for a sibling's
+    /// reply, until `cancel` stops it; one that starts again after a stall does not
+    /// (chunk-dy1shxyf.js `Un`). Told in `released` when the agent may start.
     fn hold(
         self: &Arc<Self>,
+        index: usize,
         call: &Keyed,
         first: bool,
         cancel: Cancel,
         released: &Arc<AtomicU64>,
     ) -> Hold {
-        let warmth = self.warmth().clone();
+        let crew = self.clone();
         let released = released.clone();
         let (schema, head) = (call.schema.clone(), call.head.clone());
         Box::new(move |resolved| {
             let key = Prefix {
                 model: &resolved.model,
                 effort: &resolved.effort,
-                agent_type: NAME,
+                agent_type: &resolved.agent_type,
                 tools: &resolved.tools,
                 schema: schema.as_ref(),
                 cwd: &resolved.cwd,
                 head: head.as_deref(),
             }
             .key();
+            let asked = records::now();
             let entered = if first {
-                warmth.enter(key, &|| cancel.is_cancelled())
+                crew.warmth().enter(key, &|| cancel.is_cancelled())
             } else {
-                warmth.follow(key)
+                crew.warmth().follow(key)
             };
-            released.store(records::now(), Ordering::SeqCst);
+            let now = records::now();
+            if first {
+                crew.tell(index, |told| told.held = now.saturating_sub(asked));
+            }
+            released.store(now, Ordering::SeqCst);
             entered
         })
     }
@@ -766,12 +774,14 @@ impl Crew {
                 prompt: framed(prompt),
                 label: named,
                 stall,
-                hold: self.hold(call, attempt == 1, cancel.clone(), &started),
+                hold: self.hold(index, call, attempt == 1, cancel.clone(), &started),
                 cancel,
                 begin: self.begin(index, key, label),
             });
             let spawned = waiting();
-            last.clone_from(&spawned.id);
+            if !spawned.id.is_empty() {
+                last.clone_from(&spawned.id);
+            }
             lock(&self.running).retain(|(running, _)| *running != index);
             let took = records::now().saturating_sub(started.load(Ordering::SeqCst));
             self.tell(index, |told| {
@@ -794,9 +804,10 @@ impl Crew {
             let limited = matches!(spawned.end, End::Limited(_));
             let ended = match spawned.end {
                 // Whatever an attempt ends with once its run was stopped is no outcome of its
-                // call.
+                // call. An agent that still waited for a sibling's reply never started
+                // (chunk-0e2z8v2d.js `ijo`).
                 _ if self.stopped() => {
-                    tally.counts.stopped += 1;
+                    tally.counts.stopped += usize::from(!last.is_empty());
                     drop(tally);
                     self.set(index, State::Failed, attempt);
                     return;
@@ -903,6 +914,8 @@ impl Callbacks for Agents {
             return answer.error(message);
         }
         let options = call.options.as_ref();
+        let length = options.and_then(|options| options.get("sharedHeadLength"));
+        let head = stagger::shared_head(&call.prompt, length).map(str::to_owned);
         let label = cut_middle(label(&call.prompt, options));
         let refused = (lock(&crew.refused).iter())
             .map(|(key, _)| key.clone())
@@ -917,7 +930,8 @@ impl Callbacks for Agents {
                 label: label.clone(),
                 phase: phase.clone(),
                 agent_type: text_option(options, "agentType"),
-                prompt: records::preview(&call.prompt),
+                // A shared head is what its siblings say too: the preview leaves it out.
+                prompt: records::preview(&call.prompt[head.as_ref().map_or(0, String::len)..]),
                 model: crew.kept.get().and_then(|kept| kept.model.clone()),
                 queued,
                 changed: queued,
@@ -938,13 +952,12 @@ impl Callbacks for Agents {
             Some(value) => stall_ms(value),
         };
         let prompt = call.prompt;
-        let length = options.and_then(|options| options.get("sharedHeadLength"));
         let call = Keyed {
             key: call.key,
             schema: (options.and_then(|options| options.get("schema")))
                 .filter(|schema| !schema.is_null())
                 .cloned(),
-            head: stagger::shared_head(&prompt, length).map(str::to_owned),
+            head,
             refused,
         };
         let running = crew.clone();
@@ -1041,17 +1054,20 @@ fn empty(text: &str) -> bool {
     }
 }
 
-/// A call's label: its `label` option, else its prompt's first 60 UTF-16 code units, a surrogate
-/// pair cut in two dropped, with each run of white space as one space (chunk-dy1shxyf.js, `Ze`;
-/// chunk-qdr03d6g.js `Ioa`).
+/// A call's label: its `label` option, else the first 60 UTF-16 code units of its prompt after
+/// its shared head ([`stagger::after_head`]), a surrogate pair cut in two dropped, with each run
+/// of white space as one space (chunk-dy1shxyf.js, `Ze`; chunk-qdr03d6g.js `Ioa`).
 fn label(prompt: &str, options: Option<&Value>) -> String {
     let cut = text_option(options, "label").unwrap_or_else(|| {
+        let length = options.and_then(|options| options.get("sharedHeadLength"));
+        let after = stagger::after_head(prompt, length);
         let mut units = 0;
         let fits = |c: &char| {
             units += c.len_utf16();
             units <= LABEL_UNITS
         };
-        prompt.chars().take_while(fits).collect()
+        let told = after.as_deref().unwrap_or(prompt);
+        told.chars().take_while(fits).collect()
     });
     cut.split_whitespace().collect::<Vec<_>>().join(" ")
 }

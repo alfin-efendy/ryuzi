@@ -3,7 +3,7 @@
 //! fixtures/background/workflow-stagger-print.json (F12 R66, ticket 52). The hold of 5000 ms and
 //! RYUZI_WORKFLOW_PREFIX_STAGGER_MS, the comparator's CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS; the
 //! release at the first reply; a warm prefix and one shared between two runs; the shared head in
-//! the key, and the values sharedHeadLength refuses.
+//! the key, and the values sharedHeadLength refuses; what the run's snapshot tells of its agents.
 //!
 //! The mock holds the first agent's reply until the test lets it go, where the recording holds it
 //! for a time: a test compares which requests came while it was held, and how far apart. A wait
@@ -189,7 +189,13 @@ impl Running {
     }
 
     /// Lets the held reply go, waits for the run to end and gives its output and the requests.
-    fn finish(mut self) -> (Output, Vec<Request>) {
+    fn finish(self) -> (Output, Vec<Request>) {
+        let (output, requests, _) = self.finish_with_agents();
+        (output, requests)
+    }
+
+    /// [`Running::finish`] with the entry of each agent in the snapshot of the one run.
+    fn finish_with_agents(mut self) -> (Output, Vec<Request>, Vec<Value>) {
         self.release();
         let output = self.child.take().unwrap().wait_with_output().unwrap();
         let log: Vec<Value> = (self.mock.take().unwrap().finish_log().iter())
@@ -197,7 +203,8 @@ impl Running {
             .collect();
         assert_eq!(String::from_utf8_lossy(&output.stderr), "");
         assert_eq!(output.status.code(), Some(0));
-        (output, requests_of(&log))
+        let agents = agents_told(&output);
+        (output, requests_of(&log), agents)
     }
 }
 
@@ -269,6 +276,39 @@ fn records(output: &Output) -> Vec<Value> {
     (stdout.lines())
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+/// The entry of each agent, in the order of their calls, in the snapshot of the first run the
+/// stream `output` launched (`workflows/<runId>.json` in the Session's folder).
+fn agents_told(output: &Output) -> Vec<Value> {
+    let records = records(output);
+    let launched = (records.iter())
+        .find_map(|record| record.get("tool_use_result"))
+        .expect("the launch's result");
+    let folder = PathBuf::from(launched["transcriptDir"].as_str().unwrap());
+    let run = format!("{}.json", launched["runId"].as_str().unwrap());
+    let session = folder.ancestors().nth(3).unwrap();
+    let snapshot = std::fs::read_to_string(session.join("workflows").join(run)).unwrap();
+    let snapshot: Value = serde_json::from_str(&snapshot).unwrap();
+    let entries = snapshot["workflowProgress"].as_array().unwrap();
+    let agents = entries
+        .iter()
+        .filter(|entry| entry["type"] == "workflow_agent");
+    agents.cloned().collect()
+}
+
+/// Each agent's entry has the recorded label, preview and state.
+fn agents_as_recorded(case: &Value, agents: &[Value]) {
+    let told = |entry: &Value| {
+        ["label", "promptPreview", "state"].map(|member| entry[member].as_str().map(str::to_owned))
+    };
+    let recorded = case["expect"]["agents"].as_array().unwrap();
+    assert_eq!(
+        agents.iter().map(told).collect::<Vec<_>>(),
+        recorded.iter().map(told).collect::<Vec<_>>(),
+        "{}",
+        case["case"]
+    );
 }
 
 /// The text of each `<tag>` of the notifications the requests carried, each told once.
@@ -351,6 +391,20 @@ fn ends_as_recorded(case: &Value, output: &Output, requests: &[Request]) {
     assert!(stdout.iter().any(|record| record["type"] == "result"));
 }
 
+/// What the wait is for: the agents' requests have the Model, the tools and the system blocks in
+/// common, up to a block the Provider is asked to cache.
+fn share_a_cached_prefix(requests: &[Request]) {
+    let agents: Vec<&Request> = requests.iter().filter(|request| request.agent).collect();
+    for member in ["model", "tools", "system"] {
+        let bodies = agents.iter().map(|agent| &agent.body[member]);
+        let mut texts: Vec<String> = bodies.map(Value::to_string).collect();
+        texts.dedup();
+        assert_eq!(texts.len(), 1, "{member}");
+    }
+    let last = agents[0].body["system"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["cache_control"]["type"], "ephemeral");
+}
+
 /// How long after the first agent request the second arrived.
 fn apart(agents: &[Request]) -> u64 {
     agents[1].at - agents[0].at
@@ -407,7 +461,8 @@ fn a_hold_of_zero_starts_the_siblings_together() {
 }
 
 /// The second agent waits while the first has no reply, and sends once it came (response: 166 ms
-/// after the reply's first event).
+/// after the reply's first event). Its entry in the run's snapshot starts before the wait, 21 ms
+/// after its call, and its duration, 176 ms, leaves the wait out.
 #[test]
 fn a_waiting_sibling_starts_once_the_first_agent_is_answered() {
     let case = case("response");
@@ -415,8 +470,16 @@ fn a_waiting_sibling_starts_once_the_first_agent_is_answered() {
     run.stays_at(1);
     run.release();
     run.await_agents(2);
-    let (output, requests) = run.finish();
+    let (output, requests, agents) = run.finish_with_agents();
     ends_as_recorded(&case, &output, &requests);
+    agents_as_recorded(&case, &agents);
+    share_a_cached_prefix(&requests);
+    let ms = |entry: &Value, name: &str| entry[name].as_u64().unwrap();
+    // The one that waited began last, however the two calls' threads were scheduled.
+    let lasted = |entry: &&Value| ms(entry, "durationMs");
+    let held = agents.iter().min_by_key(lasted).unwrap();
+    let waited = ms(held, "lastProgressAt") - ms(held, "startedAt") - lasted(&held);
+    assert!(waited >= 2_000, "waited {waited} ms: {held}");
 }
 
 /// The reply's first event releases the waiting agent, not its end (gap: 71 ms after
@@ -481,7 +544,8 @@ fn tasks(requests: &[Request]) -> Vec<String> {
 
 /// The shared head is part of the prefix: two calls that name the same head share it (head-same),
 /// calls whose heads differ (head-differ) or of which one names none (head-mixed) do not wait for
-/// each other. Each agent gets its whole prompt as one task.
+/// each other. Each agent gets its whole prompt as one task, and the snapshot tells it by what
+/// comes after the head.
 #[test]
 fn calls_share_a_prefix_only_with_the_same_shared_head() {
     let same = case("head-same");
@@ -489,8 +553,9 @@ fn calls_share_a_prefix_only_with_the_same_shared_head() {
     run.stays_at(1);
     run.release();
     run.await_agents(2);
-    let (output, requests) = run.finish();
+    let (output, requests, agents) = run.finish_with_agents();
     ends_as_recorded(&same, &output, &requests);
+    agents_as_recorded(&same, &agents);
     assert_eq!(tasks(&requests), recorded_tasks(&same));
     std::thread::scope(|scope| {
         for name in ["head-differ", "head-mixed"] {
@@ -498,8 +563,9 @@ fn calls_share_a_prefix_only_with_the_same_shared_head() {
                 let case = case(name);
                 let run = Running::start(&case, &[ONLY_A_REPLY], &[]);
                 run.await_agents(2);
-                let (output, requests) = run.finish();
+                let (output, requests, agents) = run.finish_with_agents();
                 ends_as_recorded(&case, &output, &requests);
+                agents_as_recorded(&case, &agents);
                 let mut told = tasks(&requests);
                 let mut recorded = recorded_tasks(&case);
                 told.sort();
@@ -574,12 +640,14 @@ fn a_shared_head_length_that_is_no_whole_number_of_0_or_more_is_refused() {
 }
 
 /// The lengths at the edges start their agents, each with its whole prompt (v-edges: 0, past the
-/// end, a cut surrogate pair, a blank head, a blank tail and two lengths that split).
+/// end, a cut surrogate pair, a blank head, a blank tail and two lengths that split). The label
+/// and the preview of each are the recorded ones.
 #[test]
 fn every_whole_shared_head_length_starts_its_agent() {
     let case = case("v-edges");
     let run = Running::start(&case, &[], &[]);
-    let (output, requests) = run.finish();
+    let (output, requests, agents) = run.finish_with_agents();
     ends_as_recorded(&case, &output, &requests);
+    agents_as_recorded(&case, &agents);
     assert_eq!(tasks(&requests), recorded_tasks(&case));
 }

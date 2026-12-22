@@ -215,7 +215,7 @@ fn workers() -> (Start, Workers) {
                 Err(RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
                 Err(_) => {
                     return Spawned {
-                        id: String::new(),
+                        id: "a1".into(),
                         tools: Vec::new(),
                         usage: Usage::default(),
                         tokens: 0,

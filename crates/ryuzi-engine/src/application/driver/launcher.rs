@@ -20,7 +20,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, End, Resolved, Spawned, Spawner, Start, Waiting,
+    Attempt, End, Resolved, Spawned, Spawner, Start, Waiting, NAME,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -694,6 +694,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             let entered = (attempt.hold)(&Resolved {
                 model: format!("{}/{}", model.provider, model.id),
                 effort: (hooks.as_ref()).map_or_else(String::new, |hooks| hooks.effort.clone()),
+                agent_type: NAME.to_owned(),
                 tools: (worker.offered().iter())
                     .map(|tool| tool.name.to_owned())
                     .collect(),
