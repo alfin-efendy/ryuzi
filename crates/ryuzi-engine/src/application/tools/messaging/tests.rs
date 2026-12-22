@@ -502,7 +502,7 @@ fn a_sent_message_reaches_the_sub_agents_next_tool_round_once() {
         assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
         // Facts: the recipient and the timing; when it ends first it is resumed with the message.
         assert!(
-            message.contains("If alpha ends before that round, it is resumed with the message"),
+            message.contains("If alpha finishes before that round, it is resumed with the message"),
             "{message}"
         );
         assert!(!message.contains("background"), "{message}");

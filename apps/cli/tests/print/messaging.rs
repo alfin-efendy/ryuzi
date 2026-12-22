@@ -250,7 +250,7 @@ impl Replayed {
             // Facts of the rest: the addressee is resumed with it if it ends first, and print
             // mode moves nothing.
             assert!(
-                message.contains("ends before that round, it is resumed with the message"),
+                message.contains("finishes before that round, it is resumed with the message"),
                 "{message}"
             );
             assert!(!message.contains("moved"), "{message}");

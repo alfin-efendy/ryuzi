@@ -104,6 +104,8 @@ struct Mail {
     moving: Option<String>,
     /// The sub-agent's run has ended.
     closed: bool,
+    /// A message came after that end, before the main conversation took the end up.
+    late: bool,
     /// The person stopped it: it is not resumed.
     stopped_by_person: bool,
     /// What its ended run left for a message to resume it.
@@ -131,7 +133,9 @@ impl Inbox {
     /// Keeps `message` for the next tool round or, when the run ends first, for the run that
     /// resumes it.
     fn post(&self, message: &str) {
-        self.mail().waiting.push(message.to_owned());
+        let mut mail = self.mail();
+        mail.late |= mail.closed;
+        mail.waiting.push(message.to_owned());
     }
 
     /// The sub-agent's run ended.
@@ -144,6 +148,7 @@ impl Inbox {
     pub(super) fn reopen(&self) {
         let mut mail = self.mail();
         mail.closed = false;
+        mail.late = false;
         mail.movable = None;
         mail.moving = None;
     }
@@ -158,6 +163,11 @@ impl Inbox {
 
     pub(super) fn stopped_by_person(&self) -> bool {
         self.mail().stopped_by_person
+    }
+
+    /// Whether a message that waits came once the run had ended.
+    pub(super) fn reached_late(&self) -> bool {
+        self.mail().late
     }
 
     /// Takes the first message that waits, which a run resumed for it starts with.
@@ -507,7 +517,7 @@ const QUEUED: &str = "Message queued for delivery to ";
 /// then Ryuzi's words (ADR 0025). `moved` is None where a send moves nothing, else whether it
 /// moved the recipient's running command (send-message-delivery-120x40.json, t-send and
 /// t-ping). Facts: what was moved to the background, so whether the round waits, which a later
-/// move can change, and that a recipient that ends first is resumed with the message and notifies
+/// move can change, and that a recipient that finishes first is resumed with the message and notifies
 /// again, so that the sender waits for that notification before sending it again
 /// (agent-resume-print.json, p-race).
 fn queued(to: &str, moved: Option<bool>) -> String {
@@ -523,7 +533,7 @@ fn queued(to: &str, moved: Option<bool>) -> String {
         }
     };
     format!(
-        "{QUEUED}{to} at its next tool round.{notice} If {to} ends before that round, it is \
+        "{QUEUED}{to} at its next tool round.{notice} If {to} finishes before that round, it is \
          resumed with the message and sends another notification when it ends again: wait for \
          that notification before you send it again."
     )

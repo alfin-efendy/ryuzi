@@ -194,14 +194,19 @@ impl<E: Effects> Actions<E> {
         })
     }
 
-    /// A sub-agent whose run ended, completed or failed, with a message still waiting goes on
-    /// with it, one message a run (agent-resume-print.json, p-race and p-race-two): the task of
-    /// that next run, which is queued and, for a Client that starts sub-agents at once, started.
+    /// A sub-agent whose run completed with a message still waiting goes on with it, one message a
+    /// run (agent-resume-print.json, p-race and p-race-two): the task of that next run, which is
+    /// queued and, for a Client that starts sub-agents at once, started. One whose run failed goes
+    /// on only with a message sent after that; what waited before waits for the next send
+    /// (chunk-60gqakxs.js `Nqs`, chunk-apeq4vjx.js `jDe`; read from source, unmeasured).
     pub(super) fn continue_agent(&mut self, id: &str) -> Option<Background> {
         let listed = self.agents.listed.iter().find(|agent| agent.id == id)?;
-        if !matches!(listed.status, Status::Completed | Status::Failed)
-            || listed.inbox().stopped_by_person()
-        {
+        let goes_on = match listed.status {
+            Status::Completed => true,
+            Status::Failed => listed.inbox().reached_late(),
+            Status::Running | Status::Killed => false,
+        };
+        if !goes_on || listed.inbox().stopped_by_person() {
             return None;
         }
         let message = listed.inbox().next_waiting()?;

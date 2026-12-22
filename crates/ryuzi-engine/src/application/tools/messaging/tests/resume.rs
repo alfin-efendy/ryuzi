@@ -170,7 +170,7 @@ fn a_message_left_when_a_run_ends_resumes_it_once_after_its_notification() {
     // Facts: finishing first resumes it with the message, it notifies again, and the sender
     // waits for that notification before sending again.
     for fact in [
-        "ends before that round",
+        "finishes before that round",
         "resumed with the message",
         "another notification",
         "wait for that notification before you send it again",
@@ -692,4 +692,67 @@ fn a_resumed_sub_agent_has_no_wider_tools_or_mode_than_before() {
     );
     assert_eq!(other.commands, ["npm test"]);
     assert!(again.commands.is_empty(), "{:?}", again.commands);
+}
+
+/// Runs alpha until its one request fails, calling `during` while that request is out.
+fn failed_run<'a>(
+    actions: &mut Actions<&'a mut Memory>,
+    other: &'a mut Memory,
+    during: impl FnOnce(&mut Actions<&'a mut Memory>),
+) -> Option<Notification> {
+    let (mut worker, cancel) = actions.next_agent(|| other).expect("a queued sub-agent");
+    let mut during = Some(during);
+    worker.run_agent(
+        &cancel,
+        &mut |_, _, _| {
+            if let Some(during) = during.take() {
+                during(actions);
+            }
+            Err(TurnError::Failed("403".into()))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::No,
+        &mut |_, _, _| None,
+    )
+}
+
+/// AC2, a run that failed (chunk-60gqakxs.js `Nqs`, chunk-apeq4vjx.js `jDe`; read from source,
+/// unmeasured): a message that waited when the run failed starts no run by itself, so that a
+/// failure is not followed by another request. It stays waiting: the next send resumes the
+/// sub-agent, and the older message follows. A message sent once the run had failed, before the
+/// main conversation took that up, resumes it.
+#[test]
+fn a_message_left_when_a_run_fails_waits_for_the_next_send() {
+    let (mut memory, mut other, mut again, mut last) = (
+        Memory::default(),
+        Memory::default(),
+        Memory::default(),
+        Memory::default(),
+    );
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let id = launch_named(&mut actions, "a", "alpha");
+    let told = failed_run(&mut actions, &mut other, |actions| {
+        send(actions, "alpha", "FIRST.");
+    });
+    actions.finish_agent(&id, told);
+    assert!(!actions.agents.has_launches());
+    assert_eq!(actions.listed_agents()[0].status, Status::Failed);
+    let told = actions.notification_batch().remove(0).notice;
+    assert!(told.contains("SendMessage resumes it"), "{told}");
+    let (answer, _) = send(&mut actions, "alpha", "SECOND.");
+    assert_eq!(answer["message"], "Resuming agent alpha", "{answer}");
+    let second = run_next(&mut actions, &mut again, None, |_, _| {});
+    assert_eq!(prompted(&second.requests[0], "SECOND.").len(), 1);
+    assert!(prompted(&second.requests[0], "FIRST.").is_empty());
+    actions.finish_agent(&id, second.told);
+    let third = run_next(&mut actions, &mut last, None, |_, _| {});
+    assert_eq!(prompted(&third.requests[0], "FIRST.").len(), 1);
+
+    let (mut memory, mut other) = (Memory::default(), Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let id = launch_named(&mut actions, "a", "alpha");
+    let told = failed_run(&mut actions, &mut other, |_| {});
+    send(&mut actions, "alpha", "LATE.");
+    actions.finish_agent(&id, told);
+    assert!(actions.agents.has_launches());
 }

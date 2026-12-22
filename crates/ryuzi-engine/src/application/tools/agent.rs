@@ -743,8 +743,11 @@ impl<E: Effects> Actions<E> {
             self.taken.push_back(end);
             if let Some(continued) = self.continue_agent(id) {
                 if let Some(end) = self.taken.back_mut() {
-                    end.notice = goes_on(&end.notice);
-                    end.prompt = bash::notification(&end.notice);
+                    // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
+                    if status == Status::Completed {
+                        end.notice = goes_on(&end.notice);
+                        end.prompt = bash::notification(&end.notice);
+                    }
                     if let Some(launched) = &mut end.ended.launched {
                         launched.continued = Some(Box::new(continued));
                     }

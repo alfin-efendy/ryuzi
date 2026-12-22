@@ -461,7 +461,7 @@ impl Replayed {
                 let first = &words[..words.find(" tool round.").unwrap() + " tool round.".len()];
                 assert!(message.starts_with(first), "{message}");
                 for fact in [
-                    "ends before that round, it is resumed with the message",
+                    "finishes before that round, it is resumed with the message",
                     "another notification",
                     "wait for that notification before you send it again",
                 ] {

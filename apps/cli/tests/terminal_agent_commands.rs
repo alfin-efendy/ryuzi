@@ -1588,7 +1588,7 @@ fn send_in_the_shell(label: &str) {
     assert!(
         answer.contains("was moved to the background")
             && answer.contains("waits for that round")
-            && answer.contains("ends before that round, it is resumed with the message"),
+            && answer.contains("finishes before that round, it is resumed with the message"),
         "{answer}"
     );
     assert!(
