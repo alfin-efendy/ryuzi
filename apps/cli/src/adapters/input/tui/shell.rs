@@ -378,7 +378,10 @@ impl Shell<'_> {
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
             match self.mouse(mouse, now, width, height) {
-                Some(paste) => input = paste,
+                Some(paste) => {
+                    self.composer.cancel_chord();
+                    input = paste;
+                }
                 None => return Vec::new(),
             }
         }
@@ -1115,8 +1118,9 @@ impl Shell<'_> {
                 return None;
             }
             MouseAction::RightRelease => return self.right_release(mouse),
-            // Any other press drops the right button's (chunk-jejvrp4j.js `pendingPastePress`).
-            MouseAction::Press => self.right_press = None,
+            // The left button's press and release drop the right one's press
+            // (chunk-jejvrp4j.js `pendingPastePress`).
+            MouseAction::Press | MouseAction::Release => self.right_press = None,
             _ => {}
         }
         if self.composer.classic

@@ -1455,3 +1455,36 @@ fn a_right_click_between_two_presses_starts_the_click_count_over() {
     report(&mut shell, &press, next + Duration::from_millis(100));
     assert!(shell.selection.shown(), "the third press is the second");
 }
+
+/// chunk-jejvrp4j.js `pasteOnButtonRelease`: any button's release ends the right button's
+/// press, so with both held the left one's release leaves no right click.
+#[test]
+fn a_left_release_before_the_right_one_leaves_no_right_click() {
+    for held in [
+        "\x1b[<0;21;21M\x1b[<2;21;21M\x1b[<0;21;21m",
+        "\x1b[<2;21;21M\x1b[<0;21;21m",
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        report(&mut shell, held, Instant::now());
+        report(&mut shell, "\x1b[<2;21;21m", Instant::now());
+        assert_eq!(shell.composer.draft().text(), "", "{held:?}");
+        right_click(&mut shell, (20, 20), (20, 20));
+        assert_eq!(shell.composer.draft().text(), "QQ", "{held:?}");
+    }
+}
+
+/// A bracketed paste ends a chord that waits for its next key, and so does a right click's.
+#[test]
+fn a_right_click_paste_ends_a_waiting_chord() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab");
+    report(&mut shell, "\x18", Instant::now());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abQQ");
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.composer.draft().text(), "");
+}
