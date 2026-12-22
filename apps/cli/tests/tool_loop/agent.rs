@@ -15,14 +15,11 @@ const ARGS: &[&str] = &[
 ];
 const LIST: &str = "Agent types the Agent tool can start:\n- Explore:";
 
-/// The deferred tools a background sub-agent is told of: the main conversation's without
-/// Monitor, which is the main conversation's alone, and without the Cron tools, which no
-/// background sub-agent is offered (fixtures/background/coordinator-print.json, its workers).
-/// EnterWorktree and ExitWorktree are among them
+/// The deferred tools a sub-agent is told of: the main conversation's without Monitor, which is
+/// the main conversation's alone. EnterWorktree and ExitWorktree are among them
 /// (fixtures/background/subagent-worktree-print.json, child-enter).
 fn child_announcement() -> String {
-    (common::ANNOUNCEMENT.replace("Monitor\n", ""))
-        .replace("CronCreate\nCronDelete\nCronList\n", "")
+    common::ANNOUNCEMENT.replace("Monitor\n", "")
 }
 
 fn fixture(name: &str) -> Value {
