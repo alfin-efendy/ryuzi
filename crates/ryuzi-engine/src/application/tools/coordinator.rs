@@ -23,9 +23,11 @@ const KEPT: [&str; 7] = [
     "Workflow",
 ];
 
-/// The tools the reminder names while a worker can be offered them, each with what it does
-/// (chunk-qtedghmz.js, `MMc`, a fixed list, restricted to Ryuzi's).
-const WORKERS_TOOLS: [(&str, &str); 16] = [
+/// The tools the reminder names, each with what it does: a fixed list, whatever the Session's
+/// rules take away (chunk-qtedghmz.js, `MMc`; fixtures/background/coordinator-print.json,
+/// coord-skill-noskill), restricted to those Ryuzi's workers have. Monitor is not one of them
+/// (ADR 0092).
+const WORKERS_TOOLS: [(&str, &str); 15] = [
     ("Agent", "start a sub-agent of its own"),
     ("Bash", "run shell commands"),
     ("Edit", "change the text of a file"),
@@ -33,7 +35,6 @@ const WORKERS_TOOLS: [(&str, &str); 16] = [
     ("ExitWorktree", "leave that worktree"),
     ("Glob", "find files by their names"),
     ("Grep", "search the text of files"),
-    ("Monitor", "watch a command and hear each line it prints"),
     ("NotebookEdit", "change the cells of a Jupyter notebook"),
     ("Read", "read a file"),
     ("Skill", "load a skill and carry it out"),
@@ -107,16 +108,16 @@ impl Coordinator {
         KEPT.contains(&name) || self.extra.iter().any(|extra| extra == name)
     }
 
-    /// The text of the reminder that tells the coordinator what a worker can use: those of
-    /// `offered`, a worker's tools, that the reminder names, and with `skill` offered to the
+    /// The text of the reminder that tells the coordinator what a worker can use: Agent only
+    /// where a worker may start sub-agents (`nested`), and with `skill` offered to the
     /// coordinator the guidance its variable asks for. Ryuzi's sub-agents are offered no
     /// server tool, so it names no server.
-    pub(super) fn reminder(&self, offered: &[&str], skill: bool) -> String {
+    pub(super) fn reminder(&self, nested: bool, skill: bool) -> String {
         let mut text = "# workerToolsContext\nA worker that you start with the Agent tool can use \
                         these tools:"
             .to_owned();
         for (name, does) in WORKERS_TOOLS {
-            if offered.contains(&name) {
+            if nested || name != "Agent" {
                 text.push_str(&format!("\n- {name}: {does}"));
             }
         }
@@ -134,7 +135,7 @@ impl Coordinator {
 
 /// What coordinator mode adds to the Skill tool's description, for the coordinator and its
 /// workers alike.
-const SKILL_NOTE: &str = " In coordinator mode, the coordinator's own call only reads: it gets the skill's instructions and runs nothing, neither a shell command nor the tools the skill declares, so it hands the work to a worker. A worker's call carries the skill out as usual.";
+const SKILL_NOTE: &str = " In coordinator mode, the coordinator's own call only reads: it gets the skill's instructions and runs nothing, neither a shell command nor the tools the skill declares, so it hands the work to a worker or, when the skill divides the work among agents, starts those workers itself and puts their answers together. A worker's call carries the skill out as usual.";
 
 /// The Skill tool `spec` as coordinator mode offers it. Its description is made once.
 pub(super) fn skill_spec(spec: ToolSpec) -> ToolSpec {
@@ -145,6 +146,11 @@ pub(super) fn skill_spec(spec: ToolSpec) -> ToolSpec {
         description,
         ..spec
     }
+}
+
+/// Whether `name` is a tool the reminder says a worker can use.
+pub(super) fn is_workers(name: &str) -> bool {
+    WORKERS_TOOLS.iter().any(|(tool, _)| *tool == name)
 }
 
 /// The refusal of the coordinator's call of `name`, a tool its workers have.

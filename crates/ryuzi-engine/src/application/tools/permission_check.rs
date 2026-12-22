@@ -685,21 +685,20 @@ impl<E: Effects> Actions<E> {
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
             // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
             let withheld = judged.withheld_by_agent(name);
+            let kept = judged.kept_from_coordinator(name);
+            let hands_over = kept && self.callable(agent::SPEC.name, &judged, model);
             judged.agent_tools = None;
             judged.agent_exclusions.clear();
-            // A tool that coordinator mode alone keeps from the coordinator is its workers'
-            // (fixtures/background/coordinator-print.json, coord-direct and coord-direct-more).
-            if judged.kept_from_coordinator(name) {
-                let mode = judged.coordinator.take();
-                let workers = self.available_in(name, &judged, model);
-                judged.coordinator = mode;
-                if workers {
-                    let result = ToolResult::not_run(&call.id, coordinator::refused(name));
-                    return Check::Refuse(result, Report::Refused);
-                }
+            judged.coordinator = None;
+            let undeclared = (withheld || kept)
+                && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            // A worker's tool that coordinator mode alone keeps from the coordinator, while the
+            // coordinator can start a worker (fixtures/background/coordinator-print.json,
+            // coord-direct and coord-direct-more).
+            if undeclared && hands_over && coordinator::is_workers(name) {
+                let result = ToolResult::not_run(&call.id, coordinator::refused(name));
+                return Check::Refuse(result, Report::Refused);
             }
-            let undeclared =
-                withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
             // So is Monitor where only a deny rule for the whole Bash tool takes it away.
             let undeclared = undeclared
                 || (name == monitor::SPEC.name
@@ -924,17 +923,15 @@ impl<E: Effects> Actions<E> {
                 expand(command, call.text("args").unwrap_or_default())
                     .map(|prompt| (command, prompt))
             });
+            // The coordinator's load only reads: it runs nothing and grants nothing, so the tools
+            // a skill declares ask nothing of it. A deny or an ask rule still holds
+            // (fixtures/background/coordinator-print.json, coord-skill-call; chunk-zd8df33b.js,
+            // `checkPermissions`, where only the last step lets it through).
+            let coordinating = judged.coordinating();
             let (error, disabled) = match loaded {
-                // The coordinator's load only reads: it runs nothing and grants nothing, so
-                // nothing is asked (fixtures/background/coordinator-print.json,
-                // coord-skill-call).
-                Ok((_, prompt)) if judged.coordinating() => {
-                    drop(judged);
-                    self.skill_body = Some(coordinator::read_only(&prompt.body));
-                    return Check::Run(Grant::Mode);
-                }
                 Ok((command, prompt)) => {
-                    if one_call && !prompt.declares_tools {
+                    let declares_tools = prompt.declares_tools && !coordinating;
+                    if one_call && !declares_tools {
                         judged.policy.allow(
                             Rule {
                                 tool: name.into(),
@@ -947,7 +944,7 @@ impl<E: Effects> Actions<E> {
                         Call::Skill {
                             name: &command.name,
                             description: &command.description,
-                            declares_tools: prompt.declares_tools,
+                            declares_tools,
                         },
                         &judged.places,
                     );
@@ -957,7 +954,10 @@ impl<E: Effects> Actions<E> {
                         Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
                     };
                     drop(judged);
-                    self.skill_body = Some(prompt.body);
+                    self.skill_body = Some(match coordinating {
+                        true => coordinator::read_only(&prompt.body),
+                        false => prompt.body,
+                    });
                     return check;
                 }
                 Err(SkillError::Unknown) => (format!("Unknown skill: {skill}"), false),

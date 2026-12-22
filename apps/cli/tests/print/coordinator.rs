@@ -5,7 +5,7 @@
 //! by the facts the recording lists, in Ryuzi's words (ADR 0025, ADR 0079).
 
 use super::monitor::{bodies, provider, workspace};
-use super::worktree::git;
+use super::worktree::{git, git_environment, path_with_git};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::OFFERED;
@@ -270,7 +270,9 @@ fn texts(message: &Value) -> Vec<String> {
 fn first_message(body: &Value) -> Vec<&'static str> {
     let kind = |text: &String| match text {
         text if text.contains(WORKERS) => "workerToolsContext",
-        text if text.contains("# gitStatus") || text.contains("git status") => "gitStatus",
+        text if text.contains("The repository as it was when this conversation started") => {
+            "gitStatus"
+        }
         text if text.contains("Commit and pull request attribution") => "attribution",
         text if text.starts_with("<command-") => "command tags",
         text if text.starts_with("/batch can be started by the user alone") => "delegation",
@@ -291,6 +293,16 @@ fn worker_tools(reminder: &str) -> Vec<String> {
     let lines = reminder.lines().filter_map(|line| line.strip_prefix("- "));
     lines
         .map(|line| line.split(':').next().unwrap().to_owned())
+        .collect()
+}
+
+/// The tools the worker reminder of the `recorded` request lists, but for those Ryuzi's workers
+/// have not.
+fn recorded_workers_tools(recorded: &Value) -> Vec<String> {
+    let tools = strings(&recorded["workerToolsContext"]["tools"]);
+    tools
+        .into_iter()
+        .filter(|name| !NOT_A_WORKERS.contains(&name.as_str()))
         .collect()
 }
 
@@ -412,9 +424,14 @@ fn assert_agent_guidance(body: &Value) {
     }
 }
 
+/// Whether the Skill tool says what the recorded one says of the coordinator's own call: that it
+/// only reads, and that the work goes to a worker, or to the workers the skill's steps ask for.
 fn skill_reads_only(body: &Value) -> bool {
     let description = tool(body, "Skill")["description"].as_str().unwrap();
-    description.contains("only reads")
+    let facts = ["only reads", "to a worker", "divides the work among agents"];
+    let said = facts.map(|fact| description.contains(fact));
+    assert!(said.iter().all(|has| *has == said[0]), "{description}");
+    said[0]
 }
 
 /// coordinator-print.json, base, coord and coord-off-values: the variable set to 1 offers the
@@ -466,17 +483,25 @@ fn the_first_message_tells_what_a_worker_can_use() {
     let first = coord.first();
     assert_eq!(first_message(first), strings(&expected["firstMessage"]));
     let reminder = worker_reminder(first).expect("a worker reminder");
-    let tools: Vec<String> = strings(&expected["workerToolsContext"]["tools"])
-        .into_iter()
-        .filter(|name| !NOT_A_WORKERS.contains(&name.as_str()))
-        .collect();
-    assert_eq!(worker_tools(&reminder), tools);
+    assert_eq!(worker_tools(&reminder), recorded_workers_tools(expected));
     assert!(!reminder.contains("MCP"), "{reminder}");
     assert!(!reminder.contains("Use the /<name> skill"), "{reminder}");
+
+    // Where a worker may start no sub-agent the list leaves Agent out (not recorded;
+    // chunk-qtedghmz.js, `MMc`, `WL()>1`).
+    let dirs = seeded(&case);
+    let mut env = variables(&case, &dirs);
+    env.push(("RYUZI_MAX_SUBAGENT_SPAWN_DEPTH".to_owned(), "1".to_owned()));
+    let shallow = run(dirs, &strings(&case["argv"]), &env, &main_queue(&case));
+    let reminder = worker_reminder(shallow.first()).expect("a worker reminder");
+    let mut tools = recorded_workers_tools(expected);
+    tools.retain(|name| name != "Agent");
+    assert_eq!(worker_tools(&reminder), tools);
 }
 
 /// coordinator-print.json, coord-skill, coord-noskill, coord-skill-off and coord-skill-noskill:
 /// the guidance variable adds its facts to the worker reminder while the coordinator has Skill.
+/// The list of a worker's tools is the same in each, also where Skill is disallowed.
 #[test]
 fn the_skill_guidance_variable_adds_its_facts() {
     for name in [
@@ -494,6 +519,11 @@ fn the_skill_guidance_variable_adds_its_facts() {
             "{name}"
         );
         let reminder = worker_reminder(run.first()).expect("a worker reminder");
+        assert_eq!(
+            worker_tools(&reminder),
+            recorded_workers_tools(expected),
+            "{name}"
+        );
         let guided = expected["workerToolsContext"]["skillGuidance"] == true;
         assert_eq!(guided, name == "coord-skill");
         for fact in [
@@ -545,6 +575,8 @@ fn a_worker_runs_in_the_background_and_its_result_reaches_the_coordinator() {
         "commit",
         "only the files you changed",
         "git add -A",
+        "most likely meaning",
+        "what you assumed",
     ] {
         assert!(instructions.contains(fact), "{fact}: {instructions}");
     }
@@ -778,7 +810,13 @@ fn a_server_tool_is_the_coordinators_only_when_named() {
                 *value = value.replace("lookup", "echo");
             }
         }
-        let run = run(dirs, &strings(&case["argv"]), &env, &main_queue(&case));
+        let mut queue = main_queue(&case);
+        if !offered {
+            let input = r#"{"text":"n"}"#;
+            let call = tool_use_script("msg_s", "toolu_s", "mcp__notes29__echo", input);
+            queue.insert(0, call);
+        }
+        let run = run(dirs, &strings(&case["argv"]), &env, &queue);
         let tools = tool_names(run.first());
         assert_eq!(
             tools.contains(&"mcp__notes29__echo".to_owned()),
@@ -787,7 +825,19 @@ fn a_server_tool_is_the_coordinators_only_when_named() {
         );
         let reminder = worker_reminder(run.first()).expect("a worker reminder");
         assert!(!reminder.contains("notes29"), "{reminder}");
+        if !offered {
+            assert_eq!(result(&run, "toolu_s"), not_here("mcp__notes29__echo"));
+        }
     }
+}
+
+/// The refusal of a call of `tool`, which this conversation is not offered and hands to nobody.
+fn not_here(tool: &str) -> (String, bool) {
+    let text = format!(
+        "<tool_use_error>Error: No such tool available: {tool}. {tool} is not among the tools \
+         available here. Continue with the tools you have.</tool_use_error>"
+    );
+    (text, true)
 }
 
 /// coordinator-print.json, coord-direct and coord-direct-more: a tool that is a worker's is
@@ -829,6 +879,32 @@ fn the_coordinator_does_no_work_itself() {
     }
 }
 
+/// The coordinator is sent to a worker only for a tool the worker reminder names, and only while
+/// it can start a worker: Monitor is no worker's in Ryuzi (ADR 0092), and a coordinator without
+/// Agent can hand nothing over (not recorded; chunk-apeq4vjx.js, the refusal's `XA(ye,WHn)` and
+/// `Vt(o,yt)`).
+#[test]
+fn the_coordinator_is_sent_to_a_worker_only_for_what_one_can_do() {
+    let case = case("coord");
+    for (disallowed, tool, input) in [
+        ("", "Monitor", r#"{"command":"echo n","description":"d"}"#),
+        ("Agent", "Read", r#"{"file_path":"note.txt"}"#),
+    ] {
+        let dirs = seeded(&case);
+        let env = variables(&case, &dirs);
+        let mut argv = strings(&case["argv"]);
+        if !disallowed.is_empty() {
+            argv.extend(["--disallowedTools", disallowed].map(str::to_owned));
+        }
+        let queue = [
+            tool_use_script("msg_c", "toolu_c", tool, input),
+            text_script("msg_done", "DONE-29"),
+        ];
+        let run = run(dirs, &argv, &env, &queue);
+        assert_eq!(result(&run, "toolu_c"), not_here(tool));
+    }
+}
+
 /// coordinator-print.json, coord-skill-call, coord-skill-fork and plain-skill-call: the
 /// coordinator's own Skill call only reads: it asks no permission, names no command as run and
 /// sends the instructions without their shell commands. Without coordinator mode the same skill
@@ -866,6 +942,58 @@ fn the_coordinators_skill_call_only_reads() {
     let (text, error) = result(&plain, "toolu_s");
     assert!(error, "{text}");
     assert!(text.starts_with("Execute skill: notes29."), "{text}");
+}
+
+/// The coordinator's Skill call under an ask or a deny rule: only a load no such rule names goes
+/// unasked. In print mode nobody can be asked, so each call is refused and listed as denied (not
+/// recorded; chunk-zd8df33b.js, `checkPermissions`, and chunk-apeq4vjx.js, `uzo` and `szo`: the
+/// rules come before the allowance of the read-only load. The comparator reads an ask rule that
+/// names a skill only behind a feature switch; Ryuzi holds one for every Skill call).
+#[test]
+fn a_rule_about_skills_holds_for_the_coordinator() {
+    let unanswered = "Ryuzi requested permissions to use Skill, but you haven't granted it yet.";
+    let denied = "Permission to use Skill has been denied.";
+    for (kind, rule, opening) in [
+        ("ask", "Skill", unanswered),
+        ("ask", "Skill(notes29)", unanswered),
+        ("deny", "Skill(notes29)", denied),
+    ] {
+        let mut case = case("coord-skill-call");
+        let settings = json!({"permissions": {"allow": ["Read"], kind: [rule]}});
+        case["seeded"][".claude/settings.local.json"] = json!(settings.to_string());
+        let dirs = seeded(&case);
+        let env = variables(&case, &dirs);
+        let run = run(dirs, &strings(&case["argv"]), &env, &main_queue(&case));
+        let (text, error) = result(&run, "toolu_s");
+        assert!(error && text.starts_with(opening), "{kind} {rule}: {text}");
+        let sent = all_texts(run.request("main", 1));
+        assert!(!sent.contains("PREAMBLE-BEGIN"), "{kind} {rule}: {sent}");
+        let denials = run.record("success")["permission_denials"].clone();
+        assert_eq!(denials[0]["tool_use_id"], "toolu_s", "{kind} {rule}");
+    }
+}
+
+/// A worker's own Skill call is no read-only load: the skill that declares tools needs
+/// permission as without coordinator mode, and is not loaded without it.
+#[test]
+fn a_workers_skill_call_still_needs_permission() {
+    let queue = |case: &Value| {
+        let child = |script: String| format!("@match {CHILD}\n\n{script}");
+        let main = |script: String| format!("@unless {CHILD}\n\n{script}");
+        let launch =
+            r#"{"description":"Load it","prompt":"Load notes29.","subagent_type":"worker"}"#;
+        vec![
+            tool_use_script("msg_agent", "toolu_agent29", "Agent", launch),
+            main(text_script("msg_main", "MAIN-DONE-29")),
+            child(script(2, &case["queue"][0])),
+            child(text_script("msg_worker", "WORKER-DONE-29")),
+            main(text_script("msg_note", "NOTIFIED-29")),
+        ]
+    };
+    let run = replay_with("coord-skill-call", queue);
+    let sent = run.request("sub-agent", 1)["messages"].to_string();
+    assert!(sent.contains("Execute skill: notes29"), "{sent}");
+    assert!(!sent.contains("PREAMBLE-BEGIN"), "{sent}");
 }
 
 /// coordinator-print.json, coord-batch-slash: /batch, which only the user starts, cannot run in
@@ -961,9 +1089,14 @@ fn repository(name: &str) -> (Value, FreshDirs) {
     (case, dirs)
 }
 
+/// The run of the recorded case in its repository, with git on PATH: without it Ryuzi would
+/// tell nothing of the repository, whatever the variables name.
 fn in_repository(name: &str) -> Run {
     let (case, dirs) = repository(name);
-    let env = variables(&case, &dirs);
+    let mut env = variables(&case, &dirs);
+    let git = git_environment(&dirs).into_iter();
+    env.extend(git.map(|(name, value)| (name.to_owned(), value)));
+    env.push(("PATH".to_owned(), path_with_git()));
     run(dirs, &strings(&case["argv"]), &env, &launch_queue(&case))
 }
 
@@ -975,6 +1108,10 @@ fn assert_no_effect(name: &str) {
     let set = in_repository(name);
     let case = case(name);
     assert_eq!(case["env"].as_object().unwrap().len(), 2, "{name}");
+    assert_eq!(
+        first_message(set.first()),
+        strings(&recorded(&case, "main", 0)["firstMessage"])
+    );
     assert_eq!(
         tool_names(set.first()),
         strings(&recorded(&case, "main", 0)["toolsOffered"])

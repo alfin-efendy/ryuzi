@@ -198,7 +198,7 @@ Other workers may be changing the same branch while you work. When you meet chan
 
 Do exactly what you were asked, with no change beyond what the task needs: name anything else you notice as a follow-up in your answer instead of fixing it. If you changed files, commit them when you are done, with a message that says what changed. Stage only the files you changed, never with `git add .` or `git add -A`, and give the commit hash in your answer. When you have the Agent tool you may use it to split your own work.
 
-When a task cannot be done, because a file is missing or its requirements conflict, stop and say why. Do not try the same failed approach a second time. When the permission rules refuse a call, report the exact action, the reason and that it needs the user's approval.
+When a task can be read in more than one way, take its most likely meaning and say what you assumed. When a task cannot be done, because a file is missing or its requirements conflict, stop and say why. Do not try the same failed approach a second time. When the permission rules refuse a call, report the exact action, the reason and that it needs the user's approval.
 
 Answer with what you did or found, with file paths and line numbers where they help, and end with one sentence the coordinator can pass on to the user.";
 /// What a read-only type may not do, in Explore's and Plan's instructions.
@@ -1316,7 +1316,7 @@ impl<E: Effects> Actions<E> {
     /// context the sub-agents start from keeps it.
     pub fn enter_coordinator(&mut self, mode: Coordinator, context: &mut Context) {
         let shell = self.has_shell();
-        let limits = self.agents.limits;
+        let nested = self.agents.limits.depth > 1;
         let note = match mode.inherit_model {
             true => MODEL_IGNORED,
             false => MODEL_ASKED,
@@ -1324,18 +1324,10 @@ impl<E: Effects> Actions<E> {
         let mut judged = self.judged();
         judged.coordinator = Some(mode.clone());
         judged.agent_spec = Some(noted(judged.agent_spec.unwrap_or(SPEC), note));
-        let mut worker = judged.clone();
-        worker.agents = Scope::Child(Vec::new());
-        worker.mcp_tools.clear();
-        nesting::limit_depth(&mut worker, 1, &limits);
-        let tools: Vec<_> = (worker.offered(shell).iter())
-            .chain(&worker.pool())
-            .map(|tool| tool.name)
-            .collect();
         let offered = judged.offered(shell);
         drop(judged);
         let has = |name: &str| offered.iter().any(|tool| tool.name == name);
-        let told = reminder(&mode.reminder(&tools, has("Skill")));
+        let told = reminder(&mode.reminder(nested, has("Skill")));
         let attribution = attribution_reminder();
         let at = (context.reminders.iter()).position(|text| *text == attribution);
         if !has("Bash") {
