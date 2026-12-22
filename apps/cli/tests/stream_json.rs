@@ -339,6 +339,9 @@ fn assert_like(
                     let tools = [
                         "Agent",
                         "Bash",
+                        "CronCreate",
+                        "CronDelete",
+                        "CronList",
                         "Edit",
                         "EnterWorktree",
                         "ExitWorktree",

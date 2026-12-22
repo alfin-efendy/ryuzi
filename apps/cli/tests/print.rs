@@ -18,6 +18,8 @@ mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
+#[path = "print/cron.rs"]
+mod cron;
 #[path = "print/debug.rs"]
 mod debug;
 #[path = "print/hooks.rs"]
@@ -30,6 +32,8 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/mcp_tasks.rs"]
 mod mcp_tasks;
+#[path = "print/messaging.rs"]
+mod messaging;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
@@ -59,6 +63,9 @@ mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_stagger.rs"]
+mod workflow_stagger;
 #[cfg(windows)]
 #[path = "print/workflow_stop.rs"]
 mod workflow_stop;
@@ -4268,6 +4275,9 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                     let tools = [
                         "Agent",
                         "Bash",
+                        "CronCreate",
+                        "CronDelete",
+                        "CronList",
                         "Edit",
                         "EnterWorktree",
                         "ExitWorktree",

@@ -111,7 +111,7 @@ pub(super) fn encode_tool(
             json!(format!("Error: {}", result.content))
         }
         ToolRecord::Unknown => json!(format!("Error: {}", result.content)),
-        ToolRecord::Stop(value) | ToolRecord::Background(value) => value,
+        ToolRecord::Stop(value) | ToolRecord::Background(value) | ToolRecord::Sent(value) => value,
         ToolRecord::Denied => {
             object.insert("toolDenialKind".into(), json!("user-rejected"));
             object.insert(

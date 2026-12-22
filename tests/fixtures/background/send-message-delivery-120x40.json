@@ -1,0 +1,921 @@
+{
+  "case": "send-message-delivery-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d1493752-6587-4d9b-a9c8-a6024340214b",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run on the host with a loopback mock Provider and a dead proxy; nothing but 127.0.0.1 was contacted and no process was left.",
+    "Fresh home, profile, app data and temporary directories per run. PATH contains only Windows system directories. The working directory is {ws}, with note.txt (NOTE_CONTENT_56) and other.txt (OTHER_CONTENT_56) seeded.",
+    "Local settings {ws}\\.claude\\settings.local.json allow Read, Bash(sleep:*) and Bash(ping:*).",
+    "The mock keeps one queue for the main conversation and one for each sub-agent, chosen by a marker (CHILD_ALPHA, CHILD_BETA) in a request's first message, so that the conversations do not race for a queue; a prompt-suggestion request gets the fixed reply. An entry with heldMs is answered that long after its request arrived.",
+    "The order member lists the requests for the target Model in arrival order, with their arrival and answer times in ms, which show the intended overlap.",
+    "User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Wait up to 90000 ms for the composer, type the prompt, press Enter, wait for SENT_DONE and then for NOTED; t-send, t-busy and t-ping then press Ctrl+O twice. Each snapshot follows 1500 ms of sleep."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "In the shell the result also says what the send moved to the background, so queuedForAgent is not set: nothing while the sub-agent waits for its model or runs sleep, and one running command otherwise, which the sub-agent then waits for before it finishes. The message shows under the launch, without a SendMessage header row, and the agent's panel row reads '1 queued' until the message is delivered.",
+  "launches": [
+    {
+      "label": "t-send",
+      "note": "p-send in the interactive shell, with a summary: the result carries the notice that nothing moved to the background, the row under the launch shows the message, and the agent's panel row counts the queued message. Ctrl+O shows the same row.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt.",
+                "summary": "Also the other file"
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "prompt": "Start a worker and message it.",
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                  4s · 1 queued"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" finished · 8s",
+            "20": "● NOTED",
+            "22": "✻ Baked for 9s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "expanded",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent",
+            "10": "  ⎿  Prompt:",
+            "11": "       CHILD_ALPHA: read note.txt, then report.",
+            "12": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "13": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "14": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "16": "                                                                                               {clock} claude-opus-5-5",
+            "17": "● SENT_DONE",
+            "19": "✻ Baked for 0s · done {clock}",
+            "21": "● Agent \"Worker Alpha\" finished · 8s",
+            "23": "                                                                                               {clock} claude-opus-5-5",
+            "24": "● NOTED",
+            "26": "✻ Baked for 9s · done {clock}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "collapsed",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Baked for 0s · done {clock}",
+            "18": "● Agent \"Worker Alpha\" finished · 8s",
+            "20": "● NOTED",
+            "22": "✻ Baked for 9s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1256_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+            }
+          ]
+        }
+      ],
+      "delivery": {
+        "CHILD_ALPHA": {
+          "markersByRequest": [
+            0,
+            1
+          ],
+          "delivered": {
+            "request": 2,
+            "role": "system",
+            "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+          }
+        }
+      },
+      "order": [
+        {
+          "conversation": "main",
+          "arrivalMs": 5088,
+          "answeredMs": 5098
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 5294,
+          "answeredMs": 5304
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 5533,
+          "answeredMs": 5542
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 5763,
+          "answeredMs": 13769
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 5765,
+          "answeredMs": 5774
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 13976,
+          "answeredMs": 13985
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 14185,
+          "answeredMs": 14194
+        }
+      ]
+    },
+    {
+      "label": "t-busy",
+      "note": "p-busy in the interactive shell: a sleep command is not moved, so the notice says nothing moved.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            },
+            "heldMs": 4000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_bash",
+              "name": "Bash",
+              "input": {
+                "command": "sleep 12",
+                "description": "Wait"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 3000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "prompt": "Start a worker and message it.",
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                    6s · ↓ 17 tokens · 1 queued"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" finished · 17s",
+            "20": "● NOTED",
+            "22": "✻ Brewed for 17s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "expanded",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent",
+            "10": "  ⎿  Prompt:",
+            "11": "       CHILD_ALPHA: read note.txt, then report.",
+            "12": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "13": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "14": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "16": "                                                                                               {clock} claude-opus-5-5",
+            "17": "● SENT_DONE",
+            "19": "✻ Cogitated for 4s · done {clock}",
+            "21": "● Agent \"Worker Alpha\" finished · 17s",
+            "23": "                                                                                               {clock} claude-opus-5-5",
+            "24": "● NOTED",
+            "26": "✻ Brewed for 17s · done {clock}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "collapsed",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Cogitated for 4s · done {clock}",
+            "18": "● Agent \"Worker Alpha\" finished · 17s",
+            "20": "● NOTED",
+            "22": "✻ Brewed for 17s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1256_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+            }
+          ]
+        }
+      ],
+      "delivery": {
+        "CHILD_ALPHA": {
+          "markersByRequest": [
+            0,
+            1,
+            1
+          ],
+          "delivered": {
+            "request": 2,
+            "role": "system",
+            "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+          }
+        }
+      },
+      "order": [
+        {
+          "conversation": "main",
+          "arrivalMs": 6084,
+          "answeredMs": 6095
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 6296,
+          "answeredMs": 6307
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 6446,
+          "answeredMs": 10454
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 6525,
+          "answeredMs": 6529
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 10526,
+          "answeredMs": 10539
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 20219,
+          "answeredMs": 23227
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 23548,
+          "answeredMs": 23557
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 23801,
+          "answeredMs": 23811
+        }
+      ],
+      "bashResult": "(Bash completed with no output)"
+    },
+    {
+      "label": "t-ping",
+      "note": "p-ping in the interactive shell: the running command is moved to the background so that the message reaches alpha at once, and the notice says so. alpha then waits on that command before it finishes.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            },
+            "heldMs": 4000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_bash",
+              "name": "Bash",
+              "input": {
+                "command": "ping -n 13 127.0.0.1",
+                "description": "Wait"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 3000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "prompt": "Start a worker and message it.",
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Moved 1 running tool call to the background",
+            "11": "     without stopping it, so that round no longer waits for it. If it finishes first, it is resumed with the",
+            "12": "     message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · 2 background tasks · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                               7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Moved 1 running tool call to the background",
+            "11": "     without stopping it, so that round no longer waits for it. If it finishes first, it is resumed with the",
+            "12": "     message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" is waiting on its own background work · 8s",
+            "20": "● NOTED",
+            "22": "✻ Churned for 9s · done {clock} · 1 shell still running",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · 1 shell · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  waiting on 1 shell · Worker Alpha · since {clock}"
+          }
+        },
+        {
+          "label": "expanded",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent",
+            "10": "  ⎿  Prompt:",
+            "11": "       CHILD_ALPHA: read note.txt, then report.",
+            "12": "  ⎿  Message queued for delivery to alpha at its next tool round. Moved 1 running tool call to the background",
+            "13": "     without stopping it, so that round no longer waits for it. If it finishes first, it is resumed with the",
+            "14": "     message and notifies again, so wait for that notification before resending.",
+            "16": "                                                                                               {clock} claude-opus-5-5",
+            "17": "● SENT_DONE",
+            "19": "✻ Brewed for 4s · done {clock}",
+            "21": "● Agent \"Worker Alpha\" is waiting on its own background work · 8s",
+            "23": "                                                                                               {clock} claude-opus-5-5",
+            "24": "● NOTED",
+            "26": "✻ Churned for 9s · done {clock}",
+            "28": "● Agent \"Worker Alpha\" finished · 13s",
+            "30": "                                                                                               {clock} claude-opus-5-5",
+            "31": "● NOTED_TWO",
+            "33": "✻ Sautéed for 0s · done {clock}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "collapsed",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Moved 1 running tool call to the background",
+            "11": "     without stopping it, so that round no longer waits for it. If it finishes first, it is resumed with the",
+            "12": "     message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Brewed for 4s · done {clock}",
+            "18": "● Agent \"Worker Alpha\" is waiting on its own background work · 8s",
+            "20": "● NOTED",
+            "22": "✻ Churned for 9s · done {clock}",
+            "24": "● Agent \"Worker Alpha\" finished · 13s",
+            "26": "● NOTED_TWO",
+            "28": "✻ Sautéed for 0s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1256_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. Moved 1 running tool call to the background without stopping it, so that round no longer waits for it. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+            }
+          ]
+        }
+      ],
+      "delivery": {
+        "CHILD_ALPHA": {
+          "markersByRequest": [
+            0,
+            1,
+            1,
+            1
+          ],
+          "delivered": {
+            "request": 2,
+            "role": "system",
+            "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+          }
+        }
+      },
+      "order": [
+        {
+          "conversation": "main",
+          "arrivalMs": 4787,
+          "answeredMs": 4797
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 4913,
+          "answeredMs": 4922
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 5031,
+          "answeredMs": 9069
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 5083,
+          "answeredMs": 5090
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 9318,
+          "answeredMs": 9330
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 10061,
+          "answeredMs": 13068
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 13367,
+          "answeredMs": 13377
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 13597,
+          "answeredMs": 13605
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 18354,
+          "answeredMs": 18359
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 18416,
+          "answeredMs": 18424
+        }
+      ],
+      "bashResult": "Command was moved to the background (ID: {taskId}) so that a message that arrived while it was running can reach you; it was not interrupted. Output is being written to: {outputFile}. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path."
+    },
+    {
+      "label": "t-nonames",
+      "note": "p-send in the interactive shell with CLAUDE_CODE_DISABLE_SUBAGENT_NAMES=1: the same result and rows.",
+      "env": {
+        "CLAUDE_CODE_DISABLE_SUBAGENT_NAMES": "1"
+      },
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "prompt": "Start a worker and message it.",
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                  3s · 1 queued"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" finished · 8s",
+            "20": "● NOTED",
+            "22": "✻ Sautéed for 8s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1256_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+            }
+          ]
+        }
+      ],
+      "delivery": {
+        "CHILD_ALPHA": {
+          "markersByRequest": [
+            0,
+            1
+          ],
+          "delivered": {
+            "request": 2,
+            "role": "system",
+            "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+          }
+        }
+      },
+      "order": [
+        {
+          "conversation": "main",
+          "arrivalMs": 4381,
+          "answeredMs": 4389
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 4452,
+          "answeredMs": 4458
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 4522,
+          "answeredMs": 4527
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 4588,
+          "answeredMs": 12594
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 4590,
+          "answeredMs": 4596
+        },
+        {
+          "conversation": "CHILD_ALPHA",
+          "arrivalMs": 12736,
+          "answeredMs": 12740
+        },
+        {
+          "conversation": "main",
+          "arrivalMs": 12843,
+          "answeredMs": 12850
+        }
+      ]
+    }
+  ],
+  "normalizations": [
+    "{home} is the run directory and {ws} its ws subdirectory. {agentId} (or {agentId1}, {agentId2}) replaces a sub-agent's ID and {ref} its six-character ref, the first six hexadecimal digits of the SHA-256 of 'subagent:' and the agent ID. {taskId} is a background command's ID, {outputFile} its or a sub-agent's output file and {clock} the displayed time.",
+    "Times, durations, ages, token counts and spinner verbs are observations.",
+    "Rows are those of the snapshot from row 6 on that are not blank and not composer rules, trailing spaces removed; row numbers start at 0."
+  ],
+  "coverage": "One run of each launch. The parked state the panel and the completion row show while alpha waits on its own command ('is waiting on its own background work') belongs to the sub-agent's own background work and is recorded as observed. Not recorded: a running foreground sub-agent or MCP call of the addressee being moved, a send with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS set, and the agent view's rows."
+}
