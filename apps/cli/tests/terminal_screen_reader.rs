@@ -217,6 +217,12 @@ fn workspace(probe: &Probe) -> PathBuf {
 /// The recorded base launch: a reply, a Bash call answered at its prompt with 1 and Enter, the
 /// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24.
 fn base_steps(held: &str, start: &str) -> Vec<Step> {
+    // The typed key in the draft: flat in the screen-reader mode, whose announcement is in
+    // brackets, after the pointer otherwise.
+    let drawn = match held.starts_with('[') {
+        true => "$\u{a0} x",
+        false => "❯\u{a0}x",
+    };
     let mut steps = vec![
         wait_for("start", start),
         text("type-p1", "Say hello."),
@@ -228,10 +234,13 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
         wait_for("ask", "Esc to cancel"),
         keys("answer-1", &["1"]),
         keys("answer", &["Enter"]),
-        wait_for("p2", "FOLDER_REPLY_TWO"),
+        wait_for("p2-reply", "FOLDER_REPLY_TWO"),
+        // The reply is drawn before its Turn ends: the snapshot is of the ended Turn.
+        wait_gone("p2", "esc to interrupt"),
         keys("mode", &["Shift+Tab"]),
         wait_for("held", held),
-        text("mode-on", "x"),
+        text("mode-type", "x"),
+        wait_for("mode-on", drawn),
         keys("erased", &["Backspace"]),
         resize("resize", 80, 24),
         wait_for("resized", "accept edits on (shift+tab to cycle)"),
@@ -630,7 +639,7 @@ fn the_mode_cycle_does_not_hold_the_next_key() {
     ] {
         let (capture, ws) = base(&["--ax-screen-reader"], &[(variable, value)]);
         assert_base(&capture, name, &ws);
-        let typed = capture.input_times("mode-on")[0];
+        let typed = capture.input_times("mode-type")[0];
         let echo = capture.output_time_of("x", typed).expect("the typed key");
         assert!(echo - typed < 1_000, "{name}: the key was held");
     }
