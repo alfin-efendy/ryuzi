@@ -14,7 +14,7 @@ use serde_json::{Map, Number, Value};
 
 use super::specs::ToolSpec;
 use crate::domain::action::{ToolResult, ToolUse};
-use crate::domain::json_schema;
+use crate::domain::json_schema::{self, Patterns};
 use crate::domain::turn::Usage;
 
 pub const NAME: &str = "StructuredOutput";
@@ -43,6 +43,7 @@ pub const REMINDER: &str = "Your answer is not complete until it comes through t
 pub struct Structured {
     pub(super) spec: ToolSpec,
     schema: Arc<Value>,
+    patterns: Patterns,
     attempts: Arc<Mutex<Attempts>>,
     /// Whether it is a workflow agent's, not the main conversation's.
     agent: bool,
@@ -102,16 +103,21 @@ pub struct Turn(Arc<Mutex<Attempts>>);
 
 impl Structured {
     /// The main conversation's tool for `schema`.
-    pub fn new(schema: Value) -> Structured {
-        Structured::offering(schema, DESCRIPTION, false)
+    pub fn new(schema: Value, patterns: Patterns) -> Structured {
+        Structured::offering(schema, patterns, DESCRIPTION, false)
     }
 
     /// A workflow agent's tool for `schema`.
-    pub fn for_agent(schema: Value) -> Structured {
-        Structured::offering(schema, AGENT_DESCRIPTION, true)
+    pub fn for_agent(schema: Value, patterns: Patterns) -> Structured {
+        Structured::offering(schema, patterns, AGENT_DESCRIPTION, true)
     }
 
-    fn offering(schema: Value, description: &'static str, agent: bool) -> Structured {
+    fn offering(
+        schema: Value,
+        patterns: Patterns,
+        description: &'static str,
+        agent: bool,
+    ) -> Structured {
         Structured {
             spec: ToolSpec {
                 name: NAME,
@@ -119,6 +125,7 @@ impl Structured {
                 schema: interned(schema.to_string()),
             },
             schema: Arc::new(schema),
+            patterns,
             attempts: Arc::default(),
             agent,
         }
@@ -145,19 +152,19 @@ impl Structured {
         let mut input = call.input.clone();
         json_schema::coerce(&self.schema, &mut input);
         let input = js_numbers(Value::Object(input));
-        let failures = match self.agent {
-            true => json_schema::validate_nullable(&self.schema, &input),
-            false => json_schema::validate(&self.schema, &input),
-        };
+        let judged = json_schema::validate(&self.schema, &input, self.patterns);
         let mut attempts = lock(&self.attempts);
-        if failures.is_empty() {
-            attempts.accepted = Some(input);
-            return ToolResult::ran(&call.id, ACCEPTED, None);
-        }
-        let error = format!(
-            "Output does not match required schema: {}",
-            failures.join(", ")
-        );
+        let error = match judged {
+            Ok(failures) if failures.is_empty() => {
+                attempts.accepted = Some(input);
+                return ToolResult::ran(&call.id, ACCEPTED, None);
+            }
+            Ok(failures) => format!(
+                "Output does not match required schema: {}",
+                failures.join(", ")
+            ),
+            Err(error) => error,
+        };
         attempts.failed += 1;
         attempts.last_error.clone_from(&error);
         ToolResult::not_run(&call.id, error)
@@ -259,6 +266,7 @@ mod tests {
     fn tool() -> Structured {
         Structured::new(
             json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
+            |_, _| Ok(true),
         )
     }
 
@@ -285,31 +293,34 @@ mod tests {
         assert!(!turn.remind());
     }
 
-    /// `nullable` lets a member of a workflow agent's input be null; the main conversation's
-    /// check does not read it.
+    /// `nullable` lets a member be null, in a workflow agent's input and in the main
+    /// conversation's: one validator checks both (chunk-wvbg23tp.js `Jzn`).
     #[test]
-    fn a_nullable_member_of_an_agents_input_may_be_null() {
+    fn a_nullable_member_of_an_input_may_be_null() {
         let schema = json!({"type":"object","properties":{
             "one":{"type":"string","nullable":true},
             "list":{"type":"array","items":{"type":["string"],"nullable":true}},
             "other":{"type":"string","nullable":false},
         }});
         let nulls = json!({"one":null,"list":["a",null]});
-        let agents = Structured::for_agent(schema.clone());
+        let agents = Structured::for_agent(schema.clone(), |_, _| Ok(true));
         let turn = agents.begin();
         agents.run(&call("t", json!({"other":null})));
         assert_eq!(agents.failed(), 1);
         agents.run(&call("t", nulls.clone()));
         assert_eq!(turn.outcome(), Some(Outcome::Accepted(nulls.clone())));
-        let main = Structured::new(schema);
-        main.run(&call("t", nulls));
-        assert_eq!(main.failed(), 1);
+        let main = Structured::new(schema, |_, _| Ok(true));
+        let turn = main.begin();
+        main.run(&call("t", nulls.clone()));
+        assert_eq!(turn.outcome(), Some(Outcome::Accepted(nulls)));
     }
 
     /// A refused call counts with a failed check, told without the tags a refusal may have.
     #[test]
     fn a_refused_call_counts_as_a_failed_one_without_its_tags() {
-        let tool = Structured::for_agent(json!({"type":"object","required":["name"]}));
+        let tool = Structured::for_agent(json!({"type":"object","required":["name"]}), |_, _| {
+            Ok(true)
+        });
         let turn = tool.begin();
         for _ in 0..3 {
             tool.refuse("Refused.");
@@ -364,7 +375,7 @@ mod tests {
 
     #[test]
     fn whole_numbers_are_written_without_a_fraction() {
-        let tool = Structured::new(json!({"type":"object"}));
+        let tool = Structured::new(json!({"type":"object"}), |_, _| Ok(true));
         let turn = tool.begin();
         tool.run(&call("t", json!({"a":1.0,"b":[2.5,3.0]})));
         let Some(Outcome::Accepted(value)) = turn.outcome() else {

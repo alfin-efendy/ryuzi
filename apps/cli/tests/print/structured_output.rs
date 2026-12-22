@@ -409,3 +409,73 @@ fn print_json_schema_words_each_failure_as_recorded() {
         "schema-string-json",
     ]);
 }
+
+/// `--json-schema` checks an answer with the validator a workflow agent's schema has: the
+/// recorded refusal of an answer against `$ref`, `not`, `patternProperties` and a `nullable`
+/// member, then the recorded answer it takes
+/// (fixtures/background/workflow-schema-print.json, answers).
+#[test]
+fn print_json_schema_checks_every_keyword_of_an_answer() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/workflow-schema-print.json"
+    ))
+    .unwrap();
+    let answers = recorded["answers"].as_array().unwrap();
+    let printed = |a: &&serde_json::Value| a["schema"]["patternProperties"]["^d"].is_object();
+    let found: Vec<_> = answers.iter().filter(printed).collect();
+    let [refused, taken] = found[..] else {
+        panic!("two answers to the printed schema");
+    };
+    let dirs = FreshDirs::new();
+    let scripts = [
+        tool_use_script(
+            "msg_so1",
+            "toolu_so1",
+            "StructuredOutput",
+            &refused["answer"].to_string(),
+        ),
+        tool_use_script(
+            "msg_so2",
+            "toolu_so2",
+            "StructuredOutput",
+            &taken["answer"].to_string(),
+        ),
+    ];
+    let mut args: Vec<String> = ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+        .map(str::to_owned)
+        .to_vec();
+    for (n, script) in scripts.iter().enumerate() {
+        let path = dirs.harness().join(format!("queue-{n}.sse"));
+        std::fs::write(&path, script).unwrap();
+        args.extend([
+            "--queue-events".to_owned(),
+            path.to_str().unwrap().to_owned(),
+        ]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let schema = taken["schema"].to_string();
+    let argv = [
+        "-p",
+        "Report.",
+        "--output-format",
+        "json",
+        "--json-schema",
+        &schema,
+    ]
+    .map(str::to_owned);
+    let mut command = dirs.command(&argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(&mut command, "");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let second: serde_json::Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let last = second["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["content"][0]["content"], refused["error"]);
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["structured_output"], taken["answer"]);
+}

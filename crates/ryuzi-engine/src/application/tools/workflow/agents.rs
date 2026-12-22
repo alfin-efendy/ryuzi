@@ -33,7 +33,7 @@ use crate::application::workflow::globals::{
 };
 use crate::application::workflow::Answer;
 use crate::domain::action::ToolUse;
-use crate::domain::json_schema::{check_agent_schema, Fault};
+use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
 use crate::domain::turn::Usage;
 
 /// The agent type a call without `agentType` starts (chunk-1f6nf5nf.js `C_o`).
@@ -296,6 +296,8 @@ struct Crew {
     stopped: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
+    /// What reads the patterns of a call's schema: set by its launch.
+    patterns: OnceLock<Patterns>,
 }
 
 #[derive(Default)]
@@ -304,6 +306,12 @@ struct Tally {
     counts: Counts,
     usage: Usage,
     denials: Vec<ToolUse>,
+}
+
+impl Crew {
+    fn patterns(&self) -> Patterns {
+        self.patterns.get().copied().unwrap_or(|_, _| Ok(true))
+    }
 }
 
 impl Agents {
@@ -319,7 +327,14 @@ impl Agents {
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
             children: OnceLock::new(),
+            patterns: OnceLock::new(),
         }))
+    }
+
+    /// Reads the patterns of the calls' schemas as `patterns` does.
+    pub fn reading(self, patterns: Patterns) -> Self {
+        let _ = self.0.patterns.set(patterns);
+        self
     }
 
     /// Answers the run's workflow() calls as `children` does. A run's launch sets it, once.
@@ -429,7 +444,8 @@ impl Crew {
                 n => format!("{label} (retry {})", n - 1),
             };
             // Each attempt counts its own failed calls.
-            let structured = schema.map(|schema| Structured::for_agent(schema.clone()));
+            let structured =
+                schema.map(|schema| Structured::for_agent(schema.clone(), self.patterns()));
             let waiting = (self.start)(Attempt {
                 prompt: framed(prompt),
                 label: named,
@@ -525,7 +541,8 @@ impl Callbacks for Agents {
         };
         let schema = options.and_then(|options| options.get("schema"));
         let schema = schema.filter(|schema| !falsy(schema)).cloned();
-        if let Some(fault) = schema.as_ref().and_then(|s| check_agent_schema(s).err()) {
+        let fault = |schema| check_agent_schema(schema, crew.patterns()).err();
+        if let Some(fault) = schema.as_ref().and_then(fault) {
             // No agent starts, and the call counts as one that failed (malformed).
             lock(&crew.tally).counts.errors += 1;
             crew.set(index, State::Failed, 1);

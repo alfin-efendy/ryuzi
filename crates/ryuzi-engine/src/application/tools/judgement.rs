@@ -715,7 +715,8 @@ impl<E: Effects> Actions<E> {
     /// Offers the main conversation the StructuredOutput tool for `schema`: print mode's
     /// `--json-schema`.
     pub fn set_structured_output(&self, schema: serde_json::Value) {
-        self.judged().structured = Some(structured_output::Structured::new(schema));
+        let patterns = self.effects.patterns();
+        self.judged().structured = Some(structured_output::Structured::new(schema, patterns));
     }
 
     /// The attempts of the Turn that starts now, when the Session offers StructuredOutput.

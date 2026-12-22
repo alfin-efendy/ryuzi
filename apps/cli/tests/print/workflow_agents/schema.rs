@@ -547,3 +547,72 @@ fn parallel_agents_count_their_own_failed_calls() {
         }
     }
 }
+
+/// An answer is checked against every keyword the comparator checks, in its words and order
+/// (answers): each agent is told what the recording told its refused answer, and the script
+/// reads the answer the recording took. A pattern that is no regular expression throws before
+/// any request.
+#[test]
+fn an_answer_is_checked_against_every_keyword_as_recorded() {
+    let answers = recorded()["answers"].as_array().unwrap().clone();
+    // Each schema with an answer the recording refused and one it took.
+    let taken = |schema: &Value| {
+        let found = answers
+            .iter()
+            .find(|a| a["schema"] == *schema && a["error"].is_null());
+        found.map(|a| a["answer"].clone())
+    };
+    let pairs: Vec<(Value, Value, Value, Value)> = answers
+        .iter()
+        .filter(|a| a["error"].is_string())
+        .filter_map(|a| {
+            let good = taken(&a["schema"])?;
+            let schema = a["schema"].clone();
+            Some((schema, a["answer"].clone(), a["error"].clone(), good))
+        })
+        .collect();
+    assert!(pairs.len() >= 30, "{}", pairs.len());
+
+    let mut script = "export const meta = { name: 'answers', description: 'Answers' };\n\
+                      const out = [];\n\
+                      try { await agent('Never.', { schema: { type: 'object', properties: \
+                      { a: { type: 'string', pattern: '(' } } } }); }\n\
+                      catch (error) { out.push(error.message); }\n"
+        .to_owned();
+    let mut agents = Vec::new();
+    for (n, (schema, bad, _, good)) in pairs.iter().enumerate() {
+        script.push_str(&format!(
+            "out.push(await agent('Answer #{n}.', {{ schema: {schema} }}));\n"
+        ));
+        for (id, input) in [("bad", bad), ("good", good)] {
+            let call = json!({"id": format!("toolu_{id}{n}"), "name": "StructuredOutput",
+                "input": input});
+            agents.push(agent_reply(
+                &format!("Answer #{n}."),
+                "",
+                calls_script(&[call]),
+            ));
+        }
+    }
+    script.push_str("return out;\n");
+    let mut case = case("invalid-valid");
+    case["script"] = json!(script);
+    let run = run_with(&case, agents);
+
+    let values = noted_result(&run);
+    assert_facts(
+        values[0].as_str().unwrap(),
+        &[
+            "agent({schema})",
+            "not a valid JSON Schema",
+            "Invalid regular expression: missing )",
+        ],
+    );
+    let requests = run.agents();
+    assert_eq!(requests.len(), pairs.len() * 2);
+    for (n, (schema, bad, error, good)) in pairs.iter().enumerate() {
+        let told = last_results(requests[n * 2 + 1]);
+        assert_eq!(told[0]["content"], *error, "{schema} {bad}");
+        assert_eq!(values[n + 1], *good, "{schema}");
+    }
+}

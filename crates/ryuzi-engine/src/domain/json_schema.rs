@@ -1,37 +1,78 @@
-//! The check of a StructuredOutput call's input against the JSON Schema `--json-schema` gave, as
-//! the comparator words each failure (tests/fixtures/print/json-schema-structured-output.json,
-//! the cases words-a, words-b, words-c, coerce and schema-string): the failing value's JSON
-//! pointer, `root` for the input itself, then the keyword's words, in the order the comparator
-//! checks the keywords.
+//! The check of a StructuredOutput call's input against the JSON Schema `--json-schema` or a
+//! workflow script's agent() call gave, with one validator for both, as the comparator words each
+//! failure (tests/fixtures/print/json-schema-structured-output.json, the cases words-a, words-b,
+//! words-c, coerce and schema-string; tests/fixtures/background/workflow-schema-print.json,
+//! answers): the failing value's JSON pointer, `root` for the input itself, then the keyword's
+//! words, in the order the comparator checks the keywords.
 
 use serde_json::{Map, Number, Value};
 
 mod agent;
+mod refs;
 pub use agent::{check_agent_schema, Fault};
+use refs::{Lost, Refs};
+
+/// ECMAScript regular expressions with the `u` flag, as the validator reads `pattern` and
+/// `patternProperties`: whether `pattern` matches somewhere in `text`. Err: why it is no regular
+/// expression, in the comparator's words.
+pub type Patterns = fn(&str, &str) -> Result<bool, String>;
+
+/// What stands for the whole result when a schema's references lead around one value
+/// (workflow-schema-print.json, answers).
+const ENDLESS: &str = "Maximum call stack size exceeded.";
+
+/// The names every JavaScript object has: the comparator finds such a member in any object
+/// (chunk-wvbg23tp.js `E`; answers, a required `constructor`).
+const INHERITED: [&str; 12] = [
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "__lookupSetter__",
+    "__proto__",
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
+/// Whether the validator acts on `keyword`.
+fn ruled(keyword: &str) -> bool {
+    agent::RULES.iter().any(|(name, _)| *name == keyword)
+}
+
+/// Whether the validator passes over `schema`, which admits every value.
+fn idle(schema: &Value) -> bool {
+    match schema {
+        Value::Object(members) => !members.keys().any(|keyword| ruled(keyword)),
+        other => *other == Value::Bool(true),
+    }
+}
 
 /// Each way `data` fails `schema`, as `<path>: <words>`, in the comparator's order; none when it
-/// satisfies it.
-pub fn validate(schema: &Value, data: &Value) -> Vec<String> {
-    failures(schema, data, false)
-}
-
-/// [`validate`] for a workflow agent's schema, whose `nullable` lets a value be null
-/// (fixtures/background/workflow-schema-print.json, nullable). The comparator reads `nullable`
-/// for `--json-schema` with the same validator; Ryuzi does not yet.
-pub fn validate_nullable(schema: &Value, data: &Value) -> Vec<String> {
-    failures(schema, data, true)
-}
-
-fn failures(schema: &Value, data: &Value, nulls: bool) -> Vec<String> {
+/// satisfies it. Err: the words that stand for the whole check.
+pub fn validate(schema: &Value, data: &Value, patterns: Patterns) -> Result<Vec<String>, String> {
+    // A schema the comparator refuses for its `$id`s is checked with those read before.
+    let (refs, _) = Refs::of(schema);
+    let base = refs.base().to_owned();
+    let mut check = Check {
+        refs,
+        patterns,
+        open: Vec::new(),
+    };
     let mut failures = Vec::new();
-    check(schema, data, "", nulls, &mut failures);
-    failures
+    check
+        .value(schema, &base, data, "", &mut failures)
+        .map_err(|Endless| ENDLESS.to_owned())?;
+    Ok(failures
         .into_iter()
         .map(|(path, words)| match path.as_str() {
             "" => format!("root: {words}"),
             path => format!("{path}: {words}"),
         })
-        .collect()
+        .collect())
 }
 
 /// `input` as the comparator converts it before the check: a member whose property schema has
@@ -208,36 +249,422 @@ fn inspect(
     Ok(())
 }
 
-fn check(schema: &Value, data: &Value, path: &str, nulls: bool, out: &mut Failures) {
-    let schema = match schema {
-        Value::Object(schema) => schema,
-        Value::Bool(false) => return out.push((path.into(), "boolean schema is false".into())),
-        _ => return,
-    };
-    let types = types(schema.get("type"));
-    let null = nulls && data.is_null() && schema.get("nullable") == Some(&Value::Bool(true));
-    let wrong = !types.is_empty() && !null && !types.iter().any(|kind| is(data, kind));
-    let deferred = match types.as_slice() {
-        [one] => {
-            own_keywords(one).is_some_and(|keys| keys.iter().any(|key| schema.contains_key(*key)))
+/// References that led back to a value they were already checking.
+struct Endless;
+
+type Walked = Result<(), Endless>;
+
+/// One check of one value.
+struct Check<'a> {
+    refs: Refs<'a>,
+    patterns: Patterns,
+    /// The references followed now: each target with the value it checks.
+    open: Vec<(*const Value, *const Value)>,
+}
+
+impl<'a> Check<'a> {
+    /// Adds each way `data`, at `path`, fails `schema`, whose references are read from `base`:
+    /// the checks of every type first, then those of numbers, strings, arrays and objects. A
+    /// wrong type is told first, but where the schema has keywords of its one type, in their
+    /// place.
+    fn value(
+        &mut self,
+        schema: &'a Value,
+        base: &str,
+        data: &Value,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        let members = match schema {
+            Value::Object(members) => members,
+            Value::Bool(false) => {
+                out.push((path.into(), "boolean schema is false".into()));
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        if idle(schema) {
+            return Ok(());
         }
-        _ => false,
-    };
-    let type_error = || (path.to_owned(), format!("must be {}", types.join(",")));
-    if wrong && !deferred {
-        out.push(type_error());
+        let base = match members.get("$id").and_then(Value::as_str) {
+            Some(id) => refs::join(base, id),
+            None => base.to_owned(),
+        };
+        let alone = !members
+            .keys()
+            .any(|keyword| keyword != "$ref" && ruled(keyword));
+        if alone {
+            return self.follow(members, &base, data, path, out);
+        }
+        let declared = types(members.get("type"));
+        let mut admitted = declared.clone();
+        if !admitted.is_empty() && members.get("nullable") == Some(&Value::Bool(true)) {
+            admitted.push("null");
+        }
+        let wrong = !admitted.is_empty() && !admitted.iter().any(|kind| is(data, kind));
+        let has = |keys: &[&str]| keys.iter().any(|key| members.contains_key(*key));
+        // `format` is a keyword of numbers as of strings.
+        let formatted = |kind: &str| kind == "number" && members.contains_key("format");
+        let deferred = match admitted.as_slice() {
+            [one] if own_keywords(one).is_some_and(has) || formatted(one) => Some(*one),
+            _ => None,
+        };
+        let type_error = || (path.to_owned(), format!("must be {}", declared.join(",")));
+        if wrong && deferred.is_none() {
+            out.push(type_error());
+        }
+        self.any_type(members, &base, data, path, out)?;
+        for kind in ["number", "string", "array", "object"] {
+            if !is(data, kind) {
+                if wrong && deferred == Some(kind) {
+                    out.push(type_error());
+                }
+                continue;
+            }
+            match data {
+                Value::Number(number) => numbers(members, number, path, out),
+                Value::String(text) => self.string(members, text, path, out),
+                Value::Array(items) => self.array(members, &base, items, path, out)?,
+                Value::Object(object) => self.object(members, &base, data, object, path, out)?,
+                _ => {}
+            }
+        }
+        Ok(())
     }
-    any_type(schema, data, path, nulls, out);
-    if wrong && deferred {
-        out.push(type_error());
+
+    /// Checks `data` against what the `$ref` of `members` names; nothing where it names nothing.
+    fn follow(
+        &mut self,
+        members: &'a Map<String, Value>,
+        base: &str,
+        data: &Value,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        let Some(reference) = members.get("$ref").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let (target, base) = match self.refs.find(reference, base) {
+            Ok(found) => found,
+            Err(Lost::Unknown) => return Ok(()),
+            Err(Lost::Endless) => return Err(Endless),
+        };
+        let open = (std::ptr::from_ref(target), std::ptr::from_ref(data));
+        if self.open.contains(&open) {
+            return Err(Endless);
+        }
+        self.open.push(open);
+        let walked = self.value(target, &base, data, path, out);
+        self.open.pop();
+        walked
     }
-    match data {
-        Value::Number(number) => numbers(schema, number, path, out),
-        Value::String(text) => strings(schema, text, path, out),
-        Value::Array(items) => arrays(schema, items, path, nulls, out),
-        Value::Object(members) => objects(schema, members, path, nulls, out),
-        _ => {}
+
+    /// The failures of `data` against `schema`, apart from those of the schema around it; none
+    /// when it satisfies it.
+    fn apart(
+        &mut self,
+        schema: &'a Value,
+        base: &str,
+        data: &Value,
+        path: &str,
+    ) -> Result<Failures, Endless> {
+        let mut failed = Vec::new();
+        self.value(schema, base, data, path, &mut failed)?;
+        Ok(failed)
     }
+
+    /// The checks that hold for every type: `$ref`, const, enum, not, anyOf, oneOf, allOf and if.
+    /// A failed anyOf or oneOf reports its branches' failures before its own.
+    fn any_type(
+        &mut self,
+        schema: &'a Map<String, Value>,
+        base: &str,
+        data: &Value,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        self.follow(schema, base, data, path, out)?;
+        if let Some(constant) = schema.get("const") {
+            if !equal(constant, data) {
+                let constant = shortened(&constant.to_string(), VALUE_UNITS);
+                let words = format!("must be equal to constant: {constant}");
+                out.push((path.into(), words));
+            }
+        }
+        if let Some(Value::Array(allowed)) = schema.get("enum") {
+            if !allowed.iter().any(|value| equal(value, data)) {
+                let allowed = Value::Array(allowed.clone()).to_string();
+                let allowed = shortened(&allowed, VALUE_UNITS);
+                let words = format!("must be equal to one of the allowed values: {allowed}");
+                out.push((path.into(), words));
+            }
+        }
+        if let Some(not) = schema.get("not") {
+            if idle(not) || self.apart(not, base, data, path)?.is_empty() {
+                out.push((path.into(), "must NOT be valid".into()));
+            }
+        }
+        // A branch that admits every value leaves the others unread.
+        if let Some(Value::Array(branches)) = schema.get("anyOf") {
+            if !branches.iter().any(idle) {
+                let mut failed = Vec::new();
+                let mut passed = false;
+                for branch in branches {
+                    let mut own = self.apart(branch, base, data, path)?;
+                    passed = own.is_empty();
+                    if passed {
+                        break;
+                    }
+                    failed.append(&mut own);
+                }
+                if !passed {
+                    out.append(&mut failed);
+                    out.push((path.into(), "must match a schema in anyOf".into()));
+                }
+            }
+        }
+        if let Some(Value::Array(branches)) = schema.get("oneOf") {
+            let mut failed = Vec::new();
+            let mut passed = 0;
+            for branch in branches {
+                let mut own = self.apart(branch, base, data, path)?;
+                passed += usize::from(own.is_empty());
+                if passed == 2 {
+                    break;
+                }
+                failed.append(&mut own);
+            }
+            if passed != 1 {
+                out.append(&mut failed);
+                out.push((path.into(), "must match exactly one schema in oneOf".into()));
+            }
+        }
+        if let Some(Value::Array(branches)) = schema.get("allOf") {
+            for branch in branches {
+                self.value(branch, base, data, path, out)?;
+            }
+        }
+        let branch = |name: &str| schema.get(name).filter(|sub| !idle(sub));
+        if let Some(condition) = schema.get("if") {
+            if branch("then").or(branch("else")).is_some() {
+                let met = self.apart(condition, base, data, path)?.is_empty();
+                let name = if met { "then" } else { "else" };
+                if let Some(sub) = branch(name) {
+                    let before = out.len();
+                    self.value(sub, base, data, path, out)?;
+                    if out.len() > before {
+                        out.push((path.into(), format!("must match \"{name}\" schema")));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn string(&self, schema: &Map<String, Value>, text: &str, path: &str, out: &mut Failures) {
+        let length = text.chars().count();
+        limit(schema, ("maxLength", "characters"), length, path, out);
+        limit(schema, ("minLength", "characters"), length, path, out);
+        if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
+            if (self.patterns)(pattern, text) == Ok(false) {
+                out.push((path.into(), format!("must match pattern \"{pattern}\"")));
+            }
+        }
+    }
+
+    fn array(
+        &mut self,
+        schema: &'a Map<String, Value>,
+        base: &str,
+        items: &[Value],
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        limit(schema, ("maxItems", "items"), items.len(), path, out);
+        limit(schema, ("minItems", "items"), items.len(), path, out);
+        let at = |index: usize| format!("{path}/{index}");
+        match schema.get("items") {
+            Some(Value::Array(tuple)) => {
+                match schema.get("additionalItems") {
+                    Some(Value::Bool(false)) if items.len() > tuple.len() => {
+                        let words = format!("must NOT have more than {} items", tuple.len());
+                        out.push((path.into(), words));
+                    }
+                    Some(more) if *more != Value::Bool(false) => {
+                        for (index, item) in items.iter().enumerate().skip(tuple.len()) {
+                            self.value(more, base, item, &at(index), out)?;
+                        }
+                    }
+                    _ => {}
+                }
+                for (index, (item, sub)) in items.iter().zip(tuple).enumerate() {
+                    self.value(sub, base, item, &at(index), out)?;
+                }
+            }
+            Some(sub) => {
+                for (index, item) in items.iter().enumerate() {
+                    self.value(sub, base, item, &at(index), out)?;
+                }
+            }
+            None => {}
+        }
+        if let Some(contains) = schema.get("contains") {
+            let before = out.len();
+            let mut found = false;
+            for (index, item) in items.iter().enumerate() {
+                let mut own = self.apart(contains, base, item, &at(index))?;
+                found = own.is_empty();
+                if found {
+                    break;
+                }
+                out.append(&mut own);
+            }
+            match found {
+                true => out.truncate(before),
+                false => out.push((path.into(), "must contain at least 1 valid item(s)".into())),
+            }
+        }
+        if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
+            if let Some((first, second)) = duplicate(schema, items) {
+                let words = format!(
+                    "must NOT have duplicate items (items ## {first} and {second} are identical)"
+                );
+                out.push((path.into(), words));
+            }
+        }
+        Ok(())
+    }
+
+    /// The checks of the object `data`, whose members are `members`.
+    fn object(
+        &mut self,
+        schema: &'a Map<String, Value>,
+        base: &str,
+        data: &Value,
+        members: &Map<String, Value>,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        let count = members.len();
+        limit(schema, ("maxProperties", "properties"), count, path, out);
+        limit(schema, ("minProperties", "properties"), count, path, out);
+        let required = schema.get("required").and_then(Value::as_array);
+        for name in required.into_iter().flatten().filter_map(Value::as_str) {
+            if !present(members, name) {
+                out.push((path.into(), format!("must have required property '{name}'")));
+            }
+        }
+        if let Some(names) = schema.get("propertyNames") {
+            for name in members.keys() {
+                let mut failed = self.apart(names, base, &Value::String(name.clone()), path)?;
+                if !failed.is_empty() {
+                    // The path names the object, so the comparator counts no characters there.
+                    for (_, words) in &mut failed {
+                        let got = words.rfind(" (got ");
+                        if let Some(at) = got.filter(|_| words.starts_with("must NOT have ")) {
+                            words.truncate(at);
+                        }
+                    }
+                    out.append(&mut failed);
+                    out.push((path.into(), "property name must be valid".into()));
+                }
+            }
+        }
+        let properties = schema.get("properties").and_then(Value::as_object);
+        let patterns = schema.get("patternProperties").and_then(Value::as_object);
+        let test = self.patterns;
+        let matches = |pattern: &str, name: &str| test(pattern, name) == Ok(true);
+        if let Some(extra) = schema.get("additionalProperties").filter(|sub| !idle(sub)) {
+            for (name, value) in members {
+                let declared = properties.is_some_and(|named| named.contains_key(name))
+                    || (patterns.into_iter().flatten()).any(|(pattern, _)| matches(pattern, name));
+                if declared {
+                    continue;
+                }
+                if *extra == Value::Bool(false) {
+                    let name = shortened(name, NAME_UNITS);
+                    let words =
+                        format!("must NOT have additional properties ('{name}' is not allowed)");
+                    out.push((path.into(), words));
+                } else {
+                    self.value(extra, base, value, &pointer(path, name), out)?;
+                }
+            }
+        }
+        self.dependencies(schema, base, data, members, path, out)?;
+        for (name, sub) in properties.into_iter().flatten() {
+            if let Some(value) = members.get(name) {
+                self.value(sub, base, value, &pointer(path, name), out)?;
+            }
+        }
+        for (pattern, sub) in patterns.into_iter().flatten() {
+            for (name, value) in members.iter().filter(|(name, _)| matches(pattern, name)) {
+                self.value(sub, base, value, &pointer(path, name), out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The members each present member asks for, then the schemas each one applies.
+    fn dependencies(
+        &mut self,
+        schema: &'a Map<String, Value>,
+        base: &str,
+        data: &Value,
+        members: &Map<String, Value>,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        let Some(Value::Object(dependencies)) = schema.get("dependencies") else {
+            return Ok(());
+        };
+        let asked = dependencies
+            .iter()
+            .filter(|(property, _)| present(members, property));
+        for (property, names) in asked.clone() {
+            let Value::Array(names) = names else {
+                continue;
+            };
+            let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
+            let noun = if names.len() == 1 {
+                "property"
+            } else {
+                "properties"
+            };
+            let all = names.join(", ");
+            for _ in names.iter().filter(|name| !present(members, name)) {
+                let words = format!("must have {noun} {all} when property {property} is present");
+                out.push((path.into(), words));
+            }
+        }
+        for (_, sub) in asked.filter(|(_, sub)| !sub.is_array()) {
+            self.value(sub, base, data, path, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// The most UTF-16 code units a failure's words give of a member's name and of the values a
+/// keyword allows (chunk-wvbg23tp.js `ke`, `Z`).
+const NAME_UNITS: usize = 80;
+const VALUE_UNITS: usize = 300;
+
+/// `text`, or its first `most` UTF-16 code units, a surrogate pair cut in two dropped, and `…`.
+fn shortened(text: &str, most: usize) -> String {
+    let mut units = 0;
+    let fits = text.char_indices().find(|(_, c)| {
+        units += c.len_utf16();
+        units > most
+    });
+    match fits {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+/// Whether the comparator finds a member `name` in the object of `members`.
+fn present(members: &Map<String, Value>, name: &str) -> bool {
+    members.contains_key(name) || INHERITED.contains(&name)
 }
 
 /// The type names `kind` gives: one, or a list.
@@ -272,60 +699,6 @@ fn is(data: &Value, kind: &str) -> bool {
     }
 }
 
-/// The checks that hold for every type: const, enum, anyOf, oneOf and allOf. A failed anyOf or
-/// oneOf reports its branches' failures before its own.
-fn any_type(
-    schema: &Map<String, Value>,
-    data: &Value,
-    path: &str,
-    nulls: bool,
-    out: &mut Failures,
-) {
-    if let Some(constant) = schema.get("const") {
-        if !equal(constant, data) {
-            out.push((
-                path.into(),
-                format!("must be equal to constant: {constant}"),
-            ));
-        }
-    }
-    if let Some(Value::Array(allowed)) = schema.get("enum") {
-        if !allowed.iter().any(|value| equal(value, data)) {
-            let allowed = Value::Array(allowed.clone());
-            let words = format!("must be equal to one of the allowed values: {allowed}");
-            out.push((path.into(), words));
-        }
-    }
-    let passes = |branch: &Value, failed: &mut Failures| {
-        let before = failed.len();
-        check(branch, data, path, nulls, failed);
-        failed.len() == before
-    };
-    if let Some(Value::Array(branches)) = schema.get("anyOf") {
-        let mut failed = Vec::new();
-        if !branches.iter().any(|branch| passes(branch, &mut failed)) {
-            out.append(&mut failed);
-            out.push((path.into(), "must match a schema in anyOf".into()));
-        }
-    }
-    if let Some(Value::Array(branches)) = schema.get("oneOf") {
-        let mut failed = Vec::new();
-        let passed = branches
-            .iter()
-            .filter(|branch| passes(branch, &mut failed))
-            .count();
-        if passed != 1 {
-            out.append(&mut failed);
-            out.push((path.into(), "must match exactly one schema in oneOf".into()));
-        }
-    }
-    if let Some(Value::Array(branches)) = schema.get("allOf") {
-        for branch in branches {
-            check(branch, data, path, nulls, out);
-        }
-    }
-}
-
 /// A bound's keyword, its sign in the words, and whether a value holds against the limit.
 type Bound = (&'static str, &'static str, fn(f64, f64) -> bool);
 
@@ -347,19 +720,10 @@ fn numbers(schema: &Map<String, Value>, number: &Number, path: &str, out: &mut F
         }
     }
     if let Some(step) = schema.get("multipleOf").and_then(Value::as_f64) {
-        if (value / step).fract() != 0.0 {
+        // The comparator allows a quotient this far from a whole number.
+        let times = value / step;
+        if (times - times.round()).abs() > 1e-6 {
             out.push((path.into(), format!("must be multiple of {}", js(step))));
-        }
-    }
-}
-
-fn strings(schema: &Map<String, Value>, text: &str, path: &str, out: &mut Failures) {
-    let length = text.chars().count();
-    limit(schema, ("maxLength", "characters"), length, path, out);
-    limit(schema, ("minLength", "characters"), length, path, out);
-    if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
-        if regex::Regex::new(pattern).is_ok_and(|regex| !regex.is_match(text)) {
-            out.push((path.into(), format!("must match pattern \"{pattern}\"")));
         }
     }
 }
@@ -390,38 +754,6 @@ fn limit(
     }
 }
 
-fn arrays(
-    schema: &Map<String, Value>,
-    items: &[Value],
-    path: &str,
-    nulls: bool,
-    out: &mut Failures,
-) {
-    limit(schema, ("maxItems", "items"), items.len(), path, out);
-    limit(schema, ("minItems", "items"), items.len(), path, out);
-    if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
-        if let Some((first, second)) = duplicate(schema, items) {
-            let words = format!(
-                "must NOT have duplicate items (items ## {first} and {second} are identical)"
-            );
-            out.push((path.into(), words));
-        }
-    }
-    match schema.get("items") {
-        Some(Value::Array(tuple)) => {
-            for (index, (item, sub)) in items.iter().zip(tuple).enumerate() {
-                check(sub, item, &format!("{path}/{index}"), nulls, out);
-            }
-        }
-        Some(sub) => {
-            for (index, item) in items.iter().enumerate() {
-                check(sub, item, &format!("{path}/{index}"), nulls, out);
-            }
-        }
-        None => {}
-    }
-}
-
 /// The two indexes of the equal items the comparator's check names, in its order. Items of simple
 /// declared types are looked up from the end, the later index first; others are compared in
 /// pairs from the end, the earlier index first.
@@ -448,61 +780,6 @@ fn duplicate(schema: &Map<String, Value>, items: &[Value]) -> Option<(usize, usi
             .find(|&j| equal(&items[i], &items[j]))
             .map(|j| (j, i))
     })
-}
-
-fn objects(
-    schema: &Map<String, Value>,
-    members: &Map<String, Value>,
-    path: &str,
-    nulls: bool,
-    out: &mut Failures,
-) {
-    limit(
-        schema,
-        ("maxProperties", "properties"),
-        members.len(),
-        path,
-        out,
-    );
-    limit(
-        schema,
-        ("minProperties", "properties"),
-        members.len(),
-        path,
-        out,
-    );
-    if let Some(Value::Array(required)) = schema.get("required") {
-        for name in required.iter().filter_map(Value::as_str) {
-            if !members.contains_key(name) {
-                out.push((path.into(), format!("must have required property '{name}'")));
-            }
-        }
-    }
-    let properties = match schema.get("properties") {
-        Some(Value::Object(properties)) => Some(properties),
-        _ => None,
-    };
-    let declared = |name: &str| properties.is_some_and(|properties| properties.contains_key(name));
-    match schema.get("additionalProperties") {
-        Some(Value::Bool(false)) => {
-            for name in members.keys().filter(|name| !declared(name)) {
-                let words =
-                    format!("must NOT have additional properties ('{name}' is not allowed)");
-                out.push((path.into(), words));
-            }
-        }
-        Some(extra @ Value::Object(_)) => {
-            for (name, value) in members.iter().filter(|(name, _)| !declared(name)) {
-                check(extra, value, &pointer(path, name), nulls, out);
-            }
-        }
-        _ => {}
-    }
-    for (name, sub) in properties.into_iter().flatten() {
-        if let Some(value) = members.get(name) {
-            check(sub, value, &pointer(path, name), nulls, out);
-        }
-    }
 }
 
 /// `path` followed by the member `name`, escaped as a JSON pointer escapes it.
@@ -540,8 +817,19 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Stands for the ECMAScript engine, which the adapter's tests use.
+    fn plain(pattern: &str, text: &str) -> Result<bool, String> {
+        regex::Regex::new(pattern)
+            .map(|regex| regex.is_match(text))
+            .map_err(|error| error.to_string())
+    }
+
+    fn failures(schema: &Value, data: &Value) -> Vec<String> {
+        validate(schema, data, plain).unwrap()
+    }
+
     fn words(schema: Value, data: Value) -> String {
-        validate(&schema, &data).join(", ")
+        failures(&schema, &data).join(", ")
     }
 
     fn wide() -> Value {
@@ -569,14 +857,14 @@ mod tests {
         let schema =
             json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]});
         assert_eq!(
-            validate(&schema, &json!({"name":"Ada"})),
+            failures(&schema, &json!({"name":"Ada"})),
             Vec::<String>::new()
         );
         assert_eq!(
-            validate(&wide(), &json!({"name":"Ada","age":36})),
+            failures(&wide(), &json!({"name":"Ada","age":36})),
             Vec::<String>::new()
         );
-        assert_eq!(validate(&keywords(), &json!({})), Vec::<String>::new());
+        assert_eq!(failures(&keywords(), &json!({})), Vec::<String>::new());
     }
 
     #[test]
@@ -640,6 +928,34 @@ mod tests {
         );
     }
 
+    /// A member name is cut at 80 UTF-16 code units and the allowed values at 300, a surrogate
+    /// pair cut in two dropped (chunk-wvbg23tp.js `ke`, `Z`; source only, unmeasured).
+    #[test]
+    fn a_long_name_and_long_allowed_values_are_cut() {
+        let closed = json!({"type":"object","additionalProperties":false});
+        let name = format!("{}\u{1F600}tail", "n".repeat(79));
+        assert_eq!(
+            words(closed, json!({ name: 1 })),
+            format!(
+                "root: must NOT have additional properties ('{}\u{2026}' is not allowed)",
+                "n".repeat(79)
+            )
+        );
+        let long = "v".repeat(400);
+        let cut = format!("\"{}\u{2026}", "v".repeat(299));
+        assert_eq!(
+            words(json!({"const": long.clone()}), json!(1)),
+            format!("root: must be equal to constant: {cut}")
+        );
+        assert_eq!(
+            words(json!({"enum": [long]}), json!(1)),
+            format!(
+                "root: must be equal to one of the allowed values: [\"{}\u{2026}",
+                "v".repeat(298)
+            )
+        );
+    }
+
     #[test]
     fn numeric_and_boolean_strings_become_numbers_and_booleans_only() {
         let schema = json!({"type":"object","properties":{"n":{"type":"number"},
@@ -655,7 +971,7 @@ mod tests {
             r#"{"n":4,"i":7,"b":true}"#
         );
         assert_eq!(
-            validate(&schema, &Value::Object(input)),
+            failures(&schema, &Value::Object(input)),
             Vec::<String>::new()
         );
         let mut input = json!({"n":"x1","i":"2.5","b":"t","s":true,"z":"null","arr":"a"})

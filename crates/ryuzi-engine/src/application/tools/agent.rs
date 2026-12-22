@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::structured_output;
 use super::messaging::{Listed, Status};
+use super::structured_output;
 
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,

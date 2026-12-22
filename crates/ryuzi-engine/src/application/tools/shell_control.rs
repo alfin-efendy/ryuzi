@@ -704,6 +704,7 @@ impl<E: Effects> Actions<E> {
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
             workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+                .reading(self.effects.patterns())
         });
         let effects = &mut self.effects;
         let output = |task: &str| {
