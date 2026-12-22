@@ -250,7 +250,7 @@ pub(super) fn lines(
 
 /// The lines of an entry of the transcript: the prompt after `you:`, the reply's Markdown rows
 /// without colours after the command's name, a tool call after `tool:` with its state, a `!`
-/// command after `! ` with its output, and every other row without its glyph. A reply keeps its
+/// command after `!` and two spaces with its output, and every other row without its glyph. A reply keeps its
 /// blank rows and draws a fence as the reply renderer does, its language name on a row of its own
 /// when `code` finds no grammar for it (fixtures/terminal/mermaid-fences-120x40.json,
 /// `seed-reader-*` and `default-reader-*`). `detailed` reads what the collapsed rows leave out
