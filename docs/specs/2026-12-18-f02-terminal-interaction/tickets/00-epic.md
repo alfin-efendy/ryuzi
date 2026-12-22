@@ -78,6 +78,9 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 86 Open and close a result in the transcript with a click | story | none | M | medium | review |
 | 1 | 87 Move the draft cursor with a click | story | none | M | medium | review |
 | 1 | 88 Determine how Ryuzi draws Mermaid fences in replies | spike | none | M | medium | decision |
+| 1 | 97 Ask for a Session title until one titled reply arrives | story | none | M | medium | review |
+| 1 | 98 Keep a selection below the transcript in place while the transcript scrolls | story | none | M | medium | review |
+| 1 | 99 Open a reopened Session's file results as they open live | story | none | M | medium | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -138,7 +141,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 36 tickets to build at the same time.
+9 waves; at most 39 tickets to build at the same time.
 
 ## Coverage
 
@@ -160,12 +163,12 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R14 | 22 |
 | R15 | 23 |
 | R16 | 24 |
-| R17 | 24 |
+| R17 | 24, 99 |
 | R18 | 25 |
 | R19 | 49 |
 | R20 | 26, 50, 80 |
 | R21 | 50 |
-| R22 | 27, 80, 85 |
+| R22 | 27, 80, 85, 98 |
 | R23 | 24, 73, 85 |
 | R24 | 29 |
 | R25 | 28 |
@@ -174,7 +177,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R29 | 31 |
 | R30 | 32, 41 |
 | R31 | 33 |
-| R32 | 34 |
+| R32 | 34, 97 |
 | R33 | 34 |
 | R34 | 09 |
 | R35 | 35 |
@@ -219,7 +222,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R77 | 57 |
 | R78 | 74, 84 |
 | R79 | 76 |
-| R80 | 86 |
+| R80 | 86, 99 |
 | R81 | 87 |
 | R82 | 88 (spike), 89, 90, 96 |
 | R83 | 89, 90, 91, 92, 93, 95, 96 |
@@ -231,6 +234,10 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 
 ## Risks and gates
 
+- Tickets 97 to 110 come from the second final review of 2026-12-22 and the orchestrator's rulings on it. 97, 98 and 99 repair its three breaks and can start at once.
+- Tickets 100 to 110 lie in `beyond-99/` below this folder. The ticket scripts read two-digit numbers only and refuse the whole set when a three-digit file lies beside the others. Until the scripts read three digits, these eleven tickets are in neither the Plan, the Coverage nor the approval digest, and `make docs-check` accepts none of them in a ticket cell. Move the files up before they are approved and built.
+- `Shell::mouse` changes in the order 98, 105, 106, 107. The copied text and the URL lookup follow 98 in the order 101, 102. 106 needs both, and the opener of 104. 108 follows 107, and 100 follows 97.
+- 107 lets a click approve an Action. Its risk is high, and a person reviews the settle time and the cells that approve nothing.
 - Tickets 86 and 87 record result clicks and draft clicks separately. Merge the transcript and composer branches of `Shell::mouse` together and rerun both replays with selection. Neither needs the other's behaviour.
 - [D28](../spec.md#decision-log) answers spike 88. Ticket 89 replays the source baseline. Review the reply path and shared limits in 90 before sequence work (91–92) and flowcharts (93–95) proceed separately. Merge their ledger proofs together. Ticket 96 checks both against the same recording. Keep the fresh-profile difference open until its ADR is reviewed.
 - Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.
