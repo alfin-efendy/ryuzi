@@ -1272,32 +1272,68 @@ impl Mcp for Client {
             &call.id,
             Some(cancel),
         );
-        if let (Err(Error::Timeout), Some(timeout)) =
-            (&result, peer.launch.as_ref().and_then(|l| l.timeout))
-        {
-            return Ok(plain_failure(format!(
-                "MCP server {server:?} tool {tool:?} timed out after {}s",
-                timeout.as_secs_f64()
-            )));
+        let timeout = peer.launch.as_ref().and_then(|l| l.timeout);
+        if matches!(result, Err(Error::Timeout)) && timeout.is_some() {
+            return answered(server, tool, timeout, result);
         }
         if let Some(tools) = peer.relisted.take() {
             let added = self.relist(server, tools);
             self.added.extend(added);
         }
-        result.map_err(|error| match error {
-            Error::Failed(text) | Error::StdioClosed(text) => text,
-            Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
-            Error::Http(_) => format!("MCP server {server:?} request failed"),
-            Error::Rpc(error) => error["message"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| error.to_string()),
-        })
+        answered(server, tool, timeout, result)
+    }
+
+    fn start_call(
+        &mut self,
+        server: &str,
+        tool: &str,
+        call: &ToolUse,
+        cancel: &Cancel,
+    ) -> Option<mpsc::Receiver<Result<CallResult, String>>> {
+        let listed = self.servers.iter().any(|s| {
+            s.name == server
+                && s.tools
+                    .iter()
+                    .any(|t| t.name == tool && s.full_name(t) == call.name)
+        });
+        let peer = self.peers.get_mut(server).filter(|_| listed)?;
+        peer.start_call(
+            server,
+            tool,
+            Value::Object(call.input.clone()),
+            &call.id,
+            cancel,
+        )
     }
 
     fn take_added(&mut self) -> Vec<String> {
         std::mem::take(&mut self.added)
     }
+}
+
+/// What a call's `result` gives the tool loop, for the call of `tool` of `server` with the
+/// launch's `timeout`: a timeout as a plain failure, any other failure as its text.
+fn answered(
+    server: &str,
+    tool: &str,
+    timeout: Option<Duration>,
+    result: Result<CallResult, Error>,
+) -> Result<CallResult, String> {
+    if let (Err(Error::Timeout), Some(timeout)) = (&result, timeout) {
+        return Ok(plain_failure(format!(
+            "MCP server {server:?} tool {tool:?} timed out after {}s",
+            timeout.as_secs_f64()
+        )));
+    }
+    result.map_err(|error| match error {
+        Error::Failed(text) | Error::StdioClosed(text) => text,
+        Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
+        Error::Http(_) => format!("MCP server {server:?} request failed"),
+        Error::Rpc(error) => error["message"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string()),
+    })
 }
 
 impl Drop for Client {
@@ -1569,6 +1605,79 @@ impl Peer {
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
         self.call_until_cancel(name, arguments, tool_use_id, None)
+    }
+
+    /// Makes the call of `name` with `arguments` on a thread of its own, as
+    /// [`Peer::call_until_cancel`] makes it over a stdio server's pipe, stopped through `cancel`
+    /// alone: the channel its answer comes on, as [`Client::call_with_cancel`] gives it. Only a
+    /// started stdio server's call runs apart. A list change taken up meanwhile waits for a later
+    /// call, and a later call to the same server waits for the pipe until the answer came.
+    fn start_call(
+        &mut self,
+        server: &str,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+        cancel: &Cancel,
+    ) -> Option<mpsc::Receiver<Result<CallResult, String>>> {
+        let Transport::Stdio {
+            relister,
+            protocol,
+            process,
+            ..
+        } = &self.transport
+        else {
+            return None;
+        };
+        if self.launch.as_ref().is_some_and(|saved| saved.closed) {
+            return None;
+        }
+        let (mark, protocol, process) = (relister.mark.clone(), protocol.clone(), process.clone());
+        let timeout = self.launch.as_ref().and_then(|l| l.timeout);
+        let launched = self.launch.is_some();
+        let (server, name, tool_use_id) =
+            (server.to_owned(), name.to_owned(), tool_use_id.to_owned());
+        let cancel = cancel.clone();
+        let (send, answer) = mpsc::channel();
+        let call = move || {
+            mark.update(|state| state.calls += 1);
+            let mut pipe = lock(&protocol);
+            pipe.io.cancel = Some(cancel);
+            let deadline = timeout.map(|d| Instant::now() + d);
+            let id = pipe.next_id;
+            let result = pipe.call_tool(&name, &arguments, &tool_use_id, deadline);
+            pipe.io.cancel = None;
+            if matches!(result, Err(Error::Timeout)) {
+                let _ = pipe.io.send(&cancellation(json!(id), TIMEOUT_REASON));
+            }
+            if pipe.io.frames.is_none() {
+                process.end_tree();
+            }
+            drop(pipe);
+            mark.update(|state| state.calls -= 1);
+            let result = match result {
+                Err(Error::Rpc(error)) if launched => Ok(plain_failure(
+                    process.clean(error["message"].as_str().unwrap_or("MCP request failed")),
+                )),
+                Ok(mut result) => {
+                    if result.is_error {
+                        for block in &mut result.content {
+                            if let Some(Value::String(text)) = block.get_mut("text") {
+                                *text = process.clean(text);
+                            }
+                        }
+                    }
+                    Ok(result)
+                }
+                Err(error) => Err(process.mask(error)),
+            };
+            let _ = send.send(answered(&server, &name, timeout, result));
+        };
+        thread::Builder::new()
+            .name("mcp-call".into())
+            .spawn(call)
+            .ok()?;
+        Some(answer)
     }
 
     fn call_until_cancel(

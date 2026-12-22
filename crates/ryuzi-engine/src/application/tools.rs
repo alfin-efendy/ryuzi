@@ -18,6 +18,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod mcp_task;
 pub mod monitor;
 mod permission_check;
 use permission_check::{
@@ -143,6 +144,9 @@ pub struct Actions<E: Effects> {
     moved: Option<String>,
     /// The Session's workflow runs.
     workflows: workflow::Runs,
+    /// The calls to tool servers that print mode moved to the background, and the delay after
+    /// which it moves one.
+    mcp_tasks: mcp_task::McpTasks,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with

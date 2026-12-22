@@ -19,6 +19,7 @@ Name the binary as a stdio server in an MCP configuration, for example `{"mcpSer
 | `--fault N=KIND` | Repeatable. Replace the answer to this process's Nth `tools/call`, counting from 1. |
 | `--faults-once FILE` | Apply the faults only in the process that creates FILE. A process started after it, such as a client's restart of the server, has none. |
 | `--declare-list-changed` | Answer `initialize` with `capabilities.tools.listChanged` true. |
+| `--declare-tasks` | Offer MCP Tasks: answer `initialize` with `capabilities.tasks` `{"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}`, and list every tool with `execution.taskSupport` `optional`. The peer never creates a Task: a `tools/call` is answered as without it, and `tasks/get` and the other Task methods get -32601. |
 
 Bad options print the message and the usage line on stderr and exit 2.
 
@@ -42,6 +43,7 @@ Faults:
 | `exit` | No answer; the process exits with status 3. |
 | `hang` | No answer; the process keeps reading. A Streamable HTTP `POST` is held open until the client closes it; a legacy `POST` gets its 202 and no answer follows on the stream. |
 | `slow:MS` | The normal answer, MS milliseconds after the call arrives. |
+| `slow-tool-error:MS` | The `tool-error` answer, MS milliseconds after the call arrives. |
 | `status:CODE` | HTTP only: the status CODE (100 to 599) with the text body `mcp-peer status CODE`. |
 | `expire` | HTTP only: the session ends and the call gets 404 `Session not found` (-32001), as for an expired session; later requests naming that session get 404 too. Over the legacy transport its stream ends and the call gets 404 `Could not find session`. |
 | `drop` | HTTP only: the connection is closed without an answer. |

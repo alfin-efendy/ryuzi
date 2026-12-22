@@ -100,6 +100,8 @@ pub enum Fault {
     Hang,
     /// The normal result, this many milliseconds late.
     Slow(u64),
+    /// A result with `isError: true`, this many milliseconds late.
+    SlowToolError(u64),
     /// HTTP only: this status instead of an answer.
     Status(u16),
     /// HTTP only: 404 for an expired session, which is forgotten.
@@ -115,6 +117,12 @@ impl Fault {
                 .parse()
                 .map(Self::Slow)
                 .map_err(|_| format!("slow:MS needs milliseconds, got '{ms}'"));
+        }
+        if let Some(ms) = value.strip_prefix("slow-tool-error:") {
+            return ms
+                .parse()
+                .map(Self::SlowToolError)
+                .map_err(|_| format!("slow-tool-error:MS needs milliseconds, got '{ms}'"));
         }
         if let Some(code) = value.strip_prefix("status:") {
             return code
@@ -134,7 +142,7 @@ impl Fault {
             "expire" => Ok(Self::Expire),
             "drop" => Ok(Self::Drop),
             _ => Err(format!(
-                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, status:CODE, expire or drop)"
+                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, slow-tool-error:MS, status:CODE, expire or drop)"
             )),
         }
     }
@@ -165,6 +173,9 @@ pub struct Options {
     pub faults: Vec<(u64, Fault)>,
     /// `capabilities.tools.listChanged` in the `initialize` result.
     pub list_changed: bool,
+    /// Offer MCP Tasks: `capabilities.tasks` for `tools/call` in the `initialize` result, and
+    /// `execution.taskSupport` `optional` on every listed tool. The peer never creates a Task.
+    pub declare_tasks: bool,
 }
 
 impl Default for Options {
@@ -182,6 +193,7 @@ impl Default for Options {
             decision: Decision::Allow,
             faults: Vec::new(),
             list_changed: false,
+            declare_tasks: false,
         }
     }
 }
@@ -273,6 +285,11 @@ impl Peer {
                         })
                         .collect();
                 }
+                if self.options.declare_tasks {
+                    for tool in &mut tools {
+                        tool["execution"] = json!({"taskSupport": "optional"});
+                    }
+                }
                 for tool in tools.iter_mut().filter(|tool| tool["name"] == "echo") {
                     if let Some(title) = &self.options.echo_title {
                         tool["title"] = json!(title);
@@ -304,9 +321,14 @@ impl Peer {
             .clone()
             .or_else(|| params["protocolVersion"].as_str().map(str::to_owned))
             .unwrap_or_else(|| "2025-06-18".to_owned());
+        let mut capabilities = json!({"tools": {"listChanged": self.options.list_changed}});
+        if self.options.declare_tasks {
+            capabilities["tasks"] =
+                json!({"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}});
+        }
         json!({
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": self.options.list_changed}},
+            "capabilities": capabilities,
             "serverInfo": {"name": self.options.name, "version": self.options.server_version}
         })
     }
@@ -335,6 +357,13 @@ impl Peer {
             Some(Fault::Exit) => vec![Action::Exit(FAULT_EXIT_STATUS)],
             Some(Fault::Hang) => Vec::new(),
             Some(Fault::Slow(ms)) => vec![Action::Delay(ms), send(normal())],
+            Some(Fault::SlowToolError(ms)) => vec![
+                Action::Delay(ms),
+                send(result(
+                    id,
+                    json!({"content": [{"type": "text", "text": "mcp-peer tool error"}], "isError": true}),
+                )),
+            ],
             Some(Fault::Status(code)) => vec![Action::Status(code)],
             Some(Fault::Expire) => vec![Action::Expire],
             Some(Fault::Drop) => vec![Action::Drop],
@@ -654,5 +683,50 @@ mod tests {
         assert!(Fault::parse("status:600").is_err());
         assert!(Fault::Status(500).http_only());
         assert!(!Fault::Slow(1).http_only());
+        assert_eq!(
+            Fault::parse("slow-tool-error:6000"),
+            Ok(Fault::SlowToolError(6000))
+        );
+        assert!(Fault::parse("slow-tool-error:soon").is_err());
+        assert!(!Fault::SlowToolError(1).http_only());
+    }
+
+    #[test]
+    fn declared_tasks_are_offered_for_tools_call_and_on_every_tool() {
+        let options = Options {
+            declare_tasks: true,
+            tools: vec![Tool::Echo, Tool::Approve],
+            ..Options::default()
+        };
+        let mut p = peer(options);
+        let line = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#;
+        let reply = &sent(&p.handle(line).1)[0];
+        assert_eq!(
+            reply["result"]["capabilities"],
+            json!({"tools": {"listChanged": false},
+                   "tasks": {"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}})
+        );
+        let (_, actions) = p.handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        for tool in sent(&actions)[0]["result"]["tools"].as_array().unwrap() {
+            assert_eq!(tool["execution"], json!({"taskSupport": "optional"}));
+        }
+        let (_, actions) =
+            peer(Options::default()).handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        assert!(sent(&actions)[0]["result"]["tools"][0]
+            .get("execution")
+            .is_none());
+    }
+
+    #[test]
+    fn a_slow_tool_error_comes_late() {
+        let options = Options {
+            faults: vec![(1, Fault::SlowToolError(250))],
+            ..Options::default()
+        };
+        let (_, actions) = peer(options).handle(&call_line(1, "echo", json!({"text": "a"})));
+        assert_eq!(actions[0], Action::Delay(250));
+        let reply = &sent(&actions[1..])[0];
+        assert_eq!(reply["result"]["isError"], true);
+        assert_eq!(reply["result"]["content"][0]["text"], "mcp-peer tool error");
     }
 }

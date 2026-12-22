@@ -9,6 +9,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 pub use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 pub trait Mcp: Send {
     fn servers(&self) -> &[Server];
@@ -35,6 +37,19 @@ pub trait Mcp: Send {
         _cancel: &Cancel,
     ) -> Result<CallResult, String> {
         self.call(server, tool, call)
+    }
+    /// Starts the call on a thread of its own, for a call that may go on running after its Turn
+    /// has moved on: the channel its answer comes on, as [`Mcp::call_with_cancel`] would give
+    /// it, the call being cancelled through `cancel` alone. None when this server's calls cannot
+    /// run apart; the caller then makes the call as usual.
+    fn start_call(
+        &mut self,
+        _server: &str,
+        _tool: &str,
+        _call: &ToolUse,
+        _cancel: &Cancel,
+    ) -> Option<Receiver<Result<CallResult, String>>> {
+        None
     }
     /// The full names of the tools that a server's list change added to [`Mcp::servers`] since
     /// the last time this was asked.
@@ -173,6 +188,14 @@ fn definitions(
         }
     }
     definitions
+}
+
+/// What a call that may move to the background gave.
+enum Called {
+    /// The answer: the result, whether the server is a stdio one, and the image it saved.
+    Answered(CallResult, bool, Option<Image>),
+    /// The call moved to the background: the result's text ([`super::mcp_task::moved`]).
+    Moved(String),
 }
 
 pub fn text(blocks: &[Value]) -> Result<String, String> {
@@ -323,11 +346,23 @@ impl<E: Effects> Actions<E> {
         self.mcp.as_ref().map_or(&[], |mcp| mcp.needs_auth())
     }
 
+    /// How long print mode lets this call run before it moves it to the background: only a call
+    /// of the main conversation moves (chunk-bh762e2f.js: `!te.agentId`), and only in print
+    /// mode, the shell's move being F12 R36's later work.
+    fn mcp_delay(&self) -> Option<Duration> {
+        let judged = self.judged();
+        let print = judged.entrypoint() == crate::domain::session::Entrypoint::Print;
+        let child = matches!(judged.agents, super::agent::Scope::Child(_));
+        drop(judged);
+        self.mcp_tasks.delay.filter(|_| print && !child)
+    }
+
     fn call_mcp(
         &mut self,
         call: &ToolUse,
         cancel: &Cancel,
-    ) -> Result<(CallResult, bool, Option<Image>), String> {
+        moving: Option<Duration>,
+    ) -> Result<Called, String> {
         // The F11 sign-in exchange is a prerequisite for executing these definitions.
         if self
             .judged()
@@ -350,13 +385,30 @@ impl<E: Effects> Actions<E> {
         }
         let (server, tool) = (server.clone(), tool.clone());
         let stdio = client.is_stdio(&server);
-        let mut reply = client.call_with_cancel(&server, &tool, call, cancel)?;
+        let began = Instant::now();
+        let own = Cancel::default();
+        let started = moving.and_then(|delay| {
+            let answer = client.start_call(&server, &tool, call, &own)?;
+            Some((answer, delay))
+        });
+        let mut reply = match started {
+            Some((answer, delay)) => {
+                match super::mcp_task::wait(&answer, began, delay, cancel, &own) {
+                    super::mcp_task::Waited::Answered(reply) => reply?,
+                    super::mcp_task::Waited::Moved(elapsed) => {
+                        let text = self.move_mcp(server, tool, &call.id, answer, own, elapsed);
+                        return Ok(Called::Moved(text));
+                    }
+                }
+            }
+            None => client.call_with_cancel(&server, &tool, call, cancel)?,
+        };
         let image = if stdio && !reply.is_error {
             self.mcp_image(&server, &mut reply.content)?
         } else {
             None
         };
-        Ok((reply, stdio, image))
+        Ok(Called::Answered(reply, stdio, image))
     }
 
     pub(super) fn run_mcp(
@@ -368,7 +420,24 @@ impl<E: Effects> Actions<E> {
         count_results: &mut Vec<String>,
         cancel: &Cancel,
     ) -> (ToolResult, Report) {
-        let reply = self.call_mcp(call, cancel);
+        let delay = self.mcp_delay();
+        let reply = match self.call_mcp(call, cancel, delay) {
+            // The move's result is the call's, a text block of its own
+            // (fixtures/background/bg-mcp-task-print.json, userRecords[0]).
+            Ok(Called::Moved(text)) => {
+                let blocks = vec![json!({"type":"text","text":text})];
+                return (
+                    ToolResult::ran(&call.id, text, None),
+                    Report::Mcp {
+                        grant,
+                        blocks: Some(blocks),
+                        plain_error: false,
+                    },
+                );
+            }
+            Ok(Called::Answered(reply, stdio, image)) => Ok((reply, stdio, image)),
+            Err(error) => Err(error),
+        };
         if cancel.stopped() && reply.is_err() {
             return (
                 ToolResult::not_run(&call.id, super::REJECTED),

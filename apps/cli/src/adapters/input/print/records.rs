@@ -523,6 +523,11 @@ impl Records {
     /// the summary, and the background commands still running
     /// (fixtures/background/bk-stop-print.json, stdout records 9 to 11).
     pub(super) fn stopped(&self, stopped: &Background) {
+        // A tool server's moved call's task records are F01's shapes, not written yet (F12 R36's
+        // gap; fixtures/background/bg-mcp-task-print.json records them).
+        if stopped.mcp.is_some() {
+            return;
+        }
         let summary = &stopped.shell.description;
         self.task_ended(stopped, ("killed", "stopped"), summary);
     }
@@ -536,8 +541,9 @@ impl Records {
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        // A workflow's task records are F01's shapes, not written yet (R66's gap).
-        if notification.workflow {
+        // A workflow's task records are F01's shapes, not written yet (R66's gap), and so are a
+        // tool server's moved call's (R36's gap).
+        if notification.workflow || notification.ended.mcp.is_some() {
             return;
         }
         if (notification.agent
@@ -680,6 +686,10 @@ impl Records {
     /// records 7 and 8). A foreground sub-agent's command is marked as the sub-agent's, with the
     /// sub-agent's ID as its parent (the comparator's agent-bash-foreground recording).
     fn began(&self, began: &Background) {
+        // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
+        if began.mcp.is_some() {
+            return;
+        }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
             self.moved(began);
