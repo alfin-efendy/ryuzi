@@ -390,6 +390,8 @@ impl Judgement {
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
         let mut spec = match self.background_agents {
+            // A teammate's sub-agents run within their calls, and theirs too.
+            _ if self.teammate.is_some() => Some(agent::WITHIN),
             true => Some(agent::SHELL),
             false => self.agent_spec,
         };
@@ -881,7 +883,7 @@ impl<E: Effects> Actions<E> {
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         self.agents.listed.clear();
-        // The roster is the Session's (ADR 0094; /clear with teammates is not measured).
+        // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {

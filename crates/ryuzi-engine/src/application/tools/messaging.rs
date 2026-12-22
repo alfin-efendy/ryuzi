@@ -6,7 +6,8 @@
 //! teammate, or from one, reaches its inbox ([`super::team`]). Other Sessions (ticket 10) and the
 //! delivery to a sub-agent (56) or its resumption (57) are not built: a sub-agent the lookup
 //! finds is not sent to.
-use super::{team, Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
+use super::team::{self, Sender};
+use super::{Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -372,18 +373,23 @@ impl<E: Effects> Actions<E> {
         agents
     }
 
-    /// Delivers the SendMessage `call` to the teammate or, from a teammate, the lead it names:
-    /// the answer, or None when it names nobody on the team. The first sentence is the
-    /// comparator's, which a program parses; the rest is Ryuzi's own
+    /// Delivers the SendMessage `call` to the teammate or, from a teammate or its sub-agent, the
+    /// lead it names: the answer, or None when it names nobody on the team. The first sentence is
+    /// the comparator's, which a program parses; the rest is Ryuzi's own
     /// (team-in-process-120x40.json, t-life and t-message).
     fn deliver(&mut self, call: &ToolUse) -> Option<String> {
-        let from = self.judged().teammate.clone();
+        let teammate = self.judged().teammate.clone();
+        let from = match (&self.agent_owner, &teammate) {
+            (None, _) => Sender::Lead,
+            (Some(own), Some(name)) if self.agents.team.is(&own.id, name) => Sender::Teammate(name),
+            (Some(own), of) => Sender::SubAgent(&own.id, of.as_deref()),
+        };
         let to = call.text("to")?;
         let (summary, text) = (
             call.text("summary"),
             call.text("message").unwrap_or_default(),
         );
-        let (to, routing) = self.agents.team.send(from.as_deref(), to, summary, text)?;
+        let (to, routing) = self.agents.team.send(from, to, summary, text)?;
         let message = format!(
             "Message sent to {to}'s inbox. A busy {to} reads it only once its current turn has \
              ended."

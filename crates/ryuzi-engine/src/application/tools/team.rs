@@ -1,4 +1,4 @@
-//! In-process teammates (spec f12-background-and-delegated-work R62; ADR 0094): the Session's
+//! In-process teammates (spec f12-background-and-delegated-work R62; ADR 0093): the Session's
 //! flat roster, each member's mail and the lead's, shared by the main conversation's Actions, each
 //! teammate's and the shell (fixtures/background/team-in-process-120x40.json; the comparator's
 //! chunk-azkw7jhh.js `dt`, `it` and `$e`). A teammate runs one Turn at a time on a thread of its
@@ -17,7 +17,7 @@ use super::agent::Launched;
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 
 /// The name the main conversation is sent to by, and the one it sends as.
-pub const LEAD: &str = "team-lead";
+const LEAD: &str = "team-lead";
 /// The other name a teammate may send the main conversation by.
 const MAIN: &str = "main";
 /// The first sentence of a teammate launch's result, which a program parses.
@@ -36,6 +36,8 @@ const STEP: Duration = Duration::from_millis(50);
 const ROUTED: usize = 50;
 const RESULT: usize = 4000;
 const PREVIEW: usize = 200;
+/// What follows a final message its notice cuts, in Ryuzi's own words.
+const CUT: &str = "\n[The message was cut here: ask its sender for the rest with SendMessage.]";
 
 /// What the lead's prompt says around the messages it carries: Ryuzi's own words (ADR 0025).
 const HEAD: &str = "Another agent of this session sent a message:\n";
@@ -134,6 +136,17 @@ fn reserved(name: &str) -> bool {
         rest.len() >= 36 && rest.split('-').take(4).map(str::len).eq([8, 4, 4, 4])
     });
     agent || session || local
+}
+
+/// Who sends a message.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Sender<'a> {
+    Lead,
+    /// The teammate of this name.
+    Teammate(&'a str),
+    /// A sub-agent, by its agent ID, and the teammate it works for, unless it is the lead's
+    /// (chunk-nkgzbsyw.js, `Ds`; chunk-5vzx66w2.js, `nj`: that teammate's colour).
+    SubAgent(&'a str, Option<&'a str>),
 }
 
 /// A message on its way: who sent it, in which colour, its short preview and its text.
@@ -407,7 +420,7 @@ impl Team {
     }
 
     /// The Session ends or is left: every teammate stops and nothing waits any more.
-    pub fn stop_all(&self) {
+    pub(super) fn stop_all(&self) {
         let mut roster = self.lock();
         for member in roster.members.drain(..) {
             member.cancel.stop();
@@ -426,29 +439,39 @@ impl Team {
         true
     }
 
-    /// Sends `text` from the teammate `from`, or from the lead, to the agent `to` names on this
-    /// team: the routing SendMessage's answer tells, with the name `to` goes by. None when `to`
-    /// is nobody here.
+    /// Whether agent `id` is the teammate called `name`.
+    pub(super) fn is(&self, id: &str, name: &str) -> bool {
+        let roster = self.lock();
+        (roster.members.iter()).any(|m| m.shown.id == id && m.shown.name == name)
+    }
+
+    /// Sends `text` from `from` to the agent `to` names on this team, the lead only from a
+    /// teammate or its sub-agent: the routing SendMessage's answer tells, with the name `to` goes
+    /// by. None when `to` is nobody here.
     pub(super) fn send(
         &self,
-        from: Option<&str>,
+        from: Sender<'_>,
         to: &str,
         summary: Option<&str>,
         text: &str,
     ) -> Option<(String, Value)> {
         let mut roster = self.lock();
-        let colour = from.and_then(|from| {
-            let member = roster.members.iter().find(|m| m.shown.name == from);
+        let (sender, teammate) = match from {
+            Sender::Lead => (LEAD, None),
+            Sender::Teammate(name) => (name, Some(name)),
+            Sender::SubAgent(id, of) => (id, of),
+        };
+        let colour = teammate.and_then(|name| {
+            let member = roster.members.iter().find(|m| m.shown.name == name);
             member.map(|m| m.shown.colour)
         });
-        let sender = from.unwrap_or(LEAD);
         let mail = Mail {
             from: sender.to_owned(),
             colour,
             summary: summary.map(str::to_owned),
             text: text.to_owned(),
         };
-        let (target, target_colour) = if from.is_some() && (to == LEAD || to == MAIN) {
+        let (target, target_colour) = if colour.is_some() && (to == LEAD || to == MAIN) {
             roster.lead.push(mail);
             (LEAD.to_owned(), COLOURS[0])
         } else {
@@ -484,8 +507,8 @@ impl Team {
     }
 
     /// The Turn of teammate `id` ended, with its final message or for this reason. With mail
-    /// waiting, the lead is told the message alone and the teammate goes on; otherwise the
-    /// teammate turns idle and the lead is told that once.
+    /// waiting, the lead is told the message or the failure alone and the teammate goes on;
+    /// otherwise the teammate turns idle and the lead is told that once.
     pub(super) fn turn_ended(&self, id: &str, outcome: Result<&str, &str>) {
         let mut roster = self.lock();
         let Some(member) = roster.member(id) else {
@@ -508,11 +531,11 @@ impl Team {
         notice.insert("type".into(), "idle_notification".into());
         notice.insert("from".into(), member.shown.name.clone().into());
         notice.insert("timestamp".into(), timestamp().into());
-        if !waiting {
-            let reason = match outcome {
-                Ok(_) => "available",
-                Err(_) => "failed",
-            };
+        let reason = match outcome {
+            Err(_) => Some("failed"),
+            Ok(_) => (!waiting).then_some("available"),
+        };
+        if let Some(reason) = reason {
             notice.insert("idleReason".into(), reason.into());
         }
         if let Some(sent) = sent {
@@ -522,7 +545,11 @@ impl Team {
             notice.insert("failureReason".into(), cut(reason, PREVIEW).into());
         }
         if let Some(text) = result {
-            notice.insert("result".into(), cut(text, RESULT).into());
+            let mut told = cut(text, RESULT);
+            if told != text {
+                told.push_str(CUT);
+            }
+            notice.insert("result".into(), told.into());
         }
         let mail = Mail {
             from: member.shown.name.clone(),

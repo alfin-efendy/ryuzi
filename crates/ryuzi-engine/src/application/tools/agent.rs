@@ -113,6 +113,18 @@ const APART: ToolSpec = ToolSpec {
     description: concat!(intro!(), general!(), apart!(), fork!()),
     schema: schema!(""),
 };
+/// What a teammate and its sub-agents are offered: every sub-agent runs within its call, with
+/// neither a name nor run_in_background (chunk-apeq4vjx.js, the note "only synchronous
+/// subagents").
+pub(super) const WITHIN: ToolSpec = ToolSpec {
+    description: concat!(
+        intro!(),
+        general!(),
+        alone!(),
+        " You are part of a team, so leave out name and run_in_background: a call with a name, or with run_in_background true, is refused."
+    ),
+    ..APART
+};
 /// With RYUZI_DISABLE_BACKGROUND_TASKS set: no run_in_background, and every sub-agent runs in
 /// the foreground (bg-switch-disable-print.json, disable, disable-agent and disable-agent-bg),
 /// with a general-purpose type and the fork type, with the first alone, without a
@@ -578,9 +590,10 @@ impl<E: Effects> Actions<E> {
         self.mate_starter = Some((start, with));
     }
 
-    /// Whether teammates start at their calls ([`Actions::start_teammates_with`]).
+    /// Whether teammates start at their calls ([`Actions::start_teammates_with`]): with agent
+    /// teams on.
     pub fn starts_teammates(&self) -> bool {
-        self.mate_starter.is_some()
+        self.agents.teaming && self.mate_starter.is_some()
     }
 
     fn start_teammates(&mut self) {
@@ -1589,10 +1602,13 @@ fn prepare<E: Effects>(
     if let Some(file) = &file {
         unsupported(file, actions.judged().shell_mode())?;
     }
-    // A definition's isolation acts as the call's (agent-options-print.json, m-isolation).
+    // A definition's isolation acts as the call's (agent-options-print.json, m-isolation), but
+    // not for a teammate (chunk-g998fret.js, `spawnTeammate` before `Oe??g.isolation`).
     let defined = file.as_ref().map(|file| &file.definition);
-    let named_isolation = (call.text("isolation"))
-        .or_else(|| defined.and_then(|defined| defined.isolation.as_deref()));
+    let named_isolation = (call.text("isolation")).or_else(|| {
+        let defined = defined.filter(|_| !teammate);
+        defined.and_then(|defined| defined.isolation.as_deref())
+    });
     let isolated = isolation(actions, named_isolation, forked)?;
     // A teammate takes none of the places among the sub-agents running, as the comparator
     // counts none for it (chunk-g998fret.js).
@@ -1701,6 +1717,10 @@ fn prepare<E: Effects>(
             team::INSTRUCTIONS.clone_into(&mut main.text);
         }
     }
+    let announcement = match teammate {
+        true => teammate_tools(&mut child),
+        false => child.announcement(),
+    };
     if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
         let attribution = attribution_reminder();
         context
@@ -1708,7 +1728,7 @@ fn prepare<E: Effects>(
             .retain(|reminder| *reminder != attribution);
     }
     if let Some(environment) = &mut context.environment {
-        child.append_listings(environment, child.announcement().as_deref());
+        child.append_listings(environment, announcement.as_deref());
     }
     Ok(Child {
         turn,
@@ -1734,6 +1754,22 @@ fn prepare<E: Effects>(
         isolated,
         mate: None,
     })
+}
+
+/// Gives the teammate `child` SendMessage outright whatever its type leaves it (chunk-azkw7jhh.js,
+/// `dt`) and no other tool the lead loaded (team-in-process-120x40.json, t-stop, request 5): the
+/// announcement of the tools it has to load.
+fn teammate_tools(child: &mut super::Judgement) -> Option<String> {
+    let send = super::messaging::SEND.name;
+    child.discovery.clear();
+    child.agent_exclusions.push(send);
+    let announcement = child.announcement();
+    child.agent_exclusions.retain(|name| *name != send);
+    if let Some(tools) = child.agent_tools.as_mut().filter(|t| !t.contains(&send)) {
+        tools.push(send);
+    }
+    child.discovery.loaded.insert(send);
+    announcement
 }
 
 /// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
@@ -2288,6 +2324,8 @@ fn drive<E: Effects>(
         None => vec![Message::User(child.prompt.clone())],
     };
     let team = actions.agents.team.clone();
+    // What a teammate's running Turn sent last: the history a failed one leaves.
+    let mut sent = Vec::new();
     let result = loop {
         let result = run_with_hooks(
             actions,
@@ -2306,6 +2344,9 @@ fn drive<E: Effects>(
                             )));
                         }
                         rounds += 1;
+                        if child.mate.is_some() {
+                            sent = wire.to_vec();
+                        }
                         let mut inventory = judged(&inventory);
                         let tools = match &child.fork {
                             Some((_, tools)) => tools.clone(),
@@ -2398,7 +2439,7 @@ fn drive<E: Effects>(
         );
         // A teammate tells the lead how its Turn ended and waits for mail: its next Turn has
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
-        // Turn alone.
+        // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).
         if child.mate.is_some() {
             let outcome = match &result {
                 Ok(turn) if !cancel.is_cancelled() => Ok(turn.reply.text.as_str()),
@@ -2406,8 +2447,10 @@ fn drive<E: Effects>(
                 _ => break result,
             };
             team.turn_ended(&child.turn.id, outcome);
-            if let Ok(turn) = result {
-                messages.extend(turn.messages);
+            match result {
+                Ok(turn) => messages.extend(turn.messages),
+                Err(_) if sent.is_empty() => {}
+                Err(_) => messages = std::mem::take(&mut sent),
             }
             let Some(prompt) = team.wait(&child.turn.id, cancel) else {
                 break Err(TurnError::Interrupted);
@@ -2486,13 +2529,7 @@ fn spawn<E: Effects>(
         RandomState::new().hash_one(child.started)
     );
     child.turn.id.clone_from(&id);
-    {
-        let mut judged = judged(&child.judgement);
-        judged.teammate = Some(name.clone());
-        // A teammate is offered SendMessage itself, not as a deferred tool
-        // (team-in-process-120x40.json, t-life, request 4).
-        judged.discovery.loaded.insert(super::messaging::SEND.name);
-    }
+    judged(&child.judgement).teammate = Some(name.clone());
     let cancel = Cancel::default();
     child.mate = Some(cancel.clone());
     let description = call.text("description").unwrap_or_default().to_owned();
@@ -2611,8 +2648,8 @@ pub(super) fn run_with_questions<E: Effects>(
             return refused(team::BACKGROUND.to_owned());
         }
     }
-    // A named call of the main conversation starts a teammate, unless it asks for a checkout or
-    // a fork of its own (chunk-g998fret.js, `spawnTeammate`).
+    // A named call of the main conversation starts a teammate, unless the call itself asks for a
+    // checkout or a fork of its own (chunk-g998fret.js, `spawnTeammate`).
     let main = actions.judged().agents == Scope::Main;
     let teammate = named.filter(|_| {
         actions.agents.teaming
@@ -2632,7 +2669,7 @@ pub(super) fn run_with_questions<E: Effects>(
             child.kind
         ));
     }
-    if let Some(name) = teammate.filter(|_| !child.isolated) {
+    if let Some(name) = teammate {
         let text = spawn(actions, call, name, child);
         return Ok((ToolResult::ran(&call.id, text, None), ran));
     }
