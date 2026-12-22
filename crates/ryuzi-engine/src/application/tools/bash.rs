@@ -49,6 +49,20 @@ impl Foreground {
     }
 }
 
+/// The result of a sub-agent's command that a message moved to the background as `id`, its
+/// output going to `file`: Ryuzi's own words (ADR 0025) for the facts of the comparator's
+/// (send-message-delivery-120x40.json, t-ping, bashResult), but that it can be stopped with
+/// TaskStop, which reaches no sub-agent's command here.
+pub fn moved_for_message(id: &str, file: &Path) -> String {
+    format!(
+        "Command was moved to the background (ID: {id}) so that a message sent to you can reach \
+         you; it was not interrupted. Its output goes on to {}. You are notified when it \
+         completes. It is still running: do not start a second copy of it. To see its output so \
+         far, use Read on that file.",
+        file.display()
+    )
+}
+
 pub fn moved(id: &str, file: &Path) -> String {
     format!(
         "Command was manually backgrounded by user with ID: {id}. Output is being written to: {}.",
