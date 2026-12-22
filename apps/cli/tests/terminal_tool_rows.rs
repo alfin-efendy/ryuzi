@@ -209,7 +209,10 @@ fn a_wide_bash_call_refused_at_its_prompt_wraps_as_recorded() {
 fn searches_collapse_to_their_group_in_every_mode() {
     let accept = ["--permission-mode", "acceptEdits"];
     let yolo = ["--yolo"];
-    for (args, mode) in [(&accept[..], "accept edits on"), (&yolo[..], "bypass permissions on")] {
+    for (args, mode) in [
+        (&accept[..], "accept edits on"),
+        (&yolo[..], "bypass permissions on"),
+    ] {
         let probe = Probe::new();
         let ws = workspace(&probe);
         fs::write(ws.join("notes.txt"), "alpha\n").unwrap();
@@ -264,8 +267,14 @@ fn searches_collapse_to_their_group_in_every_mode() {
             ],
         );
         let done = capture.screen("done");
-        let screen = (0..40).map(|at| row(done, at)).collect::<Vec<_>>().join("\n");
-        assert!(screen.contains("  Searched for 2 patterns"), "{mode}:\n{screen}");
+        let screen = (0..40)
+            .map(|at| row(done, at))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            screen.contains("  Searched for 2 patterns"),
+            "{mode}:\n{screen}"
+        );
         assert!(!screen.contains("Ran 1 call"), "{mode}:\n{screen}");
         assert_eq!(capture.exit_code(), 0);
     }
