@@ -1184,7 +1184,7 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
     let short = bench.bg("ATTACH_SEED");
     let question = "Do you want to create owned.txt?";
     wait_for(Duration::from_secs(60), "the Write question", || {
-        text_of(&bench.console(&short))
+        screen_of(&bench.console(&short), &bench.term.dir("renders"))
             .contains(question)
             .then_some(())
     });
