@@ -577,6 +577,14 @@ fn a_worker_runs_in_the_background_and_its_result_reaches_the_coordinator() {
         "git add -A",
         "most likely meaning",
         "what you assumed",
+        // A coordinator can resume a worker that ended (the comparator's chunk-p83jqspa.js):
+        // it keeps what it knows, reads again only what may have changed, takes a short
+        // instruction as meant, and tries a refused call again once the approval arrives.
+        "more to do after you finish",
+        "keep what you learned",
+        "only when it may have changed",
+        "short on purpose",
+        "try the call again",
     ] {
         assert!(instructions.contains(fact), "{fact}: {instructions}");
     }

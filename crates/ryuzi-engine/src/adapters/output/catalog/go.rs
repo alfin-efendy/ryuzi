@@ -211,8 +211,6 @@ pub(super) fn model(row: &Value) -> Option<Model> {
         || row.get("object").is_some_and(|v| v != "model")
         || row.get("type").is_some_and(|v| v != "chat")
         || row["status"] == "deprecated"
-        || id.ends_with("-free")
-        || (input_price == Some(0.0) && output_price == Some(0.0))
         || ["input", "output"].iter().any(|side| {
             row["modalities"]
                 .get(*side)
@@ -300,17 +298,21 @@ fn route<'a>(row: &'a Value, id: &str, family: Option<&str>) -> Option<(Api, &'a
 }
 
 fn eligible<'a>(name: &str, entry: &'a Value) -> Option<(Api, &'a Value)> {
-    let (api, base, sdk) = match name {
+    let (api, base, sdks): (_, _, &[&str]) = match name {
         "chat-completions" => (
             Some(Api::ChatCompletions),
             "/openai/v1",
-            "openai-compatible",
+            &["openai-compatible"],
         ),
-        "responses" => (Some(Api::Responses), "/openai/v1", "openai/responses"),
-        "messages" => (Some(Api::Messages), "/anthropic/v1", "anthropic"),
-        "generate-content" => (Some(Api::GenerateContent), "/google/v1beta", "google"),
+        "responses" => (
+            Some(Api::Responses),
+            "/openai/v1",
+            &["openai/responses", "openai-compatible/responses"],
+        ),
+        "messages" => (Some(Api::Messages), "/anthropic/v1", &["anthropic"]),
+        "generate-content" => (Some(Api::GenerateContent), "/google/v1beta", &["google"]),
         // Recognized, but not spoken by Ryuzi yet (ADR 0084).
-        "interactions" => (None, "/google/v1beta", "google/interactions"),
+        "interactions" => (None, "/google/v1beta", &["google/interactions"]),
         _ => return None,
     };
     if entry
@@ -318,9 +320,9 @@ fn eligible<'a>(name: &str, entry: &'a Value) -> Option<(Api, &'a Value)> {
         .is_some_and(|v| v.as_str().and_then(|s| s.strip_prefix(opencode::GO_BASE)) != Some(base))
         || entry.get("sdk").is_some_and(|v| !v.is_object())
         || entry["sdk"].get("opencodeai").is_some_and(|v| {
-            v.as_str()
+            !v.as_str()
                 .and_then(|s| s.strip_prefix("@opencode/ai/providers/"))
-                != Some(sdk)
+                .is_some_and(|sdk| sdks.contains(&sdk))
         })
     {
         return None;
@@ -571,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn ordered_paid_text_models_keep_metadata_and_sparse_ids() {
+    fn ordered_text_models_keep_metadata_and_sparse_ids() {
         let monthly = json!({"go":10,"go-plus":25,"go-teams":50});
         let list = json!({"object":"list","data":[
             {"object":"model","id":"z/Chat::V1","canonical_id":"other","name":"Example","type":"chat",
@@ -592,7 +594,13 @@ mod tests {
             rows.iter()
                 .map(|m| (m.id.as_str(), m.name.as_str()))
                 .collect::<Vec<_>>(),
-            [("z/Chat::V1", "Example"), ("a", "a"), ("b", "b")]
+            [
+                ("z/Chat::V1", "Example"),
+                ("demo-free", "demo-free"),
+                ("zero", "zero"),
+                ("a", "a"),
+                ("b", "b")
+            ]
         );
         let m = &rows[0];
         assert_eq!(m.family.as_deref(), Some("small"));
@@ -609,12 +617,45 @@ mod tests {
         assert_eq!((m.input_price, m.output_price), (Some(0.5), Some(2.0)));
         assert_eq!(m.monthly_usage, monthly);
         assert_eq!(
-            (rows[1].input_price, rows[1].output_price),
+            (rows[2].input_price, rows[2].output_price),
+            (Some(0.0), Some(0.0))
+        );
+        assert_eq!(
+            (rows[3].input_price, rows[3].output_price),
             (Some(0.0), None)
         );
         assert_eq!(
-            (rows[2].input_price, rows[2].output_price, rows[2].tools),
+            (rows[4].input_price, rows[4].output_price, rows[4].tools),
             (None, None, None)
+        );
+    }
+
+    /// The row shapes of the public Go list on 2026-12-22.
+    #[test]
+    fn free_go_models_are_listed_on_their_advertised_route() {
+        let row = |id: &str, api: &str, sdk: &str| {
+            json!({"object":"model","id":id,"type":"chat",
+                "cost":{"text":{"input":{"price":0,"cache":{"read":0}},"output":{"price":0}}},
+                "api":{(api):{"base_url":"https://opencode.ai/inference/go/openai/v1",
+                    "sdk":{"opencodeai":format!("@opencode/ai/providers/{sdk}")}}},
+                "recommended_api":api})
+        };
+        let rows = decode(&json!({"object":"list","data":[
+            row("beam-contributor", "chat-completions", "openai-compatible"),
+            row("iceman-contributor-free", "chat-completions", "openai-compatible"),
+            row("subq-savant-1.4-free", "responses", "openai-compatible/responses"),
+            row("mismatched-free", "chat-completions", "openai-compatible/responses"),
+        ]}))
+        .unwrap_or_default();
+        assert_eq!(
+            rows.iter()
+                .map(|m| (m.id.as_str(), m.api))
+                .collect::<Vec<_>>(),
+            [
+                ("beam-contributor", Api::ChatCompletions),
+                ("iceman-contributor-free", Api::ChatCompletions),
+                ("subq-savant-1.4-free", Api::Responses)
+            ]
         );
     }
 
@@ -727,7 +768,7 @@ mod tests {
         for body in [
             "{",
             r#"{"object":"list","data":[]}"#,
-            r#"{"object":"list","data":[{"id":"demo-free"}]}"#,
+            r#"{"object":"list","data":[{"id":"old","status":"deprecated"}]}"#,
             r#"{"object":"other","data":[{"id":"valid"}]}"#,
             r#"{"object":"list","data":{}}"#,
         ] {

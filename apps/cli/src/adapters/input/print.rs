@@ -133,8 +133,9 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
 
 /// How a sub-agent's chosen Model is resolved: as `--model` is, against the run's Providers
 /// (ADR 0036). Its requests stay with the Provider of the run's Model `model`; a Model of another
-/// Provider would need consent, which print mode cannot give (ADR 0010).
-fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
+/// Provider would need consent, which print mode cannot give (ADR 0010). The shell resolves its
+/// sub-agents' Models the same way, against the Provider of each Turn's Model.
+pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
     let resolve = chat.resolver();
     let provider = model.provider.clone();
     let names = chat.providers();

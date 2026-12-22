@@ -50,6 +50,9 @@ mod progress;
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
 #[cfg(windows)]
+#[path = "print/resume.rs"]
+mod resume;
+#[cfg(windows)]
 #[path = "print/stdin.rs"]
 mod stdin;
 #[path = "print/structured_output.rs"]
@@ -67,6 +70,9 @@ mod workflow_model;
 mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[cfg(windows)]
+#[path = "print/workflow_isolation.rs"]
+mod workflow_isolation;
 #[path = "print/workflow_journal.rs"]
 mod workflow_journal;
 #[cfg(windows)]

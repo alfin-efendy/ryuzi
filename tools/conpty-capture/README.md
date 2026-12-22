@@ -20,6 +20,12 @@ conpty-capture <scenario.json> <new-output-dir>
 
 The output directory must not exist yet.
 
+```
+conpty-capture --render <output-bytes> <columns> <rows>
+```
+
+Runs no program: it prints, as JSON, the screen a terminal of that size shows after the bytes of the file, in the form of a step's screen. A test uses it to read what a command wrote to a pipe as a terminal would draw it.
+
 ### Process and environment
 
 - The child gets an environment block built from scratch. It contains only the names listed in `inheritEnv` and the pairs in `env`.

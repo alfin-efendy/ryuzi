@@ -21,7 +21,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, End, Resolved, Spawned, Spawner, Start, Waiting, NAME,
+    Attempt, End, Isolate, Resolved, Spawned, Spawner, Start, Waiting, NAME,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -440,7 +440,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             if let Some(running) = summarizing {
                 usage = std::mem::take(&mut usage) + running.end();
             }
-            if let Some(kept) = &mut transcript {
+            // Its record is closed before its end is told, so that the run a message resumes
+            // it with can open it.
+            if let Some(mut kept) = transcript.take() {
                 kept.ended(cancel.is_cancelled());
             }
             drop(worker);
@@ -475,7 +477,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 Err(TryLockError::WouldBlock) => {
                                     if lock(&session.workers).closed {
                                         let stopped = Arrived::ended(id, None, Box::new(quiet));
-                                        let _ = parent_arrival.send(stopped);
+                                        let _ = parent_arrival.send(stopped.of(cancel.clone()));
                                         break None;
                                     }
                                     thread::park_timeout(ANSWER_STEP);
@@ -483,7 +485,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 }
                             };
                             let end = end.filter(|_| !cancel.is_cancelled());
-                            parent.finish_agent(&id, end.clone());
+                            parent.finish_run(&id, end.clone(), &cancel);
                             break end;
                         },
                         None => end.filter(|_| !cancel.is_cancelled()),
@@ -498,7 +500,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         let _ = done.send(Completion { usage, outcome });
                     });
                     // Actions that are gone take up nothing.
-                    if arrival.send(Arrived::ended(id, end, then)).is_ok() {
+                    let arrived_end = Arrived::ended(id, end, then).of(cancel.clone());
+                    if arrival.send(arrived_end).is_ok() {
                         arrived();
                     }
                 }
@@ -668,10 +671,11 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
 ) -> Spawner {
-    Arc::new(move |template: Template| -> Start {
+    Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
-        Arc::new(move |attempt: Attempt| -> Waiting {
+        let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
@@ -691,6 +695,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             let effort = (chosen.1.clone())
                 .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
                 .unwrap_or_default();
+            let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
             let turn = outgoing.model();
             // The Model the agent's requests name ([`Outgoing::isolated`]): the chosen one, else
@@ -705,6 +710,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 &attempt.label,
                 chosen,
                 attempt.structured,
+                folder,
             );
             let id = task.task.id.clone();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
@@ -790,7 +796,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: seen.denials,
                 }
             })
-        })
+        });
+        (start, isolate)
     })
 }
 
@@ -999,6 +1006,54 @@ pub(super) fn start<E: Effects + Send + 'static>(
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);
+    }
+}
+
+/// A background sub-agent handed over at the Agent call that launched it, for its Client to
+/// launch at once ([`Launcher::launch`]): the child, the handle that stops it, and the `Outgoing`
+/// of the Provider, account and Model that answer the Turn then ([`Outgoing::launching`]).
+pub struct Handed<E: Effects> {
+    pub child: ChildRequest<E>,
+    pub cancel: Cancel,
+    pub outgoing: Arc<Outgoing>,
+}
+
+/// What hands the shell's background sub-agents over at their calls ([`hand_over`]): the
+/// Session, the Effects of each one's Actions, and where its Client takes it.
+pub(super) struct HandingOver<E: Effects> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) to: Sender<Handed<E>>,
+}
+
+/// Hands each background sub-agent queued in `parent` over to its Client at the call that
+/// launched it, on Actions of its own on the Effects of `with` ([`HandingOver`]), with what the
+/// Session's running Turn launches with ([`SessionState::launching`]): the shell launches it at
+/// once, beside the Turn, as the comparator does. Before the Session's first Turn a launch stays
+/// queued for its Client.
+pub(super) fn hand_over<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(handing) = with.downcast_mut::<HandingOver<E>>() else {
+        return;
+    };
+    let Some(outgoing) =
+        (lock(&handing.session.launching).as_ref()).map(|launching| launching.outgoing.clone())
+    else {
+        return;
+    };
+    let effects = handing.effects.clone();
+    while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
+        let handed = Handed {
+            child,
+            cancel,
+            outgoing: outgoing.clone(),
+        };
+        if let Err(mpsc::SendError(gone)) = handing.to.send(handed) {
+            // No Client takes it up: it never runs.
+            gone.cancel.stop();
+        }
     }
 }
 

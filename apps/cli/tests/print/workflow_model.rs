@@ -405,6 +405,11 @@ fn the_workflow_guidance_offers_a_model_choice_unless_it_is_forced() {
             "{name}: {description}"
         );
         assert!(description.contains("opts.effort"), "{name}: {description}");
+        // Every variant still tells of isolation (ticket 50).
+        assert!(
+            description.contains("`opts.isolation`"),
+            "{name}: {description}"
+        );
         let default = guidance["effortWhenOmitted"] == "subagentDefault";
         assert_eq!(
             description.contains("configured sub-agent default"),

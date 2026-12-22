@@ -347,6 +347,63 @@ fn a_call_refused_for_the_budget_is_journaled_as_failed_without_an_agent() {
     assert_eq!(refused.get("agentId"), None);
 }
 
+/// A call with isolation "remote" takes its number and names its phase, but starts no agent and
+/// has no row and no journal line (workflow-isolation-print.json, remote; for the number and the
+/// phase of a later call, chunk-dy1shxyf.js, `je=++x` and `Ho(Ge)` before `fe?.isolation`). So
+/// the next call is the run's second, and its records are its own.
+#[test]
+fn a_call_after_a_remote_one_keeps_its_records_under_its_own_number() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let remote = Some(json!({"isolation": "remote", "phase": "Away"}));
+    let refused = call(&agents, "away", remote, None);
+    let here = call(&agents, "here", None, Some("Here"));
+    settled(&agents, 1);
+    drop((refused, here));
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    let kinds = ["launched ", "started a1", "result a1"];
+    assert_eq!(told(&memory), kinds);
+    assert_eq!(memory.journal()[1]["phase"], "Here");
+    let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+    let meta: Value = serde_json::from_str(&meta).unwrap();
+    assert_eq!(meta["workflowPhase"], "Here");
+    assert_eq!(meta.get("worktreePath"), None);
+    let snapshot = memory.snapshot();
+    assert_eq!(snapshot["agentCount"], 2);
+    let progress: Vec<String> = (snapshot["workflowProgress"].as_array().unwrap().iter())
+        .map(|entry| match entry["title"].as_str() {
+            Some(title) => format!("{} {title}", entry["index"]),
+            None => format!(
+                "call {} {} {}",
+                entry["index"], entry["state"], entry["agentId"]
+            ),
+        })
+        .collect();
+    assert_eq!(progress, ["1 Away", "2 Here", r#"call 2 "done" "a1""#]);
+    let row = &snapshot["workflowProgress"][2];
+    assert_eq!(row["label"], "here");
+    assert_eq!(row.get("isolation"), None);
+}
+
+/// A call whose schema is refused never gets as far as its worktree, so its row names none
+/// (source only, chunk-dy1shxyf.js: `Pn` throws for the schema before an agent or a worktree,
+/// and the row `Mt` then writes has no `isolation`).
+#[test]
+fn a_refused_schema_call_with_isolation_names_no_worktree_in_its_row() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let options = json!({"isolation": "worktree", "schema": {"type": "string"}});
+    let refused = thrown(call(&agents, "p", Some(options), None).answer());
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    assert!(refused.contains("agent({schema})"), "{refused}");
+    assert_eq!(told(&memory), ["launched ", "failed "]);
+    let row = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(row["state"], "error");
+    assert_eq!(row.get("isolation"), None);
+}
+
 /// The journal's lines, each as its type and the agent it names.
 fn told(memory: &Memory) -> Vec<String> {
     (memory.journal().iter())
@@ -668,6 +725,22 @@ fn a_call_with_a_refused_model_is_journaled_as_failed_without_an_agent() {
         "{refused}"
     );
     assert_eq!(refused.get("agentId"), None);
+}
+
+/// A refused `model` leaves an isolated call without a worktree, so its row names none, as the
+/// row of a refused `schema` does.
+#[test]
+fn an_isolated_call_with_a_refused_model_names_no_worktree() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let refused = json!({"model": 5, "isolation": "worktree"});
+    let pending = call(&agents, "one", Some(refused), None);
+    drop(pending);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    let row = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(row["state"], "error");
+    assert_eq!(row.get("isolation"), None, "{row}");
 }
 
 /// A call that never started an agent is told under the Model its own option names, and one that
