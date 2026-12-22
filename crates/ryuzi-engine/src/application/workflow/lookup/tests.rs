@@ -109,8 +109,9 @@ fn an_empty_catalog_lists_none() {
     assert_eq!(catalog.available(), "(none)");
 }
 
-/// The comparator's localeCompare: case does not decide before the letters do, and a hyphen
-/// sorts before a letter (c-child: child-a, deep, deep-throw).
+/// The comparator's localeCompare: case does not decide before the letters do, a hyphen sorts
+/// before a letter (c-child: child-a, deep, deep-throw), and an underscore before a hyphen (the
+/// root collation).
 #[test]
 fn names_sort_without_regard_to_case() {
     let found = Found {
@@ -121,11 +122,19 @@ fn names_sort_without_regard_to_case() {
             definition(Source::Project, "deep", "c"),
             definition(Source::Project, "child-a", "d"),
             definition(Source::Project, "alpha", "e"),
+            definition(Source::Project, "deep_scan", "f"),
         ]],
     };
     let catalog = Catalog::new(Vec::new(), Vec::new(), found, valid);
     assert_eq!(
         catalog.names(),
-        ["alpha", "Beta", "child-a", "deep", "deep-throw"]
+        [
+            "alpha",
+            "Beta",
+            "child-a",
+            "deep",
+            "deep_scan",
+            "deep-throw"
+        ]
     );
 }

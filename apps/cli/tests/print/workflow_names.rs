@@ -9,9 +9,10 @@
 //! and the profile as `RYUZI_CONFIG_DIR` (ADR 0004 and 0005): the recording's run folder `{run}`
 //! is the fresh workspace folder, its `{ws}` a folder `ws` inside it where Ryuzi runs, and `{case}`
 //! the fresh folders' own root above it. The comparator's built-in `deep-research` is ticket 55's
-//! and is not among Ryuzi's names. The comparator tells a run's end that arrives while the Turn
-//! still calls tools in that Turn; Ryuzi tells it after the Turn (R66's gap), so the tool results
-//! and the notifications are compared by their call, not by the request that carried them.
+//! and is not among Ryuzi's names. A run's end that arrives while the Turn still calls tools is
+//! told in that Turn, any other in a Turn of its own: which of the two depends on how fast the run
+//! is, so the tool results and the notifications are compared by their call, and the request that
+//! told an end only by what holds however fast it came ([`assert_told`]).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -165,6 +166,10 @@ struct Replayed {
     results: BTreeMap<String, (bool, String)>,
     /// Each run's notification by its call: its status, its summary and its result.
     notes: BTreeMap<String, (String, String, Option<String>)>,
+    /// The request that carried each call's result first.
+    answered: BTreeMap<String, usize>,
+    /// The request that told each run's end first, by its call, and the role of the message.
+    told: BTreeMap<String, (usize, String)>,
 }
 
 /// The text between `<name>` and `</name>` in `text`.
@@ -229,7 +234,9 @@ fn replay_case(case: &Value) -> Replayed {
         .collect();
     let mut results = BTreeMap::new();
     let mut notes = BTreeMap::new();
-    for body in bodies(mock) {
+    let mut answered = BTreeMap::new();
+    let mut told = BTreeMap::new();
+    for (request, body) in bodies(mock).iter().enumerate() {
         for message in body["messages"].as_array().unwrap() {
             let blocks = match &message["content"] {
                 Value::Array(blocks) => blocks.clone(),
@@ -248,6 +255,7 @@ fn replay_case(case: &Value) -> Replayed {
                     };
                     let error = block["is_error"].as_bool().unwrap_or(false);
                     let id = block["tool_use_id"].as_str().unwrap().to_owned();
+                    answered.entry(id.clone()).or_insert(request);
                     results.insert(id, (error, text));
                 }
                 let Some(text) = block["text"].as_str() else {
@@ -257,6 +265,8 @@ fn replay_case(case: &Value) -> Replayed {
                     let id = tag(note, "tool-use-id").unwrap().to_owned();
                     let said = |name| tag(note, name).unwrap_or_default().to_owned();
                     let result = tag(note, "result").map(str::to_owned);
+                    let role = message["role"].as_str().unwrap().to_owned();
+                    told.entry(id.clone()).or_insert((request, role));
                     notes.insert(id, (said("status"), said("summary"), result));
                 }
             }
@@ -266,6 +276,8 @@ fn replay_case(case: &Value) -> Replayed {
         records,
         results,
         notes,
+        answered,
+        told,
     }
 }
 
@@ -365,6 +377,22 @@ fn assert_notes(name: &str, recorded: &Value, replayed: &Replayed) {
     }
 }
 
+/// When each run's end was told, as far as the recording gives it for a run of any speed: after the
+/// request with its launch's result, in a message of role system within the Turn, and in a Turn of
+/// its own, as a user message, for the run the Turn's last call launched.
+fn assert_told(name: &str, replayed: &Replayed) {
+    let last = replayed.answered.values().max();
+    for (id, (request, role)) in &replayed.told {
+        let answered = &replayed.answered[id];
+        assert!(request > answered, "{name} {id}: told with its launch");
+        let expected = match Some(request) > last {
+            true => "user",
+            false => "system",
+        };
+        assert_eq!(role, expected, "{name} {id}");
+    }
+}
+
 /// The permission denials of the stream's result records, as recorded.
 fn assert_denials(name: &str, recorded: &Value, replayed: &Replayed) {
     let denials = |results: Vec<&Value>| -> Vec<Value> {
@@ -399,6 +427,7 @@ fn matches_recording(name: &str) -> Replayed {
         assert_result(name, id, result, &replayed.results[id]);
     }
     assert_notes(name, &recorded, &replayed);
+    assert_told(name, &replayed);
     assert_denials(name, &recorded, &replayed);
     replayed
 }

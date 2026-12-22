@@ -604,9 +604,9 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script as a
-    /// background Task, or gives the result of a script that did not compile, which starts
-    /// nothing ([`workflow::launch`]).
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
+    /// its name found when it was checked, as a background Task, or gives the result of a script
+    /// that did not compile, which starts nothing ([`workflow::launch`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -615,6 +615,10 @@ impl<E: Effects> Actions<E> {
         let Some(runner) = self.effects.workflow_runner() else {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
         };
+        let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
+        let Some((_, catalog)) = reviewed else {
+            return refused("The workflow was not checked before its launch".to_owned());
+        };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let folder = self
             .tool_results
@@ -622,8 +626,6 @@ impl<E: Effects> Actions<E> {
             .and_then(|results| results.parent());
         let folder = folder.map(Path::to_path_buf);
         let cwd = self.cwd();
-        let print = self.judged().entrypoint == Entrypoint::Print;
-        let catalog = workflow::catalog(self.effects.workflows(&cwd, print), runner.as_ref());
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
@@ -669,18 +671,21 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands and sub-agents whose ends were taken up
-    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
-    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
-    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
-    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn).
-    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+    /// The notifications of the background commands, sub-agents and workflows whose ends were
+    /// taken up while a Turn runs ([`Actions::ended_now`] just before), in the order they ended,
+    /// whose notices the Turn's next request carries with the results of `calls` (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19; a sub-agent's:
+    /// fixtures/background/print-concurrency-print.json, in-turn-tool; a workflow's:
+    /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
+    /// told later, however soon it ended: no recorded request carries both a launch's result and
+    /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
+    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.workflow);
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
+            .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
         self.taken.extend(kept);
         within
     }

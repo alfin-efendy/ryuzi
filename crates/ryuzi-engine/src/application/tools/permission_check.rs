@@ -811,6 +811,7 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
+            self.reviewed = Some((call.id.clone(), catalog));
             let call_name = workflow::rule_name(&input);
             return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
             {

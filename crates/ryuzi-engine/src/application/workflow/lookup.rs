@@ -132,9 +132,9 @@ impl Catalog {
 }
 
 /// The order of names in the listing (the comparator's `localeCompare`): letters without regard
-/// to case first, then lower case before upper case.
+/// to case first, with an underscore before a hyphen, then lower case before upper case.
 fn by_name(a: &str, b: &str) -> Ordering {
-    let lower = |text: &str| text.to_lowercase();
+    let lower = |text: &str| text.to_lowercase().replace('_', "!");
     let upper = |text: &str| text.chars().filter(|c| c.is_uppercase()).count();
     (lower(a).cmp(&lower(b)))
         .then_with(|| upper(a).cmp(&upper(b)))

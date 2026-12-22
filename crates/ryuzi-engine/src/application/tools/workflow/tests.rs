@@ -56,13 +56,17 @@ fn defined(name: &str, body: &str) -> Definition {
     }
 }
 
-/// The catalog of `definitions`, all in one project folder.
-fn named(definitions: Vec<Definition>) -> Catalog {
-    let found = Found {
+/// `definitions` as found in one project folder.
+fn found(definitions: Vec<Definition>) -> Found {
+    Found {
         user: Vec::new(),
         projects: vec![definitions],
-    };
-    catalog(found, &QuickJs::default())
+    }
+}
+
+/// The catalog of `definitions`, all in one project folder.
+fn named(definitions: Vec<Definition>) -> Catalog {
+    catalog(found(definitions), &QuickJs::default())
 }
 
 /// The `<result>` of a notice.
@@ -381,6 +385,143 @@ fn a_name_runs_its_definition_even_beside_an_inline_script() {
         assert!(end.completed);
         assert_eq!(told(&end.notice), "\"named-marker\"");
     }
+}
+
+/// A call by name gives its definition's script the call's `args`, as an inline one gets them.
+#[test]
+fn a_named_script_gets_the_calls_arguments() {
+    let mut runs = Runs::default();
+    let catalog = named(vec![defined("echo", "return { got: args };\n")]);
+    let input = json!({"name": "echo", "args": {"files": ["a.rs"], "n": 2}});
+    launched_with(&mut runs, input, catalog);
+    let value: Value = serde_json::from_str(told(&end_of(&mut runs).notice)).unwrap();
+    assert_eq!(value, json!({"got": {"files": ["a.rs"], "n": 2}}));
+}
+
+/// The script that runs is the one the permission check validated and somebody allowed, also
+/// when its file was edited before the answer: the comparator's check hands the call its
+/// definition's script (chunk-8d7sd4x9.js, `checkPermissions`: `updatedInput`). So are the
+/// children the script names.
+#[test]
+fn a_launch_runs_the_script_its_check_allowed() {
+    use super::super::tests::{answering, reply, run_turn, Memory};
+    use super::super::{Answer, Cancel, Content, Message, Policy};
+
+    let files = |marker: &str| {
+        let flow = format!("return ['{marker}', await workflow('child')];\n");
+        found(vec![
+            defined("flow", &flow),
+            defined("child", &format!("return '{marker}-child';\n")),
+        ])
+    };
+    let mut memory = Memory::default();
+    memory.workflows = true;
+    memory.named = files("allowed").into();
+    memory.edited = Some(files("edited")).into();
+    let mut actions = answering(Policy::default(), &mut memory);
+    let call = workflow(json!({"name": "flow"}));
+    let mut replies = vec![
+        reply(vec![Content::Text("Done".into())], "end_turn"),
+        reply(vec![Content::ToolUse(call)], "tool_use"),
+    ];
+    let mut asked = 0;
+    run_turn(
+        &mut actions,
+        &[Message::User("Run the workflow.".into())],
+        &mut |_| Ok(replies.pop().unwrap()),
+        &mut |_, _| {
+            asked += 1;
+            Answer::Yes
+        },
+        &mut |_| {},
+        &Cancel::default(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(asked, 1);
+    let end = end_of(&mut actions.workflows);
+    let value: Value = serde_json::from_str(told(&end.notice)).unwrap();
+    assert_eq!(value, json!(["allowed", "allowed-child"]));
+}
+
+/// The end of a run that comes while the Turn still calls tools is told in that Turn: after a
+/// later call's result, as a message of role system, and at the earliest in the request after the
+/// one that carried its own launch's result, even for a run that ended by then. The end of a run
+/// the Turn's last call launched is left for a Turn of its own (workflow-names-print.json,
+/// n-repo-trusted: the notifications' `request` and `role` beside the tool results' requests).
+#[test]
+fn an_end_is_told_in_the_running_turn_after_a_later_result() {
+    use super::super::tests::{places, reply, run_turn, Memory};
+    use super::super::{Actions, Answer, Cancel, Content, Message, Policy, Rule, Source};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    static ENDED: AtomicUsize = AtomicUsize::new(0);
+    let mut memory = Memory::default();
+    memory.workflows = true;
+    memory.named = found(vec![defined("marker", "return 1;\n")]).into();
+    let mut policy = Policy::default();
+    policy.allow(Rule::parse("Workflow").unwrap(), Source::Local);
+    let mut actions = Actions::new(policy, places(), &mut memory);
+    actions.workflows.on_end = || {
+        ENDED.fetch_add(1, SeqCst);
+    };
+    let launch = |id: &str| {
+        let call = call(id, "Workflow", r#"{"name":"marker"}"#);
+        reply(vec![Content::ToolUse(call)], "tool_use")
+    };
+    let mut replies = vec![
+        reply(vec![Content::Text("Done".into())], "end_turn"),
+        launch("w2"),
+        launch("w1"),
+    ];
+    let mut requests = Vec::new();
+    let mut launched = 0;
+    run_turn(
+        &mut actions,
+        &[Message::User("Run the workflows.".into())],
+        &mut |messages| {
+            requests.push(messages.to_vec());
+            Ok(replies.pop().unwrap())
+        },
+        &mut |_, _| Answer::Unanswerable,
+        &mut |_| {},
+        &Cancel::default(),
+        &mut |message| {
+            // Each run has ended before the request after its launch is made.
+            if matches!(message, Message::UserBlocks(_)) {
+                launched += 1;
+                let since = Instant::now();
+                while ENDED.load(SeqCst) < launched {
+                    assert!(since.elapsed() < WATCHDOG, "run {launched} did not end");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    /// The calls of the runs whose ends `request` tells.
+    fn ends(request: &[Message]) -> Vec<&str> {
+        (request.iter())
+            .filter_map(|message| match message {
+                Message::System(text) => text.split_once("<tool-use-id>"),
+                _ => None,
+            })
+            .map(|(_, rest)| rest.split_once("</tool-use-id>").unwrap().0)
+            .collect()
+    }
+    let told: Vec<Vec<&str>> = requests.iter().map(|request| ends(request)).collect();
+    assert_eq!(told, [vec![], vec![], vec!["w1"]]);
+    let [.., before, last] = requests[2].as_slice() else {
+        panic!("{:?}", requests[2]);
+    };
+    assert!(matches!(before, Message::UserBlocks(_)), "{before:?}");
+    assert!(matches!(last, Message::System(_)), "{last:?}");
+    assert!(actions.awaits_workflow());
+    let own = actions.notification_batch();
+    let own: Vec<&str> = own.iter().map(|told| told.ended.call.as_str()).collect();
+    assert_eq!(own, ["w2"]);
+    assert!(!actions.awaits_workflow());
 }
 
 /// One level of child workflows (workflow-names-print.json, c-child): a child returns its value
@@ -735,10 +876,7 @@ fn the_rules_for_a_name_decide_its_run_as_recorded() {
             .collect();
         let mut memory = Memory::default();
         memory.workflows = true;
-        memory.named = Found {
-            user: Vec::new(),
-            projects: vec![definitions],
-        };
+        memory.named = found(definitions).into();
         let mut actions = Actions::new(policy, places(), &mut memory);
         let queued = &case["queuedToolUses"][0];
         let call = call(

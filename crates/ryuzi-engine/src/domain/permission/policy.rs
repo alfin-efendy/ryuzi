@@ -355,10 +355,11 @@ impl Policy {
             // named workflow does not reach it, and every other call asks (chunk-8d7sd4x9.js,
             // `checkPermissions`; fixtures/background/workflow-inline-print.json, p-none, p-ask
             // and p-named-allow). A call by name answers to the rules for that name first: a deny
-            // rule refuses it and an ask rule asks, even beside an allow rule for the whole tool,
-            // and an allow rule lets it run (workflow-names-print.json, the p-name- cases and
-            // p-deny-whole-allow and p-ask-whole-allow). A deny rule for the whole tool takes it
-            // out of the tools offered (`disables`).
+            // rule refuses it, even beside an allow or ask rule for the whole tool, an ask rule
+            // asks, even beside an allow rule for the whole tool, and an allow rule lets it run
+            // (workflow-names-print.json, the p-name- cases and p-deny-whole-allow and
+            // p-ask-whole-allow; beside an ask rule for the whole tool chunk-apeq4vjx.js, `szo`).
+            // A deny rule for the whole tool takes it out of the tools offered (`disables`).
             Call::Workflow { name } => {
                 let rule = |kind| {
                     self.rules(kind)
@@ -376,11 +377,9 @@ impl Policy {
                         })
                         .map(|(_, source)| *source)
                 };
-                if rule(Kind::Ask).is_some() {
-                    Decision::Ask(Ask::Workflow)
-                } else if let (Some(name), Some(_)) = (name, named(Kind::Deny)) {
+                if let (Some(name), Some(_)) = (name, named(Kind::Deny)) {
                     Decision::Deny(Denial::WorkflowRule(name.to_owned()))
-                } else if named(Kind::Ask).is_some() {
+                } else if rule(Kind::Ask).is_some() || named(Kind::Ask).is_some() {
                     Decision::Ask(Ask::Workflow)
                 } else if let Some(source) = named(Kind::Allow) {
                     Decision::Allow(Grant::Rule(source))
@@ -4626,6 +4625,14 @@ mod tests {
             decide(&whole),
             Decision::Deny(Denial::WorkflowRule("marker".into())),
             "p-deny-whole-allow"
+        );
+        // The reference makes the tool's own check also under an ask rule for the whole tool, and
+        // its deny stands (chunk-apeq4vjx.js, `szo`; source only).
+        whole.add(Kind::Ask, rule("Workflow"), Source::Local);
+        assert_eq!(
+            decide(&whole),
+            Decision::Deny(Denial::WorkflowRule("marker".into())),
+            "an ask rule for the whole tool beside the name's deny rule"
         );
         let mut alone = Policy::default();
         alone.add(Kind::Ask, rule("Workflow(marker)"), Source::Local);

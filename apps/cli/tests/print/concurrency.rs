@@ -1250,3 +1250,44 @@ fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
         assert_eq!(text.matches("<task-notification>").count(), 1, "{text}");
     }
 }
+
+/// Ticket 45: the end of a workflow that comes while the Turn still calls tools is told in that
+/// Turn, after the next tool result, as a message of role system; it starts no Turn of its own
+/// and holds no result (workflow-names-print.json, n-repo-trusted, requests 6, 7, 9 and 10). The
+/// follow-up with the launch's result is held until the run ended.
+#[test]
+fn a_workflow_end_that_comes_within_a_turn_is_told_after_the_next_tool_result() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let script =
+        "export const meta = { name: 'quick', description: 'Return at once' };\nreturn 7;\n";
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let queue = [
+        call("toolu_f45_wf", json!({ "script": script })),
+        routed(
+            &[hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        text("msg_f45_main", "MAIN-DONE"),
+        text("msg_f45_extra", "EXTRA"),
+    ];
+    let case = Case::new(dirs, &queue);
+    let allowed = json!({"permissions": {"allow": ["Workflow"]}});
+    let running = case.run(&PROMPT, "", Some(allowed));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(results, [json!("MAIN-DONE")]);
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 3, "no notification request");
+    assert_eq!(notified(&bodies, "toolu_f45_wf"), (1, Some(2)));
+    let messages = bodies[2]["messages"].as_array().unwrap();
+    let [.., results, notice] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(results["content"][0]["tool_use_id"], "toolu_f45_none");
+    assert_eq!(notice["role"], "system");
+}
