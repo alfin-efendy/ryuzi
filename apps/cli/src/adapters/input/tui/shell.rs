@@ -1128,7 +1128,7 @@ impl Shell<'_> {
         let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
-            frame.word_row(&view, screen, mouse.row)
+            frame.word_row(&view, screen, mouse.row, cell.column)
         } else {
             Default::default()
         };

@@ -1727,3 +1727,185 @@ fn copy_soft_wraps_row_ends_and_nested_quote() {
 fn copy_soft_wraps_second_lines() {
     copy_soft_wraps("multi");
 }
+
+/// One recorded case of fixtures/terminal/double-click-url-120x40.json: the recorded turns or draft,
+/// then each recorded double click and drag after one, comparing the recorded rows under the header,
+/// the cells in inverse video and the clipboard writes.
+fn double_click_url(name: &str) {
+    let fixture = common::fixture("terminal/double-click-url-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::new();
+    let settings = probe.dir("home/workspace/.ryuzi");
+    fs::write(
+        settings.join("settings.local.json"),
+        r#"{"permissions":{"allow":["Bash"]}}"#,
+    )
+    .unwrap();
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    let mut queued = 0;
+    let mut queue = |script: String| {
+        let path = root.join(format!("{queued}.sse"));
+        queued += 1;
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    };
+    let draft = name == "draft";
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (turn, script) in case["script"].array().iter().enumerate() {
+        if script.get("draft").is_some() {
+            let lines = script["draft"].strings();
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    steps.push(keys("line", &["Ctrl+J"]));
+                }
+                steps.push(text(&format!("type-{i}"), line));
+            }
+            // The last line wraps, so its end alone is on one row.
+            let last = lines[lines.len() - 1].split(' ').next_back().unwrap();
+            steps.push(wait_for("typed", last));
+            continue;
+        }
+        if let Some(call) = script.get("toolUse") {
+            queue(tool_use_script(
+                &format!("msg_call{turn}"),
+                &format!("toolu_{turn}"),
+                call["name"].str(),
+                &call["input"].to_text(),
+            ));
+        }
+        let reply = script["reply"].str();
+        queue(text_script(&format!("msg_reply{turn}"), reply));
+        for prompt in script["prompt"].strings() {
+            steps.push(text(&format!("type-{turn}"), &prompt));
+        }
+        steps.push(quick(keys(&format!("submit-{turn}"), &["Enter"])));
+        let last = reply.lines().last().unwrap();
+        steps.push(wait_for(&format!("shown-{turn}"), last));
+        steps.push(wait_for(&format!("done-{turn}"), " · done "));
+    }
+    for (i, click) in case["open"].array().iter().enumerate() {
+        steps.push(raw(&format!("open-{i}"), click.str()));
+        steps.push(wait_for(&format!("opened-{i}"), "⎿"));
+    }
+    // A click on a blank cell beside the header, before each gesture so that its first press is
+    // not one more click of the gesture before, and before the exit keys so that they exit.
+    let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    for gesture in case["steps"].array() {
+        let label = gesture["label"].str();
+        let sent = format!("{clear}{}", gesture["raw"].str());
+        steps.push(raw(label, &sent));
+    }
+    steps.push(raw("cleared", clear));
+    if draft {
+        steps.push(keys("erase", &["Ctrl+U"]));
+        steps.push(keys("erase-first", &["Ctrl+U", "Ctrl+U"]));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let (capture, writes) = run(&probe, mock, &steps, None, None);
+
+    let steps = case["steps"].array();
+    let mut wrong = Vec::new();
+    {
+        let first = capture.screen(steps[0]["label"].str());
+        let Json::Object(rows) = &case["rows"] else {
+            panic!("no rows");
+        };
+        for (at, recorded) in rows {
+            let at: usize = at.parse().unwrap();
+            // The header names the workspace and the product; the footer is the draft case's
+            // ground for nothing.
+            if at < 4 || at == NOTICE_ROW || at == FOOTER_ROW || (draft && at == 33) {
+                continue;
+            }
+            let mut drawn = row(first, at);
+            // The same backticks.
+            if (name, at) == ("prompt", 6) {
+                drawn = drawn.replace('`', "");
+            }
+            let same = match recorded.str() {
+                "{completion}" => drawn.starts_with("✻ "),
+                recorded => drawn.trim_end() == recorded,
+            };
+            if !same {
+                wrong.push(format!(
+                    "row {at}: {drawn:?}, recorded {:?}",
+                    recorded.str()
+                ));
+            }
+        }
+    }
+    for (index, gesture) in steps.iter().enumerate() {
+        let label = gesture["label"].str();
+        let screen = capture.screen(label);
+        let drawn = if draft {
+            inverse_runs(screen)
+        } else {
+            selection(screen)
+        };
+        // Ryuzi draws the backticks of a submitted prompt, which the recording leaves out (the
+        // gap of R22 in the family's ledger): what follows one is as many cells further right.
+        let ticks = match (name, label) {
+            ("prompt", "tick") => 1,
+            ("prompt", "single") => 2,
+            _ => 0,
+        };
+        let recorded: Vec<_> = scrolled_runs(gesture)
+            .into_iter()
+            .map(|(row, from, to)| (row, from + ticks, to + ticks))
+            .collect();
+        if drawn != recorded {
+            wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
+        }
+        let expected = gesture["writes"].strings();
+        if writes.get(index) != Some(&expected[0]) {
+            let wrote = writes.get(index);
+            wrong.push(format!(
+                "{label}: wrote {wrote:?}, recorded {:?}",
+                expected[0]
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    assert_eq!(
+        writes.len(),
+        steps.len(),
+        "{name}: one write for each gesture"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_a_reply() {
+    double_click_url("reply");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_that_wraps() {
+    double_click_url("wrapped");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_a_submitted_prompt() {
+    double_click_url("prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_the_draft() {
+    double_click_url("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_an_opened_tool_result() {
+    double_click_url("result");
+}

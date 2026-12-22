@@ -72,6 +72,10 @@ impl View {
     }
 }
 
+/// A row a double click or its drag reads: its text, the cells at its start that are never
+/// selected, and the first and last columns of the URL under the pointer.
+pub(super) type WordRow = (String, usize, Option<(usize, usize)>);
+
 /// The selection and the clicks that make it.
 #[derive(Debug, Default)]
 pub struct Selection {
@@ -161,7 +165,7 @@ impl Selection {
         at: Instant,
         screen: (usize, usize),
         inset: usize,
-        row: (String, usize),
+        row: WordRow,
     ) {
         self.clear();
         self.screen = screen;
@@ -189,15 +193,17 @@ impl Selection {
         }
     }
 
-    fn span(&self, cell: Cell, row: (String, usize)) -> (Cell, Cell) {
+    fn span(&self, cell: Cell, row: WordRow) -> (Cell, Cell) {
         let end = self.screen.0.saturating_sub(self.inset + 1);
         let (from, to) = if self.clicks == 2 {
-            let (text, gutter) = row;
+            let (text, gutter, url) = row;
             let start = wrap::cells(text.trim_end_matches(' '));
             if cell.column >= start {
                 (start.max(gutter), end)
             } else {
-                word(&text, cell.column, gutter).unwrap_or((cell.column, cell.column))
+                // A URL is taken whole before the word rule (chunk-jejvrp4j.js `fx`).
+                url.or_else(|| word(&text, cell.column, gutter))
+                    .unwrap_or((cell.column, cell.column))
             }
         } else {
             (self.inset, end)
@@ -217,7 +223,7 @@ impl Selection {
     /// Extend to the screen cell `cell` by the unit of the initial press, preserving that whole
     /// word or row when the pointer crosses its anchor (chunk-jejvrp4j.js gx). The anchor's word
     /// or row moves with its text (chunk-jejvrp4j.js `Sx`, its `anchorSpan`).
-    pub fn motion(&mut self, cell: Cell, view: View, row: (String, usize)) {
+    pub fn motion(&mut self, cell: Cell, view: View, row: WordRow) {
         if !self.dragging {
             return;
         }
@@ -506,7 +512,7 @@ pub(super) struct Copying {
 }
 
 impl Copying {
-    fn join(&self, row: usize) -> Option<Join> {
+    pub fn join(&self, row: usize) -> Option<Join> {
         let at = self.joins.binary_search_by_key(&row, |join| join.0).ok()?;
         Some(self.joins[at].1)
     }
@@ -739,7 +745,7 @@ mod tests {
     impl Selection {
         fn press(&mut self, cell: Cell, at: Instant, rows: &[String], screen: (usize, usize)) {
             let line = rows.get(cell.row).map_or_else(Default::default, |text| {
-                (text.clone(), row_gutter(rows, cell.row))
+                (text.clone(), row_gutter(rows, cell.row), None)
             });
             self.start(cell, UNSCROLLED, at, screen, 0, line);
         }

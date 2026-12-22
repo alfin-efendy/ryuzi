@@ -2512,20 +2512,73 @@ impl Frame<'_> {
             .collect()
     }
 
+    /// What a double click reads at the screen cell (`row`, `column`): the row's text, the cells
+    /// at its start that are never selected, and the columns of the URL under the cell.
     pub(super) fn word_row(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+        row: usize,
+        column: usize,
+    ) -> selection::WordRow {
+        let columns = |url: super::reply_links::Url| (url.from, url.to);
+        let (above, skipped, shown) = view;
+        if row >= *shown {
+            // Drawn once for both the text and its URL.
+            let rows = self.fixed_rows(above, screen, row);
+            let line = rows.into_iter().next().unwrap_or_default();
+            let url = super::reply_links::under(
+                |offset| (offset == 0).then_some((line.as_str(), 0)),
+                column,
+            );
+            return (line, 0, url.map(columns));
+        }
+        let url = self.url_at(view, screen, row, column).map(columns);
+        let at = skipped + row;
+        above.rows.get(at).map_or_else(Default::default, |text| {
+            (text.clone(), above.copying.gutter(&above.rows, at), url)
+        })
+    }
+
+    /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
+    /// row. A transcript's URL also reads the rows a wrap joins to it; a row below the
+    /// transcript, the draft's among them, is read alone
+    /// (fixtures/terminal/double-click-url-120x40.json).
+    pub(super) fn url_at(
         &self,
         (above, skipped, shown): &(Rc<Above>, usize, usize),
         screen: (usize, usize),
         row: usize,
-    ) -> (String, usize) {
+        column: usize,
+    ) -> Option<super::reply_links::Url> {
         if row >= *shown {
             let rows = self.fixed_rows(above, screen, row);
-            return (rows.into_iter().next().unwrap_or_default(), 0);
+            let line = rows.first()?.as_str();
+            return super::reply_links::under(|offset| (offset == 0).then_some((line, 0)), column);
         }
         let at = skipped + row;
-        above.rows.get(at).map_or_else(Default::default, |text| {
-            (text.clone(), above.copying.gutter(&above.rows, at))
-        })
+        super::reply_links::under(
+            |offset| {
+                let index = at.checked_add_signed(offset)?;
+                let text = above.rows.get(index)?;
+                // The wrap between this row and the one towards the clicked row left nothing out.
+                let joint = match offset.signum() {
+                    -1 => Some(index + 1),
+                    1 => Some(index),
+                    _ => None,
+                };
+                if let Some(joint) = joint {
+                    above
+                        .copying
+                        .join(joint)
+                        .filter(|join| join.trailing == 0 && join.skipped == 0)?;
+                }
+                let gutter = above.copying.gutter(&above.rows, index);
+                let start = above.copying.join(index).map_or(0, |join| join.column);
+                Some((text.as_str(), start.max(gutter)))
+            },
+            column,
+        )
     }
 
     pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
