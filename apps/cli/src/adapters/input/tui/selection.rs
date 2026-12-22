@@ -1,6 +1,6 @@
-//! Mouse selection in the fullscreen renderer (mouse-selection-120x40.json and
-//! screen-selection-120x40.json). Screen rows are offset by the scrolled
-//! transcript prefix so a selection can follow its text out of view.
+//! Mouse selection in the fullscreen renderer (mouse-selection-120x40.json,
+//! screen-selection-120x40.json and fixed-selection-scroll-120x40.json). A selection anchored in
+//! the transcript's scroll box follows its text out of view; any other stays on its screen cells.
 
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,9 @@ use super::wrap;
 pub(super) const MULTI_CLICK: Duration = Duration::from_millis(500);
 /// The cells at the start of an entry's row that are never selected.
 const GUTTER: usize = 2;
+/// The screen row the transcript's scroll box starts at: an anchor on the row above it does not
+/// move (fixtures/terminal/fixed-selection-scroll-120x40.json, top-row).
+const BOX_TOP: usize = 1;
 /// The indent of a call's result rows, whose cells are never selected.
 const RESULT_INDENT: &str = "     ";
 
@@ -35,23 +38,48 @@ pub const PLAIN_NOTICE: Duration = Duration::from_millis(2000);
 /// What the footer row ends with while a selection shows and `copyOnSelect` is false.
 pub const COPY_HINT: &str = " · ctrl+c to copy";
 
-/// A screen cell, with scrolled transcript rows included in its row number.
+/// A cell of the screen or, with the transcript's rows above the screen counted in its row, of
+/// the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cell {
     pub row: usize,
     pub column: usize,
 }
 
+impl Cell {
+    fn down(self, rows: usize) -> Self {
+        Self {
+            row: self.row + rows,
+            ..self
+        }
+    }
+}
+
+/// Where the transcript is on the screen.
+#[derive(Debug, Clone, Copy)]
+pub struct View {
+    /// How many of the transcript's rows are above the screen.
+    pub skipped: usize,
+    /// The screen row the transcript's scroll box ends before.
+    pub shown: usize,
+}
+
 /// The selection and the clicks that make it.
 #[derive(Debug, Default)]
 pub struct Selection {
+    /// A cell of the transcript while [`Self::scrolls`], else of the screen.
     anchor: Option<Cell>,
+    /// A cell of the screen.
     focus: Option<Cell>,
     dragging: bool,
     anchor_span: Option<(Cell, Cell)>,
     inset: usize,
-    /// At least one endpoint reached a row outside the scrollable transcript.
-    pub fixed: bool,
+    /// The anchor is in the transcript's scroll box, so it moves with the transcript's text.
+    scrolls: bool,
+    /// The transcript's rows above the screen when the focus was last left on the screen.
+    placed: usize,
+    /// The focus was left below the box, so neither end moves any more.
+    stays: bool,
     /// The text copied on release, while the selection has not changed since
     /// (chunk-xxmeht65.js `bXt`, its `peek`).
     pub copied: Option<String>,
@@ -76,17 +104,17 @@ impl Selection {
         self.dragging
     }
 
-    /// The selection's first and last cells, in reading order.
-    pub fn range(&self) -> Option<(Cell, Cell)> {
-        let (anchor, focus) = (self.anchor?, self.focus?);
-        Some((anchor.min(focus), anchor.max(focus)))
+    /// The selection's first and last cells in `view`, in reading order.
+    #[cfg(test)]
+    pub fn range(&self, view: View) -> Option<(Cell, Cell)> {
+        Some(self.placement()?.highlight(view, self.screen.0).cells)
     }
 
     pub fn clear(&mut self) {
         self.anchor = None;
         self.focus = None;
         self.dragging = false;
-        self.fixed = false;
+        self.stays = false;
         self.anchor_span = None;
         self.copied = None;
     }
@@ -112,11 +140,12 @@ impl Selection {
         }
     }
 
-    /// Start a selection in screen cells. A scrollable box can restrict its
+    /// Start a selection at the screen cell `cell`. A scrollable box can restrict its
     /// columns. Only a second press needs to read the word under the pointer.
     pub fn start(
         &mut self,
         cell: Cell,
+        view: View,
         at: Instant,
         screen: (usize, usize),
         inset: usize,
@@ -128,12 +157,23 @@ impl Selection {
         self.clicks = self.count(cell, at);
         self.last_press = Some((at, cell));
         self.dragging = true;
-        self.anchor = Some(cell);
+        self.scrolls = (BOX_TOP..view.shown).contains(&cell.row);
+        let base = self.base(view);
+        self.anchor = Some(cell.down(base));
         if self.clicks >= 2 {
             let (lo, hi) = self.span(cell, row);
-            self.anchor = Some(lo);
+            self.anchor = Some(lo.down(base));
             self.focus = Some(hi);
-            self.anchor_span = Some((lo, hi));
+            self.anchor_span = Some((lo.down(base), hi.down(base)));
+        }
+    }
+
+    /// What the anchor's row adds to the screen row it is pressed at.
+    fn base(&self, view: View) -> usize {
+        if self.scrolls {
+            view.skipped
+        } else {
+            0
         }
     }
 
@@ -162,14 +202,17 @@ impl Selection {
         )
     }
 
-    /// Extend by the unit of the initial press, preserving that whole word
-    /// or row when the pointer crosses its anchor (chunk-jejvrp4j.js gx).
-    pub fn motion(&mut self, cell: Cell, row: (String, usize)) {
+    /// Extend to the screen cell `cell` by the unit of the initial press, preserving that whole
+    /// word or row when the pointer crosses its anchor (chunk-jejvrp4j.js gx). The anchor's word
+    /// or row moves with its text (chunk-jejvrp4j.js `Sx`, its `anchorSpan`).
+    pub fn motion(&mut self, cell: Cell, view: View, row: (String, usize)) {
         if !self.dragging {
             return;
         }
+        let base = self.base(view);
+        let pointed = cell.down(base);
         if let Some((lo, hi)) = self.anchor_span {
-            let (from, to) = self.span(cell, row);
+            let (from, to) = self.span(pointed, row);
             let (a, b) = if to < lo {
                 (hi, from)
             } else if from > hi {
@@ -178,35 +221,49 @@ impl Selection {
                 (lo, hi)
             };
             self.anchor = Some(a);
-            self.focus = Some(b);
-        } else if self.focus.is_some() || self.anchor != Some(cell) {
+            self.focus = Some(Cell {
+                row: b.row.saturating_sub(base),
+                ..b
+            });
+        } else if self.focus.is_some() || self.anchor != Some(pointed) {
             self.focus = Some(cell);
         }
         self.copied = None;
     }
 
-    pub fn highlight(&self) -> Option<Highlight> {
-        Some(Highlight {
-            cells: self.range()?,
+    /// The selection as the frame draws and copies it, wherever the transcript then is.
+    pub(super) fn placement(&self) -> Option<Placement> {
+        Some(Placement {
+            anchor: self.anchor?,
+            focus: self.focus?,
             inset: self.inset,
-            fixed: self.fixed,
+            moves: match (self.scrolls, self.dragging, self.stays) {
+                (false, ..) => Moves::Neither,
+                (true, true, _) => Moves::Anchor,
+                (true, false, true) => Moves::Stopped(self.placed),
+                (true, false, false) => Moves::Both(self.placed),
+            },
         })
     }
 
     /// The button's release: whether a selection is left to copy. A press with no motion leaves
-    /// none.
-    pub fn release(&mut self) -> bool {
+    /// none. From here both ends move with the text, or with the focus below the box neither does
+    /// (chunk-jejvrp4j.js `followScroll`).
+    pub fn release(&mut self, view: View) -> bool {
         if !std::mem::take(&mut self.dragging) {
             return false;
         }
         if !self.shown() {
             self.clear();
         }
+        self.placed = view.skipped;
+        self.stays = self.scrolls && self.focus.is_some_and(|focus| focus.row >= view.shown);
         self.shown()
     }
 
-    /// Moves the selection's end and returns the new first visible row. With the anchor in
-    /// view, Up and Down at an edge also scroll one row (chunk-7efwbsvy.js so).
+    /// Moves the selection's end from where it is drawn and returns the new first visible row.
+    /// With the anchor in view, Up and Down at an edge also scroll one row (chunk-7efwbsvy.js
+    /// so).
     pub fn extend(
         &mut self,
         action: &str,
@@ -214,11 +271,18 @@ impl Selection {
         rows: usize,
         limit: usize,
     ) -> Option<usize> {
+        let view = View {
+            skipped: first,
+            shown: rows,
+        };
+        let drawn = self.placement()?.highlight(view, self.screen.0);
+        let (anchor, before) = drawn.ends;
+        let in_box = self.scrolls && !drawn.below;
+        let box_rows = rows;
         let width = self.screen.0;
-        let rows = if self.fixed { self.screen.1 } else { rows };
+        let rows = if in_box { rows } else { self.screen.1 };
         let last = first + rows.checked_sub(1)?;
-        let can_scroll = !self.fixed && (first..=last).contains(&self.anchor?.row);
-        let before = self.focus?;
+        let can_scroll = in_box && (first..=last).contains(&anchor.row);
         // A focus scrolled out of view moves from the edge row it is held at: the first cell
         // above, the last below (chunk-jejvrp4j.js vx).
         let held = if before.row < first {
@@ -273,22 +337,121 @@ impl Selection {
         }
         // A move that goes nowhere leaves the selection as it was.
         if moved != held || first != start {
-            self.focus = Some(moved);
-        }
-        if self.focus != Some(before) {
-            self.copied = None;
+            let row = moved.row.saturating_sub(first);
+            let stays = self.scrolls && row >= box_rows;
+            // An anchor that had stopped moving starts again from the cell it is drawn at.
+            if self.stays && !stays {
+                self.anchor = Some(anchor);
+            }
+            if !(self.stays && stays) {
+                self.placed = first;
+            }
+            self.stays = stays;
+            self.focus = Some(Cell { row, ..moved });
+            if moved != before {
+                self.copied = None;
+            }
         }
         Some(first)
     }
 }
 
-/// Transcript rows retain their scroll coordinates. A drag reaching a
+/// How a selection's ends follow the transcript when it scrolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    /// Both ends are screen cells: the anchor is outside the scroll box.
+    Neither,
+    /// The button is held: the anchor moves with the text, the focus stays where it is on the
+    /// screen.
+    Anchor,
+    /// Both move with the text, from a release with this many rows above the screen.
+    Both(usize),
+    /// Neither moves any more, from a release below the box with this many rows above the screen.
+    Stopped(usize),
+}
+
+/// A selection's two ends, to be placed in a view of the transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Placement {
+    anchor: Cell,
+    focus: Cell,
+    inset: usize,
+    moves: Moves,
+}
+
+impl Placement {
+    /// Whether both ends follow the text and have left the box the same way, so that nothing of
+    /// the selection is shown (chunk-jejvrp4j.js `zlt`).
+    pub fn scrolled_away(self, view: View) -> bool {
+        let top = view.skipped + BOX_TOP;
+        let end = view.skipped.saturating_add(view.shown);
+        matches!(self.moves, Moves::Both(at)
+            if self.anchor.row.max(self.focus.row + at) < top
+                || self.anchor.row.min(self.focus.row + at) >= end)
+    }
+
+    /// The cells the selection takes in `view` on a screen `width` wide.
+    pub fn highlight(self, view: View, width: usize) -> Highlight {
+        let (skipped, end) = (view.skipped, view.skipped.saturating_add(view.shown));
+        let top = skipped + BOX_TOP;
+        let Self { anchor, focus, .. } = self;
+        let mut scrolled_off = None;
+        let (mut anchor, focus, below) = match self.moves {
+            Moves::Neither => (
+                anchor.down(skipped),
+                focus.down(skipped),
+                anchor.row >= view.shown || focus.row >= view.shown,
+            ),
+            Moves::Anchor => (anchor, focus.down(skipped), focus.row >= view.shown),
+            Moves::Both(at) => (anchor, focus.down(at), false),
+            // The rows the anchor scrolled through while the button was held are still copied
+            // (chunk-jejvrp4j.js `zh`), before the cells from the box's first row.
+            Moves::Stopped(at) if anchor.row < at + BOX_TOP => {
+                scrolled_off = Some((anchor, at + BOX_TOP));
+                let first = Cell {
+                    row: top,
+                    column: 0,
+                };
+                (first, focus.down(skipped), true)
+            }
+            Moves::Stopped(at) => {
+                let row = anchor.row - at + skipped;
+                (Cell { row, ..anchor }, focus.down(skipped), true)
+            }
+        };
+        // A wheel can take the anchor's text below the box while the pointer is below it.
+        if below && anchor.row >= end && self.moves == Moves::Anchor {
+            anchor = Cell {
+                row: end.saturating_sub(1),
+                column: width.saturating_sub(1),
+            };
+        }
+        Highlight {
+            cells: (anchor.min(focus), anchor.max(focus)),
+            ends: (anchor, focus),
+            inset: self.inset,
+            below,
+            top: if self.moves == Moves::Neither { 0 } else { top },
+            scrolled_off,
+        }
+    }
+}
+
+/// Transcript rows retain their scroll coordinates. A selection reaching a
 /// fixed part of the screen also includes its cells below the viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Highlight {
+    /// The first and last cells, in reading order.
     cells: (Cell, Cell),
+    /// The anchor and the focus.
+    ends: (Cell, Cell),
     inset: usize,
-    pub fixed: bool,
+    /// An end is a screen cell below the scroll box.
+    pub below: bool,
+    /// The rows before this one have scrolled out of the box and are not drawn.
+    pub top: usize,
+    /// Transcript rows that are copied before the cells: from this cell to before this row.
+    scrolled_off: Option<(Cell, usize)>,
 }
 
 impl Highlight {
@@ -331,7 +494,19 @@ impl Highlight {
         below: &[String],
     ) -> String {
         let mut out = String::new();
-        for (i, (row, from, to)) in self.runs(rows, width, bottom).enumerate() {
+        let scrolled_off = self.scrolled_off.into_iter().flat_map(|(start, end)| {
+            let last = Cell {
+                row: end.saturating_sub(1),
+                column: width,
+            };
+            Self {
+                cells: (start, last),
+                ..self
+            }
+            .runs(rows, width, bottom)
+        });
+        let runs = scrolled_off.chain(self.runs(rows, width, bottom));
+        for (i, (row, from, to)) in runs.enumerate() {
             let text = if row < bottom {
                 rows.get(row)
             } else {
@@ -455,23 +630,44 @@ mod tests {
             let line = rows.get(cell.row).map_or_else(Default::default, |text| {
                 (text.clone(), row_gutter(rows, cell.row))
             });
-            self.start(cell, at, screen, 0, line);
+            self.start(cell, UNSCROLLED, at, screen, 0, line);
         }
         fn drag(&mut self, cell: Cell) {
-            self.motion(cell, Default::default());
+            self.motion(cell, UNSCROLLED, Default::default());
+        }
+        fn lift(&mut self) -> bool {
+            self.release(UNSCROLLED)
         }
         fn text(&self, rows: &[String]) -> String {
-            self.highlight()
+            self.placement()
                 .unwrap()
+                .highlight(UNSCROLLED, self.screen.0)
                 .text(rows, self.screen.0, rows.len(), &[], &[])
+        }
+    }
+
+    /// A transcript with no row above the screen, in a box that holds every test's cells.
+    const UNSCROLLED: View = View {
+        skipped: 0,
+        shown: usize::MAX,
+    };
+
+    /// [`UNSCROLLED`] with `skipped` rows above the screen.
+    fn after(skipped: usize) -> View {
+        View {
+            skipped,
+            ..UNSCROLLED
         }
     }
 
     fn runs(cells: (Cell, Cell), rows: &[String], width: usize) -> Vec<(usize, usize, usize)> {
         Highlight {
             cells,
+            ends: cells,
             inset: 0,
-            fixed: false,
+            below: false,
+            top: 0,
+            scrolled_off: None,
         }
         .runs(rows, width, rows.len())
         .collect()
@@ -519,8 +715,8 @@ mod tests {
         let mut selection = Selection::default();
         selection.press(cell(2, 5), at, &rows, (120, 40));
         selection.drag(cell(4, 6));
-        assert!(selection.release());
-        let range = selection.range().unwrap();
+        assert!(selection.lift());
+        let range = selection.range(UNSCROLLED).unwrap();
         assert_eq!(
             runs(range, &rows, 120),
             [(2, 5, 120), (3, 5, 120), (4, 5, 7)]
@@ -528,16 +724,16 @@ mod tests {
         assert_eq!(selection.text(&rows), "2\n3\n4");
         selection.press(cell(0, 9), at + MULTI_CLICK, &rows, (120, 40));
         selection.drag(cell(1, 6));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(
-            runs(selection.range().unwrap(), &rows, 120),
+            runs(selection.range(UNSCROLLED).unwrap(), &rows, 120),
             [(0, 9, 120), (1, 5, 7)]
         );
         selection.press(cell(6, 4), at + MULTI_CLICK * 2, &rows, (120, 40));
         selection.drag(cell(7, 9));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(
-            runs(selection.range().unwrap(), &rows, 120),
+            runs(selection.range(UNSCROLLED).unwrap(), &rows, 120),
             [(6, 4, 120), (7, 2, 10)]
         );
     }
@@ -550,8 +746,8 @@ mod tests {
         assert!(!selection.shown(), "a press alone selects nothing");
         selection.drag(cell(8, 20));
         selection.drag(cell(10, 10));
-        assert!(selection.release());
-        let range = selection.range().unwrap();
+        assert!(selection.lift());
+        let range = selection.range(UNSCROLLED).unwrap();
         assert_eq!(
             runs(range, &rows, 120),
             [(8, 8, 120), (9, 2, 120), (10, 2, 11)]
@@ -569,7 +765,7 @@ mod tests {
             Some(0)
         );
         assert_eq!(
-            runs(selection.range().unwrap(), &rows, 120),
+            runs(selection.range(UNSCROLLED).unwrap(), &rows, 120),
             [(8, 8, 120), (9, 2, 120)]
         );
         assert_eq!(
@@ -592,19 +788,22 @@ mod tests {
         let mut selection = Selection::default();
         selection.press(cell(30, 8), at, &rows, (120, 40));
         selection.drag(cell(5, 7));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(selection.extend("selection:extendUp", 12, 20, 40), Some(11));
-        assert_eq!(selection.range(), Some((cell(11, 0), cell(30, 8))));
+        assert_eq!(selection.range(after(11)), Some((cell(11, 0), cell(30, 8))));
 
         let mut selection = Selection::default();
         selection.press(cell(15, 8), at, &rows, (120, 40));
         selection.drag(cell(40, 7));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(
             selection.extend("selection:extendDown", 10, 20, 30),
             Some(11)
         );
-        assert_eq!(selection.range(), Some((cell(15, 8), cell(30, 119))));
+        assert_eq!(
+            selection.range(after(11)),
+            Some((cell(15, 8), cell(30, 119)))
+        );
     }
 
     /// The other moves start from that edge cell too (chunk-jejvrp4j.js `moveSelectionFocus`
@@ -615,17 +814,17 @@ mod tests {
         let mut selection = Selection::default();
         selection.press(cell(30, 8), at, &rows, (120, 40));
         selection.drag(cell(5, 7));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(
             selection.extend("selection:extendLeft", 12, 20, 40),
             Some(12)
         );
-        assert_eq!(selection.range(), Some((cell(5, 7), cell(30, 8))));
+        assert_eq!(selection.range(after(12)), Some((cell(5, 7), cell(30, 8))));
         assert_eq!(
             selection.extend("selection:extendRight", 12, 20, 40),
             Some(12)
         );
-        assert_eq!(selection.range(), Some((cell(12, 1), cell(30, 8))));
+        assert_eq!(selection.range(after(12)), Some((cell(12, 1), cell(30, 8))));
     }
 
     #[test]
@@ -633,17 +832,20 @@ mod tests {
         let (rows, at) = (rows(), Instant::now());
         let mut selection = Selection::default();
         selection.press(cell(12, 30), at, &rows, (120, 40));
-        assert!(!selection.release());
+        assert!(!selection.lift());
         let later = at + Duration::from_secs(1);
         selection.press(cell(8, 16), later, &rows, (120, 40));
         selection.press(cell(8, 16), later, &rows, (120, 40));
-        assert!(selection.release());
+        assert!(selection.lift());
         assert_eq!(selection.text(&rows), "charlie");
         let later = later + Duration::from_secs(1);
         for _ in 0..3 {
             selection.press(cell(10, 12), later, &rows, (120, 40));
         }
-        assert_eq!(runs(selection.range().unwrap(), &rows, 120), [(10, 2, 120)]);
+        assert_eq!(
+            runs(selection.range(UNSCROLLED).unwrap(), &rows, 120),
+            [(10, 2, 120)]
+        );
         assert_eq!(selection.text(&rows), "Golf hotel india juliet kilo lima.");
     }
 
