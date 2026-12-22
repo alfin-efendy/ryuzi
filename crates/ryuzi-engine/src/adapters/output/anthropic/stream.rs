@@ -271,9 +271,13 @@ impl Stream {
         ) = event["type"].as_str()
         {
             let after = now.saturating_duration_since(self.sent);
-            let tool_start = (event["type"] == "content_block_start"
-                && event["content_block"]["type"] == "tool_use")
-                .then(|| Box::new((self.model.clone(), self.usage.clone())));
+            let starts_tool = event["type"] == "content_block_start"
+                && matches!(
+                    event["content_block"]["type"].as_str(),
+                    Some("tool_use" | "server_tool_use" | "mcp_tool_use")
+                );
+            let tool_start =
+                starts_tool.then(|| Box::new((self.model.clone(), self.usage.clone())));
             report(Event::Streamed(Box::new(Streamed {
                 event,
                 after,
@@ -1083,6 +1087,35 @@ mod tests {
                 sent[6]
             ]
         );
+    }
+
+    /// A progress summary stops at any of these tool starts (chunk-4zpg8dzx.js, Vd,
+    /// and chunk-apeq4vjx.js, BMn). Only usage up to that block counts.
+    #[test]
+    fn each_tool_start_reports_the_model_and_usage_so_far() {
+        let mut starts = Vec::new();
+        for kind in ["tool_use", "server_tool_use", "mcp_tool_use", "text"] {
+            let mut stream = Stream::new(Instant::now(), "requested", None);
+            let message = json!({"type":"message_start","message":{"model":"answered",
+                "usage":{"input_tokens":12,"output_tokens":1}}});
+            let block =
+                json!({"type":"content_block_start","index":0,"content_block":{"type":kind}});
+            let mut report = |event| {
+                let Event::Streamed(part) = event else { return };
+                if let Some(start) = part.tool_start {
+                    let (model, usage) = *start;
+                    assert_eq!(model, "answered");
+                    assert_eq!((usage.input_tokens, usage.output_tokens), (12, 1));
+                    starts.push(part.event["content_block"]["type"].clone());
+                }
+            };
+            for event in [message, block] {
+                stream
+                    .apply(&event.to_string(), &mut |_| {}, &mut report)
+                    .unwrap();
+            }
+        }
+        assert_eq!(starts, ["tool_use", "server_tool_use", "mcp_tool_use"]);
     }
 
     /// A thinking block, then a text block: each is reported as it stops, with the message's ID
