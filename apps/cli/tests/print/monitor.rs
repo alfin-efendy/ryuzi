@@ -335,7 +335,7 @@ fn results(records: &[Value]) -> Vec<&Value> {
 }
 
 /// The toolUseResult the Session's journal keeps for the call `id`.
-fn journaled(dirs: &FreshDirs, id: &str) -> Value {
+pub(super) fn journaled(dirs: &FreshDirs, id: &str) -> Value {
     let mut entries = dirs.entries("config").into_iter();
     let journal = entries.find(|entry| entry.ends_with(".jsonl"));
     let text = fs::read_to_string(dirs.dir("config").join(journal.expect("a journal"))).unwrap();

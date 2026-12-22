@@ -2200,6 +2200,14 @@ impl Frame<'_> {
             ) {
                 above.push(agent_label.take().unwrap_or_default());
             }
+            // A result row under an expanded Agent call goes above the blank line that ends
+            // the call's rows (fixtures/background/send-message-delivery-120x40.json, expanded).
+            let under_agent = agent_label.is_some()
+                && matches!(entry, Entry::Refusal(_))
+                && above.last().is_some_and(String::is_empty);
+            if under_agent {
+                above.pop();
+            }
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
             }
@@ -2363,6 +2371,9 @@ impl Frame<'_> {
                     }
                     above.extend(rows);
                 }
+            }
+            if under_agent {
+                above.push(String::new());
             }
             if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
@@ -4774,6 +4785,40 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    /// A send's row goes right under an expanded Agent call, above the blank row that ends it
+    /// (fixtures/background/send-message-delivery-120x40.json, expanded), and takes no other
+    /// call's row when one stands between them.
+    #[test]
+    fn a_result_row_under_an_expanded_agent_call_takes_no_other_row() {
+        let agent = Entry::Agent {
+            managed: false,
+            row: "● Agent(Worker)".into(),
+            result: None,
+            prompt: "Look.".into(),
+            label: "label".into(),
+        };
+        let between = Entry::ToolError(vec!["Error: InputValidationError: bad".into()]);
+        for entries in [vec![], vec![between]] {
+            let mut transcript = vec![agent.clone()];
+            transcript.extend(entries.iter().cloned());
+            transcript.push(Entry::Refusal("Message queued.".into()));
+            let frame = Frame {
+                detailed: true,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 100, &frame);
+            let at = |text: &str| rows.iter().position(|row| row.contains(text)).unwrap();
+            let (prompt, queued) = (at("Look."), at("Message queued."));
+            if entries.is_empty() {
+                assert_eq!(queued, prompt + 1, "{rows:#?}");
+                assert_eq!(rows[queued + 1].trim(), "", "{rows:#?}");
+            } else {
+                assert!(at("InputValidationError") < queued, "{rows:#?}");
+            }
+        }
     }
 
     #[test]

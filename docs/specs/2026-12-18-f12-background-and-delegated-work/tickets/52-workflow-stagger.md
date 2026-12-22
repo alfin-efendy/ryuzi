@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/52
 type: story
 title: "Hold same-prefix workflow agents for the first reply"
-status: ready-for-agent
+status: done
 blocked_by: [44]
 covers: [R66]
 areas: [workflow-stagger]

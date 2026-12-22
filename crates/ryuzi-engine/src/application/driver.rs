@@ -1238,6 +1238,8 @@ fn run<E: Effects>(
                 }
             };
             launching(&outgoing);
+            // The main conversation's observers, if it runs as an agent that declares any.
+            actions.observed_turn_begins(&recorded, prompt_hooks_ran);
             let mut messages = outgoing.messages().to_vec();
             let (asks, steps) = (send.clone(), send.clone());
             let compact_settings = (environment.auto_compact)(actions.places().root());
@@ -1755,6 +1757,13 @@ fn run<E: Effects>(
                 Some(turn)
             });
             answered = outgoing.answered_by();
+            actions.observed_turn_ends(match (&spent.ending, &turn) {
+                _ if stop.is_cancelled() || stop.stopped() => "aborted_streaming",
+                (Ending::MaxTurns(_), _) => "max_turns",
+                (_, Ok(Some(turn))) if turn.stopped => "aborted_streaming",
+                (_, Ok(_)) => "completed",
+                (_, Err(_)) => "model_error",
+            });
             if turn
                 .as_ref()
                 .is_ok_and(|t| t.as_ref().is_some_and(|t| !t.stopped))
@@ -2396,6 +2405,23 @@ impl<E: Effects + Send + 'static> Handle<E> {
             nesting,
         };
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
+    }
+
+    /// Runs the observers of the Session's conversations, when its launch turned them on (print
+    /// mode; F12 R64), each delivery on Actions of its own on `effects`, on the Provider, account
+    /// and Model that answered the Session's last Turn. A request of theirs that shows no
+    /// progress for the sub-agents' stall time is given up, as theirs are.
+    pub fn start_observers(&self, effects: impl Fn() -> E + Send + Sync + 'static) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let mut actions = lock(actions);
+        let deliver = launcher::observer_delivery(
+            self.owner.session.clone(),
+            Arc::new(effects),
+            actions.agents.stall(),
+        );
+        actions.observe_with(deliver);
     }
 
     /// Starts the agents of each workflow run of the Session's main conversation on the shared

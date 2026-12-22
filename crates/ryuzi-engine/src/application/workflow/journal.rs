@@ -49,7 +49,7 @@ pub fn link(previous: &str, helper: &str, link: Link<'_>) -> String {
 }
 
 /// The SHA-256 of `parts`, one after the other, in hexadecimal digits.
-fn sha256(parts: &[&str]) -> String {
+pub(crate) fn sha256(parts: &[&str]) -> String {
     let mut context = digest::Context::new(&digest::SHA256);
     for part in parts {
         context.update(part.as_bytes());

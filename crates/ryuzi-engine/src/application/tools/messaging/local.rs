@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::{age, digest, Identity};
 use crate::domain::cross_session::{self, Class, Inbound, PeerSession, Recipient};
 use crate::domain::peer::{self, Unsent};
+use crate::domain::turn::is_blank;
 
 /// How many characters of a message stand for the summary it was sent without
 /// (chunk-nkgzbsyw.js, `zi(e.message,50)`).
@@ -352,7 +353,7 @@ pub(super) fn send(port: &dyn Peers, target: &Target, request: &Request) -> Stri
     }
     let mut lines = Vec::new();
     let mut sent = None;
-    if !request.message.trim().is_empty() {
+    if !is_blank(request.message) {
         let msg_id = port.message_id();
         let from = own.as_ref().map(|own| peer::address(&own.path));
         let name = own.as_ref().map(|own| own.name.as_str());

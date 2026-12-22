@@ -21,9 +21,12 @@ use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::{FreshDirs, OFFERED};
 use serde_json::{json, Value};
 
+#[path = "workflow_agents/schema.rs"]
+mod schema;
+
 /// The stream records Ryuzi does not write for a workflow and its agents yet: F01's task records
 /// and an agent's permission_denied record (named in R66's gap).
-const NOT_WRITTEN: [&str; 6] = [
+pub(super) const NOT_WRITTEN: [&str; 6] = [
     "system/background_tasks_changed",
     "system/task_started",
     "system/task_updated",

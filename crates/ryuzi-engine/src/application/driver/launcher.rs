@@ -16,10 +16,14 @@ use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, Tur
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
+use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
 use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
-use crate::application::tools::workflow::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
+use crate::application::tools::workflow::agents::{
+    Attempt, End, Isolate, Resolved, Spawned, Spawner, Start, Waiting, NAME,
+};
+use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
@@ -65,6 +69,8 @@ pub struct ChildRequest<E: Effects> {
     /// What a sub-agent that is no task of the Agent tool leaves besides its completion
     /// ([`ChildRequest::seeing`]).
     seen: Option<Arc<Mutex<Seen>>>,
+    /// The part of a workflow agent's attempt in its prompt prefix ([`ChildRequest::warming`]).
+    warming: Option<Entered>,
 }
 
 /// What a workflow's agent leaves besides its completion: the usage the last block of its own
@@ -123,6 +129,7 @@ impl<E: Effects> ChildRequest<E> {
             nesting: None,
             stall: parent.agents.stall(),
             seen: None,
+            warming: None,
         };
         Some((child, cancel))
     }
@@ -140,7 +147,15 @@ impl<E: Effects> ChildRequest<E> {
             nesting: None,
             stall,
             seen: None,
+            warming: None,
         }
+    }
+
+    /// Tells `entered`, the attempt's part in its prompt prefix, of each reply to a request of
+    /// the sub-agent's own as it starts, and drops it once the sub-agent ended.
+    pub fn warming(mut self, entered: Entered) -> Self {
+        self.warming = Some(entered);
+        self
     }
 
     /// Keeps in `seen` the usage each block of the sub-agent's own replies reported as it
@@ -287,6 +302,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             nesting,
             stall,
             seen,
+            warming,
         } = child;
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
@@ -347,8 +363,17 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     if let Some((watch, own)) = watch {
                         lock(watch).sending(own, &request);
                     }
+                    // Told once for each request of the sub-agent's own, at the first thing
+                    // its reply reports (chunk-dy1shxyf.js, `responded`).
+                    let mut unanswered = warming.as_ref().filter(|_| own.is_some());
                     let reply = watched(timeout, interrupt, |interrupt, event| {
                         let mut seeing = |streamed: Streamed| {
+                            // A request that is sent again got no reply yet.
+                            if !matches!(streamed, Streamed::Retry(_)) {
+                                if let Some(warming) = unanswered.take() {
+                                    warming.replied();
+                                }
+                            }
                             if let Some((watch, _)) = watch {
                                 lock(watch).responding(Instant::now());
                             }
@@ -364,6 +389,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         };
                         outgoing.isolated(request, agent, &mut seeing, interrupt)
                     });
+                    // A reply that reported nothing while it came is one all the same.
+                    if let (Some(warming), Ok(_)) = (unanswered, &reply) {
+                        warming.replied();
+                    }
                     if let Some(seen) = seeing_own {
                         lock(seen).limited = matches!(&reply,
                             Err(TurnError::Answered(answer)) if answer.status == 429);
@@ -415,6 +444,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                 kept.ended(cancel.is_cancelled());
             }
             drop(worker);
+            // Those who wait for a reply this one never got go on.
+            drop(warming);
             let mut end = end;
             if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
                 launched.usage = usage.clone();
@@ -637,10 +668,11 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
 ) -> Spawner {
-    Arc::new(move |template: Template| -> Start {
+    Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
-        Arc::new(move |attempt: Attempt| -> Waiting {
+        let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
@@ -655,15 +687,46 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
+            let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
-            let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let (worker, task) = lock(&template).worker(
+                effects(),
+                attempt.prompt,
+                &attempt.label,
+                attempt.structured,
+                folder,
+            );
             let id = task.task.id.clone();
             let model = outgoing.model();
+            // The agent may wait here, in its run's slot, for a sibling's first reply: it
+            // starts, and is recorded, once the wait ended.
+            let entered = (attempt.hold)(&Resolved {
+                model: format!("{}/{}", model.provider, model.id),
+                effort: (hooks.as_ref()).map_or_else(String::new, |hooks| hooks.effort.clone()),
+                agent_type: NAME.to_owned(),
+                tools: (worker.offered().iter())
+                    .map(|tool| tool.name.to_owned())
+                    .collect(),
+                cwd: (worker.places().root())
+                    .map_or_else(Default::default, |root| root.to_path_buf()),
+            });
+            if attempt.cancel.is_cancelled() {
+                return Box::new(move || Spawned {
+                    id: String::new(),
+                    tools: Vec::new(),
+                    usage: Usage::default(),
+                    tokens: 0,
+                    tool_uses: 0,
+                    end: End::Stopped,
+                    denials: Vec::new(),
+                });
+            }
             let recorder = (attempt.begin)(&id, &model.id);
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
-                .seeing(seen.clone());
+                .seeing(seen.clone())
+                .warming(entered);
             if let Some(recorder) = recorder {
                 child = child.with_transcript(Box::new(Conversation {
                     recorder: Some(recorder),
@@ -718,7 +781,43 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: seen.denials,
                 }
             })
-        })
+        });
+        (start, isolate)
+    })
+}
+
+/// What runs the deliveries of a Session's observers (F12 R64): each observer with something
+/// waiting on a thread of its own, one delivery after another, on the shared child runner as a
+/// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
+/// that answered the Session's last Turn, with that Turn's tool hooks. Nobody answers its
+/// questions, as in print mode. Its end goes to nobody: what it reports it says itself.
+pub(super) fn observer_delivery<E: Effects + Send + 'static>(
+    session: Arc<SessionState>,
+    effects: Arc<dyn Fn() -> E + Send + Sync>,
+    stall: Option<Duration>,
+) -> Deliver {
+    Arc::new(move |observing: Observing, observer: Arc<Pairing>| {
+        let launching = lock(&session.launching)
+            .as_ref()
+            .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
+        let Some((outgoing, hooks)) = launching else {
+            observer.abandon(&observing);
+            return;
+        };
+        let (held, effects) = (session.clone(), effects.clone());
+        let thread = thread::spawn(move || {
+            while let Some((worker, task, cancel)) = observer.next(&observing, effects()) {
+                let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+                let launcher = Launcher::detached(outgoing.clone(), held.clone());
+                let (_, completion) = launcher.launch(child, mpsc::channel().0, cancel);
+                let used = completion.recv().map(|done| done.usage);
+                observer.ran(&observing, used.unwrap_or_default());
+            }
+        });
+        // Joined when the Session ends, which stops what it launched.
+        lock(&session.workers)
+            .active
+            .push((Cancel::default(), thread));
     })
 }
 

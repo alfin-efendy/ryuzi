@@ -3315,7 +3315,7 @@ fn an_added_folder_changes_how_a_call_in_it_is_judged() {
 /// interactive shell's, which lists Monitor, EnterWorktree and ExitWorktree.
 #[cfg(windows)]
 fn announced_environment(environment: &Environment) -> String {
-    format!("{}\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch", environment_text(environment))
+    format!("{}\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch", environment_text(environment))
 }
 
 /// A folder the Workspace tab removes before the Session's first request is no longer listed in

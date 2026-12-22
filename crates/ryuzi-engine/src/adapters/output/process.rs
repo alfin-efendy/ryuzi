@@ -57,6 +57,71 @@ pub fn now_ms() -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
+/// How far the machine's local time is ahead of UTC at the UTC instant `at`, both in
+/// milliseconds; 0 where the local time zone cannot be read.
+pub fn local_offset_ms(at: i64) -> i64 {
+    let seconds = at.div_euclid(1_000);
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SystemTimeToTzSpecificLocalTime(
+                zone: *const std::ffi::c_void,
+                utc: *const [u16; 8],
+                local: *mut [u16; 8],
+            ) -> i32;
+        }
+        let Ok(date) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
+            return 0;
+        };
+        let Ok(year) = u16::try_from(date.year()) else {
+            return 0;
+        };
+        let utc = [
+            year,
+            u8::from(date.month()).into(),
+            0,
+            date.day().into(),
+            date.hour().into(),
+            date.minute().into(),
+            date.second().into(),
+            0,
+        ];
+        let mut local = [0; 8];
+        // SAFETY: both arrays have SYSTEMTIME's layout; null selects the system time zone.
+        if unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) } == 0 {
+            return 0;
+        }
+        let Some(local) = time::Month::try_from(local[1] as u8)
+            .ok()
+            .and_then(|month| {
+                time::Date::from_calendar_date(i32::from(local[0]), month, local[3] as u8).ok()
+            })
+            .and_then(|day| {
+                day.with_hms(local[4] as u8, local[5] as u8, local[6] as u8)
+                    .ok()
+            })
+        else {
+            return 0;
+        };
+        (local.assume_utc().unix_timestamp() - seconds) * 1_000
+    }
+    #[cfg(unix)]
+    {
+        let Ok(raw) = libc::time_t::try_from(seconds) else {
+            return 0;
+        };
+        let mut local = std::mem::MaybeUninit::uninit();
+        // SAFETY: localtime_r initializes the supplied tm on success.
+        if unsafe { libc::localtime_r(&raw, local.as_mut_ptr()) }.is_null() {
+            return 0;
+        }
+        // SAFETY: localtime_r succeeded above.
+        let local = unsafe { local.assume_init() };
+        i64::from(local.tm_gmtoff) * 1_000
+    }
+}
+
 /// `ms` since the Unix epoch as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 pub fn iso_time(ms: u64) -> String {
     let (days, of_day) = (ms / 86_400_000, ms % 86_400_000);

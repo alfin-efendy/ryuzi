@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/50
 type: story
 title: "Run a workflow agent in a temporary worktree"
-status: ready-for-agent
+status: done
 blocked_by: [26, 44]
 covers: [R66]
 areas: [workflow-isolation]
