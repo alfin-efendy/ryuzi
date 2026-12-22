@@ -1,0 +1,945 @@
+{
+ "case": "workflow-agent-records-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/49, from the Session files of the runs that workflow-agent-types-print.json holds",
+ "conditions": [
+  "As in workflow-agent-types-print.json."
+ ],
+ "summary": "What the runs of eight cases of workflow-agent-types-print.json left in their Session's folder: the run's journal, each agent's metadata in the order of the journal (null where an agent has no metadata file), and the workflowProgress and logs of the run's snapshot. The keys are those of the scripts in that file, unchanged. A call refused for a malformed option leaves no entry and changes no later key (options-bad); one whose type is refused is journaled as failed without an agent; one left without a tool is journaled as started, then failed, and leaves no metadata.",
+ "normalizations": [
+  "An agent ID is {agentN}, numbered in the order of the journal; the Session ID is {sessionId}.",
+  "startedAt, queuedAt and lastProgressAt are {epochMs}; durationMs is {durationMs}."
+ ],
+ "cases": [
+  {
+   "case": "roles",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "key": "v2:da1c756a8aab0cc7d09dc5d85b23eddff50153b0ba3412dda66dc1f829d77f42",
+     "agentId": "{agent1}",
+     "label": "Task none: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:da1c756a8aab0cc7d09dc5d85b23eddff50153b0ba3412dda66dc1f829d77f42",
+     "agentId": "{agent1}",
+     "result": "NONE-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:cf435bae231bf0dfab195731a30dde72a7f3dc34d021eedf80ea80a01cdf6274",
+     "agentId": "{agent2}",
+     "label": "Task general: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:cf435bae231bf0dfab195731a30dde72a7f3dc34d021eedf80ea80a01cdf6274",
+     "agentId": "{agent2}",
+     "result": "GENERAL-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:0bb6984ad286184caeeff4722df94aa4264c1580e994ce1da998e0a2f93fc553",
+     "agentId": "{agent3}",
+     "label": "Task explore: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:0bb6984ad286184caeeff4722df94aa4264c1580e994ce1da998e0a2f93fc553",
+     "agentId": "{agent3}",
+     "result": "EXPLORE-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:766abbac59fe6fd55115eda10f2430d6aba13df02f1b3b8e1733fdaefad63d41",
+     "agentId": "{agent4}",
+     "label": "Task plan: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:766abbac59fe6fd55115eda10f2430d6aba13df02f1b3b8e1733fdaefad63d41",
+     "agentId": "{agent4}",
+     "result": "PLAN-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:b075d6f97259ee96f0f64151c9aac96e257fd04febd16a55fa0041c9673052db",
+     "agentId": "{agent5}",
+     "label": "Task reviewer: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:b075d6f97259ee96f0f64151c9aac96e257fd04febd16a55fa0041c9673052db",
+     "agentId": "{agent5}",
+     "result": "REVIEWER-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:b0b2443d75b80a84315f38b13ee3683905f911237bc9584750bcfbaa42ac755a",
+     "agentId": "{agent6}",
+     "label": "Task empty: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:b0b2443d75b80a84315f38b13ee3683905f911237bc9584750bcfbaa42ac755a",
+     "agentId": "{agent6}",
+     "result": "EMPTY-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    }
+   ],
+   "metadata": [
+    {
+     "agentType": "workflow-subagent",
+     "isBuiltIn": true,
+     "description": "Task none: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "general-purpose",
+     "isBuiltIn": true,
+     "description": "Task general: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "Explore",
+     "isBuiltIn": true,
+     "description": "Task explore: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "Plan",
+     "isBuiltIn": true,
+     "description": "Task plan: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "reviewer",
+     "isBuiltIn": false,
+     "description": "Task reviewer: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "workflow-subagent",
+     "isBuiltIn": true,
+     "description": "Task empty: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    }
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task none: answer with one word.",
+     "agentId": "{agent1}",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task none: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "NONE-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task general: answer with one word.",
+     "agentId": "{agent2}",
+     "agentType": "general-purpose",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task general: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "GENERAL-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task explore: answer with one word.",
+     "agentId": "{agent3}",
+     "agentType": "Explore",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task explore: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "EXPLORE-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 4,
+     "label": "Task plan: answer with one word.",
+     "agentId": "{agent4}",
+     "agentType": "Plan",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task plan: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "PLAN-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 5,
+     "label": "Task reviewer: answer with one word.",
+     "agentId": "{agent5}",
+     "agentType": "reviewer",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task reviewer: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "REVIEWER-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 6,
+     "label": "Task empty: answer with one word.",
+     "agentId": "{agent6}",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task empty: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "EMPTY-49"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "typed-model",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "key": "v2:c0bd776deaa3eab0aaa787b11656c73be9cd937331c03e63794a856a9778d214",
+     "agentId": "{agent1}",
+     "label": "Task modeled: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:c0bd776deaa3eab0aaa787b11656c73be9cd937331c03e63794a856a9778d214",
+     "agentId": "{agent1}",
+     "result": "ok",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    }
+   ],
+   "metadata": [
+    {
+     "agentType": "modeled",
+     "isBuiltIn": false,
+     "description": "Task modeled: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-sonnet-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    }
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task modeled: answer with one word.",
+     "agentId": "{agent1}",
+     "agentType": "modeled",
+     "model": "claude-sonnet-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task modeled: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "ok"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "types-refused",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "failed",
+     "key": "v2:b0b5570e4c5772243fa94389e1a0e934ad3306e4d7bd4b93ff8d0fa3de152037",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:1cfdceafac659f0d3d6fb36d46c6f0a60610a01662df47569625e309a20d40e8",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:4fc428c6a3709098e0a502318f6234d71bf60d7812a54eef2c0bfbca3b9f5a7d",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:698a930e6c6c000949e774e7d0614ca61eb75883f8e17654cc9df530f8fdefde",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:bdcf418f119c3eeb65ed4782d0e3027b116363dea091b4a8797732eba292d0ef",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:1e0a6ea9a86ed5a78217a53f62faded803af01a933042dfe2f64276ba930b1f5",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:77f9cf44e29b61f9a4b5469caf1950360a5095271e58f162fe96ef289d396cea",
+     "agentId": ""
+    }
+   ],
+   "metadata": [],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task missing: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'no-such-type' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task missing: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task lowercase: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'explore' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task lowercase: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task internal: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'workflow-subagent' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task internal: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 4,
+     "label": "Task fork: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'fork' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task fork: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 5,
+     "label": "Task empty: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type '' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task empty: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 6,
+     "label": "Task number: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type '7' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task number: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 7,
+     "label": "Task padded: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type ' Explore ' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task padded: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "denied-types",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "failed",
+     "key": "v2:59b5897c9270326e8dbc6b8ffa835afee62129dca30821333da9ac8b942661a6",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:8dd815a9aa15643f720bceaa2ef766b2bf301388707773950b797f8f50a8946d",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:ed886b7361639e29ccff27adf01fb37706fa4fb1fe47d2534ce4c43d261b4218",
+     "agentId": ""
+    }
+   ],
+   "metadata": [],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task explore: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): 'Explore' is denied by permission rule 'Agent(Explore)' from localSettings.",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task explore: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task reviewer: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): 'reviewer' is denied by permission rule 'Agent(reviewer)' from localSettings.",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task reviewer: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task missing: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'no-such-type' not found. Available agents: claude, general-purpose, modeled, Plan, reader, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task missing: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "all-denied",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "key": "v2:f49628bdc49749331faac8b5f62fa841e9c03404f54e11f42a99ab8023873931",
+     "agentId": "{agent1}",
+     "label": "Task shellonly: answer with one word."
+    },
+    {
+     "type": "failed",
+     "key": "v2:f49628bdc49749331faac8b5f62fa841e9c03404f54e11f42a99ab8023873931",
+     "agentId": "{agent1}"
+    },
+    {
+     "type": "failed",
+     "key": "v2:38d55ad40c6cbd7f1c8509e7caef1e7f0291afec193c52f3049b42f72acad2c9",
+     "agentId": ""
+    }
+   ],
+   "metadata": [
+    null
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task shellonly: answer with one word.",
+     "agentId": "{agent1}",
+     "agentType": "shellonly",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task shellonly: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "error": "Agent 'shellonly' would be spawned with zero tools — refusing. Its tools list resolved to nothing: unrecognized [Bash]. Fix the agent's tools frontmatter or pass a different subagent_type.",
+     "tokens": 0,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task missing: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent({agentType}): agent type 'no-such-type' not found. Available agents: claude, Explore, general-purpose, modeled, Plan, reader, reviewer, shellonly, statusline-setup",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task missing: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "options-bad",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "failed",
+     "key": "v2:12edc4855fd3c28a388ee128c3d17d5e42ca9ed95d3fe39e66ffba65e0d1635d",
+     "agentId": ""
+    },
+    {
+     "type": "failed",
+     "key": "v2:ef2639ed5a99475258e5a61bbcac867463c164f8544c9330b8404dae6a278d86",
+     "agentId": ""
+    },
+    {
+     "type": "started",
+     "key": "v2:8a440661a1ae13635bff85807a01a50adc4c917a987614e1ed9d649037bf8804",
+     "agentId": "{agent1}",
+     "label": "Task valid: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:8a440661a1ae13635bff85807a01a50adc4c917a987614e1ed9d649037bf8804",
+     "agentId": "{agent1}",
+     "result": "VALID-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    }
+   ],
+   "metadata": [
+    {
+     "agentType": "workflow-subagent",
+     "isBuiltIn": true,
+     "description": "Task valid: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    }
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task no-bash-call: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent() opts.bashCommandClamp can bind nothing: the spawned agent's resolved tool pool has no Bash (removed by this spawn's disallowedTools, the agent definition's denies, or absent from the session pool). A clamp on a Bash-less agent means the commands it was meant to keep are unavailable — refusing the spawn rather than running a blind agent. Drop the clamp or the Bash deny.",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task no-bash-call: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task no-bash-type: answer with one word.",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "error": "agent() opts.bashCommandClamp can bind nothing: the spawned agent's resolved tool pool has no Bash (removed by this spawn's disallowedTools, the agent definition's denies, or absent from the session pool). A clamp on a Bash-less agent means the commands it was meant to keep are unavailable — refusing the spawn rather than running a blind agent. Drop the clamp or the Bash deny.",
+     "queuedAt": "{epochMs}",
+     "promptPreview": "Task no-bash-type: answer with one word.",
+     "lastProgressAt": "{epochMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task valid: answer with one word.",
+     "agentId": "{agent1}",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task valid: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "VALID-49"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "tools-left",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "key": "v2:d7eb1119eb7fea2e700998532ecdbba193445714f471ef1517cfca2e2c0a4517",
+     "agentId": "{agent1}",
+     "label": "Task called: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:d7eb1119eb7fea2e700998532ecdbba193445714f471ef1517cfca2e2c0a4517",
+     "agentId": "{agent1}",
+     "result": "CALLED-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:bc75e352f79faed126bc19b0e1612689d110b8dd5d045ffb173751036f565cc7",
+     "agentId": "{agent2}",
+     "label": "Task defined: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:bc75e352f79faed126bc19b0e1612689d110b8dd5d045ffb173751036f565cc7",
+     "agentId": "{agent2}",
+     "result": "DEFINED-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:d726b62559e1d6ad92b747bfd90f5404f0530f7294a44ea3b3025b5ace281639",
+     "agentId": "{agent3}",
+     "label": "Task listed: answer with one word."
+    },
+    {
+     "type": "failed",
+     "key": "v2:d726b62559e1d6ad92b747bfd90f5404f0530f7294a44ea3b3025b5ace281639",
+     "agentId": "{agent3}"
+    }
+   ],
+   "metadata": [
+    {
+     "agentType": "reader",
+     "isBuiltIn": false,
+     "description": "Task called: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    {
+     "agentType": "bare",
+     "isBuiltIn": false,
+     "description": "Task defined: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    null
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task called: answer with one word.",
+     "agentId": "{agent1}",
+     "agentType": "reader",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task called: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "CALLED-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task defined: answer with one word.",
+     "agentId": "{agent2}",
+     "agentType": "bare",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task defined: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "DEFINED-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task listed: answer with one word.",
+     "agentId": "{agent3}",
+     "agentType": "unknowntools",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task listed: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "error": "Agent 'unknowntools' would be spawned with zero tools — refusing. Its tools list resolved to nothing: unrecognized [NoSuchTool]. Fix the agent's tools frontmatter or pass a different subagent_type.",
+     "tokens": 0,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}"
+    }
+   ],
+   "logs": []
+  },
+  {
+   "case": "left-workflow",
+   "journal": [
+    {
+     "type": "launched"
+    },
+    {
+     "type": "started",
+     "key": "v2:c1178a2302b873ea0215f9876108c54e2b3de57ae87d8de4f531de901551a97d",
+     "agentId": "{agent1}",
+     "label": "Task emptied: answer with one word."
+    },
+    {
+     "type": "result",
+     "key": "v2:c1178a2302b873ea0215f9876108c54e2b3de57ae87d8de4f531de901551a97d",
+     "agentId": "{agent1}",
+     "result": "EMPTIED-49",
+     "remoteControlDeviceReport": false,
+     "sessionId": "{sessionId}"
+    },
+    {
+     "type": "started",
+     "key": "v2:9ef4b995b90e612c6edde50b2ea61759a1681659e8a562950615e363742b5a0c",
+     "agentId": "{agent2}",
+     "label": "Task mixed: answer with one word."
+    },
+    {
+     "type": "failed",
+     "key": "v2:9ef4b995b90e612c6edde50b2ea61759a1681659e8a562950615e363742b5a0c",
+     "agentId": "{agent2}"
+    },
+    {
+     "type": "started",
+     "key": "v2:951210f134f7244215dc81181250cb686779a10e32b1ef7b64676579d179f0ae",
+     "agentId": "{agent3}",
+     "label": "Task pair: answer with one word."
+    },
+    {
+     "type": "failed",
+     "key": "v2:951210f134f7244215dc81181250cb686779a10e32b1ef7b64676579d179f0ae",
+     "agentId": "{agent3}"
+    }
+   ],
+   "metadata": [
+    {
+     "agentType": "emptied",
+     "isBuiltIn": false,
+     "description": "Task emptied: answer with one word.",
+     "spawnDepth": 1,
+     "requestShape": "foreground",
+     "requestNonInteractive": true,
+     "model": "claude-opus-5-5",
+     "modelNotNamed": true,
+     "pickedEffortModel": "claude-opus-5-5",
+     "inWorkflowRun": true
+    },
+    null,
+    null
+   ],
+   "workflowProgress": [
+    {
+     "type": "workflow_agent",
+     "index": 1,
+     "label": "Task emptied: answer with one word.",
+     "agentId": "{agent1}",
+     "agentType": "emptied",
+     "model": "claude-opus-5-5",
+     "state": "done",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task emptied: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "tokens": 13,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}",
+     "resultPreview": "EMPTIED-49"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 2,
+     "label": "Task mixed: answer with one word.",
+     "agentId": "{agent2}",
+     "agentType": "mixed",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task mixed: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "error": "Agent 'mixed' would be spawned with zero tools — refusing. Its tools list resolved to nothing: unrecognized [NoSuchTool]. Fix the agent's tools frontmatter or pass a different subagent_type.",
+     "tokens": 0,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}"
+    },
+    {
+     "type": "workflow_agent",
+     "index": 3,
+     "label": "Task pair: answer with one word.",
+     "agentId": "{agent3}",
+     "agentType": "pair",
+     "model": "claude-opus-5-5",
+     "state": "error",
+     "startedAt": "{epochMs}",
+     "queuedAt": "{epochMs}",
+     "attempt": 1,
+     "promptPreview": "Task pair: answer with one word.",
+     "promptFramed": true,
+     "lastProgressAt": "{epochMs}",
+     "error": "Agent 'pair' would be spawned with zero tools — refusing. Its tools list resolved to nothing: unrecognized [NoSuchTool]. Fix the agent's tools frontmatter or pass a different subagent_type.",
+     "tokens": 0,
+     "toolCalls": 0,
+     "durationMs": "{durationMs}"
+    }
+   ],
+   "logs": []
+  }
+ ]
+}

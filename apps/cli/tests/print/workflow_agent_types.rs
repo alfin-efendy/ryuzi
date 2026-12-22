@@ -15,6 +15,7 @@
 use std::process::{Command, Stdio};
 
 use super::monitor::{provider, workspace};
+use super::workflow_journal::{comparable, Left};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::{FreshDirs, ALL_BUT_READ, OFFERED};
@@ -289,6 +290,45 @@ impl Finished {
         (block["is_error"].as_bool().unwrap_or(false), text)
     }
 
+    /// The run's journal with its replay keys, its agents' metadata, and the progress and the log
+    /// of its snapshot are those the recorded case `name` left
+    /// (fixtures/background/workflow-agent-records-print.json). The keys chain, so each also tells
+    /// that no call before it was keyed otherwise. An error is compared up to what explains it.
+    fn assert_records(&self, name: &str) {
+        let recorded: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/background/workflow-agent-records-print.json"
+        ))
+        .unwrap();
+        let cases = recorded["cases"].as_array().unwrap();
+        let recorded = cases.iter().find(|case| case["case"] == name).unwrap();
+        let lines = |entries: &Value| -> Vec<String> {
+            let entries = entries.as_array().unwrap().iter();
+            entries.map(Value::to_string).collect()
+        };
+        let left = Left::from(self.records.clone());
+        let journal: Vec<String> = left.journal.iter().map(|line| left.named(line)).collect();
+        assert_eq!(journal, lines(&recorded["journal"]), "{name}");
+        let metadata: Vec<String> = (left.agents().iter())
+            .map(|agent| left.folder().join(format!("agent-{agent}.meta.json")))
+            .map(|file| std::fs::read_to_string(file).unwrap_or("null".to_owned()))
+            .collect();
+        assert_eq!(metadata, lines(&recorded["metadata"]), "{name}");
+        let snapshot = left.snapshot();
+        let progress = left.named(&snapshot["workflowProgress"].to_string());
+        let mut progress = comparable(&serde_json::from_str(&progress).unwrap());
+        let mut expected = comparable(&recorded["workflowProgress"]);
+        for entries in [&mut progress, &mut expected] {
+            for entry in entries.as_array_mut().unwrap() {
+                if let Some(error) = entry.get_mut("error") {
+                    let told = ours(error.as_str().unwrap());
+                    *error = json!(told.split("session pool)").next());
+                }
+            }
+        }
+        assert_eq!(lines(&progress), lines(&expected), "{name}");
+        assert_eq!(snapshot["logs"], recorded["logs"], "{name}");
+    }
+
     /// The notification's text: the last user text of the last request.
     fn notification(&self) -> &str {
         let messages = self.requests.last().unwrap()["messages"]
@@ -473,6 +513,7 @@ fn a_named_type_runs_with_its_instructions_the_workflow_note_and_its_tools() {
     assert_eq!(run.tag("status"), "completed");
     assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
     assert_eq!(run.usage(), recorded_usage(&case));
+    run.assert_records("roles");
 }
 
 /// A definition's Model and effort are its agent's. Ryuzi has no aliases of its own (ADR 0001),
@@ -490,6 +531,7 @@ fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     assert_eq!(body["model"], recorded["model"]);
     assert_eq!(body["output_config"]["effort"], recorded["effort"]);
     assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
+    run.assert_records("typed-model");
 }
 
 /// A name no active type has exactly is refused with the types there are, and starts no agent:
@@ -504,6 +546,7 @@ fn a_name_that_is_not_exactly_a_types_is_refused_with_the_types() {
     assert_eq!(run.usage(), recorded_usage(&case));
     // A refused type is no denied permission, as recorded.
     assert_eq!(run.denied(), Vec::<String>::new());
+    run.assert_records("types-refused");
 }
 
 /// A refusal the script does not catch fails the run, after the agents before it answered.
@@ -555,6 +598,7 @@ fn a_type_a_deny_rule_names_is_refused_with_the_rule() {
 fn a_type_left_without_any_tool_is_refused() {
     let case = case("all-denied");
     let run = Scenario::recorded(&case, &[]).run();
+    run.assert_records("all-denied");
     assert_eq!(run.agents().len(), 0);
     assert_eq!(run.returned(), recorded_returned(&case));
     assert_eq!(run.usage(), recorded_usage(&case));
@@ -642,6 +686,7 @@ fn a_malformed_narrowing_option_starts_no_agent() {
     let case = case("options-bad");
     let run = Scenario::recorded(&case, &["valid"]).run();
     assert_eq!(run.agents().len(), 1);
+    run.assert_records("options-bad");
     returned_as_recorded(&run, &case);
     assert_eq!(run.usage(), recorded_usage(&case));
 }
@@ -677,6 +722,7 @@ fn a_call_or_a_definition_that_takes_a_types_last_tool_runs_its_agent_without_to
     let mut scenario = Scenario::recorded(&case, &["called", "defined", "listed"]);
     scenario.agents.truncate(2);
     let run = scenario.run();
+    run.assert_records("tools-left");
     assert_eq!(run.returned(), recorded_returned(&case));
     assert_eq!(run.agents().len(), 2);
     for (name, recorded) in ["called", "defined"].iter().zip(recorded_agents(&case)) {
@@ -704,6 +750,7 @@ fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_ta
     let others = ["--disallowedTools", ALL_BUT_READ].map(str::to_owned);
     scenario.args.splice(held..held + 2, others);
     let run = scenario.run();
+    run.assert_records("left-workflow");
     assert_eq!(run.returned(), recorded_returned(&case));
     assert_eq!(run.agents().len(), 1);
     assert_eq!(recorded_agents(&case)[0]["toolsOffered"], json!([]));

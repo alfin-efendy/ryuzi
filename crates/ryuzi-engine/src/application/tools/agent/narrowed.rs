@@ -6,8 +6,8 @@ use super::super::workflow::agents::{Narrowing, BINDS_NOTHING, LEFT_OUT, NAME};
 use super::super::TOOLS;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
-    attribution_reminder, chosen, left, restrict, types, unsupported, Agent, Context, Kind, Scope,
-    Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW,
+    attribution_reminder, chosen, left, restrict, task_id, types, unsupported, Agent, Context,
+    Instant, Kind, Scope, Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::permission::{parsed_entry, Policy};
@@ -29,11 +29,25 @@ pub(super) struct Readied {
     pub(super) effort: Option<String>,
 }
 
+/// Why no agent starts for a call, and the ID the agent had when it was left without a tool: its
+/// records tell that one as started (workflow-agent-records-print.json, left-workflow).
+#[derive(Debug)]
+pub struct Refusal {
+    pub why: String,
+    pub agent: Option<String>,
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Refusal {
+        Refusal { why, agent: None }
+    }
+}
+
 impl Template {
     /// The agent `narrowing` asks for, or why none starts. The type is looked up among the types
     /// the Session's rules leave now, by its exact name; the call's tools are taken from the
     /// type's own; the clamp stays with the agent.
-    pub(super) fn ready(&self, narrowing: &Narrowing) -> Result<Readied, String> {
+    pub(super) fn ready(&self, narrowing: &Narrowing) -> Result<Readied, Refusal> {
         let (policy, mode) = {
             let live = super::super::judged(&self.live);
             (live.policy.clone(), live.shell_mode())
@@ -92,11 +106,14 @@ impl Template {
         let restricted = restrict(&mut judgement, &kind, self.shell);
         let bash = (judgement.offered(self.shell).iter()).any(|tool| tool.name == "Bash");
         if narrowing.clamp.is_some() && !bash {
-            return Err(BINDS_NOTHING.to_owned());
+            return Err(BINDS_NOTHING.to_owned().into());
         }
         // A named type whose tools list leaves it no tool does not start.
         if given.is_some() {
-            restricted?;
+            restricted.map_err(|why| Refusal {
+                why,
+                agent: Some(task_id(Instant::now())),
+            })?;
         }
         let mut context = self.context.clone();
         if let Some(main) = context.system.get_mut(2) {

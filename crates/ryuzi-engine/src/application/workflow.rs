@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod globals;
+pub mod journal;
 pub mod lookup;
 pub mod validation;
 
@@ -166,6 +167,10 @@ pub trait Host: Send {
 
     /// A script of the host's own, run as a script in the context once the body compiled and
     /// right before the body runs; it sees the host's functions and may build globals on them.
+    /// When it evaluates to a function, the runner calls that with each promise the context makes
+    /// from then on: `(promise, parent, false)` as it is made, `parent` being the promise whose
+    /// `then()` made it or `undefined`, and `(promise, undefined, true)` right before the job
+    /// that runs the `then()` of what `promise` was resolved with. What it throws is dropped.
     fn prelude(&self) -> Option<&str> {
         None
     }

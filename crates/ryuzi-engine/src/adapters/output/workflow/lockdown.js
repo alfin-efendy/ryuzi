@@ -66,6 +66,10 @@
   Object.freeze(RealDate);
   globalThis.Date = ShimDate;
 
-  // As the reference's context, without this hook into the engine's stack traces.
+  // As the reference's context, without this hook into the engine's stack traces and without
+  // jobs a script queues outside its promises, which belong to no chain of replay keys
+  // (globals.js).
   delete Error.captureStackTrace;
+  delete globalThis.queueMicrotask;
+  delete globalThis.FinalizationRegistry;
 })();
