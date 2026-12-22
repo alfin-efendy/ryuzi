@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
+use super::permission::Mode;
+
 /// How the first `--bg` of a profile starts the background service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColdStart {
@@ -38,8 +40,30 @@ pub const IDLE_DETAIL: &str = "(idle — send a prompt to start)";
 /// The detail of a job whose Session is starting its first Turn.
 const STARTING_DETAIL: &str = "starting…";
 
+/// Where a launch request comes from (chunk-06334fgv.js, the dispatch's `source`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--bg` on the command line: the Client prints its block and exits before the Session's
+    /// first request (fixtures/background/bg-launch-piped.json).
+    Shell,
+    /// A prompt the agent view dispatches: the view stays open, the Session runs at once and its
+    /// job's detail is the prompt (fixtures/background/agent-view-dispatch-120x40.json).
+    View,
+}
+
+impl Source {
+    /// The request's name for the source, the reference's (`shell`, `fleet`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Shell => "shell",
+            Source::View => "fleet",
+        }
+    }
+}
+
 /// A Client's request that the background service start a Session: its id, its Workspace, the
-/// prompt of its first Turn, if any, and the Session options it starts with, in order.
+/// prompt of its first Turn, if any, the Session options it starts with, in order, and where it
+/// comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub session_id: String,
@@ -48,6 +72,7 @@ pub struct Launch {
     pub options: Vec<String>,
     /// When the Client made the request, in milliseconds since the epoch.
     pub created_at: u64,
+    pub source: Source,
 }
 
 impl Launch {
@@ -56,13 +81,14 @@ impl Launch {
     }
 
     /// The arguments the Session's process starts with: its id, its options and its prompt. A
-    /// prompt that starts like an option follows `--`, so the Session's process takes it as the
-    /// prompt and never as an option.
+    /// prompt that starts like an option, or that follows a `-w` without a name, follows `--`, so
+    /// the Session's process takes it as the prompt and never as an option or a name.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec!["--session-id".to_owned(), self.session_id.clone()];
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
-            if prompt.starts_with('-') {
+            let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
+            if prompt.starts_with('-') || unnamed {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -80,8 +106,14 @@ impl Launch {
             "prompt": self.prompt,
             "options": self.options,
             "createdAt": self.created_at,
-            "source": "shell",
+            "source": self.source.name(),
         })
+    }
+
+    /// Whether the service holds the acknowledged Session until the Client has exited: only a
+    /// `--bg` Client exits before the first request; the agent view stays open.
+    pub fn waits_for_client(&self) -> bool {
+        self.source == Source::Shell
     }
 
     /// The request `value` carries, or why the service refuses it.
@@ -110,19 +142,30 @@ impl Launch {
                 .ok_or("the request's options are not text")?,
             None => return Err("the request has no options list".into()),
         };
+        let source = match value["source"].as_str() {
+            Some("fleet") => Source::View,
+            _ => Source::Shell,
+        };
         Ok(Launch {
             session_id,
             workspace,
             prompt,
             options,
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
+            source,
         })
     }
 
     /// The durable record of the job the service accepted at `now`: its id, its Session, its
-    /// Workspace, its times and its state. A job without a prompt waits idle for one.
+    /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
+    /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
         let idle = self.prompt.is_none();
+        let detail = match (&self.prompt, self.source) {
+            (None, _) => IDLE_DETAIL,
+            (Some(prompt), Source::View) => prompt.as_str(),
+            (Some(_), Source::Shell) => STARTING_DETAIL,
+        };
         json!({
             "short": self.short(),
             "sessionId": self.session_id,
@@ -134,11 +177,60 @@ impl Launch {
             "intent": self.prompt.as_deref().unwrap_or_default(),
             "name": null,
             "state": "working",
-            "detail": if idle { IDLE_DETAIL } else { STARTING_DETAIL },
+            "detail": detail,
             "tempo": if idle { "blocked" } else { "active" },
             "createdAt": self.created_at,
             "updatedAt": now,
         })
+    }
+}
+
+/// The Session options a background launch hands to its Session's process
+/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): `-w`,
+/// `--worktree [name]`, a worktree named or not, and `--permission-mode <mode>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionOptions {
+    pub worktree: Option<Option<String>>,
+    pub mode: Option<Mode>,
+}
+
+/// Whether `word` asks for a worktree.
+fn is_worktree_option(word: &str) -> bool {
+    matches!(word, "-w" | "--worktree")
+}
+
+/// The Session options at the start of `words`, and how many words they take: `-w` or
+/// `--worktree` takes the next word as its name unless it starts with `-`, and
+/// `--permission-mode` takes a mode Ryuzi offers (ADR 0025: no auto mode). The first other word
+/// ends them. A later option of the same kind replaces an earlier one.
+pub fn leading_options(words: &[&str]) -> Result<(SessionOptions, usize), String> {
+    let mut options = SessionOptions::default();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match *word {
+            option if is_worktree_option(option) => {
+                let name =
+                    (words.get(at + 1)).filter(|name| !name.is_empty() && !name.starts_with('-'));
+                options.worktree = Some(name.map(|name| (*name).to_owned()));
+                at += 1 + usize::from(name.is_some());
+            }
+            "--permission-mode" => {
+                let mode = (words.get(at + 1)).and_then(|mode| Mode::parse(mode));
+                options.mode = Some(mode.ok_or("the permission mode is not one Ryuzi offers")?);
+                at += 2;
+            }
+            _ => break,
+        }
+    }
+    Ok((options, at))
+}
+
+/// The Session options `options` gives, when it holds nothing else.
+pub fn session_options(options: &[String]) -> Result<SessionOptions, String> {
+    let words: Vec<&str> = options.iter().map(String::as_str).collect();
+    match leading_options(&words)? {
+        (options, taken) if taken == words.len() => Ok(options),
+        _ => Err("the request's options hold one a background Session does not take".into()),
     }
 }
 
@@ -504,7 +596,7 @@ fn job_directory(job: &Value) -> &str {
 
 /// A name as a listing shows it (chunk-wpg1dt0m.js `Sr`): without terminal escapes, with each run
 /// of whitespace one space, trimmed.
-fn shown(name: &str) -> String {
+pub fn shown(name: &str) -> String {
     let mut plain = String::new();
     let mut chars = name.chars().peekable();
     while let Some(c) = chars.next() {
@@ -712,7 +804,32 @@ mod tests {
             prompt: prompt.map(str::to_owned),
             options: vec![],
             created_at: 7,
+            source: Source::Shell,
         }
+    }
+
+    /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt
+    /// as its detail at once (`profileTimeline`, the first record of `{short}`), and its Session
+    /// runs while the view stays open; a `--bg` job starts as `starting…` (bg-launch-piped.json)
+    /// after its Client has exited. The request names the source as the reference does.
+    #[test]
+    fn a_launch_from_the_agent_view_shows_its_prompt_and_waits_for_no_client() {
+        let view = Launch {
+            source: Source::View,
+            ..launch(Some("AVD_CTRLC_PROMPT"))
+        };
+        let job = view.job(9);
+        assert_eq!(job["state"], "working");
+        assert_eq!(job["detail"], "AVD_CTRLC_PROMPT");
+        assert_eq!(job["tempo"], "active");
+        assert!(!view.waits_for_client());
+        assert_eq!(view.to_json()["source"], "fleet");
+        assert_eq!(Launch::from_json(&view.to_json()).unwrap(), view);
+        let shell = launch(Some("AVD_CTRLC_PROMPT"));
+        assert_eq!(shell.job(9)["detail"], STARTING_DETAIL);
+        assert!(shell.waits_for_client());
+        assert_eq!(shell.to_json()["source"], "shell");
+        assert_eq!(Launch::from_json(&shell.to_json()).unwrap(), shell);
     }
 
     #[test]
@@ -742,6 +859,92 @@ mod tests {
             ]
         );
         assert_eq!(launch(Some("Say -p hello.")).arguments().len(), 3);
+    }
+
+    /// bg-worktree-permission.json `expected.launch.sessionProcess`: the Session's process starts
+    /// with its id, its options as given and its prompt; a prompt after a `-w` without a name
+    /// follows `--`, so it is never read as the name.
+    #[test]
+    fn the_sessions_options_come_between_its_id_and_its_prompt() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let mut request = launch(Some("Create the marker directory."));
+        request.options = ["-w", "c12wt", "--permission-mode", "default"]
+            .map(String::from)
+            .to_vec();
+        let received = Launch::from_json(&request.to_json()).unwrap();
+        assert_eq!(received, request);
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "-w",
+                "c12wt",
+                "--permission-mode",
+                "default",
+                "Create the marker directory."
+            ]
+        );
+        request.options = vec!["--worktree".into()];
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "--worktree",
+                "--",
+                "Create the marker directory."
+            ]
+        );
+        request.prompt = None;
+        assert_eq!(request.arguments(), ["--session-id", id, "--worktree"]);
+    }
+
+    /// What the service takes as a Session's options: a worktree with or without a name and a
+    /// permission mode Ryuzi offers, and nothing else.
+    #[test]
+    fn the_session_options_are_a_worktree_and_a_permission_mode() {
+        let options = |words: &[&str]| {
+            session_options(&words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            options(&["-w", "c12wt", "--permission-mode", "default"]),
+            Ok(SessionOptions {
+                worktree: Some(Some("c12wt".into())),
+                mode: Some(Mode::Default),
+            })
+        );
+        assert_eq!(
+            options(&["--worktree", "--permission-mode", "acceptEdits"]),
+            Ok(SessionOptions {
+                worktree: Some(None),
+                mode: Some(Mode::AcceptEdits),
+            })
+        );
+        assert_eq!(options(&[]), Ok(SessionOptions::default()));
+        for refused in [
+            &["--model", "m"][..],
+            &["--permission-mode", "auto"],
+            &["--permission-mode"],
+            &["-w", "c12wt", "extra"],
+            &["--"],
+        ] {
+            assert!(options(refused).is_err(), "{refused:?}");
+        }
+        assert_eq!(
+            leading_options(&["-w", "c12wt", "Say hello."]),
+            Ok((
+                SessionOptions {
+                    worktree: Some(Some("c12wt".into())),
+                    mode: None,
+                },
+                2
+            ))
+        );
+        assert_eq!(
+            leading_options(&["-w", "--", "-x"]).map(|(_, taken)| taken),
+            Ok(1)
+        );
     }
 
     #[test]

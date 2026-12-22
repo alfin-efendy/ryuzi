@@ -53,10 +53,11 @@ fn main() -> ExitCode {
             session_id,
             prompt,
             resume,
+            options,
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id, resume);
+            let shell = cli::background::shell(session_id, resume, options);
             (Ok(shell), Some(tui::Hosted { job, prompt }))
         }
         invocation => (invocation, None),
@@ -80,6 +81,23 @@ fn main() -> ExitCode {
         Ok(launched) => launched,
         Err(code) => return code,
     };
+    // A background Session's job names the worktree its process made and works in
+    // (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
+    if let (Some(hosted), Some(launched), Ok(Invocation::Interactive { reopen, .. })) =
+        (&hosted, &launched, &invocation)
+    {
+        if let (Some(branch), Reopen::Named(session_id)) = (&launched.branch, reopen) {
+            let path = &launched.path;
+            let job = &hosted.job;
+            if let Err(error) =
+                adapters::output::daemon::record_worktree(job, session_id, path, branch)
+            {
+                cli::report(format!(
+                    "warning: could not record the worktree for job {job}: {error}"
+                ));
+            }
+        }
+    }
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -684,9 +702,11 @@ fn main() -> ExitCode {
             let (report, status) = cli::doctor::report();
             cli::answer_with(&report, status)
         }
-        Ok(Invocation::Background { prompt, session_id }) => {
-            cli::background::launch(prompt, session_id)
-        }
+        Ok(Invocation::Background {
+            prompt,
+            session_id,
+            options,
+        }) => cli::background::launch(prompt, session_id, options),
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }

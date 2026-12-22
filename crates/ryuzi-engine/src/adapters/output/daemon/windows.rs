@@ -623,9 +623,9 @@ impl Service {
             return;
         }
         self.activity().had_client = true;
-        // The Client closes the pipe before it prints the block. Wait for its actual exit
-        // unless a stop has already ended the suspended worker.
-        if let Ok(client) = client {
+        // A `--bg` Client closes the pipe before it prints the block. Wait for its actual exit
+        // unless a stop has already ended the suspended worker; the agent view stays open.
+        if let (Ok(client), true) = (client, launch.waits_for_client()) {
             let handles = [client.as_raw_handle(), child.as_raw_handle()];
             // SAFETY: both process handles remain open through the wait.
             unsafe {
@@ -694,7 +694,12 @@ impl Service {
             None => return refuse(&mut connection, "ENOJOB", ENDED),
         };
         let client = self.clients.fetch_add(1, Ordering::Relaxed);
-        let (enter, output) = terminal.attach(client);
+        // A Client joining an already open permission prompt keeps its console title until
+        // the Session next sets one (bg-worktree-permission.json, attach steps 0 and 1).
+        let asking = self.profile.live_registrations().iter().any(|session| {
+            session["jobId"] == short && session["waitingFor"] == super::PERMISSION_PROMPT
+        });
+        let (enter, output) = terminal.attach(client, !asking);
         let answer = json!({"ok": true, "op": "attach", "short": short, "enter": enter});
         if connection.send(&answer).is_err() {
             return terminal.detach(client);
@@ -1134,7 +1139,7 @@ impl Service {
                 "short": short,
                 "sessionId": launch.session_id,
                 "createdAt": launch.created_at,
-                "source": "shell",
+                "source": launch.source.name(),
                 "cwd": launch.workspace,
                 "launch": mode,
             },
@@ -1205,9 +1210,7 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    if !launch.options.is_empty() {
-        return Err("background Session options are not supported yet".into());
-    }
+    background::session_options(&launch.options)?;
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
         return Err("the Workspace is not trusted".into());
@@ -1269,6 +1272,7 @@ mod tests {
             prompt: Some("hello".into()),
             options: vec![],
             created_at: 7,
+            source: crate::domain::background::Source::Shell,
         }
     }
 
