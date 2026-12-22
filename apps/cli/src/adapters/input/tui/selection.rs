@@ -88,6 +88,9 @@ pub struct Selection {
     placed: View,
     /// The focus was left outside the box, so neither end moves any more.
     stays: bool,
+    /// Transcript cells out of view that an anchor which moved on left behind: those copied
+    /// before the selection's and those copied after.
+    left: [Option<(Cell, Cell)>; 2],
     /// The text copied on release, while the selection has not changed since
     /// (chunk-xxmeht65.js `bXt`, its `peek`).
     pub copied: Option<String>,
@@ -123,6 +126,7 @@ impl Selection {
         self.focus = None;
         self.dragging = false;
         self.stays = false;
+        self.left = [None; 2];
         self.anchor_span = None;
         self.copied = None;
     }
@@ -245,6 +249,7 @@ impl Selection {
             anchor: self.anchor?,
             focus: self.focus?,
             inset: self.inset,
+            left: self.left,
             moves: match (self.scrolls, self.dragging, self.stays) {
                 (false, ..) => Moves::Neither,
                 (true, true, _) => Moves::Anchor,
@@ -355,6 +360,7 @@ impl Selection {
             // An anchor that had stopped moving starts again from the cell it is drawn at.
             if self.stays && !stays && self.placed != view {
                 self.anchor = Some(anchor);
+                self.left = [drawn.above, drawn.under];
             }
             if !(self.stays && stays) {
                 self.placed = View {
@@ -392,6 +398,7 @@ pub(super) struct Placement {
     anchor: Cell,
     focus: Cell,
     inset: usize,
+    left: [Option<(Cell, Cell)>; 2],
     moves: Moves,
 }
 
@@ -426,7 +433,7 @@ impl Placement {
             Moves::Both(_) => false,
             Moves::Anchor | Moves::Stopped(_) => focus.row >= view.shown,
         };
-        let (mut above, mut under) = (None, None);
+        let [mut above, mut under] = self.left;
         let (mut from, to) = match self.moves {
             Moves::Neither => (anchor.down(skipped), focus.down(skipped)),
             Moves::Anchor => (anchor, focus.down(skipped)),

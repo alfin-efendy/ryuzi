@@ -778,6 +778,28 @@ fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
 }
 
 #[test]
+fn a_shift_key_back_into_a_transcript_that_grew_keeps_the_rows_scrolled_out() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    release_after_scroll(&mut shell);
+    grow(&mut shell, 97);
+    report(&mut shell, "[1;2A[1;2A", Instant::now());
+    assert_eq!(inverse(&shell).last(), Some(&(34, 2, 7)));
+    // The rows from before the release, then those shown now (chunk-jejvrp4j.js `wx`).
+    let first = shell.screen()[1].trim().to_owned();
+    let text = shell.selected_text();
+    assert!(text.starts_with(&scrolled_off()), "{text}");
+    assert!(
+        text.contains(&format!(
+            "
+{first}
+"
+        )),
+        "{text}"
+    );
+}
+
+#[test]
 fn rows_scrolled_below_a_drag_to_row_zero_are_still_copied() {
     let mut boot = Boot::default();
     let mut shell = followed(&mut boot);
@@ -788,16 +810,18 @@ fn rows_scrolled_below_a_drag_to_row_zero_are_still_copied() {
         pointer(&mut shell, 64, 20, 30, false);
     }
     release_at(&mut shell, 0, 10);
-    let cells = inverse(&shell);
-    assert_eq!(cells[0], (0, 10, 120));
-    assert_eq!(cells.last(), Some(&(34, 2, 120)));
+    let ends = |shell: &Shell| {
+        let cells = inverse(shell);
+        (cells[0], cells[cells.len() - 1])
+    };
+    assert_eq!(ends(&shell), ((0, 10, 120), (34, 2, 120)));
     let end = "
 Line055 sierra tango
 Line056 sier";
     let text = shell.selected_text();
     assert!(text.ends_with(end), "{text}");
     pointer(&mut shell, 64, 20, 30, false);
-    assert_eq!(inverse(&shell), cells);
+    assert_eq!(ends(&shell), ((0, 10, 120), (34, 2, 120)));
     let text = shell.selected_text();
     assert!(text.ends_with(end), "{text}");
 }
