@@ -3,7 +3,7 @@
 //! fixtures/background/workflow-agent-types-print.json).
 
 use super::super::structured_output;
-use super::super::workflow::agents::{Narrowing, Requested, BINDS_NOTHING, LEFT_OUT, NAME};
+use super::super::workflow::agents::{Requested, BINDS_NOTHING, LEFT_OUT, NAME};
 use super::super::TOOLS;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
@@ -11,7 +11,6 @@ use super::{
     Kind, Scope, Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW, WORKFLOW_SCHEMA,
 };
 use crate::domain::permission::{parsed_entry, Policy};
-use std::sync::Arc;
 
 /// What follows a named type's instructions (chunk-dy1shxyf.js `ca` and `wr`;
 /// workflow-agent-types-print.json, roles): Ryuzi's own words for the comparator's facts.
@@ -168,13 +167,9 @@ impl Template {
         })
     }
 
-    /// Why no agent of `narrowing` starts, when that is known before the agent would get an ID.
-    pub fn refusal(&self, narrowing: &Arc<Narrowing>) -> Option<String> {
-        let asked = Requested {
-            narrowing: narrowing.clone(),
-            ..Requested::default()
-        };
-        let refused = self.ready(&asked).err()?;
+    /// Why no agent `asked` for starts, when that is known before the agent would get an ID.
+    pub fn refusal(&self, asked: &Requested) -> Option<String> {
+        let refused = self.ready(asked).err()?;
         refused.agent.is_none().then_some(refused.why)
     }
 
@@ -240,6 +235,7 @@ fn noted(instructions: &str, note: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::workflow::agents::Narrowing;
     use super::*;
     use crate::application::tools::tests::{hook_command, Memory};
     use crate::application::tools::{Actions, Check, Report};

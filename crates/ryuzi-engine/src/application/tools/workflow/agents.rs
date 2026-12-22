@@ -420,7 +420,7 @@ pub type Isolate = Arc<dyn Fn(&str) -> Result<Box<dyn Isolation>, String> + Send
 /// Why no agent of a narrowing starts, when that is known before an agent would get its ID.
 /// The reference refuses those before it makes a call's worktree (chunk-dy1shxyf.js, the type,
 /// disallowedTools and clamp checks come before `isolation`).
-pub type Refuses = Box<dyn Fn(&Arc<Narrowing>) -> Option<String> + Send + Sync>;
+pub type Refuses = Box<dyn Fn(&Requested) -> Option<String> + Send + Sync>;
 
 /// The name of the Error agent() throws when its worktree cannot be made
 /// (workflow-isolation-print.json, iso-norepo).
@@ -1133,8 +1133,16 @@ impl Crew {
             }
             self.set(index, State::Running, attempt);
             if call.isolated && worktree.is_none() {
+                let asked = Requested {
+                    narrowing: call.narrowing.clone(),
+                    model: chosen.0.clone(),
+                    effort: chosen.1.clone(),
+                    pinned: call.pinned,
+                    structured: schema
+                        .map(|schema| Structured::for_agent(schema.clone(), self.patterns())),
+                };
                 let refuses = self.refuses.get();
-                if let Some(why) = refuses.and_then(|refuses| refuses(&call.narrowing)) {
+                if let Some(why) = refuses.and_then(|refuses| refuses(&asked)) {
                     lock(&self.tally).counts.errors += 1;
                     self.set(index, State::Failed, attempt);
                     self.tell(index, |told| {
@@ -1416,17 +1424,9 @@ impl Callbacks for Agents {
             Ok(narrowing) => Arc::new(narrowing),
             Err(message) => return answer.error(message),
         };
-        // Only the texts "worktree" and "remote" change where an agent works. A list or an
-        // object is refused, as the reference refuses what it cannot read as a plain value
-        // (chunk-dy1shxyf.js `bs` and `fe?.isolation`).
-        let isolation = options.and_then(|options| options.get("isolation"));
-        if isolation.is_some_and(|value| value.is_array() || value.is_object()) {
-            return answer.error(
-                "agent() did not start an agent: give isolation as the text 'worktree', or leave \
-                 it out.",
-            );
-        }
-        let isolation = isolation.and_then(Value::as_str);
+        // Only the texts "worktree" and "remote" change where an agent works. The script's
+        // globals refused a list or an object before the call was keyed.
+        let isolation = options.and_then(|options| options.get("isolation")?.as_str());
         if isolation == Some("remote") {
             // The call takes its number, counts among the run's agents and names its phase,
             // but starts none (workflow-isolation-print.json, remote).

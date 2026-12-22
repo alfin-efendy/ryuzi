@@ -1089,6 +1089,11 @@ fn a_types_model_and_effort_stand_between_the_calls_and_the_variables() {
 fn a_refused_type_makes_no_worktree_and_a_refused_remote_call_moves_no_phase() {
     let calls_of = [
         ("nobody", "{ agentType: 'nobody', isolation: 'worktree' }"),
+        // Refused only for the StructuredOutput its schema would give it.
+        (
+            "spelled",
+            "{ schema: { type: 'object' }, disallowedTools: ['structuredoutput'],              isolation: 'worktree' }",
+        ),
         ("far", "{ isolation: 'remote' }"),
         ("phased", "{ phase: 'Later' }"),
     ];
@@ -1098,6 +1103,11 @@ fn a_refused_type_makes_no_worktree_and_a_refused_remote_call_moves_no_phase() {
     assert!(
         nobody.starts_with("Error: agent({agentType}): agent type 'nobody' not found."),
         "{nobody}"
+    );
+    let spelled = returned["spelled"].as_str().unwrap();
+    assert!(
+        spelled.starts_with("Error: agent() opts.disallowedTools entry 'structuredoutput'"),
+        "{spelled}"
     );
     let left = Left::from(run.records.clone());
     let snapshot = left.snapshot();

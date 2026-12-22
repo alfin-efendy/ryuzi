@@ -774,11 +774,11 @@ impl<E: Effects> Actions<E> {
             agents.warm_with(self.workflows.warmth.clone());
             agents.isolate_with(isolate);
             let template = std::sync::Mutex::new(self.workflow_template(&call.id));
-            agents.refuse_with(Box::new(move |narrowing| {
+            agents.refuse_with(Box::new(move |asked| {
                 let template = template.lock();
                 template
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .refusal(narrowing)
+                    .refusal(asked)
             }));
             agents
         });
