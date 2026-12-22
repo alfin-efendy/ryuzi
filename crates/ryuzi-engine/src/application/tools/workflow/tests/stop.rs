@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use super::super::super::agent::{Scope, Template};
 use super::super::super::tests::{call, places, reply, run_turn, Memory};
 use super::super::super::{bash, Actions, Cancel, Content, Grant, Message, Policy};
-use super::super::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
+use super::super::agents::{Attempt, End, Isolate, Spawned, Spawner, Start, Waiting};
 use super::super::State;
 use super::{workflow, WATCHDOG};
 use crate::application::workflow::lookup::Catalog;
@@ -53,7 +53,11 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
             denials: Vec::new(),
         })
     });
-    (Arc::new(move |_: Template| start.clone()), attempts)
+    let spawner = move |_: Template| {
+        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        (start.clone(), isolate)
+    };
+    (Arc::new(spawner), attempts)
 }
 
 /// The next `n` attempts, in the order of their tasks.

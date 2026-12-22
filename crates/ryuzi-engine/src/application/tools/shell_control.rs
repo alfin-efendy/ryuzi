@@ -702,8 +702,10 @@ impl<E: Effects> Actions<E> {
         let folder = folder.map(Path::to_path_buf);
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
-            let start = spawner(self.workflow_template(&call.id));
-            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+            let (start, isolate) = spawner(self.workflow_template(&call.id));
+            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall());
+            agents.isolate_with(isolate);
+            agents
         });
         let effects = &mut self.effects;
         let output = |task: &str| {

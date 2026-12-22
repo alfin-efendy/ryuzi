@@ -16,7 +16,9 @@ use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
 use crate::application::tools::agent::{tokens, Final, Template};
-use crate::application::tools::workflow::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
+use crate::application::tools::workflow::agents::{
+    Attempt, End, Isolate, Spawned, Spawner, Start, Waiting,
+};
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
@@ -464,10 +466,11 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
 ) -> Spawner {
-    Arc::new(move |template: Template| -> Start {
+    Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
-        Arc::new(move |attempt: Attempt| -> Waiting {
+        let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
@@ -480,7 +483,9 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
-            let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let folder = attempt.folder.as_deref();
+            let (worker, task) =
+                lock(&template).worker(effects(), attempt.prompt, &attempt.label, folder);
             let seen = Arc::new(Mutex::new(Seen::default()));
             let child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
@@ -525,7 +530,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: seen.denials,
                 }
             })
-        })
+        });
+        (start, isolate)
     })
 }
 

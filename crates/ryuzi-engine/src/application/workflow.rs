@@ -184,6 +184,8 @@ pub enum Settlement {
     Value(Option<Value>),
     /// An `Error` with this message.
     Error(String),
+    /// An `Error` with this `name` and message.
+    Named(&'static str, String),
 }
 
 /// The answer to one host function call. It can be moved to another thread.
@@ -212,7 +214,8 @@ impl Answer {
         self.settle(Settlement::Error(message.into()));
     }
 
-    fn settle(self, settlement: Settlement) {
+    /// Ends the call as `settlement` says.
+    pub(crate) fn settle(self, settlement: Settlement) {
         drop(self.held);
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *slot {

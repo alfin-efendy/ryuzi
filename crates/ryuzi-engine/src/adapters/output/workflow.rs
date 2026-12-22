@@ -48,6 +48,7 @@ use rquickjs::context::intrinsic::{
 };
 use rquickjs::context::EvalOptions;
 use rquickjs::function::Rest;
+use rquickjs::object::Property;
 use rquickjs::promise::PromiseState;
 use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Runtime, Value};
 
@@ -463,6 +464,9 @@ impl<'a, 'js> Run<'a, 'js> {
                     Some(Settlement::Error(message)) => {
                         Err(Exception::from_message(ctx.clone(), &message)?.throw())
                     }
+                    Some(Settlement::Named(name, message)) => {
+                        Err(renamed(&ctx, name, &message)?.throw())
+                    }
                 },
                 Returns::Promise | Returns::Deferred => {
                     let (promise, resolve, reject) = ctx.promise()?;
@@ -680,7 +684,16 @@ fn settle<'js>(
         Settlement::Error(message) => {
             reject.call((Exception::from_message(ctx.clone(), &message)?,))
         }
+        Settlement::Named(name, message) => reject.call((renamed(ctx, name, &message)?,)),
     }
+}
+
+/// An `Error` with `name` in place of its class's, as the script reads `error.name`.
+fn renamed<'js>(ctx: &Ctx<'js>, name: &str, message: &str) -> rquickjs::Result<Exception<'js>> {
+    let error = Exception::from_message(ctx.clone(), message)?;
+    let name = Property::from(name).writable().configurable();
+    error.as_object().prop("name", name)?;
+    Ok(error)
 }
 
 mod check;

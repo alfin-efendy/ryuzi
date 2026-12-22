@@ -1,0 +1,2322 @@
+{
+  "case": "workflow-isolation-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "recordedBy": "ticket f12-background-and-delegated-work/50, case file driver/f12_50_isolation.py of the comparator harness, normalized by driver/f12_50_fixture.py",
+  "conditions": [
+    "Each case is one print-mode run in stream-json with a fresh run root that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; a loopback mock Provider, a dead proxy, telemetry off. No ancestor of the run root holds .git, .claude, CLAUDE.md or AGENTS.md. The profile trusts {ws}; there is no user or project settings file, so that nothing lies untracked in the repository. The rules are on the command line (--allowedTools Workflow,Bash,Write). The prompt is an argument; stdin is empty.",
+    "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0 and puts Git for Windows' cmd folder ({gitCmd}) on the PATH. The git egress guard holds for every git command, the comparator's and the driver's (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND a stub that logs and exits 255); the stub never ran and no non-loopback endpoint was recorded.",
+    "The main conversation calls Workflow with the case's script (request 1) and ends its Turn with AFTER-FIFTY (request 2). Each script first waits 1.5 s on a timer, so that request 2 is answered before the first agent asks: the mock has one reply queue for every request of the target Model. The notification's Turn calls Bash once in the main checkout and ends with NOTIFIED-FIFTY.",
+    "After the run the driver ran, in {ws}: `git worktree list --porcelain`, `git branch --list` and `git status --porcelain --untracked-files=all`; and in each kept worktree `git status` and read its lock and CLAUDE_BASE in {ws}\\.git\\worktrees\\<folder> (expect.repository)."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO for the target Model, shared by the main conversation and the workflow's agents. A request takes the next entry when it arrives."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{SystemRoot}\\System32\\Wbem;{SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\;{gitCmd}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+  },
+  "summary": "agent() with isolation worktree in a git repository: the agent runs in a new worktree {ws}\\.claude\\worktrees\\{runId}-<call number> on branch worktree-{runId}-<call number>, locked 'claude agent {runId}-<call number> (pid N)' while it runs, its environment and git reminder those of the worktree, and after its framed task a line of three dashes and a note about the worktree. The agent() call returns the agent's final message alone: neither it nor the notification names a worktree. A worktree with no change is removed with its branch; a changed one stays with its branch, unlocked. Two parallel calls get a worktree each. A stall retry runs in the same worktree. When the script returns while an isolated agent works, the agent is stopped and its worktree settled the same way. When the print wait ceiling stops the run, the process ends before the cleanup and the locked worktree and its branch stay. Outside a git repository agent() throws an Error named WorktreeIsolationError. isolation remote throws 'agent({isolation:'remote'}) is not available in this build' before any agent starts; the call is counted among the run's agents, neither done nor failed.",
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name, in the texts of the errors and of the note after the task (Ryuzi's own, ADR 0025 as amended by ADR 0079); the errors name WorktreeCreate hooks, F10 hook events Ryuzi does not run yet.",
+      "paths": "The worktree folder {ws}\\.claude\\worktrees\\<name>, the lock reason 'claude agent <name> (pid N)' and the git directory file CLAUDE_BASE carry the comparator's name; Ryuzi's spellings are those of ADR 0087. CLAUDE_ environment names are read as RYUZI_ (ADR 0004)."
+    }
+  },
+  "normalizations": [
+    "{run} is the run root, {ws} = {run}\\ws with backslashes, {wsSlash} the same with forward slashes, {wsPosix} its Git Bash spelling (/d/...), {runSlash} and {runPosix} the run root's, {gitCmd} the folder that holds git.exe, {projectKey} the workspace path with every character but letters and digits as '-'.",
+    "{head} is the one commit of the repository and {head7} its short form; {pid} the comparator's process id; {sessionId} the Session's ID, {taskId} the Task ID, {runId} the run ID, {recordRunId} the run_id of the stream records, {agentId} a workflow agent's ID, {hex16} the temporary folder's key, {epochMs} a time in milliseconds and {durationMs} a duration.",
+    "requests are the Model requests in the order the mock received them. An agent's first request keeps its task, what follows the task after a line of three dashes (afterTask), its environment lines from the primary working directory to the platform and its git reminder. The launch result (request 2) is cut before its guidance. The notification keeps its task id, tool use id, status, summary, result and usage. workflowProgress keeps each agent row of the task_progress records with its index, label, isolation, state, attempt and error; rows in state progress, which only say that an agent still works, are left out, and each agent's rows are grouped by its index, each distinct row once."
+  ],
+  "coverage": "Recorded: an isolated agent that changes nothing, one that writes a file with a relative path, two isolated agents at once, a stall and its retry in the same worktree, a call outside a git repository, isolation remote, the script's end while an isolated agent works (unchanged and changed) and the print wait ceiling while one works (unchanged and changed). Two runs of every case agreed on every expected member after the substitutions. Not recorded: a WorktreeCreate hook (F10); a child workflow's isolated agent; an agent that commits in its worktree; an agent that leaves a background command running; a worktree git cannot make in a repository (a branch or folder that exists); an isolation value other than worktree and remote; an agent type whose definition names isolation; a Session that was launched inside a worktree; an interrupt of the run by the Client; the interactive shell.",
+  "cases": [
+    {
+      "case": "iso-noop",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_child_where",
+            "input": {
+              "command": "pwd && git branch --show-current && git worktree list --porcelain",
+              "description": "Report where you work"
+            }
+          }
+        },
+        {"entry": 4, "text": "WHERE-FIFTY"},
+        {
+          "entry": 5,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 6, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 6,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: One isolated agent\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-one-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_where",
+              "is_error": false,
+              "content": "{wsPosix}/.claude/worktrees/{runId}-1\nworktree-{runId}-1\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/{runId}-1\nHEAD {head}\nbranch refs/heads/worktree-{runId}-1\nlocked claude agent {runId}-1 (pid {pid})"
+            }
+          },
+          {
+            "seq": 5,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"One isolated agent\" completed",
+                "result": "{\"answer\":\"WHERE-FIFTY\"}",
+                "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 6,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}\n* main"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "done",
+            "attempt": 1
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"]],
+          "branches": ["main"],
+          "status": [],
+          "kept": {}
+        }
+      }
+    },
+    {
+      "case": "iso-write",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Write",
+            "id": "toolu_child_write",
+            "input": {"file_path": "note.txt", "content": "NOTE-50\n"}
+          }
+        },
+        {
+          "entry": 4,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_child_where",
+            "input": {
+              "command": "pwd && git branch --show-current && git worktree list --porcelain",
+              "description": "Report where you work"
+            }
+          }
+        },
+        {"entry": 5, "text": "WROTE-FIFTY"},
+        {
+          "entry": 6,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 7, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: One isolated agent\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-one-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_write",
+              "is_error": false,
+              "content": "File created successfully at: note.txt (file state is current in your context — no need to Read it back)"
+            }
+          },
+          {
+            "seq": 5,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_where",
+              "is_error": false,
+              "content": "{wsPosix}/.claude/worktrees/{runId}-1\nworktree-{runId}-1\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/{runId}-1\nHEAD {head}\nbranch refs/heads/worktree-{runId}-1\nlocked claude agent {runId}-1 (pid {pid})"
+            }
+          },
+          {
+            "seq": 6,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"One isolated agent\" completed",
+                "result": "{\"answer\":\"WROTE-FIFTY\"}",
+                "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 7,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_main50",
+              "is_error": false,
+              "content": "{wsPosix}\n?? .claude/\n* main\n+ worktree-{runId}-1"
+            }
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "done",
+            "attempt": 1
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [
+            ["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"],
+            [
+              "worktree {wsSlash}/.claude/worktrees/{runId}-1",
+              "HEAD {head}",
+              "branch refs/heads/worktree-{runId}-1"
+            ]
+          ],
+          "branches": ["main", "worktree-{runId}-1"],
+          "status": ["?? .claude/worktrees/{runId}-1/"],
+          "kept": {
+            "{runId}-1": {
+              "files": ["README.md", "note.txt"],
+              "status": ["?? note.txt"],
+              "CLAUDE_BASE": "{head}",
+              "note.txt": "NOTE-50\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "case": "iso-two",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+        "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+      },
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-two', description: 'Two isolated agents at once' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Thunk ZERO: report where you work.', { isolation: 'worktree' }),\n  () => agent('Thunk ONE: report where you work.', { isolation: 'worktree' }),\n]);\nreturn results;\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-two', description: 'Two isolated agents at once' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Thunk ZERO: report where you work.', { isolation: 'worktree' }),\n  () => agent('Thunk ONE: report where you work.', { isolation: 'worktree' }),\n]);\nreturn results;\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_child_twin",
+            "input": {"command": "pwd && git branch --show-current", "description": "Report where you work"}
+          },
+          "heldMs": 1500
+        },
+        {
+          "entry": 4,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_child_twin",
+            "input": {"command": "pwd && git branch --show-current", "description": "Report where you work"}
+          },
+          "heldMs": 1500
+        },
+        {"entry": 5, "text": "TWIN-FIFTY"},
+        {"entry": 6, "text": "TWIN-FIFTY"},
+        {
+          "entry": 7,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 8, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 8,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Two isolated agents at once\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-two-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": 1500,
+            "toolsOffered": "As the first agent request",
+            "task": "Thunk ONE: report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-2` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-2",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-2"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-2\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": 1500,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Thunk ZERO: report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 5,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_twin",
+              "is_error": false,
+              "content": "{wsPosix}/.claude/worktrees/{runId}-1\nworktree-{runId}-1"
+            }
+          },
+          {
+            "seq": 6,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_twin",
+              "is_error": false,
+              "content": "{wsPosix}/.claude/worktrees/{runId}-2\nworktree-{runId}-2"
+            }
+          },
+          {
+            "seq": 7,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"Two isolated agents at once\" completed",
+                "result": "[\"TWIN-FIFTY\",\"TWIN-FIFTY\"]",
+                "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 8,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}\n* main"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {
+            "index": 1,
+            "label": "Thunk ZERO: report where you work.",
+            "isolation": "worktree",
+            "state": "start"
+          },
+          {
+            "index": 1,
+            "label": "Thunk ZERO: report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Thunk ZERO: report where you work.",
+            "isolation": "worktree",
+            "state": "done",
+            "attempt": 1
+          },
+          {
+            "index": 2,
+            "label": "Thunk ONE: report where you work.",
+            "isolation": "worktree",
+            "state": "start"
+          },
+          {
+            "index": 2,
+            "label": "Thunk ONE: report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 2,
+            "label": "Thunk ONE: report where you work.",
+            "isolation": "worktree",
+            "state": "done",
+            "attempt": 1
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"]],
+          "branches": ["main"],
+          "status": [],
+          "kept": {}
+        }
+      }
+    },
+    {
+      "case": "iso-norepo",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is an empty folder, in no git repository (no ancestor holds .git)",
+      "script": "export const meta = { name: 'iso-norepo', description: 'Isolation outside a repository' };\nawait new Promise((done) => setTimeout(done, 1500));\ntry {\n  const answer = await agent('Work apart.', { isolation: 'worktree' });\n  return { answer };\n} catch (error) {\n  return { caught: error.message, name: error.name };\n}\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-norepo', description: 'Isolation outside a repository' };\nawait new Promise((done) => setTimeout(done, 1500));\ntry {\n  const answer = await agent('Work apart.', { isolation: 'worktree' });\n  return { answer };\n} catch (error) {\n  return { caught: error.message, name: error.name };\n}\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {"command": "pwd", "description": "Report the folder"}
+          }
+        },
+        {"entry": 4, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Isolation outside a repository\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-norepo-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"Isolation outside a repository\" completed",
+                "result": "{\"caught\":\"Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.\",\"name\":\"WorktreeIsolationError\"}",
+                "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 4,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {
+            "index": 1,
+            "label": "Work apart.",
+            "state": "error",
+            "error": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": null
+      }
+    },
+    {
+      "case": "remote",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-remote', description: 'Remote isolation' };\nawait new Promise((done) => setTimeout(done, 1500));\ntry {\n  const answer = await agent('Work elsewhere.', { isolation: 'remote' });\n  return { answer };\n} catch (error) {\n  return { caught: error.message, name: error.name };\n}\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-remote', description: 'Remote isolation' };\nawait new Promise((done) => setTimeout(done, 1500));\ntry {\n  const answer = await agent('Work elsewhere.', { isolation: 'remote' });\n  return { answer };\n} catch (error) {\n  return { caught: error.message, name: error.name };\n}\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 4, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Remote isolation\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-remote-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"Remote isolation\" completed",
+                "result": "{\"caught\":\"agent({isolation:'remote'}) is not available in this build\",\"name\":\"Error\"}",
+                "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 4,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}\n* main"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"]],
+          "branches": ["main"],
+          "status": [],
+          "kept": {}
+        }
+      }
+    },
+    {
+      "case": "iso-stall",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-stall', description: 'An isolated agent stalls once' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree', stallMs: 2000 });\nreturn { answer };\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-stall', description: 'An isolated agent stalls once' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree', stallMs: 2000 });\nreturn { answer };\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {"entry": 3, "text": "LATE-FIFTY", "heldMs": 6000},
+        {
+          "entry": 4,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_child_where",
+            "input": {
+              "command": "pwd && git branch --show-current && git worktree list --porcelain",
+              "description": "Report where you work"
+            }
+          }
+        },
+        {"entry": 5, "text": "WHERE-FIFTY"},
+        {
+          "entry": 6,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 7, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: An isolated agent stalls once\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-stall-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": 6000,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 5,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_where",
+              "is_error": false,
+              "content": "{wsPosix}/.claude/worktrees/{runId}-1\nworktree-{runId}-1\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/{runId}-1\nHEAD {head}\nbranch refs/heads/worktree-{runId}-1\nlocked claude agent {runId}-1 (pid {pid})"
+            }
+          },
+          {
+            "seq": 6,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"An isolated agent stalls once\" completed",
+                "result": "{\"answer\":\"WHERE-FIFTY\"}",
+                "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 7,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}\n* main"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work. (retry 1)",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 2
+          },
+          {
+            "index": 1,
+            "label": "Report where you work. (retry 1)",
+            "isolation": "worktree",
+            "state": "done",
+            "attempt": 2
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"]],
+          "branches": ["main"],
+          "status": [],
+          "kept": {}
+        }
+      }
+    },
+    {
+      "case": "iso-ceiling",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "3000"
+      },
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {"entry": 3, "text": "LATE-FIFTY", "heldMs": 30000},
+        {
+          "entry": 4,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 5, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: One isolated agent\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-one-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": 30000,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "error",
+            "attempt": 1,
+            "error": "Stopped because the workflow was stopped"
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          }
+        ],
+        "stderrUtf8": "Background tasks still running 3s after the last turn (workflow \"One isolated agent\"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n",
+        "repository": {
+          "worktrees": [
+            ["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"],
+            [
+              "worktree {wsSlash}/.claude/worktrees/{runId}-1",
+              "HEAD {head}",
+              "branch refs/heads/worktree-{runId}-1",
+              "locked claude agent {runId}-1 (pid {pid})"
+            ]
+          ],
+          "branches": ["main", "worktree-{runId}-1"],
+          "status": ["?? .claude/worktrees/{runId}-1/"],
+          "kept": {
+            "{runId}-1": {
+              "files": ["README.md"],
+              "status": [],
+              "locked": "claude agent {runId}-1 (pid {pid})\n",
+              "CLAUDE_BASE": "{head}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "case": "iso-ceiling-write",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "3000"
+      },
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-one', description: 'One isolated agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Report where you work.', { isolation: 'worktree' });\nreturn { answer };\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Write",
+            "id": "toolu_child_write",
+            "input": {"file_path": "note.txt", "content": "NOTE-50\n"}
+          }
+        },
+        {"entry": 4, "text": "LATE-FIFTY", "heldMs": 30000},
+        {
+          "entry": 5,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 6, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 4,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: One isolated agent\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-one-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": 30000,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_write",
+              "is_error": false,
+              "content": "File created successfully at: note.txt (file state is current in your context — no need to Read it back)"
+            }
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "error",
+            "attempt": 1,
+            "error": "Stopped because the workflow was stopped"
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          }
+        ],
+        "stderrUtf8": "Background tasks still running 3s after the last turn (workflow \"One isolated agent\"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n",
+        "repository": {
+          "worktrees": [
+            ["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"],
+            [
+              "worktree {wsSlash}/.claude/worktrees/{runId}-1",
+              "HEAD {head}",
+              "branch refs/heads/worktree-{runId}-1",
+              "locked claude agent {runId}-1 (pid {pid})"
+            ]
+          ],
+          "branches": ["main", "worktree-{runId}-1"],
+          "status": ["?? .claude/worktrees/{runId}-1/"],
+          "kept": {
+            "{runId}-1": {
+              "files": ["README.md", "note.txt"],
+              "status": ["?? note.txt"],
+              "locked": "claude agent {runId}-1 (pid {pid})\n",
+              "CLAUDE_BASE": "{head}",
+              "note.txt": "NOTE-50\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "case": "iso-abandon",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-abandon', description: 'The script ends while an isolated agent works' };\nawait new Promise((done) => setTimeout(done, 1500));\nagent('Report where you work.', { isolation: 'worktree' });\nawait new Promise((done) => setTimeout(done, 3000));\nreturn 'left';\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-abandon', description: 'The script ends while an isolated agent works' };\nawait new Promise((done) => setTimeout(done, 1500));\nagent('Report where you work.', { isolation: 'worktree' });\nawait new Promise((done) => setTimeout(done, 3000));\nreturn 'left';\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {"entry": 3, "text": "LATE-FIFTY", "heldMs": 30000},
+        {
+          "entry": 4,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 5, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 5,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: The script ends while an isolated agent works\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-abandon-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": 30000,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"The script ends while an isolated agent works\" completed",
+                "result": "\"left\"",
+                "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 5,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {"tool_use_id": "toolu_main50", "is_error": false, "content": "{wsPosix}\n* main"}
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "error",
+            "attempt": 1,
+            "error": "Stopped because the workflow finished without waiting for it"
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"]],
+          "branches": ["main"],
+          "status": [],
+          "kept": {}
+        }
+      }
+    },
+    {
+      "case": "iso-abandon-write",
+      "argv": [
+        "-p",
+        "Run the workflow.",
+        "--model",
+        "claude-opus-5-5",
+        "--allowedTools",
+        "Workflow,Bash,Write",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "script": "export const meta = { name: 'iso-abandon', description: 'The script ends while an isolated agent works' };\nawait new Promise((done) => setTimeout(done, 1500));\nagent('Report where you work.', { isolation: 'worktree' });\nawait new Promise((done) => setTimeout(done, 3000));\nreturn 'left';\n",
+      "queue": [
+        {
+          "entry": 1,
+          "toolUse": {
+            "name": "Workflow",
+            "id": "toolu_wf50",
+            "input": {
+              "script": "export const meta = { name: 'iso-abandon', description: 'The script ends while an isolated agent works' };\nawait new Promise((done) => setTimeout(done, 1500));\nagent('Report where you work.', { isolation: 'worktree' });\nawait new Promise((done) => setTimeout(done, 3000));\nreturn 'left';\n"
+            }
+          }
+        },
+        {"entry": 2, "text": "AFTER-FIFTY"},
+        {
+          "entry": 3,
+          "toolUse": {
+            "name": "Write",
+            "id": "toolu_child_write",
+            "input": {"file_path": "note.txt", "content": "NOTE-50\n"}
+          }
+        },
+        {"entry": 4, "text": "LATE-FIFTY", "heldMs": 30000},
+        {
+          "entry": 5,
+          "toolUse": {
+            "name": "Bash",
+            "id": "toolu_main50",
+            "input": {
+              "command": "pwd && git status --porcelain && git branch --list",
+              "description": "Report the checkout"
+            }
+          }
+        },
+        {"entry": 6, "text": "NOTIFIED-FIFTY"}
+      ],
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 6,
+        "requests": [
+          {
+            "seq": 1,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ]
+          },
+          {
+            "seq": 2,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_wf50",
+              "is_error": false,
+              "content": "Workflow launched in background. Task ID: {taskId}\nSummary: The script ends while an isolated agent works\nTranscript dir: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\profile\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\iso-abandon-{runId}.js"
+            }
+          },
+          {
+            "seq": 3,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 2,
+            "heldMs": null,
+            "toolsOffered": [
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "task": "Report where you work.",
+            "afterTask": "You are running in an isolated git worktree at `{ws}\\.claude\\worktrees\\{runId}-1` (a separate working copy of the repo). Changes you make here do NOT affect the main working directory (`{ws}`) or other agents. Work normally — the worktree will be cleaned up automatically if you made no changes, or preserved for review if you did.",
+            "environment": [
+              " - Primary working directory: {ws}\\.claude\\worktrees\\{runId}-1",
+              " - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.",
+              " - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first.",
+              " - Is a git repository: true",
+              " - Additional working directories:",
+              "  - {ws}\\.claude\\worktrees\\{runId}-1"
+            ],
+            "gitReminder": "Current branch: worktree-{runId}-1\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first"
+          },
+          {
+            "seq": 4,
+            "role": "agent",
+            "model": "claude-opus-5-5",
+            "messages": 4,
+            "heldMs": 30000,
+            "toolsOffered": "As the first agent request",
+            "lastToolResult": {
+              "tool_use_id": "toolu_child_write",
+              "is_error": false,
+              "content": "File created successfully at: note.txt (file state is current in your context — no need to Read it back)"
+            }
+          },
+          {
+            "seq": 5,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 6,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "notification": {
+              "role": "user",
+              "taskNotification": {
+                "task-id": "{taskId}",
+                "tool-use-id": "toolu_wf50",
+                "status": "completed",
+                "summary": "Dynamic workflow \"The script ends while an isolated agent works\" completed",
+                "result": "\"left\"",
+                "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+              }
+            }
+          },
+          {
+            "seq": 6,
+            "role": "main",
+            "model": "claude-opus-5-5",
+            "messages": 8,
+            "heldMs": null,
+            "toolsOffered": "As in request 1",
+            "lastToolResult": {
+              "tool_use_id": "toolu_main50",
+              "is_error": false,
+              "content": "{wsPosix}\n?? .claude/\n* main\n+ worktree-{runId}-1"
+            }
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_progress",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "workflowProgress": [
+          {"index": 1, "label": "Report where you work.", "isolation": "worktree", "state": "start"},
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "start",
+            "attempt": 1
+          },
+          {
+            "index": 1,
+            "label": "Report where you work.",
+            "isolation": "worktree",
+            "state": "error",
+            "attempt": 1,
+            "error": "Stopped because the workflow finished without waiting for it"
+          }
+        ],
+        "resultRecords": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "AFTER-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "result_index": 0
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "NOTIFIED-FIFTY",
+            "num_turns": 2,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "permission_denials": [],
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "{recordRunId}"},
+            "result_index": 1
+          }
+        ],
+        "stderrUtf8": "",
+        "repository": {
+          "worktrees": [
+            ["worktree {wsSlash}", "HEAD {head}", "branch refs/heads/main"],
+            [
+              "worktree {wsSlash}/.claude/worktrees/{runId}-1",
+              "HEAD {head}",
+              "branch refs/heads/worktree-{runId}-1"
+            ]
+          ],
+          "branches": ["main", "worktree-{runId}-1"],
+          "status": ["?? .claude/worktrees/{runId}-1/"],
+          "kept": {
+            "{runId}-1": {
+              "files": ["README.md", "note.txt"],
+              "status": ["?? note.txt"],
+              "CLAUDE_BASE": "{head}",
+              "note.txt": "NOTE-50\n"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

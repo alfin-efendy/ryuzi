@@ -744,6 +744,7 @@ pub(super) fn launch(
     let callbacks: Arc<dyn Callbacks> = match &agents {
         Some(agents) => {
             agents.find_children_with(offline);
+            agents.set_run(&run.id);
             Arc::new(agents.clone())
         }
         None => Arc::new(offline),

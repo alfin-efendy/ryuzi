@@ -6,12 +6,17 @@
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
+//! A call with `isolation` `worktree` gets a git worktree of its own ([`Isolation`]), made once
+//! it has its slot, worked in by each of its attempts and settled before the call answers or the
+//! run ends; `remote` is not available (fixtures/background/workflow-isolation-print.json).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
 //! words a script is told are Ryuzi's own (ADR 0025 as amended by ADR 0079).
 
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -24,7 +29,7 @@ use super::super::Cancel;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Progress, Reference, Resolution,
 };
-use crate::application::workflow::Answer;
+use crate::application::workflow::{Answer, Settlement};
 use crate::domain::action::ToolUse;
 use crate::domain::turn::Usage;
 
@@ -82,9 +87,11 @@ pub fn limit(processors: usize, var: Option<&str>) -> usize {
     }
 }
 
-/// One attempt of a workflow agent: its framed task, its label, how long a request of it may
-/// show no progress, and the handle that stops it.
+/// One attempt of a workflow agent: the worktree it works in, if its call is isolated, its
+/// framed task, its label, how long a request of it may show no progress, and the handle that
+/// stops it.
 pub struct Attempt {
+    pub folder: Option<PathBuf>,
     pub prompt: String,
     pub label: String,
     pub stall: Option<Duration>,
@@ -120,10 +127,29 @@ pub type Waiting = Box<dyn FnOnce() -> Spawned + Send>;
 pub type Start = Arc<dyn Fn(Attempt) -> Waiting + Send + Sync>;
 
 /// What starts a workflow's agents on the Session's shared child runner: given what one run's
-/// agents start from, it gives what starts each of their attempts. The client sets it on the
-/// main conversation's Actions
+/// agents start from, it gives what starts each of their attempts and what makes the worktree of
+/// an isolated call. The client sets it on the main conversation's Actions
 /// ([`crate::application::tools::Actions::start_workflow_agents_with`]).
-pub type Spawner = Arc<dyn Fn(Template) -> Start + Send + Sync>;
+pub type Spawner = Arc<dyn Fn(Template) -> (Start, Isolate) + Send + Sync>;
+
+/// The git worktree made for one agent() call with isolation "worktree", its own, apart from the
+/// Session's and from every other call's (chunk-dy1shxyf.js, `ie?.isolation==="worktree"`).
+pub trait Isolation {
+    /// Its folder.
+    fn folder(&self) -> &Path;
+    /// The working directory it was made from, the main one.
+    fn origin(&self) -> &Path;
+    /// Once no attempt of the call works in it: removes it with its branch when nothing changed
+    /// in it, else leaves both.
+    fn settle(self: Box<Self>);
+}
+
+/// Makes the worktree of this name for one agent() call, or gives why none can be made.
+pub type Isolate = Arc<dyn Fn(&str) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
+
+/// The name of the Error agent() throws when its worktree cannot be made
+/// (workflow-isolation-print.json, iso-norepo).
+const UNISOLATED: &str = "WorktreeIsolationError";
 
 /// One thing a run's gate runs once a slot is free.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -221,8 +247,9 @@ impl Gate {
     }
 }
 
-/// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls that
-/// started an agent, the agents that completed, those of them whose result was empty, those that
+/// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls the run
+/// numbered (each started an agent, or had its isolation refused), the agents that completed,
+/// those of them whose result was empty, those that
 /// failed, those the run's end stopped while they ran, and the tokens and tool uses of every
 /// attempt, however it ended (chunk-j66yfj5v.js `R6l` and `G`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -281,6 +308,13 @@ struct Crew {
     stopped: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
+    /// The run's ID, which names its worktrees: set by its launch.
+    run: OnceLock<String>,
+    /// What makes the worktree of an isolated call: set by the client.
+    isolate: OnceLock<Isolate>,
+    /// Held while a worktree is made: the run makes one at a time (chunk-dy1shxyf.js,
+    /// `$a(1,UBe)`).
+    making: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -304,12 +338,25 @@ impl Agents {
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
             children: OnceLock::new(),
+            run: OnceLock::new(),
+            isolate: OnceLock::new(),
+            making: Mutex::default(),
         }))
     }
 
     /// Answers the run's workflow() calls as `children` does. A run's launch sets it, once.
     pub(super) fn find_children_with(&self, children: super::Offline) {
         let _ = self.0.children.set(children);
+    }
+
+    /// Names the run's worktrees after the run's ID. A run's launch sets it, once.
+    pub(super) fn set_run(&self, id: &str) {
+        let _ = self.0.run.set(id.to_owned());
+    }
+
+    /// Makes the worktree of each isolated call with `isolate`. The client sets it, once.
+    pub fn isolate_with(&self, isolate: Isolate) {
+        let _ = self.0.isolate.set(isolate);
     }
 
     /// What the notification counts.
@@ -369,37 +416,88 @@ impl Crew {
     }
 
     fn set(&self, index: usize, state: State, attempt: usize) {
-        if let Some(row) = lock(&self.tally).rows.get_mut(index - 1) {
+        let mut tally = lock(&self.tally);
+        if let Some(row) = tally.rows.iter_mut().find(|row| row.index == index) {
             row.state = state;
             row.attempt = attempt;
         }
     }
 
-    /// Runs the call numbered `index` to its end, starting it again after each stall up to
-    /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
-    /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
-    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt or
-    /// the budget was spent before it could start. A stopped run answers nothing. Every
-    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
+    /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
+    /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made.
+    fn worktree(&self, index: usize) -> Result<Box<dyn Isolation>, String> {
+        let run = self.run.get().map_or("wf", String::as_str);
+        let Some(isolate) = self.isolate.get() else {
+            return Err("no worktree can be made here".to_owned());
+        };
+        let _one = lock(&self.making);
+        isolate(&format!("{run}-{index}"))
+    }
+
+    /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The
+    /// worktree of an `isolated` call is settled before the script hears of the call.
     fn run(
         &self,
         index: usize,
         prompt: &str,
         label: &str,
         stall: Option<Duration>,
+        isolated: bool,
         answer: Answer,
     ) {
+        let mut worktree = None;
+        let outcome = self.attempts(index, prompt, label, stall, isolated, &mut worktree);
+        if let Some(worktree) = worktree {
+            worktree.settle();
+        }
+        if let Some(outcome) = outcome {
+            answer.settle(outcome);
+        }
+    }
+
+    /// The attempts of the call numbered `index`, started again after each stall up to
+    /// [`RETRIES`] times, and what answers it: the final message, `null` when the agent failed
+    /// or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
+    /// `if(A.apiError){...return null}`), or an error when it stalled on every attempt, the
+    /// budget was spent before it could start or its worktree could not be made. A stopped run
+    /// answers nothing. The worktree of an `isolated` call is made once, into `worktree`, when
+    /// the call starts, and every attempt works in it. Every attempt's tokens and tool uses
+    /// count, however it ended (chunk-j66yfj5v.js `R6l`).
+    fn attempts(
+        &self,
+        index: usize,
+        prompt: &str,
+        label: &str,
+        stall: Option<Duration>,
+        isolated: bool,
+        worktree: &mut Option<Box<dyn Isolation>>,
+    ) -> Option<Settlement> {
         let mut attempt = 1;
         loop {
             if self.stopped() {
-                return;
+                return None;
             }
             if let Some(message) = self.over_budget() {
                 lock(&self.tally).counts.errors += 1;
                 self.set(index, State::Failed, attempt);
-                return answer.error(message);
+                return Some(Settlement::Error(message));
             }
             self.set(index, State::Running, attempt);
+            if isolated && worktree.is_none() {
+                match self.worktree(index) {
+                    Ok(made) => *worktree = Some(made),
+                    Err(why) => {
+                        lock(&self.tally).counts.errors += 1;
+                        self.set(index, State::Failed, attempt);
+                        let message = format!("agent() did not start an agent: {why}");
+                        return Some(Settlement::Named(UNISOLATED, message));
+                    }
+                }
+                // A stop may have come while the worktree was made.
+                if self.stopped() {
+                    return None;
+                }
+            }
             let cancel = Cancel::default();
             lock(&self.running).push((index, cancel.clone()));
             // A stop between the check above and the handle's registration reaches it here.
@@ -410,8 +508,13 @@ impl Crew {
                 1 => label.to_owned(),
                 n => format!("{label} (retry {})", n - 1),
             };
+            let task = framed(prompt);
             let waiting = (self.start)(Attempt {
-                prompt: framed(prompt),
+                folder: worktree.as_ref().map(|made| made.folder().to_path_buf()),
+                prompt: match worktree {
+                    Some(made) => noted(task, made.as_ref()),
+                    None => task,
+                },
                 label: named,
                 stall,
                 cancel,
@@ -430,7 +533,7 @@ impl Crew {
                     tally.counts.stopped += 1;
                     drop(tally);
                     self.set(index, State::Failed, attempt);
-                    return;
+                    return None;
                 }
                 End::Completed(text) => {
                     let counts = &mut tally.counts;
@@ -459,10 +562,10 @@ impl Crew {
                 continue;
             };
             self.set(index, state, attempt);
-            return match settled {
-                Ok(value) => answer.value(value),
-                Err(message) => answer.error(message),
-            };
+            return Some(match settled {
+                Ok(value) => Settlement::Value(value),
+                Err(message) => Settlement::Error(message),
+            });
         }
     }
 }
@@ -485,6 +588,27 @@ impl Callbacks for Agents {
             return answer.error(message);
         }
         let options = call.options.as_ref();
+        // Only "worktree" and "remote" change where an agent works; a list or an object is
+        // refused, so that a script that asked for isolation never gets an agent without it
+        // (chunk-dy1shxyf.js `bs` and `fe?.isolation`).
+        let isolation = options.and_then(|options| options.get("isolation"));
+        if isolation.is_some_and(|value| value.is_array() || value.is_object()) {
+            return answer.error(
+                "agent() did not start an agent: give isolation as the text 'worktree', or leave \
+                 it out.",
+            );
+        }
+        let isolation = isolation.and_then(Value::as_str);
+        if isolation == Some("remote") {
+            // The call takes its number and counts among the run's agents, but starts none
+            // (workflow-isolation-print.json, remote).
+            lock(&crew.tally).counts.agents += 1;
+            return answer.error(
+                "agent() did not start an agent: isolation 'remote' is not available in this \
+                 build.",
+            );
+        }
+        let isolated = isolation == Some("worktree");
         let label = label(&call.prompt, options);
         let index = {
             let mut tally = lock(&crew.tally);
@@ -505,7 +629,8 @@ impl Callbacks for Agents {
         };
         let prompt = call.prompt;
         let running = crew.clone();
-        let job: Job = Box::new(move || running.run(index, &prompt, &label, stall, answer));
+        let job: Job =
+            Box::new(move || running.run(index, &prompt, &label, stall, isolated, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
@@ -589,6 +714,21 @@ fn label(prompt: &str, options: Option<&Value>) -> String {
 pub fn framed(prompt: &str) -> String {
     let indented: Vec<String> = prompt.split('\n').map(|line| format!("  {line}")).collect();
     format!("{FRAME}{}", indented.join("\n"))
+}
+
+/// The framed `task` of an agent that works in a worktree of its own, followed after a line of
+/// three dashes by where that worktree is, that its changes stay there and what becomes of it
+/// (workflow-isolation-print.json, iso-noop, afterTask): Ryuzi's own words for the comparator's
+/// facts.
+fn noted(task: String, worktree: &dyn Isolation) -> String {
+    format!(
+        "{task}\n\n---\nYou work in a git worktree of your own at `{}`, a separate checkout of \
+         this repository. What you change there does not touch the main working directory (`{}`) \
+         or any other agent. Work as usual: when you end, a worktree you changed nothing in is \
+         deleted with its branch, and otherwise it is kept for review.",
+        worktree.folder().display(),
+        worktree.origin().display()
+    )
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

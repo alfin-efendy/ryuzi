@@ -11,6 +11,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::messaging::{Listed, Status};
+use super::workflow::agents::{Isolate, Isolation};
 
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
@@ -1702,14 +1703,43 @@ impl<E: Effects> Actions<E> {
 }
 
 impl Template {
+    /// What makes the worktree of each isolated agent of the run
+    /// ([`super::workflow::agents::Agents::isolate_with`]): from the main working directory, as
+    /// the Session's live policy holds it then, on Effects of its own that `effects` gives.
+    pub fn isolator<E: Effects + 'static>(
+        &self,
+        effects: Arc<dyn Fn() -> E + Send + Sync>,
+    ) -> Isolate {
+        let (places, live) = (self.places.clone(), self.live.clone());
+        Arc::new(move |name: &str| {
+            let origin = judged(&live).places.root().map(Path::to_path_buf);
+            let origin = origin.unwrap_or_default();
+            let mut actions = Actions::new(Default::default(), places.clone(), effects());
+            let checkout = (actions.effects)
+                .make_agent_worktree(&origin, name)
+                .map_err(|unmade| match unmade {
+                    worktree::Unmade::NotARepository => NO_WORKFLOW_REPOSITORY.to_owned(),
+                    worktree::Unmade::Failed(detail) => detail,
+                })?;
+            let made = Isolated {
+                actions,
+                origin,
+                checkout,
+            };
+            Ok(Box::new(made) as Box<dyn Isolation>)
+        })
+    }
+
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by.
+    /// agent as the task the runner names it by. An isolated agent works in the worktree at
+    /// `folder`.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        folder: Option<&Path>,
     ) -> (Actions<E>, Background) {
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
         let judgement = Arc::new(Mutex::new(self.judgement.clone()));
@@ -1723,7 +1753,7 @@ impl Template {
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
         let started = Instant::now();
-        let child = Child {
+        let mut child = Child {
             turn: AgentTurn::chosen(task_id(started), None, None),
             call: self.call.clone(),
             description: label.to_owned(),
@@ -1741,6 +1771,10 @@ impl Template {
             place: nesting::Place::workflow(),
             isolated: false,
         };
+        // The call's worktree is already made ([`Template::isolator`]), and settled by the call.
+        if let Some(folder) = folder {
+            enter(&mut worker, &mut child, folder);
+        }
         let queued = Queued {
             child,
             call: self.call.clone(),
@@ -1942,22 +1976,58 @@ fn isolate<E: Effects>(
             worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
             worktree::Unmade::Failed(detail) => detail,
         })?;
-    let made = &checkout.session;
-    let git = actions.effects.git_status(&made.path);
+    enter(actions, child, &checkout.session.path);
+    Ok(Some(checkout))
+}
+
+/// Moves `child`, which `actions` run, into the worktree at `folder` alone: the primary working
+/// directory of its judgement and of its context, with the worktree's guidance and git status.
+fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path) {
+    let git = actions.effects.git_status(folder);
     if actions.agents.live.is_some() {
-        actions.agents.worktree_root = Some(made.path.clone());
+        actions.agents.worktree_root = Some(folder.to_path_buf());
     }
     {
         let mut judged = judged(&child.judgement);
         match judged.places.working.first_mut() {
-            Some(root) => root.clone_from(&made.path),
-            None => judged.places.working.push(made.path.clone()),
+            Some(root) => *root = folder.to_path_buf(),
+            None => judged.places.working.push(folder.to_path_buf()),
         }
     }
     let context = (*child.context).clone();
     let lines = worktree::IN_WORKTREE_LINES;
-    child.context = Arc::new(context.in_worktree(&made.path, lines, git.as_ref()));
-    Ok(Some(checkout))
+    child.context = Arc::new(context.in_worktree(folder, lines, git.as_ref()));
+}
+
+/// Why agent() with isolation "worktree" outside a git repository was refused.
+const NO_WORKFLOW_REPOSITORY: &str = "isolation 'worktree' needs a git worktree, and the working \
+                                      directory is not in a git repository.";
+
+/// The worktree made for one isolated agent() call of a workflow run, and the Actions it is
+/// settled on.
+struct Isolated<E: Effects> {
+    actions: Actions<E>,
+    origin: PathBuf,
+    checkout: Checkout,
+}
+
+impl<E: Effects> Isolation for Isolated<E> {
+    fn folder(&self) -> &Path {
+        &self.checkout.session.path
+    }
+
+    fn origin(&self) -> &Path {
+        &self.origin
+    }
+
+    /// As for a sub-agent ([`settle`]). The call's agents, and the commands they started, ended
+    /// with their workers, so what git finds decides. A cleanup that fails leaves the worktree,
+    /// and the script is not told (chunk-dy1shxyf.js, the run's `finally`).
+    fn settle(self: Box<Self>) {
+        let mut this = *self;
+        let mut unsaid = Err(TurnError::Interrupted);
+        settle(&mut this.actions, "", Some(this.checkout), &mut unsaid);
+    }
 }
 
 /// What becomes of the worktree `made` for a sub-agent once it has ended
