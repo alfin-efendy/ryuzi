@@ -42,7 +42,8 @@ fn recorded_properties(name: &str) -> Vec<String> {
 
 /// A print run of `queue` with `teams`: each request it sent, in arrival order, with the time of
 /// its arrival and of its reply, and the exit code. A script holding `@hold {gate}` is released
-/// once `release` of the log says so.
+/// once `release` of the log says so, and one holding `@hold {lead_gate}` once the mock holds the
+/// sub-agent's request.
 struct Ran {
     requests: Vec<Value>,
     log: Vec<Value>,
@@ -53,10 +54,13 @@ struct Ran {
 fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran {
     let dirs = FreshDirs::new();
     let gate = dirs.harness().join("child.gate");
+    let lead_gate = dirs.harness().join("lead.gate");
     let mut args = Vec::new();
     for (n, script) in queue.iter().enumerate() {
         let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
-        let script = script.replace("{gate}", &gate.display().to_string());
+        let script = script
+            .replace("{gate}", &gate.display().to_string())
+            .replace("{lead_gate}", &lead_gate.display().to_string());
         fs::write(&file, script).unwrap();
         args.push("--queue-events".to_owned());
         args.push(file.to_string_lossy().into_owned());
@@ -106,6 +110,9 @@ fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran
             fs::write(&gate, "").unwrap();
             released = true;
         }
+        if !lead_gate.exists() && child_held(&read_log()).is_some() {
+            fs::write(&lead_gate, "").unwrap();
+        }
         if started.elapsed() > BOUND {
             let _ = fs::write(&gate, "");
             let _ = child.kill();
@@ -131,6 +138,15 @@ fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran
         code: status.code(),
         stderr: err.join().unwrap(),
     }
+}
+
+/// The mock's `held` entry of the sub-agent's request, once it holds that request.
+fn child_held(log: &[Value]) -> Option<&Value> {
+    let child = log.iter().find(|r| {
+        r["type"] == "request" && r["bodyUtf8"].as_str().is_some_and(|b| b.contains(CHILD))
+    })?;
+    log.iter()
+        .find(|r| r["type"] == "held" && r["seq"] == child["seq"])
 }
 
 fn properties(request: &Value) -> Vec<String> {
@@ -197,7 +213,7 @@ fn with_teams_a_named_call_is_an_ordinary_sub_agent_and_the_lead_goes_on_while_i
             tool_use_script("msg_27_a", "toolu_27_a", "Agent", &input.to_string())
         ),
         format!(
-            "@unless {CHILD}\n\n{}",
+            "@unless {CHILD}\n@hold {{lead_gate}}\n\n{}",
             tool_use_script("msg_27_l", "toolu_27_list", "ListAgents", "{}")
         ),
         format!(
@@ -211,8 +227,9 @@ fn with_teams_a_named_call_is_an_ordinary_sub_agent_and_the_lead_goes_on_while_i
         format!("@unless {CHILD}\n\n{}", text_script("msg_27_n", "NOTED")),
     ];
     for teams in [true, false] {
-        // The child's reply is released once the lead's last request of its Turn was answered:
-        // the request that carries the listing.
+        // The two conversations' requests have no order of their own, so the lead's ListAgents
+        // call waits until the child's request is held. The child's reply is released once the
+        // lead's last request of its Turn was answered: the request that carries the listing.
         let ran = run(&queue, teams, |log| {
             let listed = log.iter().find(|r| {
                 r["type"] == "request"
@@ -237,8 +254,12 @@ fn with_teams_a_named_call_is_an_ordinary_sub_agent_and_the_lead_goes_on_while_i
         assert!(listing.contains("\u{b7}  general-purpose  \u{b7}  running"));
         assert!(!listing.contains("Teammates"), "{listing}");
         // The child was held until the lead's request with the listing had its reply.
-        let held = ran.log.iter().find(|r| r["type"] == "held").unwrap();
-        let released = ran.log.iter().find(|r| r["type"] == "released").unwrap();
+        let held = child_held(&ran.log).unwrap();
+        let released = ran
+            .log
+            .iter()
+            .find(|r| r["type"] == "released" && r["seq"] == held["seq"])
+            .unwrap();
         let listed = ran
             .requests
             .iter()
