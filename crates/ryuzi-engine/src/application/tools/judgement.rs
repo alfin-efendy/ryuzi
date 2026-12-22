@@ -296,7 +296,12 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
-            || (cron::is_tool(name) && self.no_cron)
+            // A sub-agent in the background is offered no Cron tool, one in the foreground is
+            // (coordinator-print.json: no background worker has them, the foreground sub-agent
+            // of coord-no-background does; subagent-worktree-print.json, child-enter).
+            || (cron::is_tool(name)
+                && (self.no_cron
+                    || (matches!(self.agents, agent::Scope::Child(_)) && !self.foreground_child)))
             // Workflow is print mode's main conversation's, where the build runs scripts: the
             // shell's is ticket 53's, and a sub-agent is offered none
             // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
