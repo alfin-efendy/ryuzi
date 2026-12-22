@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/56
 type: story
 title: "Send a message to a running sub-agent"
-status: ready-for-agent
+status: done
 blocked_by: [01, 09]
 covers: [R19]
 areas: [agent-message-delivery]
