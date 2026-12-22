@@ -82,11 +82,11 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
-pub(super) use permission_rows::web_permission_text;
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
-    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT, DIFF_INDENT,
+    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
 };
+pub(super) use permission_rows::{web_permission_text, DIFF_INDENT};
 pub(super) use running::MOVE_HINT;
 use running::{
     message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
@@ -788,7 +788,7 @@ impl Event {
                 content: if matches!(report, Report::Ran { .. })
                     && matches!(
                         called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
+                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage"
                     ) {
                     called.result.content
                 } else {

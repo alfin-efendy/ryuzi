@@ -1,0 +1,2276 @@
+{
+ "case": "screen-reader-details-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "7c1f4b9a-2e6d-4a53-9b0e-5d8f1c3a6e27",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set by the harness.",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "userSettings": {
+  "theme": "auto",
+  "disableAutoMode": "disable"
+ },
+ "localSettings": {
+  "permissions": {
+   "allow": [
+    "Bash",
+    "Read",
+    "Grep",
+    "Glob",
+    "Edit",
+    "Write"
+   ]
+  }
+ },
+ "placeholders": "{productName} v{version} is the reference's name and version; {workspacePath} is the run's working folder as a full Windows path; {home} is the run folder; {pastVerb} a random past-tense verb; {seconds} elapsed whole seconds; {clock} the local time as h:mm AM/PM; {stamp} the local time as hh:mm AM/PM before a reply's Model; {transcriptPath} the session's file, which the screen wraps onto the row {transcriptPathRest}; {omitted N rows} and {omitted N characters} stand for the middle of a long output. 'claude:' labels the reference's replies.",
+ "recording": "driver/f02_103_cases.py of the comparator harness's case folder f02-103, one run per case with pwsh -NoProfile -File stock-run.ps1 -Dir <case folder> -File driver/f02_103_cases.py -Case <case>; smoke check pin 22c67de30d21ccd5; built by driver/f02_103_build.py. Every launch runs with --ax-screen-reader. Snapshots hold the non-blank rows (trimmed at the end), the cursor and, in scrolledOff, the lines that left the screen since the snapshot before; chunks are the bytes the pseudo console passed on around the two Ctrl+O presses, with their arrival time from the launch (atMs) and the step during which they arrived. The pseudo console re-encodes what a program writes: the bytes show the cells that changed, not the program's own sequences.",
+ "coverage": "Recorded: two reads and a search in one group; a Write of 3 lines and of 60 lines; an Edit, an Edit of 4001 lines (over the limit), an Edit with two hunks and context lines, and a failed Edit with a 15-line error; !seq 1 20 then !echo tail; /compact with its summary; a ToolSearch call and a Read call that fail their input check; a group of a read, a failed read and a Glob. Each before Ctrl+O, after it and after a second Ctrl+O. Not recorded: a detailed transcript of more than 30 messages (its cap and Ctrl+E), Ctrl+O while a Turn runs or a prompt is open, a Bash call that reads or searches in the detailed transcript, an agent call, a notebook edit, a rejected or a stale file change, a Write with lines wider than the screen, the verbose setting and every size other than 120x40.",
+ "launches": [
+  {
+   "name": "group",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "files sample.txt ('alpha\\nneedle one\\nbeta\\n') and other.txt ('omega\\nneedle two\\n'); Read of each, Grep {pattern: 'needle'}, reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6431,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 11035,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14443,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18344,
+     "cursor": {
+      "row": 16,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Read({workspacePath}\\sample.txt)",
+      "6": "Read 3 lines",
+      "7": "tool: Read({workspacePath}\\other.txt)",
+      "8": "Read 2 lines",
+      "9": "tool: Search(pattern: \"needle\")",
+      "10": "Found 2 files",
+      "11": "other.txt",
+      "12": "sample.txt",
+      "13": "{stamp} claude-opus-5-5",
+      "14": "claude: CASE-DONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 22215,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14445,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14467,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Read({workspacePath}\\sample.txt)\u001b[K\r\nRead 3 lines\u001b[K\r\ntool: Read({workspacePath}\\other.txt)\u001b[K\r\nRead 2 lines\u001b[K\r\ntool: Search(pattern: \"needle\")\u001b[K\r\nFound 2 files\r\nother.txt\r\nsample.txt\r\n{stamp} claude-opus-5-5\r\nclaude: CASE-DONE\r\n{pastVerb} for {seconds}s · done {clock}\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 18397,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1HSearched for 1 pattern, read 2 files (ctrl+o to expand)\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[10;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22727,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "short",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Write note.txt, 3 lines 'line 00' to 'line 02', reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6458,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10620,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write (note.txt)",
+      "6": "Wrote 3 lines to note.txt",
+      "7": " 1 line 00",
+      "8": " 2 line 01",
+      "9": " 3 line 02",
+      "10": "claude: CASE-DONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "effort: medium · /effort",
+      "14": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14044,
+     "cursor": {
+      "row": 13,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write (note.txt)",
+      "6": "Wrote 3 lines to note.txt",
+      "7": " 1 line 00",
+      "8": " 2 line 01",
+      "9": " 3 line 02",
+      "10": "claude: CASE-DONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 17940,
+     "cursor": {
+      "row": 13,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write ({workspacePath}\\note.txt)",
+      "6": "Wrote 3 lines to {workspacePath}\\note.txt",
+      "7": " 1 line 00",
+      "8": " 2 line 01",
+      "9": " 3 line 02",
+      "10": "{stamp} claude-opus-5-5",
+      "11": "claude: CASE-DONE",
+      "12": "{pastVerb} for {seconds}s · done {clock}",
+      "13": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 21847,
+     "cursor": {
+      "row": 13,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write (note.txt)",
+      "6": "Wrote 3 lines to note.txt",
+      "7": " 1 line 00",
+      "8": " 2 line 01",
+      "9": " 3 line 02",
+      "10": "claude: CASE-DONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14047,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14066,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Write ({workspacePath}\\note.txt)\u001b[K\r\nWrote 3 lines to {workspacePath}\\note.txt\u001b[K\r\n 1 line 00\u001b[K\r\n 2 line 01\u001b[K\r\n 3 line 02\u001b[K\r\n{stamp} claude-opus-5-5\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[K\u001b[?25h"
+    },
+    {
+     "atMs": 17962,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1Htool: Write (note.txt)\u001b[K\r\nWrote 3 lines to note.txt\u001b[K\r\n 1 line 00\u001b[K\r\n 2 line 01\u001b[K\r\n 3 line 02\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22365,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "sixty",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Write note.txt, 60 lines 'line 00' to 'line 59', reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6450,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 11077,
+     "cursor": {
+      "row": 21,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write (note.txt)",
+      "6": "Wrote 60 lines to note.txt",
+      "7": "  1 line 00",
+      "8": "  2 line 01",
+      "9": "  3 line 02",
+      "10": "  4 line 03",
+      "11": "  5 line 04",
+      "12": "  6 line 05",
+      "13": "  7 line 06",
+      "14": "  8 line 07",
+      "15": "  9 line 08",
+      "16": " 10 line 09",
+      "17": "… +50 lines (ctrl+o to expand)",
+      "18": "claude: CASE-DONE",
+      "19": "{pastVerb} for {seconds}s · done {clock}",
+      "20": "manual mode on",
+      "21": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14494,
+     "cursor": {
+      "row": 21,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Write (note.txt)",
+      "6": "Wrote 60 lines to note.txt",
+      "7": "  1 line 00",
+      "8": "  2 line 01",
+      "9": "  3 line 02",
+      "10": "  4 line 03",
+      "11": "  5 line 04",
+      "12": "  6 line 05",
+      "13": "  7 line 06",
+      "14": "  8 line 07",
+      "15": "  9 line 08",
+      "16": " 10 line 09",
+      "17": "… +50 lines (ctrl+o to expand)",
+      "18": "claude: CASE-DONE",
+      "19": "{pastVerb} for {seconds}s · done {clock}",
+      "20": "manual mode on",
+      "21": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18387,
+     "cursor": {
+      "row": 39,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": " 25 line 24",
+      "1": " 26 line 25",
+      "2": " 27 line 26",
+      "3": " 28 line 27",
+      "4": " 29 line 28",
+      "5": " 30 line 29",
+      "6": " 31 line 30",
+      "7": " 32 line 31",
+      "8": " 33 line 32",
+      "9": " 34 line 33",
+      "10": " 35 line 34",
+      "11": " 36 line 35",
+      "12": " 37 line 36",
+      "13": " 38 line 37",
+      "14": " 39 line 38",
+      "15": " 40 line 39",
+      "16": " 41 line 40",
+      "17": " 42 line 41",
+      "18": " 43 line 42",
+      "19": " 44 line 43",
+      "20": " 45 line 44",
+      "21": " 46 line 45",
+      "22": " 47 line 46",
+      "23": " 48 line 47",
+      "24": " 49 line 48",
+      "25": " 50 line 49",
+      "26": " 51 line 50",
+      "27": " 52 line 51",
+      "28": " 53 line 52",
+      "29": " 54 line 53",
+      "30": " 55 line 54",
+      "31": " 56 line 55",
+      "32": " 57 line 56",
+      "33": " 58 line 57",
+      "34": " 59 line 58",
+      "35": " 60 line 59",
+      "36": "{stamp} claude-opus-5-5",
+      "37": "claude: CASE-DONE",
+      "38": "{pastVerb} for {seconds}s · done {clock}",
+      "39": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "scrolledOff": [
+      "[Screen Reader Mode: on via flag]",
+      "{productName} v{version}",
+      "Opus 5.5 · API Usage Billing",
+      "~\\ws",
+      "you: Run it.",
+      "tool: Write ({workspacePath}\\note.txt)",
+      "Wrote 60 lines to {workspacePath}\\note.txt",
+      "  1 line 00",
+      "  2 line 01",
+      "  3 line 02",
+      "  4 line 03",
+      "  5 line 04",
+      "  6 line 05",
+      "  7 line 06",
+      "  8 line 07",
+      "  9 line 08",
+      " 10 line 09",
+      " 11 line 10",
+      " 12 line 11",
+      " 13 line 12",
+      " 14 line 13",
+      " 15 line 14",
+      " 16 line 15",
+      " 17 line 16",
+      " 18 line 17",
+      " 19 line 18",
+      " 20 line 19",
+      " 21 line 20",
+      " 22 line 21",
+      " 23 line 22",
+      " 24 line 23"
+     ]
+    },
+    {
+     "label": "back",
+     "atMs": 22276,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "tool: Write (note.txt)",
+      "1": "Wrote 60 lines to note.txt",
+      "2": "  1 line 00",
+      "3": "  2 line 01",
+      "4": "  3 line 02",
+      "5": "  4 line 03",
+      "6": "  5 line 04",
+      "7": "  6 line 05",
+      "8": "  7 line 06",
+      "9": "  8 line 07",
+      "10": "  9 line 08",
+      "11": " 10 line 09",
+      "12": "… +50 lines (ctrl+o to expand)",
+      "13": "claude: CASE-DONE",
+      "14": "{pastVerb} for {seconds}s · done {clock}",
+      "15": "manual mode on",
+      "16": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14496,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14524,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Write ({workspacePath}\\note.txt)\u001b[K\r\nWrote 60 lines to {workspacePath}\\note.txt\u001b[K\r\n  1 line 00\u001b[K\r\n  2 line 01\u001b[K\r\n  3 line 02\u001b[K\r\n  4 line 03\u001b[K\r\n  5 line 04\u001b[K\r\n  6 line 05\u001b[K\r\n  7 line 06\u001b[K\r\n  8 line 07\u001b[K\r\n  9 line 08\u001b[K\r\n 10 line 09\u001b[K\r\n 11 line 10\u001b[K\r\n 12 line 11\u001b[K\r\n 13 line 12\u001b[K\r\n 14 line 13\u001b[K\r\n 15 line 14\u001b[K\r\n 16 line 15\r\n 17 line 16\r\n 18 line 17\r\n 19 line 18\r\n 20 line 19\r\n 21 line 20\r\n 22 line 21\r\n 23 line 22\r\n 24 line 23\r\n 25 line 24\r\n 26 line 25\r\n 27 line 26\r\n 28 line 27\r\n 29 line 28\r\n 30 line 29\r\n 31 line 30\r\n 32 line 31\r\n 33 line 32\u001b[?25h\r\n 34 line 33\r\n 35 line 34\r\n 36 line 35\r\n 37 line 36\r\n 38 line 37\r\n 39 line 38\r\n 40 line 39\r\n 41 line 40\r\n 42 line 41\r\n 43 line 42\r\n 44 line 43\r\n 45 line 44\r\n 46 line 45\r\n 47 line 46\r\n 48 line 47\r\n 49 line 48\r\n 50 line 49\r\n 51 line 50\r\n 52 line 51\r\n 53 line 52\r\n 54 line 53\r\n 55 line 54\r\n 56 line 55\r\n 57 line 56\r\n 58 line 57\r\n 59 line 58\r\n 60 line 59\r\n{stamp} claude-opus-5-5\r\nclaude: CASE-DONE\r\n{pastVerb} for {seconds}s · done {clock}"
+    },
+    {
+     "atMs": 14524,
+     "step": "key-open",
+     "text": "\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+    },
+    {
+     "atMs": 18419,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[Htool: Write (note.txt)\u001b[K\r\nWrote 60 lines to note.txt\u001b[K\r\n  1 line 00\u001b[K\r\n  2 line 01\u001b[K\r\n  3 line 02\u001b[K\r\n  4 line 03\u001b[K\r\n  5 line 04\u001b[K\r\n  6 line 05\u001b[K\r\n  7 line 06\u001b[K\r\n  8 line 07\u001b[K\r\n  9 line 08\u001b[K\r\n 10 line 09\u001b[K\r\n… +50 lines (ctrl+o to expand)\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[17;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22806,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "edit",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "note.txt 'old\\n'; Edit old_string 'old\\n', new_string 'fresh 0000\\n', reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6445,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10982,
+     "cursor": {
+      "row": 12,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 1 line, removed 1 line",
+      "7": " 1 - old",
+      "8": " 1 + fresh 0000",
+      "9": "claude: CASE-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "manual mode on",
+      "12": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14399,
+     "cursor": {
+      "row": 12,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 1 line, removed 1 line",
+      "7": " 1 - old",
+      "8": " 1 + fresh 0000",
+      "9": "claude: CASE-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "manual mode on",
+      "12": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18288,
+     "cursor": {
+      "row": 12,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update ({workspacePath}\\note.txt)",
+      "6": "Added 1 line, removed 1 line",
+      "7": " 1 - old",
+      "8": " 1 + fresh 0000",
+      "9": "{stamp} claude-opus-5-5",
+      "10": "claude: CASE-DONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 22178,
+     "cursor": {
+      "row": 12,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 1 line, removed 1 line",
+      "7": " 1 - old",
+      "8": " 1 + fresh 0000",
+      "9": "claude: CASE-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "manual mode on",
+      "12": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14401,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14419,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Update ({workspacePath}\\note.txt)\u001b[K\r\nAdded 1 line, removed 1 line\u001b[K\r\n 1 - old\u001b[K\r\n 1 + fresh 0000\u001b[K\r\n{stamp} claude-opus-5-5\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[K\u001b[?25h"
+    },
+    {
+     "atMs": 18303,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1Htool: Update (note.txt)\u001b[K\r\nAdded 1 line, removed 1 line\u001b[K\r\n 1 - old\u001b[K\r\n 1 + fresh 0000\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22701,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "huge",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "note.txt 'old\\n'; Edit old_string 'old\\n', new_string 4001 lines 'fresh 0000' to 'fresh 4000', reply CASE-DONE (the two snapshots after a Ctrl+O wait 8 s)",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6423,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10791,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 4001 lines, removed 1 line",
+      "7": "… +4002 lines (~44 KB) (ctrl+o to expand)",
+      "8": "claude: CASE-DONE",
+      "9": "{pastVerb} for {seconds}s · done {clock}",
+      "10": "manual mode on",
+      "11": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14194,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 4001 lines, removed 1 line",
+      "7": "… +4002 lines (~44 KB) (ctrl+o to expand)",
+      "8": "claude: CASE-DONE",
+      "9": "{pastVerb} for {seconds}s · done {clock}",
+      "10": "manual mode on",
+      "11": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 23120,
+     "cursor": {
+      "row": 39,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": " 3966 + fresh 3965",
+      "1": " 3967 + fresh 3966",
+      "2": " 3968 + fresh 3967",
+      "3": " 3969 + fresh 3968",
+      "4": " 3970 + fresh 3969",
+      "5": " 3971 + fresh 3970",
+      "6": " 3972 + fresh 3971",
+      "7": " 3973 + fresh 3972",
+      "8": " 3974 + fresh 3973",
+      "9": " 3975 + fresh 3974",
+      "10": " 3976 + fresh 3975",
+      "11": " 3977 + fresh 3976",
+      "12": " 3978 + fresh 3977",
+      "13": " 3979 + fresh 3978",
+      "14": " 3980 + fresh 3979",
+      "15": " 3981 + fresh 3980",
+      "16": " 3982 + fresh 3981",
+      "17": " 3983 + fresh 3982",
+      "18": " 3984 + fresh 3983",
+      "19": " 3985 + fresh 3984",
+      "20": " 3986 + fresh 3985",
+      "21": " 3987 + fresh 3986",
+      "22": " 3988 + fresh 3987",
+      "23": " 3989 + fresh 3988",
+      "24": " 3990 + fresh 3989",
+      "25": " 3991 + fresh 3990",
+      "26": " 3992 + fresh 3991",
+      "27": " 3993 + fresh 3992",
+      "28": " 3994 + fresh 3993",
+      "29": " 3995 + fresh 3994",
+      "30": " 3996 + fresh 3995",
+      "31": " 3997 + fresh 3996",
+      "32": " 3998 + fresh 3997",
+      "33": " 3999 + fresh 3998",
+      "34": " 4000 + fresh 3999",
+      "35": " 4001 + fresh 4000",
+      "36": "{stamp} claude-opus-5-5",
+      "37": "claude: CASE-DONE",
+      "38": "{pastVerb} for {seconds}s · done {clock}",
+      "39": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "scrolledOff": [
+      "[Screen Reader Mode: on via flag]",
+      "{productName} v{version}",
+      "Opus 5.5 · API Usage Billing",
+      "~\\ws",
+      "you: Run it.",
+      "tool: Update ({workspacePath}\\note.txt)",
+      "Added 4001 lines, removed 1 line",
+      "    1 - old",
+      "    1 + fresh 0000",
+      "    2 + fresh 0001",
+      "    3 + fresh 0002",
+      "    4 + fresh 0003",
+      "    5 + fresh 0004",
+      "    6 + fresh 0005",
+      "    7 + fresh 0006",
+      "    8 + fresh 0007",
+      "{omitted 3949 rows}",
+      " 3958 + fresh 3957",
+      " 3959 + fresh 3958",
+      " 3960 + fresh 3959",
+      " 3961 + fresh 3960",
+      " 3962 + fresh 3961",
+      " 3963 + fresh 3962",
+      " 3964 + fresh 3963",
+      " 3965 + fresh 3964"
+     ]
+    },
+    {
+     "label": "back",
+     "atMs": 32009,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "tool: Update (note.txt)",
+      "1": "Added 4001 lines, removed 1 line",
+      "2": "… +4002 lines (~44 KB) (ctrl+o to expand)",
+      "3": "claude: CASE-DONE",
+      "4": "{pastVerb} for {seconds}s · done {clock}",
+      "5": "manual mode on",
+      "6": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14197,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14250,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Update ({workspacePath}\\note.txt)\u001b[K\r\nAdded 4001 lines, removed 1 line\u001b[K\r\n    1 - old\u001b[K\r\n    1 + fresh 0000\u001b[K\r\n    2 + fresh 0001\u001b[K\r\n    3 + fresh 0002\u001b[K\r\n    4 + fresh 0003\u001b[K\r\n    5 + fresh 0004\r\n    6 + fresh 0005\r\n    7 + fresh 0006\r\n    8 + fresh 0007\r\n    9 + fresh 0008\r\n   10 + fresh 0009\r\n   11 + fresh 0010\r\n   12 + fresh 0011\r\n   13 + fresh 0012\r\n   14 + fresh 0013\r\n   15 + fresh 0014\r\n   16 + fresh 0015\r\n   17 + fresh 0016\r\n   18 + fresh 0017\r\n   19 + fresh 0018\r\n   20 + fresh 0019\r\n   21 + fresh 0020\r\n   22 + fresh 0021\r\n   23 + fresh 0022\r\n   24 + fresh 0023\r\n   25 + fresh 0024\r\n   26 + fresh 0025\r\n   27 + fresh 0026\r\n   28 + fresh 0027\r\n   29 + fresh 0028\r\n   30 + fresh 0029\r\n   31 + fresh 0030\r\n   32 + fresh 0031\u001b[?25h\r\n   33 + fresh 0032\r\n   34 + fresh{omitted 63887 characters} 3229 + fresh 3228\r\n 3230 + fresh 3229\r\n 3231 + fresh 3230\r\n 3232 + fresh 3231\r\n 3233 + fresh 3232\r\n 3234 + fresh 3233\r\n 3235 + fresh 3234\r\n 3236 + fresh 3235\r\n 3237 + fresh 3236\r\n 3238 + fresh 3237\r\n 3239 + fresh 3238\r\n 3240 + fresh 3239\r\n 3241 + fresh 3240\r\n 3242 + fresh 3241\r\n 3243 + fresh 3242\r\n 3244 + fresh 3243\r\n 3245 + fresh 3244\r\n 3246 + fresh 3245\r\n 3247 + fresh 3246\r\n 3248 + fresh 3247\r\n 3249 + fresh 3248\r\n 3250 + fresh 3249\r\n 3251 + fresh 3250\r\n 3252 + fresh 3251\r\n 3253 + fresh 3252\r\n 3254 + fresh 3253\r\n 3255 + fresh 3254\r\n 3256 + fresh 3255\r\n 3257 + fresh 3256\r\n 3258 + fresh 3257\r\n 3259 + fresh 3258\r\n 3260 + fresh 3259\r\n 3261 + fresh 3260\r\n 3262 + fresh 3261\r\n 3263 + fresh 3262\r\n 3264 + fresh 3263\r\n 3265 + fresh 3264\r\n 3266 + fresh 3265\r\n 3267 + fresh 3266\r\n 3268 + fresh 3267\r\n"
+    },
+    {
+     "atMs": 14250,
+     "step": "key-open",
+     "text": " 3269 + fresh 3268\r\n 3270 + fresh 3269\r\n 3271 + fresh 3270\r\n 3272 + fresh 3271\r\n 3273 + fresh 3272\r\n 3274 + fresh 3273\r\n 3275 + fresh 3274\r\n 3276 + fresh 3275\r\n 3277 + fresh 3276\r\n 3278 + fresh 3277\r\n 3279 + fresh 3278\r\n 3280 + fresh 3279\r\n 3281 + fresh 3280\r\n 3282 + fresh 3281\r\n 3283 + fresh 3282\r\n 3284 + fresh 3283\r\n 3285 + fresh 3284\r\n 3286 + fresh 3285\r\n 3287 + fresh 3286\r\n 3288 + fresh 3287\r\n 3289 + fresh 3288\r\n 3290 + fresh 3289\r\n 3291 + fresh 3290\r\n 3292 + fresh 3291\r\n 3293 + fresh 3292\r\n 3294 + fresh 3293\r\n 3295 + fresh 3294\r\n 3296 + fresh 3295\r\n 3297 + fresh 3296\r\n 3298 + fresh 3297\r\n 3299 + fresh 3298\r\n 3300 + fresh 3299\r\n 3301 + fresh 3300\r\n 3302 + fresh 3301\r\n 3303 + fresh 3302\r\n 3304 + fresh 3303\r\n 3305 + fresh 3304\r\n 3306 + fresh 3305\r\n 3307 + fresh 3306\r\n 3308 + fresh 3307\r\n{omitted 13144 characters}6 + fresh 3965\r\n 3967 + fresh 3966\r\n 3968 + fresh 3967\r\n 3969 + fresh 3968\r\n 3970 + fresh 3969\r\n 3971 + fresh 3970\r\n 3972 + fresh 3971\r\n 3973 + fresh 3972\r\n 3974 + fresh 3973\r\n 3975 + fresh 3974\r\n 3976 + fresh 3975\r\n 3977 + fresh 3976\r\n 3978 + fresh 3977\r\n 3979 + fresh 3978\r\n 3980 + fresh 3979\r\n 3981 + fresh 3980\r\n 3982 + fresh 3981\r\n 3983 + fresh 3982\r\n 3984 + fresh 3983\r\n 3985 + fresh 3984\r\n 3986 + fresh 3985\r\n 3987 + fresh 3986\r\n 3988 + fresh 3987\r\n 3989 + fresh 3988\r\n 3990 + fresh 3989\r\n 3991 + fresh 3990\r\n 3992 + fresh 3991\r\n 3993 + fresh 3992\r\n 3994 + fresh 3993\r\n 3995 + fresh 3994\r\n 3996 + fresh 3995\r\n 3997 + fresh 3996\r\n 3998 + fresh 3997\r\n 3999 + fresh 3998\r\n 4000 + fresh 3999\r\n 4001 + fresh 4000\r\n{stamp} claude-opus-5-5\r\nclaude: CASE-DONE\r\n{pastVerb} for {seconds}s · done {clock}"
+    },
+    {
+     "atMs": 14250,
+     "step": "key-open",
+     "text": "\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+    },
+    {
+     "atMs": 23122,
+     "step": "key-close",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 23136,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[Htool: Update (note.txt)\u001b[K\r\nAdded 4001 lines, removed 1 line\u001b[K\r\n… +4002 lines (~44 KB) (ctrl+o to expand)\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[7;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 32538,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "hunks",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "note.txt 14 lines 'row NN' with 'mark' as lines 3 and 12; Edit old_string 'mark', new_string 'done', replace_all, reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6454,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10739,
+     "cursor": {
+      "row": 26,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 2 lines, removed 2 lines",
+      "7": " 1   row 00",
+      "8": " 2   row 01",
+      "9": " 3 - mark",
+      "10": " 3 + done",
+      "11": " 4   row 03",
+      "12": " 5   row 04",
+      "13": " 6   row 05",
+      "14": "...",
+      "15": "  9   row 08",
+      "16": " 10   row 09",
+      "17": " 11   row 10",
+      "18": " 12 - mark",
+      "19": " 12 + done",
+      "20": " 13   row 12",
+      "21": " 14   row 13",
+      "22": "claude: CASE-DONE",
+      "23": "{pastVerb} for {seconds}s · done {clock}",
+      "24": "manual mode on",
+      "25": "effort: medium · /effort",
+      "26": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14157,
+     "cursor": {
+      "row": 25,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 2 lines, removed 2 lines",
+      "7": " 1   row 00",
+      "8": " 2   row 01",
+      "9": " 3 - mark",
+      "10": " 3 + done",
+      "11": " 4   row 03",
+      "12": " 5   row 04",
+      "13": " 6   row 05",
+      "14": "...",
+      "15": "  9   row 08",
+      "16": " 10   row 09",
+      "17": " 11   row 10",
+      "18": " 12 - mark",
+      "19": " 12 + done",
+      "20": " 13   row 12",
+      "21": " 14   row 13",
+      "22": "claude: CASE-DONE",
+      "23": "{pastVerb} for {seconds}s · done {clock}",
+      "24": "manual mode on",
+      "25": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18072,
+     "cursor": {
+      "row": 25,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update ({workspacePath}\\note.txt)",
+      "6": "Added 2 lines, removed 2 lines",
+      "7": " 1   row 00",
+      "8": " 2   row 01",
+      "9": " 3 - mark",
+      "10": " 3 + done",
+      "11": " 4   row 03",
+      "12": " 5   row 04",
+      "13": " 6   row 05",
+      "14": "...",
+      "15": "  9   row 08",
+      "16": " 10   row 09",
+      "17": " 11   row 10",
+      "18": " 12 - mark",
+      "19": " 12 + done",
+      "20": " 13   row 12",
+      "21": " 14   row 13",
+      "22": "{stamp} claude-opus-5-5",
+      "23": "claude: CASE-DONE",
+      "24": "{pastVerb} for {seconds}s · done {clock}",
+      "25": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 21948,
+     "cursor": {
+      "row": 25,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Update (note.txt)",
+      "6": "Added 2 lines, removed 2 lines",
+      "7": " 1   row 00",
+      "8": " 2   row 01",
+      "9": " 3 - mark",
+      "10": " 3 + done",
+      "11": " 4   row 03",
+      "12": " 5   row 04",
+      "13": " 6   row 05",
+      "14": "...",
+      "15": "  9   row 08",
+      "16": " 10   row 09",
+      "17": " 11   row 10",
+      "18": " 12 - mark",
+      "19": " 12 + done",
+      "20": " 13   row 12",
+      "21": " 14   row 13",
+      "22": "claude: CASE-DONE",
+      "23": "{pastVerb} for {seconds}s · done {clock}",
+      "24": "manual mode on",
+      "25": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14159,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14181,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Update ({workspacePath}\\note.txt)\u001b[K\r\nAdded 2 lines, removed 2 lines\u001b[K\r\n 1   row 00\u001b[K\r\n 2   row 01\u001b[K\r\n 3 - mark\u001b[K\r\n 3 + done\u001b[K\r\n 4   row 03\u001b[K\r\n 5   row 04\u001b[K\r\n 6   row 05\u001b[K\r\n...\u001b[K\r\n  9   row 08\u001b[K\r\n 10   row 09\u001b[K\r\n 11   row 10\u001b[K\r\n 12 - mark\u001b[K\r\n 12 + done\u001b[K\r\n 13   row 12\u001b[K\r\n 14   row 13\u001b[K\r\n{stamp} claude-opus-5-5\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[K\u001b[?25h"
+    },
+    {
+     "atMs": 18096,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1Htool: Update (note.txt)\u001b[K\r\nAdded 2 lines, removed 2 lines\u001b[K\r\n 1   row 00\u001b[K\r\n 2   row 01\u001b[K\r\n 3 - mark\u001b[K\r\n 3 + done\u001b[K\r\n 4   row 03\u001b[K\r\n 5   row 04\u001b[K\r\n 6   row 05\u001b[K\r\n...\u001b[K\r\n  9   row 08\u001b[K\r\n 10   row 09\u001b[K\r\n 11   row 10\u001b[K\r\n 12 - mark\u001b[K\r\n 12 + done\u001b[K\r\n 13   row 12\u001b[K\r\n 14   row 13\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22479,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "error",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "note.txt 'old\\n'; Edit old_string 'absent 00' to 'absent 14' (LF separated), new_string 'x\\n', reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6445,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10784,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Update (note.txt)",
+      "6": "Couldn't edit file",
+      "7": "claude: CASE-DONE",
+      "8": "{pastVerb} for {seconds}s · done {clock}",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14193,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Update (note.txt)",
+      "6": "Couldn't edit file",
+      "7": "claude: CASE-DONE",
+      "8": "{pastVerb} for {seconds}s · done {clock}",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18079,
+     "cursor": {
+      "row": 25,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Update ({workspacePath}\\note.txt)",
+      "6": "Error: String to replace not found in file.",
+      "7": "String: absent 00",
+      "8": "absent 01",
+      "9": "absent 02",
+      "10": "absent 03",
+      "11": "absent 04",
+      "12": "absent 05",
+      "13": "absent 06",
+      "14": "absent 07",
+      "15": "absent 08",
+      "16": "absent 09",
+      "17": "absent 10",
+      "18": "absent 11",
+      "19": "absent 12",
+      "20": "absent 13",
+      "21": "absent 14",
+      "22": "{stamp} claude-opus-5-5",
+      "23": "claude: CASE-DONE",
+      "24": "{pastVerb} for {seconds}s · done {clock}",
+      "25": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 21962,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Update (note.txt)",
+      "6": "Couldn't edit file",
+      "7": "claude: CASE-DONE",
+      "8": "{pastVerb} for {seconds}s · done {clock}",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14195,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14211,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool error: Update ({workspacePath}\\note.txt)\u001b[K\r\nError: String to replace not found in file.\u001b[K\r\nString: absent 00\u001b[K\r\nabsent 01\u001b[K\r\nabsent 02\u001b[K\r\nabsent 03\u001b[K\r\nabsent 04\r\nabsent 05\r\nabsent 06\r\nabsent 07\r\nabsent 08\r\nabsent 09\r\nabsent 10\r\nabsent 11\r\nabsent 12\r\nabsent 13\r\nabsent 14\r\n{stamp} claude-opus-5-5\r\nclaude: CASE-DONE\r\n{pastVerb} for {seconds}s · done {clock}\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 18106,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1Htool error: Update (note.txt)\u001b[K\r\nCouldn't edit file\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[11;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22492,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "shell",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "replies SHELL-DONE and TAIL-DONE; the commands are typed in shell mode",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type '!seq 1 20', Enter, wait for SHELL-DONE, snapshot seq",
+    "type '!echo tail', Enter, wait for TAIL-DONE, snapshot tail",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6441,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "seq",
+     "atMs": 10475,
+     "cursor": {
+      "row": 29,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  seq 1 20",
+      "5": "1",
+      "6": "2",
+      "7": "3",
+      "8": "4",
+      "9": "5",
+      "10": "6",
+      "11": "7",
+      "12": "8",
+      "13": "9",
+      "14": "10",
+      "15": "11",
+      "16": "12",
+      "17": "13",
+      "18": "14",
+      "19": "15",
+      "20": "16",
+      "21": "17",
+      "22": "18",
+      "23": "19",
+      "24": "20",
+      "25": "claude: SHELL-DONE",
+      "26": "{pastVerb} for {seconds}s · done {clock}",
+      "27": "manual mode on",
+      "28": "effort: medium · /effort",
+      "29": "$"
+     }
+    },
+    {
+     "label": "tail",
+     "atMs": 14367,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  seq 1 20",
+      "5": "1",
+      "6": "2",
+      "7": "3",
+      "8": "… +17 lines (ctrl+o to expand)",
+      "9": "claude: SHELL-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "!  echo tail",
+      "12": "tail",
+      "13": "claude: TAIL-DONE",
+      "14": "{pastVerb} for {seconds}s · done {clock}",
+      "15": "manual mode on",
+      "16": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 17784,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  seq 1 20",
+      "5": "1",
+      "6": "2",
+      "7": "3",
+      "8": "… +17 lines (ctrl+o to expand)",
+      "9": "claude: SHELL-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "!  echo tail",
+      "12": "tail",
+      "13": "claude: TAIL-DONE",
+      "14": "{pastVerb} for {seconds}s · done {clock}",
+      "15": "manual mode on",
+      "16": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 21674,
+     "cursor": {
+      "row": 33,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  seq 1 20",
+      "5": "1",
+      "6": "2",
+      "7": "3",
+      "8": "4",
+      "9": "5",
+      "10": "6",
+      "11": "7",
+      "12": "8",
+      "13": "9",
+      "14": "10",
+      "15": "11",
+      "16": "12",
+      "17": "13",
+      "18": "14",
+      "19": "15",
+      "20": "16",
+      "21": "17",
+      "22": "18",
+      "23": "19",
+      "24": "20",
+      "25": "{stamp} claude-opus-5-5",
+      "26": "claude: SHELL-DONE",
+      "27": "{pastVerb} for {seconds}s · done {clock}",
+      "28": "!  echo tail",
+      "29": "tail",
+      "30": "{stamp} claude-opus-5-5",
+      "31": "claude: TAIL-DONE",
+      "32": "{pastVerb} for {seconds}s · done {clock}",
+      "33": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 25573,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  seq 1 20",
+      "5": "1",
+      "6": "2",
+      "7": "3",
+      "8": "… +17 lines (ctrl+o to expand)",
+      "9": "claude: SHELL-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "!  echo tail",
+      "12": "tail",
+      "13": "claude: TAIL-DONE",
+      "14": "{pastVerb} for {seconds}s · done {clock}",
+      "15": "manual mode on",
+      "16": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 17786,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 17802,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[9;1H4\u001b[K\r\n5\u001b[K\r\n6\u001b[K\r\n7\u001b[K\r\n8\u001b[K\r\n9\u001b[K\r\n10\u001b[K\r\n11\u001b[K\r\n12\u001b[K\r\n13\r\n14\r\n15\r\n16\r\n17\r\n18\r\n19\r\n20\r\n{stamp} claude-opus-5-5\r\nclaude: SHELL-DONE\r\n{pastVerb} for {seconds}s · done {clock}\r\n!  echo tail\r\ntail\r\n{stamp} claude-opus-5-5\r\nclaude: TAIL-DONE\r\n{pastVerb} for {seconds}s · done {clock}\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 21698,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[9;1H… +17 lines (ctrl+o to expand)\u001b[K\r\nclaude: SHELL-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\n!  echo tail\u001b[K\r\ntail\u001b[K\r\nclaude: TAIL-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[17;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 26087,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "compact",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "replies HELLO-DONE, then <summary>SUMMARY-FIRST: the user said hello.\\nSUMMARY-SECOND: the reply greeted them.</summary>",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Say hello.', Enter, wait for HELLO-DONE, snapshot hello",
+    "type '/compact', Enter, wait for 'Compacted', snapshot compact",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6443,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hello",
+     "atMs": 10399,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Say hello.",
+      "5": "claude: HELLO-DONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "compact",
+     "atMs": 14210,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Conversation compacted (ctrl+o for the summary)",
+      "5": "Earlier messages are saved in {transcriptPath}",
+      "6": "{transcriptPathRest}",
+      "7": "you: /compact",
+      "8": "Compacted (ctrl+o to see full summary)",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 17623,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Conversation compacted (ctrl+o for the summary)",
+      "5": "Earlier messages are saved in {transcriptPath}",
+      "6": "{transcriptPathRest}",
+      "7": "you: /compact",
+      "8": "Compacted (ctrl+o to see full summary)",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 21509,
+     "cursor": {
+      "row": 23,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Conversation compacted (ctrl+o for the summary)",
+      "5": "Earlier messages are saved in {transcriptPath}",
+      "6": "{transcriptPathRest}",
+      "7": "Compact summary",
+      "8": "This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+      "9": "earlier portion of the conversation.",
+      "11": "Summary:",
+      "12": "SUMMARY-FIRST: the user said hello.",
+      "13": "SUMMARY-SECOND: the reply greeted them.",
+      "15": "If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+      "16": "generated), read the full transcript at: {transcriptPath}",
+      "17": "{transcriptPathRest}",
+      "18": "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not",
+      "19": " acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar. Pick up the",
+      "20": "last task as if the break never happened.",
+      "21": "you: /compact",
+      "22": "Compacted (ctrl+o to see full summary)",
+      "23": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 25396,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Conversation compacted (ctrl+o for the summary)",
+      "5": "Earlier messages are saved in {transcriptPath}",
+      "6": "{transcriptPathRest}",
+      "7": "you: /compact",
+      "8": "Compacted (ctrl+o to see full summary)",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 17628,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 17648,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[8;1HCompact summary\u001b[K\r\nThis session is being continued from a previous conversation that ran out of context. The summary below covers the      \r\nearlier portion of the conversation.\u001b[K\r\n\u001b[K\r\nSummary:\r\nSUMMARY-FIRST: the user said hello.\r\nSUMMARY-SECOND: the reply greeted them.\u001b[16;1HIf you need specific details from before compaction (like exact code snippets, error messages, or content you\r\ngenerated), read the full transcript at: {transcriptPath}\r\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not\r\n acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar. Pick up the\r\nlast task as if the break never happened.\r\nyou: /compact\r\nCompacted (ctrl+o to see full summary)\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 21536,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[8;1Hyou: /compact\u001b[K\r\nCompacted (ctrl+o to see full summary)\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[11;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 25972,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "invalid-search",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "ToolSearch {max_results: 3}, which fails its input check, reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6459,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10361,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Invalid tool parameters",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "effort: medium · /effort",
+      "10": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 13770,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Invalid tool parameters",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 17653,
+     "cursor": {
+      "row": 10,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Error: InputValidationError: ToolSearch failed due to the following issue:",
+      "6": "The required parameter `query` is missing",
+      "7": "{stamp} claude-opus-5-5",
+      "8": "claude: CASE-DONE",
+      "9": "{pastVerb} for {seconds}s · done {clock}",
+      "10": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 21546,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Invalid tool parameters",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 13773,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 13789,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1HError: InputValidationError: ToolSearch failed due to the following issue:\u001b[K\r\nThe required parameter `query` is missing\u001b[K\r\n{stamp} claude-opus-5-5\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 17671,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1HInvalid tool parameters\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\u001b[10;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22065,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "invalid-read",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Read {}, which fails its input check, reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6433,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10335,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Read 1 file · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "effort: medium · /effort",
+      "10": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 13742,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Read 1 file · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 17616,
+     "cursor": {
+      "row": 11,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Read",
+      "6": "Error: InputValidationError: Read failed due to the following issue:",
+      "7": "The required parameter `file_path` is missing",
+      "8": "{stamp} claude-opus-5-5",
+      "9": "claude: CASE-DONE",
+      "10": "{pastVerb} for {seconds}s · done {clock}",
+      "11": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 21493,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Read 1 file · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 13744,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 13761,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool error: Read\u001b[K\r\nError: InputValidationError: Read failed due to the following issue:\u001b[K\r\nThe required parameter `file_path` is missing\u001b[K\r\n{stamp} claude-opus-5-5\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 17637,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1HRead 1 file · 1 failed (ctrl+o to expand)\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[10;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22004,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "missing",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "sample.txt as in group; Read of it, Read of missing.txt, Glob {pattern: '*.txt'}, reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6446,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 10869,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 14290,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 18178,
+     "cursor": {
+      "row": 16,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Read({workspacePath}\\sample.txt)",
+      "6": "Read 3 lines",
+      "7": "tool error: Read({workspacePath}\\missing.txt)",
+      "8": "Error: File does not exist. Note: your current working directory is",
+      "9": "{workspacePath}.",
+      "10": "tool: Search(pattern: \"*.txt\")",
+      "11": "Found 1 file",
+      "12": "sample.txt",
+      "13": "{stamp} claude-opus-5-5",
+      "14": "claude: CASE-DONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 22054,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "Searched for 1 pattern, read 2 files · 1 failed (ctrl+o to expand)",
+      "6": "claude: CASE-DONE",
+      "7": "{pastVerb} for {seconds}s · done {clock}",
+      "8": "manual mode on",
+      "9": "$"
+     }
+    }
+   ],
+   "chunks": [
+    {
+     "atMs": 14292,
+     "step": "key-open",
+     "text": "\u001b[?2004h\u001b[<u\u001b[>5u\u001b[>4;2m"
+    },
+    {
+     "atMs": 14312,
+     "step": "key-open",
+     "text": "\u001b[?25l\u001b[6;1Htool: Read({workspacePath}\\sample.txt)\u001b[K\r\nRead 3 lines\u001b[K\r\ntool error: Read({workspacePath}\\missing.txt)\u001b[K\r\nError: File does not exist. Note: your current working directory is\u001b[K\r\n{workspacePath}.\u001b[K\r\ntool: Search(pattern: \"*.txt\")\r\nFound 1 file\r\nsample.txt\r\n{stamp} claude-opus-5-5\r\nclaude: CASE-DONE\r\n{pastVerb} for {seconds}s · done {clock}\r\nShowing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose\u001b[?25h"
+    },
+    {
+     "atMs": 18218,
+     "step": "key-close",
+     "text": "\u001b[?25l\u001b[6;1HSearched for 1 pattern, read 2 files · 1 failed (ctrl+o to expand)\u001b[K\r\nclaude: CASE-DONE\u001b[K\r\n{pastVerb} for {seconds}s · done {clock}\u001b[K\r\nmanual mode on\u001b[K\r\n$\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[10;2H\u001b[?25h"
+    }
+   ],
+   "exit": {
+    "atMs": 22592,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  }
+ ]
+}
