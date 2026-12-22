@@ -80,11 +80,14 @@ impl Template {
         judgement.foreground_child = true;
         judgement.clamp.clone_from(&narrowing.clamp);
         // The call's list adds to the type's own before the type's tools list is judged
-        // (left-workflow, pair). A rule with content takes its whole tool.
+        // (left-workflow, pair). A rule with content takes its whole tool and keeps its content,
+        // which [`restrict`] reads.
         for entry in &narrowing.disallowed {
-            let known = TOOLS.iter().map(|tool| tool.name);
-            let taken = known.filter(|name| *name == parsed_entry(entry).0);
-            kind.disallowed_tools.extend(taken.map(str::to_owned));
+            let (name, content) = parsed_entry(entry);
+            if TOOLS.iter().any(|tool| tool.name == name) {
+                let content = content.map_or(String::new(), |content| format!("({content})"));
+                kind.disallowed_tools.push(format!("{name}{content}"));
+            }
         }
         let restricted = restrict(&mut judgement, &kind, self.shell);
         let bash = (judgement.offered(self.shell).iter()).any(|tool| tool.name == "Bash");

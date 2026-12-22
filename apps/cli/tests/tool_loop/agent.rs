@@ -1542,6 +1542,17 @@ fn exclusions_leave_nothing() {
     }
 }
 
+/// A rule with content takes its whole tool, but does not answer for the entry of a tools list
+/// (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`, the set of bare denials; ADR 0093).
+#[test]
+fn a_rule_with_content_does_not_answer_for_a_listed_tool() {
+    let setup = probe("tools: Read\ndisallowedTools: Read(src/**)");
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    let reasons = "not available to subagents [Read]";
+    assert_eq!(text, zero_tools("probe-agent", reasons));
+    check_zero_tools(&run, "probe-agent");
+}
+
 /// The Agent tool beside types whose own denials take every tool (fixtures/background/
 /// workflow-agent-types-print.json, agentLeftCases): the first call's sub-agent runs without any
 /// tool; the second is refused for the entry no denial takes, and that entry alone.

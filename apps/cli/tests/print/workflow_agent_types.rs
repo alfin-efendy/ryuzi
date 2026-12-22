@@ -711,6 +711,38 @@ fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_ta
     assert_eq!(run.usage(), recorded_usage(&case));
 }
 
+/// A rule with content takes its whole tool, but does not answer for the entry of a tools list:
+/// the type is refused as left without a tool (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`,
+/// the set of bare denials; ADR 0093).
+#[test]
+fn a_rule_with_content_that_takes_a_types_last_tool_refuses_the_type() {
+    let calls = [
+        (
+            "called",
+            "{ agentType: 'reader', disallowedTools: ['Read(src/**)'] }",
+        ),
+        ("defined", "{ agentType: 'ruled' }"),
+    ];
+    let mut scenario = Scenario::unmeasured(&calls, &[], Vec::new());
+    let agents = json!({
+        "reader": {"description": "Reads", "prompt": "READER", "tools": ["Read"]},
+        "ruled": {"description": "Ruled", "prompt": "RULED", "tools": ["Read"],
+                  "disallowedTools": ["Read(src/**)"]},
+    });
+    scenario.args = vec!["--agents".to_owned(), agents.to_string()];
+    let run = scenario.run();
+    assert_eq!(run.agents().len(), 0);
+    let refusal = |name: &str| {
+        format!(
+            "Error: Agent '{name}' would be spawned with zero tools — refusing. Its tools \
+             list resolved to nothing: not available to subagents [Read]. Fix the agent's tools \
+             frontmatter or pass a different subagent_type."
+        )
+    };
+    let expected = json!({"called": refusal("reader"), "defined": refusal("ruled")});
+    assert_eq!(run.returned(), expected);
+}
+
 /// An entry of disallowedTools that can take no tool away as it is written starts no agent,
 /// which would otherwise keep the tool: a tool's name in another case, a name no tool can have, a
 /// wildcard outside a server's name, and a server's name that is empty or a pattern. Each counts

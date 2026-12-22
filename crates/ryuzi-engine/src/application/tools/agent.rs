@@ -21,7 +21,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::{Mode, Policy};
+use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 use crate::domain::worktree;
@@ -1246,11 +1246,14 @@ fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str>
     tools
 }
 
-fn zero_tools(agent: &Agent, entries: &[String]) -> String {
-    let (unavailable, unrecognized): (Vec<_>, Vec<_>) = entries
-        .iter()
-        .map(String::as_str)
-        .partition(|entry| tool_name(entry) == SPEC.name);
+/// The refusal of `agent`, whose tools list came to nothing for `entries`. One whose tool is in
+/// `pool`, the tools before its denials, was taken by a rule with content.
+fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
+    let (unavailable, unrecognized): (Vec<_>, Vec<_>) =
+        entries.iter().map(String::as_str).partition(|entry| {
+            let name = tool_name(entry);
+            name == SPEC.name || agent.disallows(name) && pool.contains(&name)
+        });
     let reasons = [
         ("unrecognized", unrecognized),
         ("not available to subagents", unavailable),
@@ -1267,9 +1270,15 @@ fn zero_tools(agent: &Agent, entries: &[String]) -> String {
 }
 
 /// Narrows `child` to the tools the `tools` and `disallowedTools` of `file` leave it. A tools
-/// list that leaves none refuses the launch, naming the entries `disallowedTools` does not take;
-/// if it takes them all, and without a tools list, the sub-agent runs without tools (ADR 0093).
+/// list that leaves none refuses the launch, naming the entries whose tool no denial without rule
+/// content names (chunk-4zpg8dzx.js `WBt` and `sW`). When there is no such entry, and without a
+/// tools list, the sub-agent runs without tools (ADR 0093).
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
+    let tools = |child: &super::Judgement| -> Vec<&'static str> {
+        let (offered, pool) = (child.offered(shell), child.pool());
+        offered.iter().chain(&pool).map(|tool| tool.name).collect()
+    };
+    let pool = tools(child);
     for tool in &super::TOOLS {
         if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
             child.agent_exclusions.push(tool.name);
@@ -1277,27 +1286,31 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
     }
     let declared = match &file.tools {
         Tools::All => return Ok(()),
-        Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
+        Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
         Tools::Only(declared) => {
             // A sub-agent's declared Agent resolves to nothing, as before it was offered one
             // (ADR 0066).
             let child_agent =
                 |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
-            let inventory: Vec<_> = (child.offered(shell).iter())
-                .chain(&child.pool())
-                .map(|tool| tool.name)
-                .filter(|name| !child_agent(name))
-                .collect();
+            let mut inventory = tools(child);
+            inventory.retain(|name| !child_agent(name));
             child.agent_tools = Some(resolve(declared, &inventory));
             declared
         }
     };
     // ToolSearch itself disappears when the restricted pool has no deferred tool.
     if child.offered(shell).is_empty() {
-        let kept = declared.iter().filter(|e| !file.disallows(tool_name(e)));
+        let named = |entry: &str| {
+            let tool = parsed_entry(entry).0.trim();
+            (file.disallowed_tools.iter()).any(|denial| {
+                let (name, content) = parsed_entry(denial);
+                content.is_none() && name.trim() == tool
+            })
+        };
+        let kept = declared.iter().filter(|entry| !named(entry));
         let kept: Vec<String> = kept.cloned().collect();
         if !kept.is_empty() {
-            return Err(zero_tools(file, &kept));
+            return Err(zero_tools(file, &kept, &pool));
         }
     }
     Ok(())
