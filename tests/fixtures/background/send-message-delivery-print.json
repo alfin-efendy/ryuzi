@@ -1,0 +1,1809 @@
+{
+  "case": "send-message-delivery-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "61c708a6-2c81-404b-aced-6355885ae2a3",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run on the host with a loopback mock Provider and a dead proxy; nothing but 127.0.0.1 was contacted and no process was left.",
+    "Fresh home, profile, app data and temporary directories per run. PATH contains only Windows system directories. The working directory is {ws}, with note.txt (NOTE_CONTENT_56) and other.txt (OTHER_CONTENT_56) seeded.",
+    "Local settings {ws}\\.claude\\settings.local.json allow Read, Bash(sleep:*) and Bash(ping:*).",
+    "The mock keeps one queue for the main conversation and one for each sub-agent, chosen by a marker (CHILD_ALPHA, CHILD_BETA) in a request's first message, so that the conversations do not race for a queue; a prompt-suggestion request gets the fixed reply. An entry with heldMs is answered that long after its request arrived.",
+    "The order member lists the requests for the target Model in arrival order, with their arrival and answer times in ms, which show the intended overlap."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "Start a worker and message it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "summary": "A message sent to a running background sub-agent is queued and reaches its next tool round once, framed as from the coordinator, by name or by agent ID, with names switched off too, and only the addressee. The result is success with the text 'Message queued for delivery to <to> at its next tool round.' and a sentence promising resumption, a pin of the agent ID, the recipient and a ref, and in the records queuedForAgent true. Print mode moves nothing to the background.",
+  "cases": [
+    {
+      "name": "p-send",
+      "note": "AC1, AC2. ToolSearch loads SendMessage, Agent starts alpha, and the send arrives while alpha's first reply (a Read call) is held. The message reaches alpha's next request once, after the Read result.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "seconds": 9.12,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 708,
+            "answeredMs": 713
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 763,
+            "answeredMs": 768
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 822,
+            "answeredMs": 830
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 826,
+            "answeredMs": 8832
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 856,
+            "answeredMs": 862
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 8979,
+            "answeredMs": 8983
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9070,
+            "answeredMs": 9075
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-order",
+      "note": "AC2, the other order. alpha's Read reply arrives first; the send arrives while alpha's second request is held. Its second request lacks the message; its third holds it once.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            },
+            "heldMs": 5000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read2",
+              "name": "Read",
+              "input": {
+                "file_path": "other.txt"
+              }
+            },
+            "heldMs": 12000
+          },
+          {
+            "text": "ALPHA_DONE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 8,
+        "seconds": 13.21,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 3,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 717,
+            "answeredMs": 724
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 772,
+            "answeredMs": 777
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 830,
+            "answeredMs": 5838
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 844,
+            "answeredMs": 849
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 994,
+            "answeredMs": 13000
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 5870,
+            "answeredMs": 5876
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 13076,
+            "answeredMs": 13081
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 13165,
+            "answeredMs": 13170
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-nonames",
+      "note": "p-send with CLAUDE_CODE_DISABLE_SUBAGENT_NAMES=1: the same lookup, result and delivery.",
+      "env": {
+        "CLAUDE_CODE_DISABLE_SUBAGENT_NAMES": "1"
+      },
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "seconds": 9.25,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 741,
+            "answeredMs": 752
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 813,
+            "answeredMs": 819
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 882,
+            "answeredMs": 889
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 911,
+            "answeredMs": 8917
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 936,
+            "answeredMs": 943
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 9063,
+            "answeredMs": 9068
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9166,
+            "answeredMs": 9173
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-two",
+      "note": "AC1. Two sub-agents, alpha and beta, both held. The send to alpha reaches alpha's next request and no request of beta.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag2",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Beta",
+                "prompt": "CHILD_BETA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "beta"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "toolUse": {
+              "id": "toolu_beta_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "BETA_DONE"
+          },
+          {
+            "text": "BETA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 11,
+        "seconds": 9.52,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          },
+          "CHILD_BETA": {
+            "markersByRequest": [
+              0,
+              0
+            ]
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 846,
+            "answeredMs": 853
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 921,
+            "answeredMs": 927
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1006,
+            "answeredMs": 1015
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1011,
+            "answeredMs": 9019
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1060,
+            "answeredMs": 1067
+          },
+          {
+            "conversation": "CHILD_BETA",
+            "arrivalMs": 1094,
+            "answeredMs": 9100
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1120,
+            "answeredMs": 1127
+          },
+          {
+            "conversation": "CHILD_BETA",
+            "arrivalMs": 9256,
+            "answeredMs": 9261
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 9397,
+            "answeredMs": 9411
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9400,
+            "answeredMs": 9411
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9466,
+            "answeredMs": 9472
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-byid",
+      "note": "p-send with alpha named by its agent ID: the message and pin.name give the ID, and recipient_kind is agent.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "{agentId}",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "seconds": 9.72,
+        "streamInput": [
+          {
+            "to": "{agentId}",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "{agentId}",
+            "recipient_kind": "agent",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to {agentId} at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"{agentId}\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to {agentId} at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "{agentId}",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 1180,
+            "answeredMs": 1188
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1283,
+            "answeredMs": 1289
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1370,
+            "answeredMs": 1378
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1403,
+            "answeredMs": 9410
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1427,
+            "answeredMs": 1435
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 9569,
+            "answeredMs": 9574
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9672,
+            "answeredMs": 9679
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-unnamed",
+      "note": "No name in the Agent call; the send names the agent ID, with the same result form.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "{agentId}",
+                "message": "MARKER_56: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "seconds": 9.95,
+        "streamInput": [
+          {
+            "to": "{agentId}",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "{agentId}",
+            "recipient_kind": "agent",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to {agentId} at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"{agentId}\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to {agentId} at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "{agentId}",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 1053,
+            "answeredMs": 1064
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1147,
+            "answeredMs": 1156
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1243,
+            "answeredMs": 1252
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1608,
+            "answeredMs": 9621
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1614,
+            "answeredMs": 1645
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 9776,
+            "answeredMs": 9781
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9893,
+            "answeredMs": 9899
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-long",
+      "note": "p-send with a summary and a message of two lines: the delivered text is the message as written; the stream record's content member is its first 49 characters and an ellipsis.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56 first line: also report other.txt and say how long it is.\nSecond line <&> here.",
+                "summary": "Also the other file"
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 7,
+        "seconds": 9.41,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56 first line: also report other.txt and say how long it is.\nSecond line <&> here.",
+            "summary": "Also the other file",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56 first line: also report other.txt and s…"
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56 first line: also report other.txt and say how long it is.\nSecond line <&> here.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 853,
+            "answeredMs": 966
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1014,
+            "answeredMs": 1041
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1101,
+            "answeredMs": 1109
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1105,
+            "answeredMs": 9111
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1144,
+            "answeredMs": 1153
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 9260,
+            "answeredMs": 9264
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 9354,
+            "answeredMs": 9360
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-twice",
+      "note": "Two sends before alpha's next tool round: both reach the one next request, each framed on its own, in the order sent.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56 one."
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56 two."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 8,
+        "seconds": 9.03,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56 one.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56 one."
+          },
+          {
+            "to": "alpha",
+            "message": "MARKER_56 two.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56 two."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          },
+          {
+            "tool_use_id": "toolu_f1256_sm2",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          },
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              2
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56 one.\n\nAddress this before completing your current task.\n\nThe coordinator sent a message while you were working:\nMARKER_56 two.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 673,
+            "answeredMs": 678
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 723,
+            "answeredMs": 729
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 786,
+            "answeredMs": 795
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 789,
+            "answeredMs": 8797
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 823,
+            "answeredMs": 829
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 850,
+            "answeredMs": 855
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 8920,
+            "answeredMs": 8923
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 8994,
+            "answeredMs": 8999
+          }
+        ]
+      }
+    },
+    {
+      "name": "p-busy",
+      "note": "alpha runs `sleep 12` in Bash while the send arrives: print mode moves nothing and adds no notice.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            },
+            "heldMs": 4000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_bash",
+              "name": "Bash",
+              "input": {
+                "command": "sleep 12",
+                "description": "Wait"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 3000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 8,
+        "seconds": 17.43,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 991,
+            "answeredMs": 997
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1060,
+            "answeredMs": 1066
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1129,
+            "answeredMs": 5139
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1149,
+            "answeredMs": 1156
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 5183,
+            "answeredMs": 5191
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 14149,
+            "answeredMs": 17154
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 17295,
+            "answeredMs": 17299
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 17381,
+            "answeredMs": 17387
+          }
+        ],
+        "bashResult": "(Bash completed with no output)"
+      }
+    },
+    {
+      "name": "p-ping",
+      "note": "alpha runs `ping -n 13 127.0.0.1` in Bash while the send arrives: print mode moves nothing and adds no notice; the message is delivered once the command has ended.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1256_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_56: also report other.txt."
+              }
+            },
+            "heldMs": 4000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "SPARE_ONE"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_bash",
+              "name": "Bash",
+              "input": {
+                "command": "ping -n 13 127.0.0.1",
+                "description": "Wait"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 3000
+          },
+          {
+            "text": "ALPHA_DONE"
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 8,
+        "seconds": 18.13,
+        "streamInput": [
+          {
+            "to": "alpha",
+            "message": "MARKER_56: also report other.txt.",
+            "type": "message",
+            "recipient": "alpha",
+            "recipient_kind": "name",
+            "content": "MARKER_56: also report other.txt."
+          }
+        ],
+        "toolResult": [
+          {
+            "tool_use_id": "toolu_f1256_sm",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+              }
+            ]
+          }
+        ],
+        "toolUseResult": [
+          {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "queuedForAgent": true,
+            "pin": {
+              "id": "{agentId}",
+              "name": "alpha",
+              "ref": "{ref}"
+            }
+          }
+        ],
+        "delivery": {
+          "CHILD_ALPHA": {
+            "markersByRequest": [
+              0,
+              1,
+              1
+            ],
+            "delivered": {
+              "request": 2,
+              "role": "system",
+              "text": "The coordinator sent a message while you were working:\nMARKER_56: also report other.txt.\n\nAddress this before completing your current task."
+            }
+          }
+        },
+        "order": [
+          {
+            "conversation": "main",
+            "arrivalMs": 1165,
+            "answeredMs": 1176
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1386,
+            "answeredMs": 1395
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 1498,
+            "answeredMs": 5505
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 1542,
+            "answeredMs": 1548
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 5538,
+            "answeredMs": 5544
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 14797,
+            "answeredMs": 17803
+          },
+          {
+            "conversation": "CHILD_ALPHA",
+            "arrivalMs": 17949,
+            "answeredMs": 17955
+          },
+          {
+            "conversation": "main",
+            "arrivalMs": 18066,
+            "answeredMs": 18076
+          }
+        ],
+        "bashResult": "Pinging 127.0.0.1 with 32 bytes of data:\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\n\r\nPing statistics for 127.0.0.1:\r\n    Packets: Sent = 13, Received = 13, Lost = 0 (0% loss),\r\nApproximate round trip times in milli-seconds:\r\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms"
+      }
+    }
+  ],
+  "normalizations": [
+    "{home} is the run directory and {ws} its ws subdirectory. {agentId} (or {agentId1}, {agentId2}) replaces a sub-agent's ID and {ref} its six-character ref, the first six hexadecimal digits of the SHA-256 of 'subagent:' and the agent ID. {taskId} is a background command's ID, {outputFile} its or a sub-agent's output file and {clock} the displayed time.",
+    "Times, durations, ages, token counts and spinner verbs are observations.",
+    "Rows are those of the snapshot from row 6 on that are not blank and not composer rules, trailing spaces removed; row numbers start at 0."
+  ],
+  "coverage": "One run of each case. The send by agent ID was measured with a mock that fills the ID from the launch result. Not recorded: a send to a sub-agent that ends before its next tool round or has ended (ticket 57), a send from a sub-agent, to the main conversation, a team or another session, and the extra pin guard of a name that changed hands."
+}

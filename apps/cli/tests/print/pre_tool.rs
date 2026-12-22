@@ -1689,6 +1689,15 @@ fn large(n: usize, err: bool) {
     );
     stdin(&dirs, &replay, ID, &mkdir());
     replay.check(&mkdir(), ID, err);
+    // A hook still running after a second also writes hook_progress records with its output
+    // so far. How many depends on the machine's load (13 MB through `tr` can pass a second),
+    // so the pair is read without them.
+    let records: Vec<Value> = replay
+        .records
+        .iter()
+        .filter(|record| record["subtype"] != "hook_progress")
+        .cloned()
+        .collect();
     let result = replay.tool()["content"].as_str().unwrap();
     if !err {
         // Recorded bigout13000000: hook_response output and stdout are each 8,941,418
@@ -1697,14 +1706,7 @@ fn large(n: usize, err: bool) {
         // 1 MiB per stream and it saves nothing once output is discarded.
         assert_eq!(result, SUCCESS);
         let expected = "o".repeat(1 << 20);
-        pair(
-            &replay.records[2..],
-            "PreToolUse",
-            &expected,
-            "",
-            0,
-            "success",
-        );
+        pair(&records[2..], "PreToolUse", &expected, "", 0, "success");
         assert_eq!(expected.len(), 1 << 20);
         assert!(!replay.bodies[1].to_string().contains("ooooooo"));
         assert!(!replay
@@ -1728,7 +1730,7 @@ fn large(n: usize, err: bool) {
         assert_eq!(text, full);
         assert_eq!(result, format!("PreToolUse:Bash hook error: {full}"));
         let stderr = "e".repeat(n);
-        pair(&replay.records[2..], "PreToolUse", "", &stderr, 2, "error");
+        pair(&records[2..], "PreToolUse", "", &stderr, 2, "error");
         assert_eq!(stderr.len(), 50_000);
         assert!(!dirs
             .entries("config")
@@ -1769,7 +1771,7 @@ fn large(n: usize, err: bool) {
             full.len()
         );
         let stderr = "e".repeat(n);
-        pair(&replay.records[2..], "PreToolUse", "", &stderr, 2, "error");
+        pair(&records[2..], "PreToolUse", "", &stderr, 2, "error");
     } else {
         // Recorded bigerr13000000: toolResultLength 52426 with N 12950060 and S 8.5MB,
         // saving 8,941,478 bytes at projects/{projectKey}/{sessionId}/tool-results/

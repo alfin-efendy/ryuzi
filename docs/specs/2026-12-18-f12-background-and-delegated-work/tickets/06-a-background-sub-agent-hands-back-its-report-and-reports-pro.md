@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/06
 type: story
 title: "Print mode reports background sub-agent progress"
-status: ready-for-agent
+status: done
 blocked_by: [02, 39]
 covers: [R22]
 areas: [agent-progress]

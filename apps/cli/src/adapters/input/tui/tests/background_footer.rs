@@ -251,16 +251,27 @@ fn replay<'a>(boot: &'a mut Boot, fixture: &str) -> (Shell<'a>, ToolRecord, Valu
 
 fn check(screen: &[String], rows: &Value) {
     for (index, template) in rows.as_object().unwrap() {
-        let actual = &screen[index.parse::<usize>().unwrap()];
+        let mut actual = screen[index.parse::<usize>().unwrap()].clone();
         let mut expected = expand(template.as_str().unwrap());
         if expected.contains("{clock}") {
             let (_, end) = actual.split_once(" · done ").unwrap();
-            let clock = end.split(" · ").next().unwrap();
+            let clock = end.split(" · ").next().unwrap().to_owned();
             expected = expected
                 .replace("{pastVerb}", "Worked")
-                .replace("{clock}", clock);
+                .replace("{clock}", &clock);
+            // The recorded Turn took under a second; a loaded machine can take one more. The
+            // seconds are the Turn's own time, not what the row is checked for.
+            let seconds = |row: &str| {
+                let (head, rest) = row.split_once("Worked for ")?;
+                let (_, tail) = rest.split_once("s · done ")?;
+                Some(format!("{head}Worked for {{n}}s · done {tail}"))
+            };
+            if let (Some(got), Some(want)) = (seconds(&actual), seconds(&expected)) {
+                actual = got;
+                expected = want;
+            }
         }
-        assert_eq!(actual, &expected, "row {index}");
+        assert_eq!(actual, expected, "row {index}");
     }
 }
 

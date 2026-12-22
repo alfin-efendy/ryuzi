@@ -25,6 +25,7 @@ pub(super) fn pick(
     models: &Models,
     chat: &Chat,
     store: Option<&Projects>,
+    query: Option<&str>,
 ) -> io::Result<Option<Saved>> {
     let sources = ModelSources {
         option: models.option.clone(),
@@ -41,6 +42,7 @@ pub(super) fn pick(
         store.map(|store| (store, chat.credential_mask())),
         None,
         Profile::in_profile().as_mut(),
+        query,
         |saved| preview_model(chat, Some(&sources), saved),
         |rows, _| {
             terminal.draw(|frame| {
@@ -93,6 +95,7 @@ pub(super) fn choose(
         store.map(|s| (s, &mask)),
         current,
         None,
+        None,
         model,
         draw,
     )
@@ -106,6 +109,7 @@ pub(super) fn choose_masked(
     project: Option<(&Projects, &CredentialMask)>,
     current: Option<&str>,
     mut keybindings: Option<&mut Profile>,
+    query: Option<&str>,
     model: impl Fn(&Reopened) -> Option<String>,
     mut draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
 ) -> io::Result<Option<Saved>> {
@@ -122,6 +126,12 @@ pub(super) fn choose_masked(
     let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let mut focus = 0;
     let mut search = Search::default();
+    // A launch that searches opens in the search field with its text (chunk-a0n7jvjg.js,
+    // `initialSearchQuery`).
+    if let Some(query) = query {
+        search.editing = true;
+        search.draft.set(query, true);
+    }
     let mut rename: Option<Draft> = None;
     let mut clear_hint_until = None;
     let mut error = None;
@@ -1290,6 +1300,7 @@ mod tests {
             Some((&store, &mask)),
             None,
             Some(&mut file),
+            None,
             |_| None,
             |rows, _| {
                 frames.push(rows);

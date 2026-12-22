@@ -17,7 +17,9 @@ pub fn start_record(
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
-        return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
+        let description = &began.shell.description;
+        let resumable = launched.resumable;
+        return agent::launch_record(task, description, model, &launched.prompt, resumable);
     }
     match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
@@ -58,6 +60,8 @@ pub enum Told {
     Ended,
     /// A monitor that still runs sent an event.
     Event,
+    /// An observer's report waited for the main conversation.
+    Report,
     /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
     /// its last event.
     Expired,
@@ -80,6 +84,8 @@ pub(super) struct Started {
 pub(super) enum Start {
     Asked,
     Moved,
+    /// A message sent to the sub-agent whose command it is moved it.
+    Forwarded,
     Monitor(f64, monitor::Shared),
     /// Print mode moved a command that reached this timeout, after it printed this.
     TimedOut(Duration, String),
@@ -143,10 +149,12 @@ impl<E: Effects> Actions<E> {
 
     /// Ends the Session's part of the Actions. A notification still queued
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
-    /// is dropped, never delivered into the next one.
+    /// is dropped, never delivered into the next one. So are its Cron jobs, but for durable ones.
     pub fn leave_session(&mut self) {
+        self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
         self.taken.clear();
@@ -159,11 +167,47 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
+        self.works() || self.observing()
+    }
+
+    /// As [`Actions::running`], the observers aside.
+    fn works(&self) -> bool {
         !self.tasks.is_empty()
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
             || !self.mcp_tasks.is_empty()
+    }
+
+    /// Whether an observer still has work, or a report of one waits for the main conversation.
+    pub fn observing(&self) -> bool {
+        (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
+    }
+
+    /// Whether nothing runs beside the observers, which may themselves have just ended.
+    pub fn only_observers(&self) -> bool {
+        !self.works()
+    }
+
+    /// Nothing runs beside the observers: what was held for one is sent once another's work has
+    /// kept the run going long enough.
+    pub fn recheck_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.start_waiting();
+        }
+    }
+
+    /// The run goes on after the Turn that ended: its observers are sent what was held then.
+    pub fn resume_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.resume();
+        }
+    }
+
+    /// Stops the observers, which have no task records of their own: those that were at work,
+    /// each with when it was set up and its description.
+    pub fn stop_observers(&self) -> Vec<(Instant, String)> {
+        (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -184,6 +228,19 @@ impl<E: Effects> Actions<E> {
         self.workflow_agents = Some((spawner, limit));
     }
 
+    /// How long a workflow's agent waits at most for the first reply to a sibling of the same
+    /// prompt prefix, in place of 5000 ms ([`workflow::stagger::hold`]). Set before the first
+    /// run.
+    pub fn hold_workflow_agents_for(&mut self, hold: std::time::Duration) {
+        self.workflows.warmth = std::sync::Arc::new(workflow::stagger::Warmth::new(hold));
+    }
+
+    /// Keeps the records of each workflow run that has agents with `keeping`, in the Session's
+    /// folder ([`workflow::records`]).
+    pub fn keep_workflow_records(&mut self, keeping: workflow::records::Keeping) {
+        self.workflow_records = Some(keeping);
+    }
+
     pub fn shell_count(&self) -> usize {
         self.tasks.len()
     }
@@ -195,7 +252,8 @@ impl<E: Effects> Actions<E> {
     /// The background tasks that run, in the order they started: the commands, and the
     /// sub-agents launched in the background that have not run yet.
     pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
-        let agents = self.agents.queued.iter().map(agent::Queued::shell);
+        let queued = self.agents.queued.iter().chain(&self.agents.resumed);
+        let agents = queued.map(agent::Queued::shell);
         // Print mode's sub-agents run from their calls on ([`Actions::start_agents`]); the
         // shell lists its running ones itself.
         let print = self.judged().entrypoint == Entrypoint::Print;
@@ -218,6 +276,7 @@ impl<E: Effects> Actions<E> {
     pub fn awaits_agent_turn(&self) -> bool {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+            || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
     /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
@@ -285,7 +344,8 @@ impl<E: Effects> Actions<E> {
         (!self.tasks.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
-            || !self.mcp_tasks.is_empty())
+            || !self.mcp_tasks.is_empty()
+            || self.observing())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -470,7 +530,7 @@ impl<E: Effects> Actions<E> {
     /// request 4: three events and the end); print mode gives each its own Turn
     /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
-        let Some(first) = self.notification() else {
+        let Some(first) = self.notification().or_else(|| self.report_notification()) else {
             return Vec::new();
         };
         let mut batch = vec![first];
@@ -678,10 +738,10 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
-    /// its name found when it was checked, as a background Task, or gives the result of a script
-    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
-    /// agents on the shared child runner the client set, at most the client's limit of them at
-    /// once ([`workflow::agents`]).
+    /// its name or its path found when it was checked, as a background Task, or gives the result
+    /// of a script that did not compile, which starts nothing ([`workflow::launch`]). Its agent()
+    /// calls start agents on the shared child runner the client set, at most the client's limit
+    /// of them at once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -691,20 +751,35 @@ impl<E: Effects> Actions<E> {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
         };
         let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
-        let Some((_, catalog)) = reviewed else {
+        let Some((_, mut reviewed)) = reviewed else {
             return refused("The workflow was not checked before its launch".to_owned());
         };
-        let session = self.session.as_ref().map(|(id, _)| id.clone());
-        let folder = self
-            .tool_results
+        reviewed.mask = self
+            .workflow_records
             .as_ref()
-            .and_then(|results| results.parent());
-        let folder = folder.map(Path::to_path_buf);
+            .map(|keeping| keeping.mask.clone());
+        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let folder = self.session_folder();
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
-            let start = spawner(self.workflow_template(&call.id));
-            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+            let (start, isolate) = spawner(self.workflow_template(&call.id));
+            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+                .reading(self.effects.patterns());
+            agents.warm_with(self.workflows.warmth.clone());
+            agents.isolate_with(isolate);
+            agents
         });
+        if let (Some(agents), Some(keeping), Some(folder), Some(session)) =
+            (&agents, &self.workflow_records, &folder, &session)
+        {
+            let place = workflow::records::Place {
+                folder: folder.clone(),
+                session: session.clone(),
+                cwd: cwd.clone(),
+                persisted: self.tool_results.is_some(),
+            };
+            agents.keep_records(keeping.clone(), place);
+        }
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
@@ -719,7 +794,7 @@ impl<E: Effects> Actions<E> {
             folder.as_deref(),
             agents,
             output,
-            catalog,
+            reviewed,
         ) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
@@ -730,6 +805,42 @@ impl<E: Effects> Actions<E> {
             ),
             Err(text) => refused(text),
         }
+    }
+
+    /// The Session's folder, named by its ID, among its project's: it holds what a workflow run
+    /// records and the scripts the Session's launches save. A Session that is not saved has one
+    /// all the same (workflow-journal-print.json, no-persist; workflow-paths-print.json,
+    /// nopersist).
+    pub(super) fn session_folder(&self) -> Option<PathBuf> {
+        let results = self.tool_results.as_deref();
+        let results = results.or(self.session.as_ref().map(|(_, results)| results.as_path()));
+        results.and_then(Path::parent).map(Path::to_path_buf)
+    }
+
+    /// What this Session reads script files with, under the rules and folders of `judged`, or
+    /// none without a file system.
+    pub(super) fn script_reader(&self, judged: &Judgement) -> Option<workflow::paths::Reader> {
+        let files = self.effects.script_files()?;
+        let resolved = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
+        let project = self
+            .session_folder()
+            .and_then(|folder| folder.parent().map(Path::to_path_buf))
+            .map(|project| {
+                let there = resolved(&project);
+                (project, there)
+            });
+        Some(workflow::paths::Reader {
+            files,
+            policy: judged.policy.clone(),
+            places: judged.places.clone(),
+            resolved: Places {
+                working: judged.places.working.iter().map(resolved).collect(),
+                home: judged.places.home.clone(),
+            },
+            project,
+            read_offered: !judged.disabled("Read"),
+            live: (self.agents.live.clone()).unwrap_or_else(|| self.judgement()),
+        })
     }
 
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,

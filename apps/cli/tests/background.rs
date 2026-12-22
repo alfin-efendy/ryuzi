@@ -11,6 +11,10 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/logs.rs"]
+mod logs;
+#[path = "background/resume.rs"]
+mod resume;
 #[path = "background/worktree.rs"]
 mod worktree;
 
@@ -297,6 +301,17 @@ fn text_of(output: &str) -> String {
         }
     }
     text
+}
+
+/// The rows a Session's console output draws at its 200x50, one to a line. A console writes no
+/// cell that already holds its character, so a sentence drawn over other text is whole on the
+/// screen only, not in the output's text. `folder` takes the capture tool's file.
+fn screen_of(output: &str, folder: &Path) -> String {
+    let screen = common::shell::rendered(output.as_bytes(), (200, 50), folder);
+    (0..50)
+        .map(|index| common::shell::row(&screen, index))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The longest run of the rule character `─` in `text`: a rule spans the console's width.
@@ -590,6 +605,11 @@ mod processes {
     /// Ends the process that `pid` named when it started at `started`, if it still runs, and
     /// waits up to 10 s for it to be gone. True once it is gone.
     pub fn end(pid: u32, started: u64) -> bool {
+        end_with(pid, started, 1)
+    }
+
+    /// [`end`] with the exit status `code`.
+    pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
         };
@@ -599,7 +619,7 @@ mod processes {
         // SAFETY: the handle is open with terminate and synchronize access.
         unsafe {
             if WaitForSingleObject(handle.0, 0) != WAIT_OBJECT_0 {
-                TerminateProcess(handle.0, 1);
+                TerminateProcess(handle.0, code);
             }
             WaitForSingleObject(handle.0, 10_000) == WAIT_OBJECT_0
         }
@@ -1858,7 +1878,7 @@ fn bash_in_a_hosted_session_has_no_background_job_variable() {
         Duration::from_secs(60),
         "the Bash permission prompt",
         || {
-            text_of(&probe.screen_output(&short))
+            screen_of(&probe.screen_output(&short), probe.dirs.harness())
                 .contains("Do you want to proceed?")
                 .then_some(())
         },
@@ -2254,7 +2274,7 @@ fn a_background_session_asks_before_bash_runs() {
     let deadline = Instant::now() + Duration::from_secs(60);
     let output = loop {
         let output = probe.screen_output(&short);
-        if text_of(&output).contains("Do you want to proceed?") {
+        if screen_of(&output, probe.dirs.harness()).contains("Do you want to proceed?") {
             break output;
         }
         if Instant::now() > deadline {
@@ -3435,7 +3455,7 @@ fn the_service_exits_after_the_last_session_settles_and_a_launch_starts_it_again
         Duration::from_secs(60),
         "the Bash permission prompt",
         || {
-            (text_of(&probe.screen_output(&short)))
+            (screen_of(&probe.screen_output(&short), probe.dirs.harness()))
                 .contains("Do you want to proceed?")
                 .then_some(())
         },

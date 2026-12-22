@@ -79,6 +79,12 @@ impl Running {
         self.0.load(Ordering::SeqCst)
     }
 
+    /// A place among them, whatever their number.
+    fn taken(&self) -> Slot {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Slot(self.0.clone())
+    }
+
     fn slot(&self, limit: usize) -> Option<Slot> {
         // Different workers can prepare launches together. Check and reserve in one update.
         self.0
@@ -107,23 +113,39 @@ pub(super) struct Place {
     pub(super) depth: usize,
     pub(super) parent: Option<String>,
     /// Held until the sub-agent ends: dropping it gives the place up. A workflow's agent holds
-    /// none: its run's own gate limits it ([`Place::workflow`]).
+    /// none: its run's own gate limits it, and neither does an observer
+    /// ([`Place::outside_the_count`]).
     _slot: Option<Slot>,
 }
 
 impl Place {
-    /// A workflow agent's place: the main conversation's sub-agent, outside the Agent tool's
-    /// count of sub-agents running (F12 R66; ticket 44).
-    pub(super) fn workflow() -> Place {
+    /// The place of a workflow's agent (F12 R66; ticket 44) or an observer (R64): the main
+    /// conversation's sub-agent, outside the Agent tool's count of sub-agents running.
+    pub(super) fn outside_the_count() -> Place {
         Place {
             depth: 1,
             parent: None,
             _slot: None,
         }
     }
+
+    /// Gives up its place among the sub-agents running.
+    pub(super) fn release(&mut self) {
+        self._slot = None;
+    }
 }
 
 impl Runner {
+    /// The place of a resumed sub-agent: one of the main conversation's, counted among those
+    /// running, and past the limit on launches (agent-resume-print.json, p-limit).
+    pub(super) fn resumed_place(&self) -> Place {
+        Place {
+            depth: 1,
+            parent: None,
+            _slot: Some(self.running.taken()),
+        }
+    }
+
     /// The runner of a background sub-agent's own Actions: the agent types, the variables and
     /// the limits of this one, and the same count of running sub-agents, so that the sub-agent
     /// launches sub-agents of its own as these Actions do.
@@ -138,6 +160,9 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            observers_on: self.observers_on,
+            observing: self.observing.clone(),
+            summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }
     }
@@ -145,6 +170,11 @@ impl Runner {
     /// The stall timeout of the background sub-agents these Actions launch.
     pub fn stall(&self) -> Option<Duration> {
         self.limits.stall
+    }
+
+    /// The progress summaries of the background sub-agents these Actions launch, if on.
+    pub fn summaries(&self) -> Option<super::Summaries> {
+        self.summaries.clone()
     }
 }
 
@@ -241,22 +271,32 @@ pub(super) fn waits<E: Effects>(actions: &Actions<E>) -> bool {
     actions.judged().entrypoint == Entrypoint::Shell
 }
 
-/// The ends of the sub-agents that `actions`, a background sub-agent's, launched: those that
-/// arrived, or else, while one still runs, the next ones to arrive. None once none runs or
-/// `cancel` stopped the sub-agent. No lock is held while it waits.
+/// The ends of the sub-agents that `actions`, a background sub-agent's, launched, and of its
+/// commands that a message moved to the background (send-message-delivery-120x40.json, t-ping):
+/// those that arrived, or else, while one still runs, the next ones to arrive. None once none
+/// runs or `cancel` stopped the sub-agent. No lock is held while it waits.
 pub(super) fn ends<E: Effects>(
     actions: &mut Actions<E>,
     cancel: &Cancel,
 ) -> Option<Vec<Notification>> {
     loop {
         actions.take_arrivals();
-        let (ends, rest): (Vec<Notification>, Vec<Notification>) =
-            (actions.taken.drain(..)).partition(|told| told.ended.launched.is_some());
+        if !actions.agents.forwarded.is_empty() {
+            actions.take_up_ends();
+        }
+        let forwarded = &actions.agents.forwarded;
+        let (ends, rest): (Vec<Notification>, Vec<Notification>) = (actions.taken.drain(..))
+            .partition(|told| {
+                told.ended.launched.is_some() || forwarded.contains(&told.ended.task.id)
+            });
         actions.taken.extend(rest);
         if !ends.is_empty() {
+            let forwarded = &mut actions.agents.forwarded;
+            forwarded.retain(|id| !ends.iter().any(|told| &told.ended.task.id == id));
             return Some(ends);
         }
-        if actions.agents.active.is_empty() || cancel.is_cancelled() {
+        let waits = !actions.agents.active.is_empty() || !actions.agents.forwarded.is_empty();
+        if !waits || cancel.is_cancelled() {
             return None;
         }
         match actions.arrivals.1.recv_timeout(WAIT_STEP) {

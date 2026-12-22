@@ -20,11 +20,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
+use super::chat::{AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
+use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
     Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
@@ -1237,6 +1238,8 @@ fn run<E: Effects>(
                 }
             };
             launching(&outgoing);
+            // The main conversation's observers, if it runs as an agent that declares any.
+            actions.observed_turn_begins(&recorded, prompt_hooks_ran);
             let mut messages = outgoing.messages().to_vec();
             let (asks, steps) = (send.clone(), send.clone());
             let compact_settings = (environment.auto_compact)(actions.places().root());
@@ -1754,6 +1757,13 @@ fn run<E: Effects>(
                 Some(turn)
             });
             answered = outgoing.answered_by();
+            actions.observed_turn_ends(match (&spent.ending, &turn) {
+                _ if stop.is_cancelled() || stop.stopped() => "aborted_streaming",
+                (Ending::MaxTurns(_), _) => "max_turns",
+                (_, Ok(Some(turn))) if turn.stopped => "aborted_streaming",
+                (_, Ok(_)) => "completed",
+                (_, Err(_)) => "model_error",
+            });
             if turn
                 .as_ref()
                 .is_ok_and(|t| t.as_ref().is_some_and(|t| !t.stopped))
@@ -2397,20 +2407,73 @@ impl<E: Effects + Send + 'static> Handle<E> {
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
 
+    /// Runs the observers of the Session's conversations, when its launch turned them on (print
+    /// mode; F12 R64), each delivery on Actions of its own on `effects`, on the Provider, account
+    /// and Model that answered the Session's last Turn. A request of theirs that shows no
+    /// progress for the sub-agents' stall time is given up, as theirs are.
+    pub fn start_observers(&self, effects: impl Fn() -> E + Send + Sync + 'static) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let mut actions = lock(actions);
+        let deliver = launcher::observer_delivery(
+            self.owner.session.clone(),
+            Arc::new(effects),
+            actions.agents.stall(),
+        );
+        actions.observe_with(deliver);
+    }
+
+    /// Hands each background sub-agent of the Session's main conversation over on `to` at the
+    /// Agent call that launches it, on Actions of its own on `effects`, with the `Outgoing` of the
+    /// Provider, account and Model that answer the Turn then (the shell): its Client launches it
+    /// at once, beside the Turn ([`Handle::launcher`]), and its end reaches the Actions under
+    /// their lock once no Turn holds them. A launch while no Turn has run yet stays queued.
+    pub fn hand_over_agents_at_launch(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        to: Sender<launcher::Handed<E>>,
+    ) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let handing = launcher::HandingOver {
+            session: self.owner.session.clone(),
+            effects: Arc::new(effects),
+            to,
+        };
+        lock(actions).start_agents_with(launcher::hand_over::<E>, Box::new(handing));
+    }
+
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
     /// child runner, beside the main conversation, at most `limit` of a run's agents at once
     /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
-    /// on the Provider, account and Model that answered the Session's last Turn.
+    /// on the Provider, account and Model that answered the Session's last Turn. Each run's
+    /// journal, agents' conversations and snapshot are written with `records`, without the
+    /// credentials `mask` knows (ticket 47).
     pub fn start_workflow_agents(
         &self,
         effects: impl Fn() -> E + Send + Sync + 'static,
         limit: usize,
+        records: Arc<dyn Records>,
+        mask: CredentialMask,
     ) {
         let Some(actions) = &self.actions else {
             return;
         };
         let spawner = launcher::workflow_spawner(self.owner.session.clone(), Arc::new(effects));
-        lock(actions).start_workflow_agents_with(spawner, limit);
+        let session = self.owner.session.clone();
+        let model = move || {
+            let launching = lock(&session.launching);
+            launching.as_ref().map(|turn| turn.outgoing.model().id)
+        };
+        let mut actions = lock(actions);
+        actions.start_workflow_agents_with(spawner, limit);
+        actions.keep_workflow_records(Keeping {
+            records,
+            mask,
+            model: Arc::new(model),
+        });
     }
 
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the

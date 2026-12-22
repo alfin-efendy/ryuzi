@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/33
 type: story
 title: "The Cron tools schedule prompts"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R73]
 areas: [scheduling-cron]
