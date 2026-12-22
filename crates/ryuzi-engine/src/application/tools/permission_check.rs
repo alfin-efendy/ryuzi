@@ -952,6 +952,16 @@ impl<E: Effects> Actions<E> {
                 return refused(text);
             }
         }
+        // A workflow agent's clamp comes before every rule, mode and hook answer, and grants
+        // nothing (chunk-apeq4vjx.js `kjr`).
+        if let (Some(clamp), "Bash" | "Monitor", Some(command)) =
+            (&judged.clamp, name, call.text("command"))
+        {
+            if let Some(outside) = clamp.refuses(command) {
+                let text = clamp_text(command, clamp, &outside);
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
+        }
         let path = call
             .file_path()
             .map(|path| judged.places.resolve(Path::new(path)));
@@ -1391,6 +1401,31 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
     } else {
         tool.into()
     }
+}
+
+/// Why a clamped agent's command is denied: the opening a deny rule's refusal has, then Ryuzi's
+/// own words for the clamp, the part no rule admits and the forms that are allowed
+/// (chunk-apeq4vjx.js `kjr`; read from source, not recorded).
+fn clamp_text(command: &str, clamp: &permission::Clamp, outside: &permission::Outside) -> String {
+    let why = match outside {
+        permission::Outside::Unverifiable => "Ryuzi cannot check this command's structure (an \
+             expansion, a substitution, a group, a here-document or a control word), so no rule \
+             can admit it. Run plain commands of the allowed forms"
+            .to_owned(),
+        permission::Outside::Part(part) => {
+            format!(
+                "the part {} matches none of them",
+                Value::from(part.as_str())
+            )
+        }
+    };
+    format!(
+        "Permission to use Bash with command {} has been denied: this agent's commands are \
+         clamped to the forms its agent() call gave (bashCommandClamp), and {why}. Allowed \
+         forms: {}",
+        command.trim(),
+        clamp.rules().join(", ")
+    )
 }
 
 /// The text a denial gives the Model.

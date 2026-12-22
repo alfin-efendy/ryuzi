@@ -12,6 +12,7 @@
   const { isArray } = Array;
   const { stringify } = JSON;
   const { assign, create, defineProperty, freeze, hasOwn, keys, setPrototypeOf } = Object;
+  const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
   const Seen = WeakMap;
   const get = Function.prototype.call.bind(Seen.prototype.get);
   const put = Function.prototype.call.bind(Seen.prototype.set);
@@ -90,9 +91,45 @@
     return values;
   };
 
+  // The options of agent() that narrow its agent are taken as plain data alone: an own,
+  // enumerable value, no object for the two names and an array for the two lists
+  // (chunk-dy1shxyf.js `bs`). The name of the first option that is not, else undefined.
+  const NARROWING = ['agentType', 'bashCommandClamp', 'disallowedTools', 'isolation'];
+  const unreadable = (opts) => {
+    if (opts === null || (typeof opts !== 'object' && typeof opts !== 'function')) {
+      return undefined;
+    }
+    const taken = create(null);
+    for (let from = opts; from !== null; from = getPrototypeOf(from)) {
+      for (let at = 0; at < NARROWING.length; at++) {
+        const key = NARROWING[at];
+        const held = taken[key];
+        if ((typeof held === 'string' || isArray(held)) && held.length > 0) continue;
+        const found = getOwnPropertyDescriptor(from, key);
+        if (found === undefined) continue;
+        if (from !== opts || !found.enumerable || !hasOwn(found, 'value')) return key;
+        const { value } = found;
+        const object = value !== null && (typeof value === 'object' || typeof value === 'function');
+        if (object && (key === 'agentType' || key === 'isolation' || !isArray(value))) return key;
+        taken[key] = value;
+      }
+    }
+    return undefined;
+  };
+
   // A promise returned from an async function is resolved through its `then`, which the body
   // may have replaced; awaiting the host's promise first does not read it.
   globalThis.agent = async function agent(prompt, opts) {
+    const unread = unreadable(opts);
+    if (unread !== undefined) {
+      // The first sentence as recorded; what follows is Ryuzi's own.
+      throw new Failure(
+        `agent() could not read opts.${unread} as plain data, so the agent was not started. `
+          + 'Give the options as a plain object: agentType and isolation as strings, '
+          + 'disallowedTools and bashCommandClamp as arrays of strings, none of them behind a '
+          + 'getter, inherited or non-enumerable.',
+      );
+    }
     return await host.agent(text(prompt), plainly(opts, new Seen(), 'agent'));
   };
 

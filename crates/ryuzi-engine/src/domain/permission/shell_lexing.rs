@@ -461,7 +461,7 @@ pub(super) fn redirection_end(read: &[(char, Read)], at: usize) -> Option<usize>
 /// The command without its redirections that only copy or close a descriptor or go to the null
 /// device, so that the word one is glued to is judged: `cp a.txt ..>&2` copies into `..`. A
 /// redirection to a file stays: a part that has one is asked about as it is.
-fn without_redirections(command: &str) -> String {
+pub(super) fn without_redirections(command: &str) -> String {
     if !command.contains(['<', '>']) {
         return command.to_owned();
     }

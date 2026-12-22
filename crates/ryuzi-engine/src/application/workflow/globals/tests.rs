@@ -2768,3 +2768,56 @@ fn waiting_calls_hold_at_most_sixty_four_mib_of_json_text_in_sum() {
     recorder.answer("again").value(Some(json!("again")));
     assert_eq!(run.returned(), json!(["first", "again"]));
 }
+
+/// The options that narrow an agent are taken as plain data alone: an own, enumerable value, no
+/// object for the two names and an array for the two lists. Any other form refuses the call
+/// before it reaches the application (chunk-dy1shxyf.js `bs`; fixtures/background/
+/// workflow-agent-types-print.json, options-bad, clamp-object).
+#[test]
+fn an_agent_call_whose_narrowing_option_is_not_plain_data_never_reaches_the_application() {
+    let recorder = Recorder::echoing();
+    let said = returned(
+        &recorder,
+        "const said = [];
+         for (const options of [
+           { bashCommandClamp: {} },
+           { disallowedTools: { 0: 'Bash', length: 1 } },
+           { agentType: ['Explore'] },
+           { agentType: { toString: () => 'Explore' } },
+           { isolation: {} },
+           { get agentType() { return 'Explore'; } },
+           Object.create({ disallowedTools: ['Bash'] }),
+           Object.defineProperty({}, 'bashCommandClamp', { value: ['Bash(ls)'] }),
+         ]) {
+           try { said.push(await agent('refused', options)); }
+           catch (error) { said.push(error.message.split('. ')[0]); }
+         }
+         said.push(await agent('plain', {
+           agentType: 'Explore', disallowedTools: ['Bash'], bashCommandClamp: undefined,
+         }));
+         return said;",
+    );
+    let refused = |option: &str| {
+        format!("agent() could not read opts.{option} as plain data, so the agent was not started")
+    };
+    assert_eq!(
+        said,
+        json!([
+            refused("bashCommandClamp"),
+            refused("disallowedTools"),
+            refused("agentType"),
+            refused("agentType"),
+            refused("isolation"),
+            refused("agentType"),
+            refused("disallowedTools"),
+            refused("bashCommandClamp"),
+            "plain",
+        ])
+    );
+    let reached: Vec<String> = recorder
+        .agents()
+        .into_iter()
+        .map(|call| call.prompt)
+        .collect();
+    assert_eq!(reached, ["plain"]);
+}

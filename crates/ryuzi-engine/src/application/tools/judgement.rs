@@ -59,6 +59,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
+    /// do not admit is denied before the Session's rules judge it.
+    pub(super) clamp: Option<permission::Clamp>,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -609,6 +612,7 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                clamp: None,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),

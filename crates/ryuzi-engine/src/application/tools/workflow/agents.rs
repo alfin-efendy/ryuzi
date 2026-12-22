@@ -6,10 +6,14 @@
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
+//! A call may name another agent type and narrow its agent's tools ([`Narrowing`]).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
 //! words a script is told are Ryuzi's own (ADR 0025 as amended by ADR 0079).
+
+mod narrowing;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +31,8 @@ use crate::application::workflow::globals::{
 use crate::application::workflow::Answer;
 use crate::domain::action::ToolUse;
 use crate::domain::turn::Usage;
+
+pub use narrowing::{Narrowing, BINDS_NOTHING};
 
 /// The agent type a call without `agentType` starts (chunk-1f6nf5nf.js `C_o`).
 pub const NAME: &str = "workflow-subagent";
@@ -83,23 +89,25 @@ pub fn limit(processors: usize, var: Option<&str>) -> usize {
 }
 
 /// One attempt of a workflow agent: its framed task, its label, how long a request of it may
-/// show no progress, and the handle that stops it.
+/// show no progress, the handle that stops it, and how its call narrows it.
 pub struct Attempt {
     pub prompt: String,
     pub label: String,
     pub stall: Option<Duration>,
     pub cancel: Cancel,
+    pub narrowing: Arc<Narrowing>,
 }
 
 /// How an attempt ended on the shared child runner: with the agent's final message; failed for
-/// this reason; given up after a request showed no progress for the attempt's stall time; or
-/// stopped.
+/// this reason; given up after a request showed no progress for the attempt's stall time;
+/// stopped; or never started, for the reason its call is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
     Completed(String),
     Failed(String),
     Stalled,
     Stopped,
+    Refused(String),
 }
 
 /// An attempt's end with the usage of every reply it got, the tokens and tool uses the run's
@@ -359,15 +367,17 @@ impl Crew {
     /// Runs the call numbered `index` to its end, starting it again after each stall up to
     /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
     /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
-    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt or
-    /// the budget was spent before it could start. A stopped run answers nothing. Every
-    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
+    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt, the
+    /// budget was spent before it could start or no agent of its narrowing starts. A stopped run
+    /// answers nothing. Every attempt's tokens and tool uses count, however it ended
+    /// (chunk-j66yfj5v.js `R6l`).
     fn run(
         &self,
         index: usize,
         prompt: &str,
         label: &str,
         stall: Option<Duration>,
+        narrowing: Arc<Narrowing>,
         answer: Answer,
     ) {
         let mut attempt = 1;
@@ -396,6 +406,7 @@ impl Crew {
                 label: named,
                 stall,
                 cancel,
+                narrowing: narrowing.clone(),
             });
             let spawned = waiting();
             lock(&self.running).retain(|(running, _)| *running != index);
@@ -420,6 +431,12 @@ impl Crew {
                 End::Failed(_) | End::Stopped => {
                     tally.counts.errors += 1;
                     Some((State::Failed, Ok(Some(Value::Null))))
+                }
+                // A refused type or clamp counts as a failed agent, and the call throws
+                // (workflow-agent-types-print.json, types-refused and options-bad).
+                End::Refused(message) => {
+                    tally.counts.errors += 1;
+                    Some((State::Failed, Err(message)))
                 }
                 End::Stalled if attempt <= RETRIES && !self.stopped() => None,
                 End::Stalled => {
@@ -464,6 +481,11 @@ impl Callbacks for Agents {
             return answer.error(message);
         }
         let options = call.options.as_ref();
+        // A malformed narrowing option starts no agent and counts none.
+        let narrowing = match Narrowing::of(options) {
+            Ok(narrowing) => Arc::new(narrowing),
+            Err(message) => return answer.error(message),
+        };
         let label = label(&call.prompt, options);
         let index = {
             let mut tally = lock(&crew.tally);
@@ -484,7 +506,8 @@ impl Callbacks for Agents {
         };
         let prompt = call.prompt;
         let running = crew.clone();
-        let job: Job = Box::new(move || running.run(index, &prompt, &label, stall, answer));
+        let job: Job =
+            Box::new(move || running.run(index, &prompt, &label, stall, narrowing, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }

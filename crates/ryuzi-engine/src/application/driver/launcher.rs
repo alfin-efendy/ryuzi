@@ -480,7 +480,23 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
-            let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let (worker, task) = match lock(&template).worker(
+                effects(),
+                attempt.prompt,
+                &attempt.label,
+                &attempt.narrowing,
+            ) {
+                Ok(worker) => worker,
+                Err(why) => {
+                    return Box::new(move || Spawned {
+                        usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
+                        end: End::Refused(why),
+                        denials: Vec::new(),
+                    })
+                }
+            };
             let seen = Arc::new(Mutex::new(Seen::default()));
             let child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)

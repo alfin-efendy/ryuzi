@@ -24,6 +24,7 @@ use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 use crate::domain::worktree;
 
+mod narrowed;
 mod nesting;
 pub use nesting::Limits;
 
@@ -1593,18 +1594,19 @@ Your final message goes back to the script word for word, as the value its agent
 
 That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
 
-/// What the agents of a workflow run start from (F12 R66; ticket 44): the main conversation's
-/// Actions as the Workflow call found them, readied for the default `workflow-subagent` type:
-/// every tool of the main conversation but SendUserMessage, Agent and Workflow, the Session's
-/// permission mode and rules with its live policy, and the type's instructions
-/// (fixtures/background/workflow-agents-print.json, one, agentRequest). Each agent is a worker
-/// of its own made from it ([`Template::worker`]); none is a task of the Agent tool.
+/// What the agents of a workflow run start from (F12 R66; tickets 44 and 49): the main
+/// conversation's Actions as the Workflow call found them, with the agent types and the
+/// Session's permission mode and rules with its live policy. Each agent is a worker of its own
+/// made from it ([`Template::worker`]), of the type its call names or of the default
+/// `workflow-subagent`: every tool of the main conversation but SendUserMessage, Agent and
+/// Workflow (fixtures/background/workflow-agents-print.json, one, agentRequest). None is a task
+/// of the Agent tool.
 pub struct Template {
     places: crate::domain::permission::Places,
     runner: Runner,
     live: SharedJudgement,
     judgement: super::Judgement,
-    context: Arc<Context>,
+    context: Context,
     session: Option<(String, PathBuf)>,
     timeouts: bash::Timeouts,
     expand_skill: Option<super::ExpandSkill>,
@@ -1619,50 +1621,22 @@ pub struct Template {
 impl<E: Effects> Actions<E> {
     /// What the agents of the run the Workflow `call` launches start from.
     pub(super) fn workflow_template(&self, call: &str) -> Template {
-        let shell = self.has_shell();
-        let kind = Agent {
-            name: super::workflow::agents::NAME.to_owned(),
-            description: String::new(),
-            instructions: WORKFLOW.to_owned(),
-            tools: Tools::All,
-            disallowed_tools: (super::workflow::agents::LEFT_OUT.iter())
-                .map(|tool| (*tool).to_owned())
-                .collect(),
-            source: crate::domain::agent::Source::User,
-            definition: Default::default(),
-        };
-        let mut context = self.agents.context.clone();
         let mut child = self.judged().clone();
         child.agents = Scope::Child(Vec::new());
-        child.active_agent = Some(kind.name.clone());
         child.mcp_tools.clear();
-        // Every tool is declared, so only the left-out ones change the offer.
-        let _ = restrict(&mut child, &kind, shell);
-        if let Some(main) = context.system.get_mut(2) {
-            main.text = format!("{}\n\n{FRAME}", kind.instructions);
-        }
-        if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
-            let attribution = attribution_reminder();
-            context
-                .reminders
-                .retain(|reminder| *reminder != attribution);
-        }
-        if let Some(environment) = &mut context.environment {
-            child.append_listings(environment, child.announcement().as_deref());
-        }
         Template {
             places: self.places(),
             runner: self.agents.for_worker(),
             live: self.agents.live.clone().unwrap_or_else(|| self.judgement()),
             judgement: child,
-            context: Arc::new(context),
+            context: self.agents.context.clone(),
             session: self.session.clone(),
             timeouts: self.timeouts,
             expand_skill: self.expand_skill,
             find_skills: self.find_skills,
             tool_results: self.tool_results.clone(),
             read: self.read.clone(),
-            shell,
+            shell: self.has_shell(),
             call: call.to_owned(),
         }
     }
@@ -1670,16 +1644,19 @@ impl<E: Effects> Actions<E> {
 
 impl Template {
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
-    /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by.
+    /// the agent `narrowing` asks for, its task `prompt` and its `label`, ready for the shared
+    /// child runner, and the agent as the task the runner names it by. Or why no such agent
+    /// starts.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
-    ) -> (Actions<E>, Background) {
+        narrowing: &super::workflow::agents::Narrowing,
+    ) -> Result<(Actions<E>, Background), String> {
+        let ready = self.ready(narrowing)?;
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
-        let judgement = Arc::new(Mutex::new(self.judgement.clone()));
+        let judgement = Arc::new(Mutex::new(ready.judgement));
         worker.judgement = judgement.clone();
         worker.agents = self.runner.for_worker();
         worker.agents.live = Some(self.live.clone());
@@ -1691,14 +1668,14 @@ impl Template {
         worker.read.clone_from(&self.read);
         let started = Instant::now();
         let child = Child {
-            turn: AgentTurn::chosen(task_id(started), None, None),
+            turn: AgentTurn::chosen(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
-            kind: super::workflow::agents::NAME.to_owned(),
-            built_in: true,
+            kind: ready.kind,
+            built_in: ready.built_in,
             prompt,
-            context: self.context.clone(),
+            context: Arc::new(ready.context),
             judgement,
             shell: self.shell,
             limit: self.runner.max_turns,
@@ -1716,7 +1693,7 @@ impl Template {
         };
         let task = queued.task(None, Vec::new());
         worker.agents.queued.push_back(queued);
-        (worker, task)
+        Ok((worker, task))
     }
 }
 
@@ -2020,6 +1997,7 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
     swap(&mut session.active_agent, &mut child.active_agent);
     swap(&mut session.agent_tools, &mut child.agent_tools);
     swap(&mut session.agent_exclusions, &mut child.agent_exclusions);
+    swap(&mut session.clamp, &mut child.clamp);
     swap(&mut session.mcp_tools, &mut child.mcp_tools);
     swap(&mut session.discovery, &mut child.discovery);
 }
