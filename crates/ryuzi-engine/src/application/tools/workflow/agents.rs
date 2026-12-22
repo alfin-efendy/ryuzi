@@ -1424,9 +1424,17 @@ impl Callbacks for Agents {
             Ok(narrowing) => Arc::new(narrowing),
             Err(message) => return answer.error(message),
         };
-        // Only the texts "worktree" and "remote" change where an agent works. The script's
-        // globals refused a list or an object before the call was keyed.
-        let isolation = options.and_then(|options| options.get("isolation")?.as_str());
+        // Only the texts "worktree" and "remote" change where an agent works. A list or an
+        // object is refused, as the reference refuses what it cannot read as a plain value
+        // (chunk-dy1shxyf.js `bs` and `fe?.isolation`).
+        let isolation = options.and_then(|options| options.get("isolation"));
+        if isolation.is_some_and(|value| value.is_array() || value.is_object()) {
+            return answer.error(
+                "agent() did not start an agent: give isolation as the text 'worktree', or leave \
+                 it out.",
+            );
+        }
+        let isolation = isolation.and_then(Value::as_str);
         if isolation == Some("remote") {
             // The call takes its number, counts among the run's agents and names its phase,
             // but starts none (workflow-isolation-print.json, remote).
