@@ -65,8 +65,7 @@ pub struct Records {
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
     since: Vec<(ModelRef, Usage)>,
-    /// The results held back, each with the Workflow calls of its Turn.
-    held: Vec<(Vec<String>, Vec<(&'static str, String)>)>,
+    held: Vec<HeldResult>,
     holds: bool,
     runs: RefCell<Vec<(String, String)>>,
     began: RefCell<Vec<Background>>,
@@ -88,6 +87,12 @@ pub struct Records {
     untold_workflows: RefCell<Vec<Notification>>,
     /// The Workflow calls of the Turn that runs, whose result is not written or held yet.
     workflow_calls: RefCell<Vec<String>>,
+}
+
+/// A result held back: its members, and the Workflow calls its Turn launched.
+struct HeldResult {
+    launched: Vec<String>,
+    members: Vec<(&'static str, String)>,
 }
 
 impl Records {
@@ -463,7 +468,7 @@ impl Records {
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
         if self.holds && completed && super::runs_beside(&actions) {
-            self.held.push((launched, members));
+            self.held.push(HeldResult { launched, members });
         } else {
             self.release(prices, &actions.agents.stats);
             self.write_result(members, prices);
@@ -515,7 +520,7 @@ impl Records {
     /// among it, and takes as it is written the run's usage by Model, the run's cost and the
     /// sub-agents' statistics `stats` (chunk-jweyq8hm.js, `WDr`).
     pub(super) fn release(&mut self, prices: &dyn Priced, stats: &agent::Stats) {
-        for (_, mut members) in std::mem::take(&mut self.held) {
+        for HeldResult { mut members, .. } in std::mem::take(&mut self.held) {
             for (name, value) in &mut members {
                 match *name {
                     "total_cost_usd" => *value = prices.total().to_string(),
@@ -623,9 +628,9 @@ impl Records {
             return;
         }
         let call = &notification.ended.call;
-        let launching = (self.held.iter_mut()).find(|(launched, _)| launched.contains(call));
-        let held = launching.and_then(|(_, members)| {
-            let member = members
+        let launching = (self.held.iter_mut()).find(|held| held.launched.contains(call));
+        let held = launching.and_then(|held| {
+            let member = (held.members)
                 .iter_mut()
                 .find(|(name, _)| *name == "permission_denials");
             member.map(|(_, value)| value)
