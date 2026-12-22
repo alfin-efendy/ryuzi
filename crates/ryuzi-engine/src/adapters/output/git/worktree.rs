@@ -100,11 +100,8 @@ fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
     }
     let lock = worktree::agent_lock_reason(name, pid);
     let target = path.to_string_lossy();
-    git.run(
-        &git.root,
-        &["worktree", "lock", "--reason", &lock, &target],
-    )
-    .ok()?;
+    git.run(&git.root, &["worktree", "lock", "--reason", &lock, &target])
+        .ok()?;
     Some(worktree::Made {
         branch,
         repository: git.root,
@@ -661,7 +658,8 @@ mod tests {
         );
         assert!(again.path.join("kept.txt").is_file());
         git.unlock(&made.path).unwrap();
-        git.run(&made.path, &["switch", "-q", "-c", "other"]).unwrap();
+        git.run(&made.path, &["switch", "-q", "-c", "other"])
+            .unwrap();
         assert!(make().is_err());
     }
 }

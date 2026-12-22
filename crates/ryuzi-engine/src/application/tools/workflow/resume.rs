@@ -162,9 +162,8 @@ impl Resumed {
             (0, Some(_)) => "Resume matched nothing:",
             _ => "Resume:",
         };
-        let mut line = format!(
-            "{start} {given} of the journal's {saved} saved {results} served from cache."
-        );
+        let mut line =
+            format!("{start} {given} of the journal's {saved} saved {results} served from cache.");
         if let Some(miss) = self.miss {
             let why = match miss.failed {
                 true => {

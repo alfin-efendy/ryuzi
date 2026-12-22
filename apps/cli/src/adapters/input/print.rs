@@ -1751,7 +1751,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
                 for notification in told {
                     records.ended(notification);
                     let run = actions.workflow_run(&notification.ended.task.id);
-                        records.workflow_ended(notification, run);
+                    records.workflow_ended(notification, run);
                 }
                 records.init(actions, key_source);
             };

@@ -484,7 +484,10 @@ fn assert_launch(at: &str, recorded: &Value, got: &Got, replayed: &Replayed) {
     assert_eq!(content.matches(&file).count(), 3, "{at}: {content}");
     let run = line(said, "Run ID: ").unwrap();
     let resume = format!("{{scriptPath: \"{file}\", resumeFromRunId: \"{run}\"}}");
-    assert!(said.contains(&resume) && content.contains(&resume), "{at}: {content}");
+    assert!(
+        said.contains(&resume) && content.contains(&resume),
+        "{at}: {content}"
+    );
     for fact in [
         "Write or Edit",
         "scriptPath",

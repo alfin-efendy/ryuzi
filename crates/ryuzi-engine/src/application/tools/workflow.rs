@@ -663,7 +663,14 @@ impl Runs {
                 snapshot(agents, &outcome, took);
             }
             // The Session may have ended: then nobody takes the end up.
-            if sender.send(Ended { task, outcome, took }).is_ok() {
+            if sender
+                .send(Ended {
+                    task,
+                    outcome,
+                    took,
+                })
+                .is_ok()
+            {
                 on_end();
             }
         };

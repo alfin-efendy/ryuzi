@@ -334,9 +334,9 @@ impl Played {
                     let text = block["text"].as_str().unwrap_or_default();
                     for note in text.split("<task-notification>").skip(1) {
                         let note = note.split("</task-notification>").next().unwrap();
-                        let call = calls.iter_mut().find(|call| {
-                            tag(note, "tool-use-id") == Some(call.id.as_str())
-                        });
+                        let call = calls
+                            .iter_mut()
+                            .find(|call| tag(note, "tool-use-id") == Some(call.id.as_str()));
                         if let Some(call) = call {
                             call.note.get_or_insert_with(|| note.to_owned());
                         }
@@ -397,7 +397,12 @@ impl Played {
             expected.sort();
             assert_eq!(tasks, expected, "{id}: {}", call.result);
             if recorded["tool"] != "TaskStop" {
-                assert_eq!(call.is_error, recorded["isError"] == true, "{id}: {}", call.result);
+                assert_eq!(
+                    call.is_error,
+                    recorded["isError"] == true,
+                    "{id}: {}",
+                    call.result
+                );
             }
             // The comparator tells a reopened Session of a run its earlier process stopped;
             // Ryuzi writes no such notice (R66's gap).
@@ -406,7 +411,10 @@ impl Played {
                 assert_eq!(call.note, None, "{id}");
                 continue;
             };
-            let note = call.note.as_deref().unwrap_or_else(|| panic!("{id}: no note"));
+            let note = call
+                .note
+                .as_deref()
+                .unwrap_or_else(|| panic!("{id}: no note"));
             for name in ["status", "summary", "result"] {
                 assert_eq!(tag(note, name), told[name].as_str(), "{id} {name}");
             }
@@ -437,7 +445,11 @@ impl Played {
             for entry in entries {
                 let lines = keys.entry(entry["key"].as_str().unwrap_or_default());
                 let lines = lines.or_default();
-                lines.push(json!([entry["type"], entry.get("label"), entry.get("result")]));
+                lines.push(json!([
+                    entry["type"],
+                    entry.get("label"),
+                    entry.get("result")
+                ]));
             }
             let mut keys: Vec<String> = (keys.into_values())
                 .map(|lines| json!(lines).to_string())
@@ -535,7 +547,11 @@ fn a_resumed_run_takes_saved_results_up_to_the_first_changed_prompt() {
         "empty",
         "journal.jsonl",
     ] {
-        assert!(calls[0].result.contains(fact), "{fact}: {}", calls[0].result);
+        assert!(
+            calls[0].result.contains(fact),
+            "{fact}: {}",
+            calls[0].result
+        );
     }
     // Facts of the count, from the recorded note of each resume: how many results were given
     // of those saved, and the first call that ran anew.
@@ -584,7 +600,9 @@ fn a_changed_parallel_slot_and_the_calls_after_it_run_again() {
 fn an_edited_saved_script_is_resumed_by_its_path() {
     let played = played("by-path");
     let script = played.launched()[0]["scriptPath"].as_str().unwrap();
-    assert!(fs::read_to_string(script).unwrap().contains("'THREE-EDITED'"));
+    assert!(fs::read_to_string(script)
+        .unwrap()
+        .contains("'THREE-EDITED'"));
 }
 
 /// A run stopped while a call's agent had not answered: the call runs again alone, the finished
@@ -689,9 +707,7 @@ fn a_run_stopped_by_task_stop_is_resumed() {
                   const later = (p) => new Promise((done) => setTimeout(done, 700))\
                   .then(() => agent(p));\n\
                   return await parallel([() => agent('HELD'), () => later('QUICK')]);\n";
-    let call = |id: &str, name: &str, input: Value| {
-        json!({"toolUse": {"id": id, "name": name, "input": input}})
-    };
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
     let mut stop = call("toolu_stop", "TaskStop", json!({"task_id": "fill"}));
     stop["heldMs"] = json!(5000);
     // The pause lets the stopped run's thread end before the resume.
@@ -747,11 +763,13 @@ fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() 
     let script = "export const meta = { name: 'once', description: 'Once' };\n\
                   await new Promise((done) => setTimeout(done, 1500));\n\
                   return await agent('ONE');\n";
-    let call = |id: &str, name: &str, input: Value| {
-        json!({"toolUse": {"id": id, "name": name, "input": input}})
-    };
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
     // The run ends while this reply is held, so the next request tells it within the Turn.
-    let mut wait = call("toolu_wait", "ToolSearch", json!({"query": "select:TaskStop"}));
+    let mut wait = call(
+        "toolu_wait",
+        "ToolSearch",
+        json!({"query": "select:TaskStop"}),
+    );
     wait["heldMs"] = json!(5000);
     let queue = json!([
         call("toolu_run", "Workflow", json!({"script": script})),
@@ -770,7 +788,10 @@ fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() 
     }))
     .play();
     let calls = played.calls();
-    assert!(calls[0].note.is_some() && calls[1].note.is_some(), "{calls:?}");
+    assert!(
+        calls[0].note.is_some() && calls[1].note.is_some(),
+        "{calls:?}"
+    );
     let result = (played.launches[0].iter())
         .filter(|record| record["type"] == "result")
         .next_back()
@@ -793,9 +814,8 @@ fn a_failed_runs_note_names_the_call_that_resumes_it() {
              const a = await agent('ONE');\n{after};\n"
         )
     };
-    let call = |id: &str, input: Value| {
-        json!({"toolUse": {"id": id, "name": "Workflow", "input": input}})
-    };
+    let call =
+        |id: &str, input: Value| json!({"toolUse": {"id": id, "name": "Workflow", "input": input}});
     let queue = json!([
         call(
             "toolu_run",
@@ -823,9 +843,8 @@ fn a_failed_runs_note_names_the_call_that_resumes_it() {
     let file = launched[0]["scriptPath"].as_str().unwrap();
     let folder = launched[0]["transcriptDir"].as_str().unwrap();
     let run = played.run();
-    let resume = format!(
-        "Workflow({{scriptPath: '{file}', resumeFromRunId: '{run}', args: {{\"n\":1}}}})"
-    );
+    let resume =
+        format!("Workflow({{scriptPath: '{file}', resumeFromRunId: '{run}', args: {{\"n\":1}}}})");
     let note = calls[0].note.as_deref().expect("the failed run's end");
     let recovery = tag(note, "recovery").expect("a recovery note");
     for fact in [&*resume, folder] {
@@ -852,12 +871,9 @@ fn a_resumed_isolated_call_enters_its_kept_worktree() {
              return await agent('{prompt}', {{ isolation: 'worktree' }});\n"
         )
     };
-    let call = |id: &str, name: &str, input: Value| {
-        json!({"toolUse": {"id": id, "name": name, "input": input}})
-    };
-    let write = |id: &str, file: &str| {
-        call(id, "Write", json!({"file_path": file, "content": "kept\n"}))
-    };
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let write =
+        |id: &str, file: &str| call(id, "Write", json!({"file_path": file, "content": "kept\n"}));
     let queue = json!([
         call("toolu_run", "Workflow", json!({"script": script("WRITE")})),
         {"text": "LAUNCHED"},

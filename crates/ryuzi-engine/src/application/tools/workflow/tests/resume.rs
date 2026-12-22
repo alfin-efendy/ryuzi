@@ -177,7 +177,11 @@ fn as_recorded(journal: &[Value]) -> (Spawner, Arc<Mutex<Vec<String>>>) {
         let next = answers.get_mut(task).and_then(VecDeque::pop_front);
         let (id, end) = next.unwrap_or_else(|| panic!("no recorded agent left for {task}"));
         (attempt.begin)(&id, MODEL, MODEL);
-        let tokens = if matches!(end, End::Completed(_)) { 13 } else { 0 };
+        let tokens = if matches!(end, End::Completed(_)) {
+            13
+        } else {
+            0
+        };
         Box::new(move || spawned(id, end, tokens))
     });
     (spawner(start), asked)
@@ -236,7 +240,12 @@ fn replayed(name: &str) {
         };
         assert_eq!(tag(&notice, "result").as_deref(), told["result"].as_str());
         let usage = told["usage"].as_str().unwrap();
-        for count in ["agent_count", "agents_done", "agents_error", "subagent_tokens"] {
+        for count in [
+            "agent_count",
+            "agents_done",
+            "agents_error",
+            "subagent_tokens",
+        ] {
             assert_eq!(tag(&notice, count), tag(usage, count), "{count}: {notice}");
         }
         assert_eq!(session.actions.workflow_runs().len(), 1, "one entry");

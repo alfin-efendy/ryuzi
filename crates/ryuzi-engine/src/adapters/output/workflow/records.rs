@@ -66,7 +66,8 @@ fn torn(file: &mut fs::File) -> io::Result<bool> {
     file.seek(SeekFrom::End(-1))?;
     let mut last = [0];
     file.read_exact(&mut last)?;
-    Ok(last != *b"
+    Ok(last
+        != *b"
 ")
 }
 

@@ -318,8 +318,16 @@ fn a_script_file_without_files_a_busy_run_and_an_unknown_name_are_refused() {
         defined("marker", "return 1;"),
         defined("broken", "return (;"),
     ]);
-    let check =
-        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None, None).map(|_| ());
+    let check = |given| {
+        validate(
+            &input(&workflow(given)).unwrap(),
+            &runner,
+            &catalog,
+            None,
+            None,
+        )
+        .map(|_| ())
+    };
     assert_eq!(
         check(json!({"name": "deep-research"})),
         Err("Workflow \"deep-research\" not found. Available: broken, marker".into())
@@ -360,8 +368,16 @@ fn a_named_file_is_validated_at_the_call() {
             "return Math.random() < 2 ? 'random-ran' : 'no';\n",
         ),
     ]);
-    let check =
-        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None, None).map(|_| ());
+    let check = |given| {
+        validate(
+            &input(&workflow(given)).unwrap(),
+            &runner,
+            &catalog,
+            None,
+            None,
+        )
+        .map(|_| ())
+    };
     let broken = check(json!({"name": "broken"})).unwrap_err();
     assert!(broken.starts_with(validation::INVALID), "{broken}");
     let control = check(json!({"name": "ctl"})).unwrap_err();
