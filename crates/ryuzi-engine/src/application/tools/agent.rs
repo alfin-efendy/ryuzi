@@ -1266,14 +1266,17 @@ fn zero_tools(agent: &Agent, entries: &[String]) -> String {
     )
 }
 
+/// Narrows `child` to the tools the `tools` and `disallowedTools` of `file` leave it. A tools
+/// list that leaves none refuses the launch, naming the entries `disallowedTools` does not take;
+/// if it takes them all, and without a tools list, the sub-agent runs without tools (ADR 0093).
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
     for tool in &super::TOOLS {
         if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
             child.agent_exclusions.push(tool.name);
         }
     }
-    let entries = match &file.tools {
-        Tools::All => &file.disallowed_tools,
+    let declared = match &file.tools {
+        Tools::All => return Ok(()),
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
         Tools::Only(declared) => {
             // A sub-agent's declared Agent resolves to nothing, as before it was offered one
@@ -1290,8 +1293,12 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
         }
     };
     // ToolSearch itself disappears when the restricted pool has no deferred tool.
-    if !entries.is_empty() && child.offered(shell).is_empty() {
-        return Err(zero_tools(file, entries));
+    if child.offered(shell).is_empty() {
+        let kept = declared.iter().filter(|e| !file.disallows(tool_name(e)));
+        let kept: Vec<String> = kept.cloned().collect();
+        if !kept.is_empty() {
+            return Err(zero_tools(file, &kept));
+        }
     }
     Ok(())
 }

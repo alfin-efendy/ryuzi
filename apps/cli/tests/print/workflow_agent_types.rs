@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use super::monitor::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
-use crate::common::{FreshDirs, OFFERED};
+use crate::common::{FreshDirs, ALL_BUT_READ, OFFERED};
 use serde_json::{json, Value};
 
 fn recorded() -> Value {
@@ -669,26 +669,42 @@ fn disallowed_tools_leave_the_agents_offer_and_are_refused_when_called() {
     assert_eq!(run.usage(), recorded_usage(&case));
 }
 
-/// A call may take a type's last tool: its agent runs without any. A type whose own tools list
-/// names no tool is refused, and so is one whose own disallowedTools take each of its tools,
-/// which the comparator runs without any (ADR 0066 decides the refusal).
+/// A call's disallowedTools, or the type's own, may take a type's last tool: its agent runs
+/// without any. A type whose tools list names no tool is refused (ADR 0093).
 #[test]
-fn a_call_that_takes_a_types_last_tool_runs_its_agent_without_tools() {
+fn a_call_or_a_definition_that_takes_a_types_last_tool_runs_its_agent_without_tools() {
     let case = case("tools-left");
     let mut scenario = Scenario::recorded(&case, &["called", "defined", "listed"]);
-    scenario.agents.truncate(1);
+    scenario.agents.truncate(2);
     let run = scenario.run();
+    assert_eq!(run.returned(), recorded_returned(&case));
+    assert_eq!(run.agents().len(), 2);
+    for (name, recorded) in ["called", "defined"].iter().zip(recorded_agents(&case)) {
+        assert_eq!(recorded["toolsOffered"], json!([]), "{name}");
+        assert_eq!(tools(run.agent(name)), Vec::<String>::new(), "{name}");
+    }
+    assert_eq!(run.usage(), recorded_usage(&case));
+}
+
+/// Without a tools list, a type whose own disallowedTools take every tool runs without any. A
+/// list that also names what no tool is is refused, naming that entry and not the taken one,
+/// whether the type's own list or the call's takes the other (ADR 0093).
+#[test]
+fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_take() {
+    let case = case("left-workflow");
+    let mut scenario = Scenario::recorded(&case, &["emptied", "mixed", "pair"]);
+    scenario.agents.truncate(1);
+    // The recording holds its Session to Workflow and Read with --tools, which Ryuzi has not:
+    // denying the other tools leaves the same.
+    let held = scenario.args.iter().position(|arg| arg == "--tools").unwrap();
+    let others = ["--disallowedTools", ALL_BUT_READ].map(str::to_owned);
+    scenario.args.splice(held..held + 2, others);
+    let run = scenario.run();
+    assert_eq!(run.returned(), recorded_returned(&case));
     assert_eq!(run.agents().len(), 1);
-    let called = &recorded_agents(&case)[0];
-    assert_eq!(called["toolsOffered"], json!([]));
-    assert_eq!(tools(run.agent("called")), Vec::<String>::new());
-    let returned = run.returned();
-    let recorded = recorded_returned(&case);
-    assert_eq!(returned["called"], recorded["called"]);
-    assert_eq!(returned["listed"], recorded["listed"]);
-    let refusal = "Error: Agent 'bare' would be spawned with zero tools";
-    let defined = returned["defined"].as_str().unwrap();
-    assert!(defined.starts_with(refusal), "{defined}");
+    assert_eq!(recorded_agents(&case)[0]["toolsOffered"], json!([]));
+    assert_eq!(tools(run.agent("emptied")), Vec::<String>::new());
+    assert_eq!(run.usage(), recorded_usage(&case));
 }
 
 /// An entry of disallowedTools that can take no tool away as it is written starts no agent,

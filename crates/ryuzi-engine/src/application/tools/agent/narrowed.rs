@@ -79,19 +79,19 @@ impl Template {
         // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
         judgement.foreground_child = true;
         judgement.clamp.clone_from(&narrowing.clamp);
-        let restricted = restrict(&mut judgement, &kind, self.shell);
-        // The call's own list may take the type's last tool (tools-left, called). A rule with
-        // content takes its whole tool.
+        // The call's list adds to the type's own before the type's tools list is judged
+        // (left-workflow, pair). A rule with content takes its whole tool.
         for entry in &narrowing.disallowed {
             let known = TOOLS.iter().map(|tool| tool.name);
             let taken = known.filter(|name| *name == parsed_entry(entry).0);
-            judgement.agent_exclusions.extend(taken);
+            kind.disallowed_tools.extend(taken.map(str::to_owned));
         }
+        let restricted = restrict(&mut judgement, &kind, self.shell);
         let bash = (judgement.offered(self.shell).iter()).any(|tool| tool.name == "Bash");
         if narrowing.clamp.is_some() && !bash {
             return Err(BINDS_NOTHING.to_owned());
         }
-        // A named type whose own tools are all gone does not start.
+        // A named type whose tools list leaves it no tool does not start.
         if given.is_some() {
             restricted?;
         }

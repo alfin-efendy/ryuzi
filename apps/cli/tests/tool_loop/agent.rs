@@ -1515,28 +1515,77 @@ fn padded_tool_names() {
 
 #[test]
 fn exclusions_leave_nothing() {
-    // B4 after disallowedTools removes the last tool was not measured.
-    let setup = probe("tools: Read\ndisallowedTools: Read");
-    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
-    assert_eq!(text, zero_tools("probe-agent", "unrecognized [Read]"));
-    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
-    check_zero_tools(&run, "probe-agent");
-
-    // With no tools declaration the exclusions can also exhaust the ordinary child set, which
-    // holds the worktree tools (fixtures/background/subagent-worktree-print.json, child-enter)
-    // and Agent below the spawn depth limit (f12-background-and-delegated-work/02).
-    let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
-               NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch";
-    let setup = probe(&format!("disallowedTools: {all}, Agent"));
-    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
-    assert_eq!(
-        text,
-        zero_tools(
-            "probe-agent",
-            &format!("unrecognized [{all}]; not available to subagents [Agent]")
-        )
+    // A type whose own disallowedTools take its last tool runs without any, with a tools list or
+    // without one (ADR 0093; fixtures/background/workflow-agent-types-print.json,
+    // agentLeftCases). Without a list, what a sub-agent has holds the worktree tools
+    // (subagent-worktree-print.json, child-enter), Agent below the spawn depth limit,
+    // SendMessage and, in the foreground, ListAgents.
+    let all = concat!(
+        "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, ",
+        "NotebookEdit, TaskStop, WebFetch, WebSearch, ListAgents, SendMessage, Agent"
     );
-    check_zero_tools(&run, "probe-agent");
+    for (fields, listed) in [
+        (
+            "tools: Read\ndisallowedTools: Read".to_owned(),
+            "None".to_owned(),
+        ),
+        (
+            format!("disallowedTools: {all}"),
+            format!("All tools except {all}"),
+        ),
+    ] {
+        let run = started(&probe(&fields), typed("probe-agent"), &[]);
+        let listed = format!("- probe-agent: Probe (Tools: {listed})");
+        assert!(environment(&body(&run, 0)).contains(&listed), "{fields}");
+        assert_eq!(tools_of(&body(&run, 1)), [""; 0], "{fields}");
+        assert_eq!(stats(&run)["completed"], 1, "{fields}");
+    }
+}
+
+/// The Agent tool beside types whose own denials take every tool (fixtures/background/
+/// workflow-agent-types-print.json, agentLeftCases): the first call's sub-agent runs without any
+/// tool; the second is refused for the entry no denial takes, and that entry alone.
+#[test]
+fn a_type_whose_denials_take_every_tool_runs_without_any() {
+    let recorded = common::fixture("background/workflow-agent-types-print.json");
+    let fixture: Value = serde_json::from_str(&recorded.to_text()).unwrap();
+    let cases = fixture["agentLeftCases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        let name = case["case"].as_str().unwrap();
+        let agents = case["agents"].to_string();
+        let mut argv: Vec<&str> = [ARGS, &["--agents", &agents]].concat();
+        // Where the recording holds its Session to Agent and Read with --tools, which Ryuzi
+        // has not, denying the other tools leaves the same.
+        if (case["argv"].as_array().unwrap().iter()).any(|arg| arg == "--tools") {
+            argv.extend(["--disallowedTools", common::ALL_BUT_READ]);
+        }
+        let calls = case["calls"].as_array().unwrap();
+        let call = |n: usize| {
+            // The recording runs its sub-agents in the foreground through the environment.
+            let mut input = calls[n]["input"].clone();
+            input["run_in_background"] = json!(false);
+            tool_use_script(&format!("msg_{n}"), &format!("toolu_left_{n}"), "Agent", &input.to_string())
+        };
+        let run = ToolRun::new(&argv, &Setup::default(), |_| {
+            vec![
+                call(0),
+                text_script("msg_sub", "RAN"),
+                call(1),
+                text_script("msg_main", "MAIN_DONE"),
+            ]
+        });
+        assert_eq!(run.requests.len(), 4, "{name}");
+        assert_eq!(case["subAgentToolsOffered"], json!([[]]), "{name}");
+        assert_eq!(tools_of(&body(&run, 1)), [""; 0], "{name}");
+        let ran = run.tool_results(2);
+        let ran = ran.last().unwrap()["content"].str();
+        assert!(ran.starts_with("[Subagent hand-back]"), "{name}: {ran}");
+        let refused = run.tool_results(3);
+        let refused = refused.last().unwrap();
+        assert!(refused["is_error"].bool(), "{name}");
+        assert_eq!(refused["content"].str(), calls[1]["content"].as_str().unwrap(), "{name}");
+    }
 }
 
 #[test]
