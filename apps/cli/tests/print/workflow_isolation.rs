@@ -169,7 +169,7 @@ impl Running {
             let log: Vec<Value> = (log.iter())
                 .map(|record| serde_json::from_str(&record.to_text()).unwrap())
                 .collect();
-            let agents: Vec<Value> = bodies(&log).into_iter().filter(|b| agent(b)).collect();
+            let agents: Vec<Value> = bodies(&log).into_iter().filter(agent).collect();
             if agents.len() >= n {
                 return agents;
             }
@@ -319,8 +319,7 @@ fn tool_result(body: &Value) -> (String, String) {
     let messages = body["messages"].as_array().unwrap();
     let blocks = messages.iter().filter_map(|m| m["content"].as_array());
     let result = (blocks.flatten())
-        .filter(|block| block["type"] == "tool_result")
-        .next_back()
+        .rfind(|block| block["type"] == "tool_result")
         .expect("a tool result");
     let text = match &result["content"] {
         Value::String(text) => text.clone(),

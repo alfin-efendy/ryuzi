@@ -249,9 +249,9 @@ impl Gate {
 
 /// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls the run
 /// numbered (each started an agent, or had its isolation refused), the agents that completed,
-/// those of them whose result was empty, those that
-/// failed, those the run's end stopped while they ran, and the tokens and tool uses of every
-/// attempt, however it ended (chunk-j66yfj5v.js `R6l` and `G`).
+/// those of them whose result was empty, those that failed, those the run's end stopped while
+/// they ran, and the tokens and tool uses of every attempt, however it ended
+/// (chunk-j66yfj5v.js `R6l` and `G`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub agents: usize,
@@ -424,14 +424,15 @@ impl Crew {
     }
 
     /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
-    /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made.
-    fn worktree(&self, index: usize) -> Result<Box<dyn Isolation>, String> {
+    /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made; nothing once the run stopped while
+    /// the call waited for the worktrees made before its own.
+    fn worktree(&self, index: usize) -> Option<Result<Box<dyn Isolation>, String>> {
         let run = self.run.get().map_or("wf", String::as_str);
         let Some(isolate) = self.isolate.get() else {
-            return Err("no worktree can be made here".to_owned());
+            return Some(Err("no worktree can be made here".to_owned()));
         };
         let _one = lock(&self.making);
-        isolate(&format!("{run}-{index}"))
+        (!self.stopped()).then(|| isolate(&format!("{run}-{index}")))
     }
 
     /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The
@@ -485,16 +486,20 @@ impl Crew {
             self.set(index, State::Running, attempt);
             if isolated && worktree.is_none() {
                 match self.worktree(index) {
-                    Ok(made) => *worktree = Some(made),
-                    Err(why) => {
+                    Some(Ok(made)) => *worktree = Some(made),
+                    Some(Err(why)) => {
                         lock(&self.tally).counts.errors += 1;
                         self.set(index, State::Failed, attempt);
                         let message = format!("agent() did not start an agent: {why}");
                         return Some(Settlement::Named(UNISOLATED, message));
                     }
+                    None => {}
                 }
-                // A stop may have come while the worktree was made.
+                // A stop may have come while the worktree was made or waited for: the agent
+                // had its slot, so the run stopped it.
                 if self.stopped() {
+                    lock(&self.tally).counts.stopped += 1;
+                    self.set(index, State::Failed, attempt);
                     return None;
                 }
             }
@@ -588,8 +593,8 @@ impl Callbacks for Agents {
             return answer.error(message);
         }
         let options = call.options.as_ref();
-        // Only "worktree" and "remote" change where an agent works; a list or an object is
-        // refused, so that a script that asked for isolation never gets an agent without it
+        // Only the texts "worktree" and "remote" change where an agent works. A list or an
+        // object is refused, as the reference refuses what it cannot read as a plain value
         // (chunk-dy1shxyf.js `bs` and `fe?.isolation`).
         let isolation = options.and_then(|options| options.get("isolation"));
         if isolation.is_some_and(|value| value.is_array() || value.is_object()) {

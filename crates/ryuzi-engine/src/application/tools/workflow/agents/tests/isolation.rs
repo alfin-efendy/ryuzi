@@ -213,7 +213,8 @@ fn stopping_the_run_settles_an_interrupted_agents_worktree_once() {
     assert!(attempts.try_recv().is_err());
 }
 
-/// A run stopped while its worktree is made settles it and starts no agent in it.
+/// A run stopped while its worktree is made settles it and starts no agent in it: the agent
+/// had its slot, so it counts as stopped, as one that was asked.
 #[test]
 fn a_run_stopped_while_a_worktree_is_made_starts_no_agent() {
     let (making, made) = mpsc::channel();
@@ -233,6 +234,36 @@ fn a_run_stopped_while_a_worktree_is_made_starts_no_agent() {
     assert_eq!(*lock(&log), settled);
     assert!(attempts.try_recv().is_err(), "no agent started");
     assert!(pending.unanswered());
+    let counts = agents.counts();
+    assert_eq!((counts.agents, counts.errors, counts.stopped), (1, 0, 1));
+}
+
+/// The calls that wait to make their worktree when the run stops make none.
+#[test]
+fn a_stopped_run_makes_no_further_worktree() {
+    let (making, made) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let (making, released) = (Mutex::new(making), Mutex::new(released));
+    let (isolate, log) = worktrees(move |_| {
+        lock(&making).send(()).unwrap();
+        let _ = lock(&released).recv_timeout(WAIT);
+    });
+    let (agents, attempts) = isolating(3, isolate);
+    let calls: Vec<_> = (0..3)
+        .map(|_| call(&agents, "p", isolated(), None))
+        .collect();
+    made.recv_timeout(WAIT).unwrap();
+    // The two other calls have their slots and wait for the first worktree to be made.
+    while agents.rows().iter().any(|row| row.state != State::Running) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    agents.cancel();
+    drop(release);
+    agents.stop();
+    let log = lock(&log).clone();
+    assert_eq!(log.len(), 2, "one made and settled: {log:?}");
+    assert!(calls.iter().all(Pending::unanswered) && attempts.try_recv().is_err());
+    assert_eq!(agents.counts().stopped, 3);
 }
 
 /// A worktree that cannot be made fails the call with an Error named WorktreeIsolationError
