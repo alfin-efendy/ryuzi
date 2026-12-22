@@ -116,6 +116,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
+    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
+    /// the script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
@@ -1503,7 +1506,7 @@ mod tests {
             ("a1", "Agent \"Look\" finished")
         );
         assert_eq!(actions.ended_now(), []);
-        let within = actions.ended_within_turn();
+        let within = actions.ended_within_turn(&[]);
         assert_eq!(within.len(), 1);
         assert!(within[0].notice.contains("<result>Found.</result>"));
         assert!(!actions.awaits_agent_turn() && !actions.running());
@@ -3445,6 +3448,10 @@ mod tests {
     #[derive(Default)]
     pub(super) struct Memory {
         pub(super) workflows: bool,
+        /// The custom workflows a Workflow call's name can run, and those there are once they were
+        /// read, when somebody edits them then.
+        pub(super) named: std::cell::RefCell<crate::application::workflow::lookup::Found>,
+        pub(super) edited: std::cell::Cell<Option<crate::application::workflow::lookup::Found>>,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3472,6 +3479,18 @@ mod tests {
         ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
             self.workflows
                 .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
+        fn workflows(
+            &self,
+            _cwd: &Path,
+            _print: bool,
+        ) -> crate::application::workflow::lookup::Found {
+            let read = self.named.borrow().clone();
+            if let Some(edited) = self.edited.take() {
+                *self.named.borrow_mut() = edited;
+            }
+            read
         }
 
         fn has_shell(&self) -> bool {
@@ -5062,14 +5081,14 @@ mod tests {
         );
         wrote(&mut actions, &task, &[(0, "M1\n")], None);
         assert_eq!(actions.ended_now(), []);
-        let within = actions.ended_within_turn();
+        let within = actions.ended_within_turn(&[]);
         let [event] = within.as_slice() else {
             panic!("{within:?}");
         };
         assert_eq!(event.told, Told::Event);
         assert!(event.notice.contains("<event>M1</event>"));
         assert!(actions.running());
-        assert_eq!(actions.ended_within_turn(), []);
+        assert_eq!(actions.ended_within_turn(&[]), []);
 
         // Its stop at the timeout is told as an end, once.
         let held = actions.tasks.last_mut().unwrap();
@@ -5081,7 +5100,7 @@ mod tests {
             [Told::Expired]
         );
         assert_eq!(actions.ended_now(), []);
-        assert_eq!(actions.ended_within_turn().len(), 1);
+        assert_eq!(actions.ended_within_turn(&[]).len(), 1);
     }
 
     /// TaskStop ends a monitor as it ends a background command

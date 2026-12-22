@@ -82,10 +82,104 @@ impl<P: Profile> Opening<P> {
     }
 }
 
+/// Of `owners`, the folders above the launch folder `launch` that hold project folders such as
+/// `.ryuzi/workflows`, those whose project folders are not read because no record trusts them
+/// (chunk-apeq4vjx.js `Yid` and `dMn`; fixtures/background/workflow-names-print.json,
+/// n-repo-untrusted and n-folders-untrusted). A folder inside the launch folder is never one.
+/// When a record trusts the launch folder, every other untrusted folder is one. Otherwise print
+/// mode reads them all, and the shell skips the untrusted folders outside the launch folder's
+/// repository (source only, unmeasured: the trusted harness launches in a trusted folder).
+/// `root_of` gives a folder's trust root and `accepted` whether a record accepts a folder.
+pub fn untrusted_owners(
+    owners: &[PathBuf],
+    launch: &Path,
+    print: bool,
+    root_of: impl Fn(&Path) -> TrustRoot,
+    accepted: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let trusted = |folder: &Path| root_of(folder).trusts_folder(folder, &accepted);
+    let outside = owners.iter().filter(|owner| !owner.starts_with(launch));
+    if trusted(launch) {
+        return outside.filter(|owner| !trusted(owner)).cloned().collect();
+    }
+    if print {
+        return Vec::new();
+    }
+    let root = root_of(launch);
+    let key = root.key(launch);
+    outside
+        .filter(|owner| root_of(owner).key(owner) != key && !trusted(owner))
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::workspace::SettingsError;
+
+    /// The trust roots of a machine with one repository at `D:\o\repo`.
+    fn roots(folder: &Path) -> TrustRoot {
+        let repo = Path::new(r"D:\o\repo");
+        match folder.starts_with(repo) {
+            true => TrustRoot::Repository(repo.to_path_buf()),
+            false => TrustRoot::Folder,
+        }
+    }
+
+    fn records(list: &'static [&'static str]) -> impl Fn(&Path) -> bool {
+        move |folder| list.iter().any(|record| Path::new(record) == folder)
+    }
+
+    fn owners(list: &[&str]) -> Vec<PathBuf> {
+        list.iter().map(PathBuf::from).collect()
+    }
+
+    /// A trusted launch folder in a repository whose root has no record: the root's folder is
+    /// skipped, a folder inside the launch folder never is; with the root's record, none is
+    /// (workflow-names-print.json, n-repo-untrusted and n-repo-trusted).
+    #[test]
+    #[cfg(windows)]
+    fn a_trusted_launch_skips_the_untrusted_folders_above_it() {
+        let ws = Path::new(r"D:\o\repo\ws");
+        let all = owners(&[r"D:\o\repo\ws\sub", r"D:\o\repo\ws", r"D:\o\repo"]);
+        let skipped = untrusted_owners(&all, ws, true, roots, records(&[r"D:\o\repo\ws"]));
+        assert_eq!(skipped, owners(&[r"D:\o\repo"]));
+        let rooted = records(&[r"D:\o\repo\ws", r"D:\o\repo"]);
+        assert_eq!(untrusted_owners(&all, ws, true, roots, rooted), owners(&[]));
+    }
+
+    /// Outside a repository, each folder above a trusted launch folder that no record above it
+    /// trusts is skipped, nearest first (n-folders-untrusted); a record above them both trusts
+    /// both.
+    #[test]
+    #[cfg(windows)]
+    fn outside_a_repository_every_untrusted_ancestor_is_skipped() {
+        let ws = Path::new(r"D:\p\run\ws");
+        let all = owners(&[r"D:\p\run\ws", r"D:\p\run", r"D:\p"]);
+        let skipped = untrusted_owners(&all, ws, false, roots, records(&[r"D:\p\run\ws"]));
+        assert_eq!(skipped, owners(&[r"D:\p\run", r"D:\p"]));
+        let above = records(&[r"D:\p\run\ws", r"D:\p"]);
+        assert_eq!(untrusted_owners(&all, ws, false, roots, above), owners(&[]));
+    }
+
+    /// An untrusted launch folder: print mode reads every folder; the shell keeps the folders of
+    /// its own repository and skips the untrusted ones outside it (chunk-apeq4vjx.js `dMn`;
+    /// source only).
+    #[test]
+    #[cfg(windows)]
+    fn an_untrusted_launch_skips_nothing_in_print_mode() {
+        let ws = Path::new(r"D:\o\repo\ws");
+        let all = owners(&[r"D:\o\repo", r"D:\o"]);
+        assert_eq!(
+            untrusted_owners(&all, ws, true, roots, records(&[])),
+            owners(&[])
+        );
+        assert_eq!(
+            untrusted_owners(&all, ws, false, roots, records(&[])),
+            owners(&[r"D:\o"])
+        );
+    }
 
     #[derive(Default)]
     struct Memory {

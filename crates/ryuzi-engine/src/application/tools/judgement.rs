@@ -651,6 +651,7 @@ impl<E: Effects> Actions<E> {
             asks_as_bash: false,
             read: Reads::default(),
             proposed: None,
+            reviewed: None,
             attachments: None,
             tool_results: None,
             timeouts: Timeouts::default(),

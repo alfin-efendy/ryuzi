@@ -17,7 +17,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -398,6 +398,8 @@ struct Crew {
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
     stopped: AtomicBool,
+    /// What looks the run's child workflows up: set by its launch.
+    children: OnceLock<super::Offline>,
 }
 
 #[derive(Default)]
@@ -423,6 +425,7 @@ impl Agents {
             tally: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
+            children: OnceLock::new(),
         }))
     }
 
@@ -433,6 +436,11 @@ impl Agents {
             crew.choice = choice;
         }
         self
+    }
+
+    /// Answers the run's workflow() calls as `children` does. A run's launch sets it, once.
+    pub(super) fn find_children_with(&self, children: super::Offline) {
+        let _ = self.0.children.set(children);
     }
 
     /// What the notification counts.
@@ -651,8 +659,11 @@ impl Callbacks for Agents {
         }
     }
 
-    fn child(&self, _reference: &Reference, answer: Resolution) {
-        answer.complete(Err(super::NO_CHILDREN.into()));
+    fn child(&self, reference: &Reference, answer: Resolution) {
+        match self.0.children.get() {
+            Some(children) => children.child(reference, answer),
+            None => answer.complete(Err("workflow() has no workflows to look in".into())),
+        }
     }
 
     fn progress(&self, _event: Progress) {}

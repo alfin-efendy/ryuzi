@@ -52,6 +52,9 @@ mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
 #[cfg(windows)]
+#[path = "print/workflow_names.rs"]
+mod workflow_names;
+#[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
