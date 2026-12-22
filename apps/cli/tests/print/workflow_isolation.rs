@@ -831,11 +831,10 @@ fn an_isolated_agent_and_one_without_isolation_do_not_wait_for_each_other() {
     let mut case = case("iso-two");
     let script = &mut case["queue"][0]["toolUse"]["input"]["script"];
     let recorded = script.as_str().unwrap();
-    let mixed = recorded.replace("Thunk ZERO", "Thunk ONE").replacen(
-        ", { isolation: 'worktree' }",
-        "",
-        1,
-    );
+    let mixed =
+        recorded
+            .replace("Thunk ZERO", "Thunk ONE")
+            .replacen(", { isolation: 'worktree' }", "", 1);
     assert_eq!(mixed.matches("isolation: 'worktree'").count(), 1, "{mixed}");
     *script = json!(mixed);
     let queue: Vec<String> = (replies(&case).iter())
