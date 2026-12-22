@@ -248,7 +248,10 @@ mod tests {
         }
         let failure = format!("{}: must match pattern \"^y$\"", "/a".repeat(120));
         assert_eq!(
-            (check_agent_schema(&chain, test), validate(&tree, &answer, test)),
+            (
+                check_agent_schema(&chain, test),
+                validate(&tree, &answer, test)
+            ),
             (Ok(()), Ok(vec![failure]))
         );
     }
