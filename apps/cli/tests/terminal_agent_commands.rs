@@ -737,7 +737,12 @@ fn list_agents_and_sends(case: ListingCase) {
         held_script(&marker, &gate, &text_script("msg_sub", &worker)),
         // The resumed sub-agent runs beside the Turn: its request and the main conversation's
         // follow-up to the send arrive in either order, so only its own takes its reply.
-        routed(&[CHILD], &[], None, text_script("msg_resumed", "RESUMED_DONE")),
+        routed(
+            &[CHILD],
+            &[],
+            None,
+            text_script("msg_resumed", "RESUMED_DONE"),
+        ),
         use_script(
             "toolu_ts",
             "ToolSearch",
