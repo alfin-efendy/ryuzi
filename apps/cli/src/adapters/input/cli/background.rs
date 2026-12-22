@@ -7,13 +7,13 @@
 
 use std::env;
 use std::io::{self, IsTerminal};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
 
 use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
-use crate::adapters::output::{daemon, history, process, settings};
+use crate::adapters::output::{daemon, history, process, profile, settings};
 use crate::domain::background::{
     self, ColdStart, CopyReason, Launch, Lookup, Resumed, Resumption, SessionOptions, IDLE_DETAIL,
 };
@@ -67,8 +67,9 @@ const ENDED: &str = "session not found — it may have already ended";
 /// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): a name is
 /// the next word unless it starts with `-`, as commander reads an optional value. `--resume
 /// <value>` or `-r <value>` names the conversation the Session takes
-/// (fixtures/background/bg-resume.json); with a Session option it is not built. A launch that
-/// asks for help or the version is left to the root, and any other option is not built yet.
+/// (fixtures/background/bg-resume.json), and `--fork-session` beside it asks for a copy; with a
+/// Session option it is not built. A launch that asks for help or the version is left to the
+/// root, and any other option is not built yet.
 pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let (head, tail) = match args.iter().position(|word| *word == "--") {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
@@ -94,6 +95,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut prompt = None;
     let mut session_id = false;
     let mut resume = None;
+    let mut fork = false;
     let mut options = Vec::new();
     let mut words = head.iter().copied().peekable();
     while let Some(word) = words.next() {
@@ -106,6 +108,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                 }
                 _ => return Some(Ok(Invocation::Unsupported)),
             },
+            "--fork-session" => fork = true,
             "-w" | "--worktree" => {
                 options.push(word.to_owned());
                 options.extend(super::worktree_name(&mut words));
@@ -131,7 +134,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         Some(words) if !words.is_empty() => prompt = Some(words.join(" ")),
         _ => {}
     }
-    if resume.is_some() && !options.is_empty() {
+    if (resume.is_some() && !options.is_empty()) || (fork && resume.is_none()) {
         return Some(Ok(Invocation::Unsupported));
     }
     Some(Ok(Invocation::Background {
@@ -139,6 +142,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         session_id,
         options,
         resume,
+        fork,
     }))
 }
 
@@ -213,18 +217,31 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
-/// Session with its `options`, or the conversation `resume` names, and prints the block once the
-/// service has acknowledged it. Nothing reaches stdout without that acknowledgement.
+/// Session with its `options`, or the conversation `resume` names, as a copy when `fork` asks for
+/// one, and prints the block once the service has acknowledged it. Nothing reaches stdout without
+/// that acknowledgement.
 pub fn launch(
     prompt: Option<String>,
     session_id: bool,
     options: Vec<String>,
     resume: Option<String>,
+    fork: bool,
 ) -> ExitCode {
-    let Ok(workspace) = env::current_dir() else {
+    let Ok(mut workspace) = env::current_dir() else {
         return unsupported();
     };
-    if !crate::workspace_trusted() {
+    let profile = daemon::Profile::current();
+    // What the conversation allows is read first (chunk-06334fgv.js `sRc`); nothing decides a
+    // copy that was asked for (`Cn`, `plain`).
+    let taken = resume.map(|value| match &profile {
+        Some(profile) if !fork => (Some(daemon::resumption(profile, &value)), value),
+        _ => (None, value),
+    });
+    // A conversation that has a job goes on in the job's folder.
+    if let Some((Some(Resumption::Continue(Some(job))), _)) = &taken {
+        workspace = PathBuf::from(job["cwd"].as_str().unwrap_or_default());
+    }
+    if !profile::workspace_trusted(&workspace) {
         let message = format!(
             "Workspace not trusted. Run `ryuzi` in {} once and accept the trust prompt, then retry.",
             workspace.display()
@@ -237,12 +254,9 @@ pub fn launch(
     if session_id {
         report(SESSION_ID_IGNORED);
     }
-    let Some(profile) = daemon::Profile::current() else {
+    let Some(profile) = profile else {
         return unsupported();
     };
-    // What the conversation allows is read before the service starts, as the reference decides
-    // first (chunk-06334fgv.js `sRc`).
-    let taken = resume.map(|value| (daemon::resumption(&profile, &value), value));
     if let Err(failure) = start_service(&profile, &workspace, || report(STARTING)) {
         return refuse(&failed(failure), 1);
     }
@@ -261,17 +275,18 @@ pub fn launch(
     let mut name = None;
     if let Some((resumption, from)) = taken {
         let copied = match resumption {
-            Resumption::Continue(job) => {
+            Some(Resumption::Continue(job)) => {
                 launch.session_id.clone_from(&from);
                 name = job
                     .and_then(|job| job["name"].as_str().map(background::shown))
                     .filter(|name| !name.is_empty());
                 false
             }
-            Resumption::Copy(reason) => {
+            Some(Resumption::Copy(reason)) => {
                 copy = Some((reason, background::short_id(&from).to_owned()));
                 true
             }
+            None => true,
         };
         launch.resumed = Some(Resumed { from, copy: copied });
     }
@@ -732,6 +747,7 @@ mod tests {
                 session_id,
                 options,
                 resume: None,
+                fork: false,
             }) if options.is_empty() => (prompt, session_id),
             _ => panic!("{args:?} is no background launch without options"),
         };
@@ -1008,12 +1024,21 @@ mod tests {
         assert!(hosted(&["--resume", id, "Say hello."], Some("0c12c12c")).is_none());
     }
 
-    /// bg-resume.json `argv`: `--bg --resume <value> [prompt]`, `-r` its short name. Without a
-    /// value, twice, or with a Session option or `--fork-session`, it is not built.
+    /// bg-resume.json `argv`: `--bg --resume <value> [prompt]`, `-r` its short name, and
+    /// `--fork-session` beside it. Without a value, twice, or with a Session option, it is not
+    /// built, and neither is `--fork-session` alone.
     #[test]
     fn resume_takes_its_value_and_leaves_the_prompt_the_operand() {
         let resume = |args: &[&str]| match parsed(args) {
-            Some(Invocation::Background { prompt, resume, .. }) => (resume, prompt),
+            Some(Invocation::Background {
+                prompt,
+                resume,
+                fork,
+                ..
+            }) => {
+                assert_eq!(fork, args.contains(&"--fork-session"), "{args:?}");
+                (resume, prompt)
+            }
             _ => panic!("{args:?} is no background launch"),
         };
         let taken =
@@ -1030,6 +1055,10 @@ mod tests {
             resume(&["Follow-up.", "--resume", "x", "--bg"]),
             taken("x", Some("Follow-up."))
         );
+        assert_eq!(
+            resume(&["--bg", "--fork-session", "--resume", "x", "Follow-up."]),
+            taken("x", Some("Follow-up."))
+        );
         for args in [
             &["--bg", "--resume"][..],
             &["--bg", "--resume", "-w"],
@@ -1037,7 +1066,7 @@ mod tests {
             &["--bg", "--resume", "a", "--resume", "b"],
             &["--bg", "--resume", "a", "-w"],
             &["--bg", "--permission-mode", "plan", "--resume", "a"],
-            &["--bg", "--resume", "a", "--fork-session"],
+            &["--bg", "--fork-session", "Follow-up."],
         ] {
             assert!(
                 matches!(parsed(args), Some(Invocation::Unsupported)),

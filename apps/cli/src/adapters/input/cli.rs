@@ -124,12 +124,14 @@ pub enum Invocation {
     Doctor,
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
     /// `--session-id` was given and is ignored (ADR 0089), and the Session options it starts
-    /// with, as given; or with `--resume <value>`, the conversation it takes.
+    /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
+    /// (`--fork-session`) asks to copy.
     Background {
         prompt: Option<String>,
         session_id: bool,
         options: Vec<String>,
         resume: Option<String>,
+        fork: bool,
     },
     /// `daemon run`: the profile's background service (ADR 0089).
     Service {

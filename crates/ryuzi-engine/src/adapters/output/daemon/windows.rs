@@ -23,7 +23,7 @@ use super::{
     fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
     COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
 };
-use crate::adapters::output::process;
+use crate::adapters::output::{journal, process};
 use crate::domain::background::{self, Launch};
 use crate::identity::VERSION;
 
@@ -549,27 +549,33 @@ impl Service {
         let short = launch.short().to_owned();
         let job = self.profile.job(&short);
         // A conversation that goes on takes its earlier job again (chunk-06334fgv.js `Pn`),
-        // while no attaching Client wakes it.
-        let waking = self.waking.lock().unwrap_or_else(PoisonError::into_inner);
-        let earlier = match &launch.resumed {
-            Some(resumed) if !resumed.copy => (self.profile.job_record(&short))
-                .filter(|record| record["sessionId"] == launch.session_id),
-            _ => None,
-        };
+        // while no attaching Client wakes it and no other launch takes it.
+        let goes_on = (launch.resumed.as_ref()).is_some_and(|resumed| !resumed.copy);
+        let waking = goes_on.then(|| (self.waking.lock()).unwrap_or_else(PoisonError::into_inner));
+        if goes_on && self.workers().contains_key(&short) {
+            return refuse(&mut connection, "ETAKEN", "its session is already running");
+        }
+        let earlier = goes_on
+            .then(|| self.profile.job_record(&short))
+            .flatten()
+            .filter(|record| record["sessionId"] == launch.session_id);
         if let Some(record) = &earlier {
-            if self.workers().contains_key(&short) {
-                return refuse(&mut connection, "ETAKEN", "its session is already running");
-            }
             // It goes on where its job ran, which must still be trusted (ADR 0089).
             launch.created_at = record["createdAt"].as_u64().unwrap_or_default();
             launch.workspace = record["cwd"].as_str().unwrap_or_default().to_owned();
+            if journal::find(&self.profile.root, &launch.session_id).is_none() {
+                launch.start_anew(record);
+            }
             if let Err(error) = requested_launch(&launch.to_json()) {
                 return refuse(&mut connection, "EPROTO", &error);
             }
         } else {
             let made = fs::create_dir_all(job.parent().unwrap_or(&job))
                 .and_then(|()| fs::create_dir(&job));
-            if let Err(error) = made {
+            // A folder without a record is no job (chunk-06334fgv.js `Dn`): the conversation
+            // that goes on takes it.
+            let empty = goes_on && job.is_dir() && !job.join("state.json").exists();
+            if let Err(error) = made.or_else(|error| if empty { Ok(()) } else { Err(error) }) {
                 let error = match error.kind() {
                     io::ErrorKind::AlreadyExists => {
                         format!("the id {short} belongs to an earlier job")
@@ -584,6 +590,12 @@ impl Service {
             Some(resumed) => resume_mode(&resumed.from, resumed.copy),
             None => json!({"mode": "prompt", "args": arguments}),
         };
+        // A test holds the start of the Session while `hold-start-<short>` exists.
+        #[cfg(feature = "testing")]
+        held_while(|| {
+            let hold = self.profile.root.join(format!("hold-start-{short}"));
+            hold.exists()
+        });
         let (worker, mut child) = match self.start_worker(&launch, &arguments, (200, 50), mode) {
             Ok(worker) => worker,
             Err(error) => {

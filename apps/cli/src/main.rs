@@ -728,7 +728,8 @@ fn main() -> ExitCode {
             session_id,
             options,
             resume,
-        }) => cli::background::launch(prompt, session_id, options, resume),
+            fork,
+        }) => cli::background::launch(prompt, session_id, options, resume, fork),
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }

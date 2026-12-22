@@ -121,6 +121,18 @@ impl Launch {
         arguments
     }
 
+    /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
+    /// with: without a prompt of its own, with the one the job was started with and never sent
+    /// (chunk-jf5bp8cv.js `Aqi`, `intent`).
+    pub fn start_anew(&mut self, job: &Value) {
+        self.resumed = None;
+        if self.prompt.is_none() {
+            self.prompt = (job["intent"].as_str())
+                .filter(|intent| !intent.is_empty())
+                .map(str::to_owned);
+        }
+    }
+
     /// The request as the control pipe carries it.
     pub fn to_json(&self) -> Value {
         json!({

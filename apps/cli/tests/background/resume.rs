@@ -443,7 +443,8 @@ fn the_conversation_picked_for_a_partial_id_is_copied() {
     let journal = probe.journal(&s).unwrap();
 
     let prompt = "Follow-up after picking.";
-    let run = probe.bg(&["--bg", "--resume", &s8, prompt], &mock);
+    // The search leaves out the spaces around the text, as the reference trims it.
+    let run = probe.bg(&["--bg", "--resume", &format!(" {s8} "), prompt], &mock);
     owned.record();
     assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
     let copy = short_of(&run.stdout);
@@ -727,8 +728,9 @@ fn a_job_that_cannot_take_its_conversation_again_is_left_as_it_is() {
     // A file is no folder a worker can start in; it lies in the trusted Workspace.
     let no_folder = probe.workspace.join("no-folder");
     fs::write(&no_folder, "").unwrap();
+    let names_the_folder = not_trusted(&untrusted);
     for (folder, refusal) in [
-        (untrusted, "the Workspace is not trusted"),
+        (untrusted, names_the_folder.as_str()),
         (no_folder, "its worker didn't start"),
     ] {
         let mut job = stopped.clone();
@@ -756,6 +758,265 @@ fn a_job_that_cannot_take_its_conversation_again_is_left_as_it_is() {
     registered(&probe, &copy);
     owned.record();
     assert_eq!(fs::read_to_string(&path).unwrap(), "{");
+    owned.end();
+}
+
+/// A Session stopped before its first Turn has no conversation to go on with, so it starts anew
+/// under its own id in the same job, with the prompt of the command, or else with the one it was
+/// started with and never sent (chunk-jf5bp8cv.js `Aqi`: no `--resume` without a transcript, and
+/// the job's intent as the prompt).
+#[test]
+fn a_session_stopped_before_its_first_turn_starts_anew_under_its_id() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(
+        &probe,
+        &["First reply from the mock.", "Second reply from the mock."],
+    );
+    let s8 = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    idle(&probe, &s8);
+    let s = session_of(&probe, &s8);
+    probe.answers(&["stop", &s8], &mock, &format!("stopped {s8}\n"));
+    let stopped = probe.job(&s8);
+    assert!(probe.journal(&s).is_none());
+
+    let prompt = "First prompt after a stop.";
+    let run = probe.bg(&["--bg", "--resume", &s, prompt], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, block("ryuzi", &s8, None));
+    let registration = registered(&probe, &s8);
+    owned.record();
+    assert_eq!(
+        session_arguments(&registration),
+        format!("--session-id {s} \"{prompt}\"")
+    );
+    assert_eq!(
+        turn(&mock, prompt),
+        [("user".to_owned(), prompt.to_owned())]
+    );
+    wait_for(Duration::from_secs(20), "the first Turn", || {
+        probe
+            .journal(&s)
+            .filter(|text| text.contains("First reply from the mock."))
+    });
+    let job = probe.job(&s8);
+    assert_eq!(job["createdAt"], stopped["createdAt"]);
+    assert_eq!(
+        (&job["state"], &job["detail"]),
+        (&json!("working"), &json!(prompt))
+    );
+
+    // A prompt that a stop kept from being sent.
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    let unsent = "Say hello.";
+    let hold = probe.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let answer = probe.control(json!({"op": "dispatch", "d": {
+        "proto": 1, "short": short, "sessionId": id, "cwd": probe.workspace, "prompt": unsent,
+        "options": [], "createdAt": 1, "source": "shell",
+    }}));
+    owned.record();
+    assert_eq!(answer["ok"], true, "{answer}");
+    probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
+    fs::remove_file(hold).unwrap();
+    assert_eq!(carrying(&mock, unsent), 0);
+    let run = probe.bg(&["--bg", "--resume", id], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, block("ryuzi", short, Some(IDLE)));
+    assert_eq!(
+        turn(&mock, unsent),
+        [("user".to_owned(), unsent.to_owned())]
+    );
+    owned.end();
+}
+
+/// The refusal of a launch in `folder`, which is not trusted (bg-launch-piped.json
+/// `negativePaths[2]`).
+fn not_trusted(folder: &Path) -> String {
+    ryuzi(&fixture()["negativePaths"][2]["stderrUtf8"]).replace("{ws2}", &folder.to_string_lossy())
+}
+
+/// The folder that must be trusted is the one the conversation goes on in: its job's
+/// (chunk-06334fgv.js `sRc` and `Pn`), not the one the command runs in.
+#[test]
+fn a_stopped_conversation_goes_on_from_a_folder_that_is_not_trusted() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    let s = printed_conversation(&probe, &mock);
+    let s8 = &s[..8];
+    let untrusted = probe.dirs.harness().join("ws2");
+    fs::create_dir(&untrusted).unwrap();
+    let elsewhere = |args: &[&str]| run(probe.command(&untrusted, args, &mock));
+
+    // Without a job it would go on in the command's own folder.
+    let refused = elsewhere(&["--bg", "--resume", &s]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(refused.stderr, not_trusted(&untrusted));
+    assert!(!probe.exists(&format!("jobs/{s8}")));
+
+    probe.bg(&["--bg", "--resume", &s], &mock);
+    owned.record();
+    idle(&probe, s8);
+    probe.answers(&["stop", s8], &mock, &format!("stopped {s8}\n"));
+    let run = elsewhere(&["--bg", "--resume", &s]);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, block("ryuzi", s8, Some(IDLE)));
+    let registration = idle(&probe, s8);
+    owned.record();
+    assert_eq!(registration["cwd"], json!(probe.workspace));
+    owned.end();
+}
+
+/// `--fork-session` asks for the copy, so a conversation nothing holds is copied too, and no note
+/// explains it (chunk-06334fgv.js `Cn`, `plain`).
+#[test]
+fn a_fork_of_a_free_conversation_is_copied_without_a_note() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(
+        &probe,
+        &["First reply from the mock.", "Second reply from the mock."],
+    );
+    let s = printed_conversation(&probe, &mock);
+    let journal = probe.journal(&s).unwrap();
+    let prompt = "Follow-up in a fork.";
+    let run = probe.bg(&["--bg", "--resume", &s, "--fork-session", prompt], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let copy = short_of(&run.stdout);
+    assert_ne!(copy, s[..8]);
+    assert_eq!(run.stdout, block("ryuzi", &copy, None));
+    assert_eq!(run.stderr, STARTING);
+    let registration = registered(&probe, &copy);
+    owned.record();
+    let c = registration["sessionId"].as_str().unwrap();
+    assert_eq!(
+        session_arguments(&registration),
+        format!("--session-id {c} --fork-session --resume {s} \"{prompt}\"")
+    );
+    assert_eq!(turn(&mock, prompt), history_then(prompt));
+    assert_eq!(probe.journal(&s).unwrap(), journal);
+    owned.end();
+}
+
+/// A job's folder without a record, as a service that ended while it started the job leaves it,
+/// is no job (chunk-06334fgv.js `Dn`): the conversation goes on in it.
+#[test]
+fn a_job_folder_without_a_record_does_not_hold_the_conversation() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    let s = printed_conversation(&probe, &mock);
+    let s8 = &s[..8];
+    fs::create_dir_all(probe.profile.join("jobs").join(s8)).unwrap();
+    let run = probe.bg(&["--bg", "--resume", &s], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, block("ryuzi", s8, Some(IDLE)));
+    idle(&probe, s8);
+    owned.record();
+    assert_eq!(probe.job(s8)["sessionId"], s.as_str());
+    owned.end();
+}
+
+/// A Client that ends before the service's acknowledgement leaves a stopped conversation's job
+/// and journal as they were, and nothing is sent.
+#[test]
+fn an_unacknowledged_resume_gives_the_job_back() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    let s = printed_conversation(&probe, &mock);
+    let s8 = &s[..8];
+    let journal = probe.journal(&s).unwrap();
+    // The service holds each acknowledgement while `release` is missing.
+    let release = probe.profile.join("release");
+    fs::write(&release, "").unwrap();
+    let held = |args: &[&str]| {
+        let mut command = probe.command(&probe.workspace, args, &mock);
+        command.env("RYUZI_TEST_DAEMON_FAULT", "before-ack");
+        command
+    };
+    let first = run(held(&["--bg", "--resume", &s]));
+    owned.record();
+    assert_eq!(first.status.code(), Some(0), "{}", first.stderr);
+    idle(&probe, s8);
+    // Another Session keeps this service up.
+    assert!(run(held(&["--bg"])).status.success());
+    probe.answers(&["stop", s8], &mock, &format!("stopped {s8}\n"));
+    let stopped = probe.job(s8);
+    fs::remove_file(&release).unwrap();
+
+    let prompt = "Never acknowledged.";
+    let mut client = held(&["--bg", "--resume", &s, prompt])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    owned
+        .recorded
+        .push((client.id(), processes::started(client.id()).unwrap()));
+    wait_for(Duration::from_secs(40), "a suspended Session", || {
+        (!probe.read("daemon/roster.json")["workers"][s8].is_null()).then_some(())
+    });
+    owned.record();
+    client.kill().unwrap();
+    client.wait().unwrap();
+    fs::write(&release, "").unwrap();
+    wait_for(Duration::from_secs(20), "the job as it was", || {
+        (probe.job(s8) == stopped).then_some(())
+    });
+    assert!(probe.read("daemon/roster.json")["workers"][s8].is_null());
+    assert_eq!(probe.journal(&s).unwrap(), journal);
+    assert_eq!(carrying(&mock, prompt), 0);
+    owned.end();
+}
+
+/// A conversation that goes on takes its job alone, but holds up no other launch: the service
+/// starts Sessions side by side.
+#[test]
+fn a_launch_does_not_wait_for_a_conversation_that_starts() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    let s = printed_conversation(&probe, &mock);
+    let s8 = &s[..8];
+    // The service holds the start of this Session while the file is there.
+    let hold = probe.profile.join(format!("hold-start-{s8}"));
+    fs::write(&hold, "").unwrap();
+    let mut client = probe
+        .command(&probe.workspace, &["--bg", "--resume", &s], &mock)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    owned
+        .recorded
+        .push((client.id(), processes::started(client.id()).unwrap()));
+    wait_for(Duration::from_secs(40), "the held start", || {
+        probe.exists(&format!("jobs/{s8}")).then_some(())
+    });
+    let other = probe.bg(&["--bg"], &mock);
+    owned.record();
+    assert_eq!(other.status.code(), Some(0), "{}", other.stderr);
+    assert!(hold.exists() && !probe.exists(&format!("jobs/{s8}/state.json")));
+    fs::remove_file(hold).unwrap();
+    // The held Client may have given up by now; the service then withdraws its Session.
+    if client.wait().unwrap().success() {
+        registered(&probe, s8);
+    } else {
+        wait_for(Duration::from_secs(20), "the withdrawal", || {
+            (!probe.exists(&format!("jobs/{s8}"))).then_some(())
+        });
+    }
     owned.end();
 }
 

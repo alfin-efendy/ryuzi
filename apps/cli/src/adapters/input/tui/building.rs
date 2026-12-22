@@ -411,7 +411,7 @@ pub(super) fn session<P: Profile>(
             source,
             id: Some(id),
         } => match source.as_ref() {
-            cli::Reopen::Resume(value) => Some((value.as_str(), id.as_str())),
+            cli::Reopen::Resume(value) => Some((value.trim(), id.as_str())),
             _ => None,
         },
         _ => None,
