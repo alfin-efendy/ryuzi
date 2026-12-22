@@ -1706,14 +1706,7 @@ fn large(n: usize, err: bool) {
         // 1 MiB per stream and it saves nothing once output is discarded.
         assert_eq!(result, SUCCESS);
         let expected = "o".repeat(1 << 20);
-        pair(
-            &records[2..],
-            "PreToolUse",
-            &expected,
-            "",
-            0,
-            "success",
-        );
+        pair(&records[2..], "PreToolUse", &expected, "", 0, "success");
         assert_eq!(expected.len(), 1 << 20);
         assert!(!replay.bodies[1].to_string().contains("ooooooo"));
         assert!(!replay
