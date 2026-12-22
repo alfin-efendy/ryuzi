@@ -40,55 +40,6 @@ pub const IDLE_DETAIL: &str = "(idle — send a prompt to start)";
 /// The detail of a job whose Session is starting its first Turn.
 const STARTING_DETAIL: &str = "starting…";
 
-/// The Session options a background launch hands to its Session's process
-/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): `-w`,
-/// `--worktree [name]`, a worktree named or not, and `--permission-mode <mode>`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SessionOptions {
-    pub worktree: Option<Option<String>>,
-    pub mode: Option<Mode>,
-}
-
-/// Whether `word` asks for a worktree.
-fn is_worktree_option(word: &str) -> bool {
-    matches!(word, "-w" | "--worktree")
-}
-
-/// The Session options at the start of `words`, and how many words they take: `-w` or
-/// `--worktree` takes the next word as its name unless it starts with `-`, and
-/// `--permission-mode` takes a mode Ryuzi offers (ADR 0025: no auto mode). The first other word
-/// ends them. A later option of the same kind replaces an earlier one.
-pub fn leading_options(words: &[&str]) -> Result<(SessionOptions, usize), String> {
-    let mut options = SessionOptions::default();
-    let mut at = 0;
-    while let Some(word) = words.get(at) {
-        match *word {
-            option if is_worktree_option(option) => {
-                let name =
-                    (words.get(at + 1)).filter(|name| !name.is_empty() && !name.starts_with('-'));
-                options.worktree = Some(name.map(|name| (*name).to_owned()));
-                at += 1 + usize::from(name.is_some());
-            }
-            "--permission-mode" => {
-                let mode = (words.get(at + 1)).and_then(|mode| Mode::parse(mode));
-                options.mode = Some(mode.ok_or("the permission mode is not one Ryuzi offers")?);
-                at += 2;
-            }
-            _ => break,
-        }
-    }
-    Ok((options, at))
-}
-
-/// The Session options `options` gives, when it holds nothing else.
-pub fn session_options(options: &[String]) -> Result<SessionOptions, String> {
-    let words: Vec<&str> = options.iter().map(String::as_str).collect();
-    match leading_options(&words)? {
-        (options, taken) if taken == words.len() => Ok(options),
-        _ => Err("the request's options hold one a background Session does not take".into()),
-    }
-}
-
 /// A Client's request that the background service start a Session: its id, its Workspace, the
 /// prompt of its first Turn, if any, and the Session options it starts with, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +142,55 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         })
+    }
+}
+
+/// The Session options a background launch hands to its Session's process
+/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): `-w`,
+/// `--worktree [name]`, a worktree named or not, and `--permission-mode <mode>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionOptions {
+    pub worktree: Option<Option<String>>,
+    pub mode: Option<Mode>,
+}
+
+/// Whether `word` asks for a worktree.
+fn is_worktree_option(word: &str) -> bool {
+    matches!(word, "-w" | "--worktree")
+}
+
+/// The Session options at the start of `words`, and how many words they take: `-w` or
+/// `--worktree` takes the next word as its name unless it starts with `-`, and
+/// `--permission-mode` takes a mode Ryuzi offers (ADR 0025: no auto mode). The first other word
+/// ends them. A later option of the same kind replaces an earlier one.
+pub fn leading_options(words: &[&str]) -> Result<(SessionOptions, usize), String> {
+    let mut options = SessionOptions::default();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match *word {
+            option if is_worktree_option(option) => {
+                let name =
+                    (words.get(at + 1)).filter(|name| !name.is_empty() && !name.starts_with('-'));
+                options.worktree = Some(name.map(|name| (*name).to_owned()));
+                at += 1 + usize::from(name.is_some());
+            }
+            "--permission-mode" => {
+                let mode = (words.get(at + 1)).and_then(|mode| Mode::parse(mode));
+                options.mode = Some(mode.ok_or("the permission mode is not one Ryuzi offers")?);
+                at += 2;
+            }
+            _ => break,
+        }
+    }
+    Ok((options, at))
+}
+
+/// The Session options `options` gives, when it holds nothing else.
+pub fn session_options(options: &[String]) -> Result<SessionOptions, String> {
+    let words: Vec<&str> = options.iter().map(String::as_str).collect();
+    match leading_options(&words)? {
+        (options, taken) if taken == words.len() => Ok(options),
+        _ => Err("the request's options hold one a background Session does not take".into()),
     }
 }
 

@@ -281,26 +281,6 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
     )
 }
 
-/// Records on the job `job` of the Session `session_id` the worktree that Session's process
-/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
-/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
-/// The process writes this once, at its start: the service wrote the job before it let the
-/// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
-/// A missing, invalid or unrelated job is left untouched.
-pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
-    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
-    let mut record = profile
-        .job_record(job)
-        .ok_or_else(|| io::Error::other("missing or invalid job record"))?;
-    if record["sessionId"] != session_id {
-        return Err(io::Error::other("job belongs to another Session"));
-    }
-    record["worktreePath"] = path.to_string_lossy().into();
-    record["worktreeBranch"] = branch.into();
-    record["updatedAt"] = process::now_ms().into();
-    write_json(&profile.job(job).join("state.json"), &record)
-}
-
 /// The profile's other Sessions that take messages from local peers: each live registration of
 /// another process that names an inbox's pipe, without the spare and parked ones
 /// (chunk-cappy2yf.js `v`, `Qja` and `pe`). A registration whose process ended, or whose id a
@@ -562,6 +542,26 @@ impl Log {
             let _ = file.write_all(format!("[{time}] {message}\n").as_bytes());
         }
     }
+}
+
+/// Records on the job `job` of the Session `session_id` the worktree that Session's process
+/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
+/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
+/// The process writes this once, at its start: the service wrote the job before it let the
+/// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
+/// A missing, invalid or unrelated job is left untouched.
+pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let mut record = profile
+        .job_record(job)
+        .ok_or_else(|| io::Error::other("missing or invalid job record"))?;
+    if record["sessionId"] != session_id {
+        return Err(io::Error::other("job belongs to another Session"));
+    }
+    record["worktreePath"] = path.to_string_lossy().into();
+    record["worktreeBranch"] = branch.into();
+    record["updatedAt"] = process::now_ms().into();
+    write_json(&profile.job(job).join("state.json"), &record)
 }
 
 /// A Session's own registration, `sessions/<pid>.json` in the profile: written by the Session's
