@@ -1,0 +1,3000 @@
+{
+ "case": "bg-mcp-task-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f12-15/driver/f12_15_mcp.py",
+  "peerFile": "stock/f12-15/driver/f12_15_peer.py",
+  "fixtureFile": "stock/f12-15/driver/f12_15_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-15 -File driver/f12_15_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "runsPerCase": 1,
+  "date": "2026-12-22"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-opus-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+  "Profile .claude.json trusts {ws}; there is no settings file. stdin is a pipe closed at once.",
+  "The peer is a scripted stdio MCP server (f12_15_peer.py, copied to {root}\\peer\\peer.py), named 'peer' in {ws}\\mcp.json, passed with --mcp-config mcp.json, and started by the comparator as the absolute py314 python.exe with -I and the script as arguments, without a shell. It logs every line it receives or sends, with milliseconds since it started. Its one tool, slow, answers six seconds after the call.",
+  "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004)."
+ ],
+ "peer": {
+  "config": {
+   "mcpServers": {
+    "peer": {
+     "command": "{py314}\\python.exe",
+     "args": [
+      "-I",
+      "{root}\\peer\\peer.py",
+      "--log",
+      "{root}\\out\\peer.jsonl",
+      "--mode",
+      "{peerMode}",
+      "--work-ms",
+      "6000"
+     ]
+    }
+   }
+  },
+  "modes": {
+   "none": "capabilities {tools:{listChanged:false}}; tool slow without an execution member; tools/call answers after 6000 ms",
+   "tasks": "capabilities also tasks {list:{}, cancel:{}, requests:{tools:{call:{}}}}; tool slow with execution.taskSupport optional; a tools/call that asks for a Task (params.task or a _meta member naming task) would get a Task at once and tasks/get, tasks/result, tasks/cancel and tasks/list are served; any other tools/call answers after 6000 ms",
+   "ordinary": "the tasks offer, but every tools/call answers after 6000 ms"
+  },
+  "fail": "move-fail adds --fail: the answer is {content:[{type:text,text:'slow failed: one'}], isError:true}",
+  "answer": "{content:[{type:'text',text:'slow done: one'}]}"
+ },
+ "summary": "In print mode the comparator never negotiates an MCP Task: its initialize declares no tasks capability and its tools/call carries no task member, for a peer that offers Tasks for tools/call (tasks), one that offers them and answers ordinarily (ordinary) and one without them (none); the peer gets no tasks/get, tasks/result or tasks/cancel, and the call waits for the ordinary answer. With CLAUDE_AUTO_BACKGROUND_TASKS=1 and CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=2000 the call still running after 2 s is moved to the background as a local task (task_type mcp_task, an ID of k and 8 characters, description server/tool): background_tasks_changed and task_started precede the call's result, which is prose naming the call, the 2 s, the task ID and TaskStop; the Turn ends; when the answer comes at 6 s, task_updated, task_notification (summary peer/slow, mcp_task start and end times) and background_tasks_changed [] precede a notification Turn whose prompt holds <task-notification> with the status, the summary 'MCP task <id> (peer/slow) completed.' and the answer's text as its result, and whose result record has origin task-notification. A tool error at 6 s is told with status failed and the result 'Task failed: <text>'. CLAUDE_CODE_DISABLE_MCP_TASKS=1 and CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1 change nothing (the move happens alike); without CLAUDE_AUTO_BACKGROUND_TASKS, with CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0, with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, or with the switch alone (default 120000 ms), the call stays in the foreground and its answer is the call's result at 6 s. No McpTask tool is offered or listed in any case.",
+ "coverage": "Recorded: print mode, stream-json, one run per case, real waits of six seconds. Not recorded, read from the source: the Task path (chunk-ca120nz4.js zO: Tasks need the entrypoint cli, so print mode's sdk-cli never asks for one; chunk-bh762e2f.js around CreateTaskResultSchema: tasks/get polling of a flat Task, tasks/cancel on abort, no tasks/result); an interrupt before the move (the call's own signal follows the Turn's until the move: chunk-t1jddts1.js ze, ule and B) and after it (unlinked: the moved call keeps running); TaskStop on a moved call (chunk-g4xd0wj3.js Z$o: command is the description, task_type mcp_task). The mock cannot put a generated task ID in a later tool call, so a TaskStop of the moved call is not recorded. HTTP servers and the shell (ticket 62) are not recorded here.",
+ "normalizations": [
+  "{root} stands for the run's folder, {ws} for its workspace, {temp} for its temporary directory (the records used the drive-letter spelling with backslashes), {hex16} for the workspace key folder, {sessionId}, {taskId} and {runId} for the run's identifiers, {py314} for the harness's Python folder.",
+  "Volatile record members (uuid, session_id, written_at, timestamp) are left out; start_time and end_time are epoch milliseconds, kept as {startTime} and {endTime}, with their difference as mcpTaskDurationMs.",
+  "Request times are milliseconds after the first request reached the mock; the peer's times are milliseconds after the peer started. Times and durations are as recorded.",
+  "Prose the reference sends the Model (the moved call's result, the notification preamble) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079). The <task-notification> element is kept whole.",
+  "The peer's tools/list answer is kept as the peer sent it; the clientInfo of initialize names the comparator."
+ ],
+ "taskIds": {
+  "form": "k followed by 8 characters of 0-9 and a-z",
+  "seen": 6,
+  "allMatch": true
+ },
+ "cases": [
+  {
+   "name": "move-tasks",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mt_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.72,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 4,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2044,
+      "answeredAtMs": 2047,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_mt_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6058,
+      "answeredAtMs": 6061,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 117,
+     "toolsCallAnsweredAtMs": 6118,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     },
+     "transcript": [
+      {
+       "tMs": 0,
+       "event": "start",
+       "entrypointVariable": "sdk-cli"
+      },
+      {
+       "tMs": 0,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}"
+      },
+      {
+       "tMs": 0,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+       "tMs": 4,
+       "dir": "in",
+       "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+       "tMs": 4,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"tasks\":{\"list\":{},\"cancel\":{},\"requests\":{\"tools\":{\"call\":{}}}}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+       "tMs": 5,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+       "tMs": 8,
+       "dir": "in",
+       "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 9,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]},\"execution\":{\"taskSupport\":\"optional\"}}]}}"
+      },
+      {
+       "tMs": 117,
+       "dir": "in",
+       "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"slow\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_mt_1\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+      },
+      {
+       "tMs": 6118,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"slow done: one\"}]}}"
+      },
+      {
+       "tMs": 6163,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mt_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mt_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4006,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_mt_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_mt_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 722,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "move-ordinary",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peerMode": "ordinary",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mo_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.88,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 5,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2067,
+      "answeredAtMs": 2072,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_mo_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6067,
+      "answeredAtMs": 6071,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 192,
+     "toolsCallAnsweredAtMs": 6194,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mo_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mo_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4007,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_mo_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_mo_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 722,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "move-none",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peerMode": "none",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mn_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 7.1,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 6,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2055,
+      "answeredAtMs": 2060,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_mn_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6065,
+      "answeredAtMs": 6070,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 189,
+     "toolsCallAnsweredAtMs": 6191,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     },
+     "transcript": [
+      {
+       "tMs": 0,
+       "event": "start",
+       "entrypointVariable": "sdk-cli"
+      },
+      {
+       "tMs": 0,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}"
+      },
+      {
+       "tMs": 0,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+       "tMs": 6,
+       "dir": "in",
+       "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+       "tMs": 6,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+       "tMs": 8,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+       "tMs": 12,
+       "dir": "in",
+       "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 12,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]}}]}}"
+      },
+      {
+       "tMs": 189,
+       "dir": "in",
+       "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"slow\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_mn_1\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+      },
+      {
+       "tMs": 6191,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"slow done: one\"}]}}"
+      },
+      {
+       "tMs": 6237,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mn_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mn_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4007,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_mn_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_mn_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 722,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "disable-tasks",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_DISABLE_MCP_TASKS": "1"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_dt_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 7.0,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 6,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2051,
+      "answeredAtMs": 2057,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_dt_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6069,
+      "answeredAtMs": 6075,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 180,
+     "toolsCallAnsweredAtMs": 6181,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_dt_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_dt_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4007,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_dt_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_dt_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 722,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "disable-task-bg",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND": "1"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_db_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.89,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 6,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2049,
+      "answeredAtMs": 2053,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_db_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6064,
+      "answeredAtMs": 6068,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 150,
+     "toolsCallAnsweredAtMs": 6151,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_db_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_db_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4006,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_db_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_db_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 722,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "no-auto",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_na_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 7.09,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 5,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 6060,
+      "answeredAtMs": 6066,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_na_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 214,
+     "toolsCallAnsweredAtMs": 6216,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 5,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_na_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_na_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "text": "slow done: one"
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    },
+    "notificationTurn": null
+   }
+  },
+  {
+   "name": "auto-default",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_ad_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.62,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 4,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 6039,
+      "answeredAtMs": 6042,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_ad_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 112,
+     "toolsCallAnsweredAtMs": 6113,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 5,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_ad_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_ad_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "text": "slow done: one"
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    },
+    "notificationTurn": null
+   }
+  },
+  {
+   "name": "ms-zero",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mz_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.75,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 5,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 6049,
+      "answeredAtMs": 6053,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_mz_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 142,
+     "toolsCallAnsweredAtMs": 6143,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 5,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_mz_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_mz_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "text": "slow done: one"
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    },
+    "notificationTurn": null
+   }
+  },
+  {
+   "name": "disable-bg-tasks",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "peerMode": "tasks",
+   "peerFails": false,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_dg_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.89,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 7,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 6060,
+      "answeredAtMs": 6064,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_dg_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 186,
+     "toolsCallAnsweredAtMs": 6187,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       },
+       "tasks": {
+        "list": {},
+        "cancel": {},
+        "requests": {
+         "tools": {
+          "call": {}
+         }
+        }
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     }
+    },
+    "stdout": {
+     "recordCount": 5,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_dg_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_dg_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "text": "slow done: one"
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    },
+    "notificationTurn": null
+   }
+  },
+  {
+   "name": "move-fail",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peerMode": "none",
+   "peerFails": true,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mf_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack 2."
+    },
+    {
+     "text": "Ack 3."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "timedOut": false,
+     "seconds": 6.86,
+     "stderrUtf8": "",
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "answeredAtMs": 5,
+      "messages": 2,
+      "tools": 14,
+      "lastRole": "system",
+      "lastContent": [
+       "text"
+      ]
+     },
+     {
+      "request": 2,
+      "atMs": 2051,
+      "answeredAtMs": 2057,
+      "messages": 4,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "tool_result"
+      ],
+      "toolResult": {
+       "tool_use_id": "toolu_mf_1",
+       "is_error": false,
+       "blocks": [
+        "text"
+       ]
+      }
+     },
+     {
+      "request": 3,
+      "atMs": 6054,
+      "answeredAtMs": 6058,
+      "messages": 6,
+      "tools": 14,
+      "lastRole": "user",
+      "lastContent": [
+       "text"
+      ]
+     }
+    ],
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCallReceivedAtMs": 150,
+     "toolsCallAnsweredAtMs": 6151,
+     "toolsCallCarriesTask": false,
+     "initializeAnswer": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+       "tools": {
+        "listChanged": false
+       }
+      },
+      "serverInfo": {
+       "name": "peer-server",
+       "version": "0.1.0"
+      }
+     },
+     "transcript": [
+      {
+       "tMs": 0,
+       "event": "start",
+       "entrypointVariable": "sdk-cli"
+      },
+      {
+       "tMs": 0,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}"
+      },
+      {
+       "tMs": 0,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+       "tMs": 5,
+       "dir": "in",
+       "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+       "tMs": 5,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+       "tMs": 6,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+       "tMs": 8,
+       "dir": "in",
+       "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 8,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]}}]}}"
+      },
+      {
+       "tMs": 150,
+       "dir": "in",
+       "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"slow\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_mf_1\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+      },
+      {
+       "tMs": 6151,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"slow failed: one\"}],\"isError\":true}}"
+      },
+      {
+       "tMs": 6189,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "recordCount": 13,
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 0,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      },
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mf_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "failed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_mf_1",
+        "status": "failed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       },
+       "mcpTaskDurationMs": 4010,
+       "startTimeEqualsListedStart": true
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      },
+      {
+       "index": 10,
+       "init": {
+        "mcp_servers": [
+         {
+          "name": "peer",
+          "status": "connected",
+          "source": "dynamic"
+         }
+        ],
+        "toolsHasMcpPeerSlow": true,
+        "mcpTaskToolsListed": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_mf_1",
+       "keys": [
+        "tool_use_id",
+        "type",
+        "content"
+       ],
+       "is_error": null,
+       "contentBlocks": [
+        "text"
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_mf_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ],
+       "toolUseResultIsTheContentBlocks": true,
+       "moveResult": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": true,
+         "seconds it had run, whole, with s": true,
+         "task id": true,
+         "keeps running": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "does not survive the end of the session": true
+        }
+       }
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "role": "user",
+     "characters": 731,
+     "wrappedInSystemReminder": true,
+     "preambleCharacters": 494,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>failed</status>\n<summary>MCP task {taskId} (peer/slow) failed.</summary>\n<result>\nTask failed: slow failed: one\n</result>\n</task-notification>"
+    }
+   }
+  }
+ ]
+}

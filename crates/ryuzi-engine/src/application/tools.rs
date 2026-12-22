@@ -19,6 +19,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod mcp_task;
 pub mod messaging;
 pub mod monitor;
 mod permission_check;
@@ -99,6 +100,9 @@ pub(super) type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 /// commands still running.
 pub struct Actions<E: Effects> {
     pub agents: agent::Runner,
+    /// The calls to tool servers that print mode moved to the background, and the delay after
+    /// which it moves one. Fields drop in order: those calls end before their servers.
+    mcp_tasks: mcp_task::McpTasks,
     mcp: Option<Box<dyn mcp::Mcp>>,
     #[cfg(any(test, feature = "testing"))]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
@@ -3510,6 +3514,23 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+            let file = folder.join("output.txt");
+            self.files.insert(file.clone(), output.into());
+            Ok(file)
+        }
+
+        fn save_mcp_png(
+            &mut self,
+            folder: &Path,
+            server: &str,
+            data: &[u8],
+        ) -> io::Result<PathBuf> {
+            let file = folder.join(format!("{server}.png"));
+            self.files.insert(file.clone(), data.to_vec());
+            Ok(file)
+        }
+
         fn workflow_runner(
             &self,
         ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
