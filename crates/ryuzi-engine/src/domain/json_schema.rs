@@ -12,8 +12,19 @@ pub use agent::{check_agent_schema, Fault};
 /// Each way `data` fails `schema`, as `<path>: <words>`, in the comparator's order; none when it
 /// satisfies it.
 pub fn validate(schema: &Value, data: &Value) -> Vec<String> {
+    failures(schema, data, false)
+}
+
+/// [`validate`] for a workflow agent's schema, whose `nullable` lets a value be null
+/// (fixtures/background/workflow-schema-print.json, nullable). The comparator reads `nullable`
+/// for `--json-schema` with the same validator; Ryuzi does not yet.
+pub fn validate_nullable(schema: &Value, data: &Value) -> Vec<String> {
+    failures(schema, data, true)
+}
+
+fn failures(schema: &Value, data: &Value, nulls: bool) -> Vec<String> {
     let mut failures = Vec::new();
-    check(schema, data, "", &mut failures);
+    check(schema, data, "", nulls, &mut failures);
     failures
         .into_iter()
         .map(|(path, words)| match path.as_str() {
@@ -197,14 +208,15 @@ fn inspect(
     Ok(())
 }
 
-fn check(schema: &Value, data: &Value, path: &str, out: &mut Failures) {
+fn check(schema: &Value, data: &Value, path: &str, nulls: bool, out: &mut Failures) {
     let schema = match schema {
         Value::Object(schema) => schema,
         Value::Bool(false) => return out.push((path.into(), "boolean schema is false".into())),
         _ => return,
     };
     let types = types(schema.get("type"));
-    let wrong = !types.is_empty() && !types.iter().any(|kind| is(data, kind));
+    let null = nulls && data.is_null() && schema.get("nullable") == Some(&Value::Bool(true));
+    let wrong = !types.is_empty() && !null && !types.iter().any(|kind| is(data, kind));
     let deferred = match types.as_slice() {
         [one] => {
             own_keywords(one).is_some_and(|keys| keys.iter().any(|key| schema.contains_key(*key)))
@@ -215,15 +227,15 @@ fn check(schema: &Value, data: &Value, path: &str, out: &mut Failures) {
     if wrong && !deferred {
         out.push(type_error());
     }
-    any_type(schema, data, path, out);
+    any_type(schema, data, path, nulls, out);
     if wrong && deferred {
         out.push(type_error());
     }
     match data {
         Value::Number(number) => numbers(schema, number, path, out),
         Value::String(text) => strings(schema, text, path, out),
-        Value::Array(items) => arrays(schema, items, path, out),
-        Value::Object(members) => objects(schema, members, path, out),
+        Value::Array(items) => arrays(schema, items, path, nulls, out),
+        Value::Object(members) => objects(schema, members, path, nulls, out),
         _ => {}
     }
 }
@@ -262,7 +274,13 @@ fn is(data: &Value, kind: &str) -> bool {
 
 /// The checks that hold for every type: const, enum, anyOf, oneOf and allOf. A failed anyOf or
 /// oneOf reports its branches' failures before its own.
-fn any_type(schema: &Map<String, Value>, data: &Value, path: &str, out: &mut Failures) {
+fn any_type(
+    schema: &Map<String, Value>,
+    data: &Value,
+    path: &str,
+    nulls: bool,
+    out: &mut Failures,
+) {
     if let Some(constant) = schema.get("const") {
         if !equal(constant, data) {
             out.push((
@@ -280,7 +298,7 @@ fn any_type(schema: &Map<String, Value>, data: &Value, path: &str, out: &mut Fai
     }
     let passes = |branch: &Value, failed: &mut Failures| {
         let before = failed.len();
-        check(branch, data, path, failed);
+        check(branch, data, path, nulls, failed);
         failed.len() == before
     };
     if let Some(Value::Array(branches)) = schema.get("anyOf") {
@@ -303,7 +321,7 @@ fn any_type(schema: &Map<String, Value>, data: &Value, path: &str, out: &mut Fai
     }
     if let Some(Value::Array(branches)) = schema.get("allOf") {
         for branch in branches {
-            check(branch, data, path, out);
+            check(branch, data, path, nulls, out);
         }
     }
 }
@@ -372,7 +390,13 @@ fn limit(
     }
 }
 
-fn arrays(schema: &Map<String, Value>, items: &[Value], path: &str, out: &mut Failures) {
+fn arrays(
+    schema: &Map<String, Value>,
+    items: &[Value],
+    path: &str,
+    nulls: bool,
+    out: &mut Failures,
+) {
     limit(schema, ("maxItems", "items"), items.len(), path, out);
     limit(schema, ("minItems", "items"), items.len(), path, out);
     if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
@@ -386,12 +410,12 @@ fn arrays(schema: &Map<String, Value>, items: &[Value], path: &str, out: &mut Fa
     match schema.get("items") {
         Some(Value::Array(tuple)) => {
             for (index, (item, sub)) in items.iter().zip(tuple).enumerate() {
-                check(sub, item, &format!("{path}/{index}"), out);
+                check(sub, item, &format!("{path}/{index}"), nulls, out);
             }
         }
         Some(sub) => {
             for (index, item) in items.iter().enumerate() {
-                check(sub, item, &format!("{path}/{index}"), out);
+                check(sub, item, &format!("{path}/{index}"), nulls, out);
             }
         }
         None => {}
@@ -430,6 +454,7 @@ fn objects(
     schema: &Map<String, Value>,
     members: &Map<String, Value>,
     path: &str,
+    nulls: bool,
     out: &mut Failures,
 ) {
     limit(
@@ -468,14 +493,14 @@ fn objects(
         }
         Some(extra @ Value::Object(_)) => {
             for (name, value) in members.iter().filter(|(name, _)| !declared(name)) {
-                check(extra, value, &pointer(path, name), out);
+                check(extra, value, &pointer(path, name), nulls, out);
             }
         }
         _ => {}
     }
     for (name, sub) in properties.into_iter().flatten() {
         if let Some(value) = members.get(name) {
-            check(sub, value, &pointer(path, name), out);
+            check(sub, value, &pointer(path, name), nulls, out);
         }
     }
 }

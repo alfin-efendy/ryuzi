@@ -682,6 +682,12 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
+            // (fixtures/background/workflow-schema-print.json, deny).
+            if name == structured_output::NAME && judged.structured_for_agent() {
+                let text = format!("Permission to use {name} has been denied.");
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
             // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
             let withheld = judged.withheld_by_agent(name);

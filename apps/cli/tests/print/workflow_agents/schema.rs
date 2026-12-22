@@ -1,7 +1,8 @@
 //! A Workflow script's agent() call with `schema` in print mode, with the packaged binary against
 //! the mock Provider: the replay of fixtures/background/workflow-schema-print.json (F12 R66,
 //! ticket 51). The validated object and the text path beside it (AC1); invalid calls, plain text,
-//! the retry limit, malformed and unusable schemas and parallel agents (AC2).
+//! the retry limit, refused calls and requests, malformed and unusable schemas and parallel
+//! agents (AC2).
 //!
 //! Each agent gets the recorded replies in the order the comparator's requests took them, routed
 //! by its task. What a script reads of a returned value, and the counts of the notification,
@@ -76,6 +77,10 @@ fn agent_replies(case: &Value) -> Vec<String> {
         .map(|(n, entry)| {
             let request = requests.get(n).or(requests.last()).unwrap();
             let words = request["task"].as_str().unwrap();
+            if let Some(status) = entry["status"].as_u64() {
+                let body = entry["body"].to_string();
+                return agent_reply(words, &format!("@status {status}"), body);
+            }
             let hold = entry["heldMs"]
                 .as_u64()
                 .map_or(String::new(), |ms| format!("@delay {ms}"));
@@ -289,6 +294,40 @@ fn the_last_of_two_accepted_calls_is_the_value() {
     assert_eq!(noted_result(&run), result_value(&noted(&case, "result")));
 }
 
+/// The value is the input as the check read it: a numeral string is the number its schema asks
+/// for, and a member the schema does not declare is kept (coerce). An empty object, or one of
+/// an empty list alone, is a value and counts as an empty result (empty).
+#[test]
+fn a_converted_and_an_empty_input_are_values() {
+    for name in ["coerce", "empty"] {
+        let case = case(name);
+        let run = replay(&case);
+        assert_recorded(&case, &run);
+        assert_eq!(noted_result(&run), result_value(&noted(&case, "result")));
+    }
+}
+
+/// A member whose schema is `nullable` may be null, and a wrong value of it is told the type
+/// alone.
+#[test]
+fn a_nullable_member_may_be_null() {
+    let case = case("nullable");
+    let run = replay(&case);
+    assert_recorded(&case, &run);
+    assert_tool_results(&case, &run);
+    assert_eq!(noted_result(&run), result_value(&noted(&case, "result")));
+}
+
+/// An agent whose requests the Provider refuses gives null, with a schema too, and counts as an
+/// error. The comparator sends such a request six times, Ryuzi as its Provider's adapter does.
+#[test]
+fn a_refused_request_gives_null() {
+    let case = case("api-refused");
+    let run = replay(&case);
+    assert_eq!(noted_result(&run), result_value(&noted(&case, "result")));
+    assert_note(&case, &run);
+}
+
 /// An agent that ends with text before an accepted call is reminded once, in a user message,
 /// and a call it then makes gives the value.
 #[test]
@@ -303,11 +342,12 @@ fn a_text_answer_is_reminded_and_a_call_then_gives_the_value() {
     assert_ne!(json!(reminder), *recorded);
 }
 
-/// An agent that ends with text again after the reminder, having called StructuredOutput or
-/// not, gives no value: agent() throws, and the agent counts as done with an empty result.
+/// An agent that ends with text again after the reminder, having called StructuredOutput before
+/// it (invalid-text), after it (nudged-invalid), refused by a deny rule (deny) or not at all,
+/// gives no value: agent() throws, and the agent counts as done with an empty result.
 #[test]
 fn text_after_the_reminder_fails_the_call() {
-    for name in ["text-only", "invalid-text"] {
+    for name in ["text-only", "invalid-text", "nudged-invalid", "deny"] {
         let case = case(name);
         let run = replay(&case);
         assert_recorded(&case, &run);
@@ -367,22 +407,24 @@ fn the_fifth_failed_call_fails_the_call() {
 }
 
 /// A call that a deny rule refuses never reaches the schema and counts as a failed one: the
-/// comparator counts every StructuredOutput result that is an error (chunk-dy1shxyf.js,
-/// `J.is_error)Eo++`; source only). The fifth ends the agent, and agent() throws with the
-/// refusal.
+/// fifth ends the agent, and agent() throws with the refusal. The tool stays offered, and the
+/// launching Turn's result lists the calls among its denials.
 #[test]
 fn refused_calls_count_against_the_limit() {
-    let mut case = case("exhausted");
-    case["localSettings"]["permissions"]["deny"] = json!(["StructuredOutput"]);
+    let case = case("deny-exhausted");
     let run = replay(&case);
-    assert_eq!(run.agents().len(), 5);
+    assert_tool_results(&case, &run);
     assert_note(&case, &run);
-    let refused = last_results(run.agents()[4])[0].clone();
-    assert_eq!(refused["is_error"], true);
-    let refusal = refused["content"].as_str().unwrap();
-    assert!(!refusal.contains("required schema"), "{refusal}");
-    let refusal = refusal.trim_start_matches("<tool_use_error>");
-    let refusal = refusal.trim_end_matches("</tool_use_error>");
+    let offered = "StructuredOutput".to_owned();
+    assert!(run.agents().iter().all(|r| r.tools().contains(&offered)));
+    let records = run.records();
+    let result = records.iter().find(|record| record["type"] == "result");
+    assert_eq!(
+        result.unwrap()["permission_denials"],
+        case["expect"]["permissionDenials"]
+    );
+    let refusal = "Permission to use StructuredOutput has been denied.";
+    assert!(noted(&case, "result").contains(&format!("error: {refusal}")));
     let value = noted_result(&run);
     assert_facts(
         threw(&value),
@@ -390,10 +432,25 @@ fn refused_calls_count_against_the_limit() {
             "agent({schema})",
             "retry cap (5)",
             "5 failed calls",
-            refusal,
+            &format!("error: {refusal}"),
         ],
     );
-    assert!(!threw(&value).contains("tool_use_error"));
+}
+
+/// The last failure a thrown error repeats is cut at 600 UTF-16 code units, a surrogate pair
+/// cut in two dropped, with the recorded words.
+#[test]
+fn the_last_failure_is_cut_where_the_recording_cuts_it() {
+    let case = case("wide-error");
+    let run = replay(&case);
+    assert_note(&case, &run);
+    let last = |value: &Value| {
+        let (_, last) = threw(value).split_once(" error: ").unwrap();
+        last.to_owned()
+    };
+    let recorded = last(&result_value(&noted(&case, "result")));
+    assert_eq!(recorded.encode_utf16().count(), 600);
+    assert_eq!(last(&noted_result(&run)), recorded);
 }
 
 /// false and null are no schema: the call runs on the text path. Every other wrong or unusable

@@ -145,7 +145,10 @@ impl Structured {
         let mut input = call.input.clone();
         json_schema::coerce(&self.schema, &mut input);
         let input = js_numbers(Value::Object(input));
-        let failures = json_schema::validate(&self.schema, &input);
+        let failures = match self.agent {
+            true => json_schema::validate_nullable(&self.schema, &input),
+            false => json_schema::validate(&self.schema, &input),
+        };
         let mut attempts = lock(&self.attempts);
         if failures.is_empty() {
             attempts.accepted = Some(input);
@@ -280,6 +283,45 @@ mod tests {
             Some(Outcome::Accepted(json!({"name":"Ada"})))
         );
         assert!(!turn.remind());
+    }
+
+    /// `nullable` lets a member of a workflow agent's input be null; the main conversation's
+    /// check does not read it.
+    #[test]
+    fn a_nullable_member_of_an_agents_input_may_be_null() {
+        let schema = json!({"type":"object","properties":{
+            "one":{"type":"string","nullable":true},
+            "list":{"type":"array","items":{"type":["string"],"nullable":true}},
+            "other":{"type":"string","nullable":false},
+        }});
+        let nulls = json!({"one":null,"list":["a",null]});
+        let agents = Structured::for_agent(schema.clone());
+        let turn = agents.begin();
+        agents.run(&call("t", json!({"other":null})));
+        assert_eq!(agents.failed(), 1);
+        agents.run(&call("t", nulls.clone()));
+        assert_eq!(turn.outcome(), Some(Outcome::Accepted(nulls.clone())));
+        let main = Structured::new(schema);
+        main.run(&call("t", nulls));
+        assert_eq!(main.failed(), 1);
+    }
+
+    /// A refused call counts with a failed check, told without the tags a refusal may have.
+    #[test]
+    fn a_refused_call_counts_as_a_failed_one_without_its_tags() {
+        let tool = Structured::for_agent(json!({"type":"object","required":["name"]}));
+        let turn = tool.begin();
+        for _ in 0..3 {
+            tool.refuse("Refused.");
+        }
+        tool.run(&call("t", json!({})));
+        assert_eq!(turn.outcome(), None);
+        tool.refuse("<tool_use_error>No such tool.</tool_use_error>");
+        assert_eq!(tool.failed(), 5);
+        assert!(matches!(
+            turn.outcome(),
+            Some(Outcome::Exhausted { attempts: 5, error, .. }) if error == "No such tool."
+        ));
     }
 
     #[test]

@@ -5,17 +5,20 @@
  "platform": "Windows",
  "host": "print mode with separate stdout and stderr captures",
  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
- "recordedBy": "ticket f12-background-and-delegated-work/51, case file driver/f12_51_schema.py of the comparator harness, normalized by driver/f12_51_fixture.py and driver/f12_51_wrap.py",
+ "recordedBy": "ticket f12-background-and-delegated-work/51, case files driver/f12_51_schema.py and driver/f12_51_strict.py (deny-exhausted, api-refused, wide-error, stalled, nullable and schemas) of the comparator harness, normalized by driver/f12_51_fixture.py, driver/f12_51_schemas.py and driver/f12_51_wrap.py",
  "conditions": [
   "Each case is one print-mode run in stream-json with a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory and holds the case's .claude/settings.local.json (localSettings below). The prompt is an argument; stdin is empty.",
   "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0.",
   "The main conversation calls Workflow with the case's script (request 1) and ends its Turn with AFTER-FIFTY-ONE (request 2). Each script first waits 1.5 s on a timer, so that request 2 has been answered before the first agent asks.",
   "The mock Provider has one reply queue for every request of the target Model: the agents' requests take the entries after AFTER-FIFTY-ONE in the order they arrive (queue below); the spare replies SPARE-1 to SPARE-3 close the queue and answer the notification's Turn (in malformed, SPARE-1 and SPARE-2 answered the agents of the two calls that started one). A held entry (heldMs) is answered that many milliseconds after its request arrived.",
   "Each script catches what agent() throws and returns {kind, value} or {threw: name + ': ' + message}, so that every terminal outcome is in the notification's result.",
+  "expect.permissionDenials holds the denials the launching Turn's result lists, where it lists any.",
   "expect.requests holds the agents' requests only; providerRequests counts every request. exhausted queues two invalid calls more than the comparator asks for: they went to the notification's Turn, which is why that case has 10 requests.",
+  "deny-exhausted queues two calls more than the comparator asks for as well. In api-refused the comparator sends a refused request six times (its general recovery from a 400, not measured here) before it gives the agent up. In stalled the call sets stallMs to 1500, and each attempt gets a failed call and then a reply held for longer.",
+  "schemas holds what one agent() call for each schema gave in three further runs of one script each: taken when an agent started, else the words after 'received an invalid JSON Schema: ' (invalid) or 'received an unusable JSON Schema' (unusable) of the thrown error. A schema of 100,000 values was taken and one of 100,001 refused as 'schema too large'; they are left out for their size.",
   "PATH holds only Windows system directories; the proxies name an unused loopback port."
  ],
- "summary": "A Workflow script's agent() calls with schema in print mode, stream-json: a valid object beside a call without schema (valid), an invalid call followed by a valid one (invalid-valid), plain text before a valid call and plain text alone (text-valid, text-only), an invalid call followed by text (invalid-text), invalid calls without end (exhausted), schemas of several wrong or unusable forms (malformed), two parallel agents with four invalid calls each (siblings), two valid calls in one reply (twice) and four invalid calls before a valid one (mixed).",
+ "summary": "A Workflow script's agent() calls with schema in print mode, stream-json: a valid object beside a call without schema (valid), an invalid call followed by a valid one (invalid-valid), plain text before a valid call and plain text alone (text-valid, text-only), an invalid call followed by text (invalid-text), invalid calls without end (exhausted), schemas of several wrong or unusable forms (malformed), two parallel agents with four invalid calls each (siblings), two valid calls in one reply (twice) four invalid calls before a valid one (mixed), a numeral string and an undeclared member (coerce), empty objects (empty), an invalid call after the reminder (nudged-invalid), calls that a deny rule refuses, followed by text or without end (deny, deny-exhausted), a Provider that refuses every request of the agent (api-refused), a long last failure (wide-error), an agent stalled on every attempt after failed calls (stalled), null for a nullable member (nullable) and what the validator takes and refuses (schemas).",
  "identity": {
   "undecided": {
    "product": "Claude Code in the comparator name.",
@@ -27,7 +30,7 @@
   "expect.requests[].task is the agent's computed task text with the two-space indent of each line taken off.",
   "expect.agentRequest (case valid) keeps the schema agent's first request: its system blocks, message roles, the texts of its first user message, the tools offered and the StructuredOutput definition."
  ],
- "coverage": "Recorded: with schema the agent is offered StructuredOutput after its other tools, with the schema as input schema, and instructions that ask for that call; the accepted call's input is the value agent() returns and ends the agent with no further request (valid, twice: the last accepted call of a reply); without schema the text path is unchanged (valid). A call that fails the schema answers 'Output does not match required schema: ...' and the agent goes on (invalid-valid, mixed). An agent that ends with text before an accepted call is told once to call StructuredOutput (text-valid, invalid-text); ending with text again, agent() throws and the agent counts as done with an empty result (text-only, invalid-text). The fifth failed call ends the agent, agent() throws and the agent counts as an error (exhausted). false and null are no schema; other wrong forms throw before any request and count as an agent and an error (malformed). Parallel agents count their own failed calls (siblings). Tool uses count the StructuredOutput calls. Not recorded, source only (unmeasured): a failed Provider request of a schema agent giving null (chunk-dy1shxyf.js, `if(A.apiError){...return null}`); the conversion of a string member to the number or boolean its schema asks for, which the StructuredOutput tool does (chunk-wvbg23tp.js `Jzn`); no second reminder; the lint rules for enum, const, number bounds, items and object bounds (chunk-wvbg23tp.js `z`, `ce`, `de`); the metaschema refusals of keywords other than type, properties and required (Ajv); MAX_STRUCTURED_OUTPUT_RETRIES (chunk-ye70jqxe.js); a deny rule for StructuredOutput. These were not run because the installed comparator was updated past the pinned build during the measurement. Schemas beside model, agentType and isolation options (tickets 48 to 50) are not used.",
+ "coverage": "Recorded: with schema the agent is offered StructuredOutput after its other tools, with the schema as input schema, and instructions that ask for that call; the accepted call's input is the value agent() returns and ends the agent with no further request (valid, twice: the last accepted call of a reply); without schema the text path is unchanged (valid). A call that fails the schema answers 'Output does not match required schema: ...' and the agent goes on (invalid-valid, mixed). An agent that ends with text before an accepted call is told once to call StructuredOutput (text-valid, invalid-text); ending with text again, agent() throws and the agent counts as done with an empty result (text-only, invalid-text). The fifth failed call ends the agent, agent() throws and the agent counts as an error (exhausted). false and null are no schema; other wrong forms throw before any request and count as an agent and an error (malformed). Parallel agents count their own failed calls (siblings). Tool uses count the StructuredOutput calls. A numeral string is converted to the number its schema asks for (coerce), and an empty object or one of an empty list alone counts as an empty result (empty). Only one reminder is given (nudged-invalid). A refused call counts as a failed one (deny-exhausted) and the agent is reminded as after a failed one (deny). A failed Provider request gives null and counts as an error (api-refused). The last failure in the thrown error is cut at 600 UTF-16 code units, a surrogate pair cut in two dropped (wide-error). A member whose schema is nullable may be null (nullable). An agent stalled on every attempt throws with the number of its failed calls on the last one (stalled). Not recorded, source only (unmeasured): the lint rules for enum, const, number bounds, items and object bounds (chunk-wvbg23tp.js `z`, `ce`, `de`) but the undeclared required member; MAX_STRUCTURED_OUTPUT_RETRIES (chunk-ye70jqxe.js). Schemas beside model, agentType and isolation options (tickets 48 to 50) are not used.",
  "cases": [
   {
    "case": "valid",
@@ -2107,6 +2110,2355 @@
     ],
     "stderrUtf8": ""
    }
+  },
+  {
+   "case": "coerce",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": "red",
+       "count": "3",
+       "extra": true
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 5,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 6,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "agentRequests": 1,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2661,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case one-schema\" completed",
+     "result": "{\"kind\":\"object\",\"value\":{\"color\":\"red\",\"count\":3,\"extra\":true}}",
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "empty",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'empty', description: 'Schema case empty' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nconst loose = { type: 'object', properties: { items: { type: 'array' } } };\nconst a = await attempt('First: report.', { schema: loose });\nconst b = await attempt('Second: report.', { schema: loose });\nreturn [a, b];\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'empty', description: 'Schema case empty' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nconst loose = { type: 'object', properties: { items: { type: 'array' } } };\nconst a = await attempt('First: report.', { schema: loose });\nconst b = await attempt('Second: report.', { schema: loose });\nreturn [a, b];\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {}
+     }
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so02",
+      "input": {
+       "items": []
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 6,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 7,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "agentRequests": 2,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2653,
+      "messages": 2,
+      "task": "First: report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2827,
+      "messages": 2,
+      "task": "Second: report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case empty\" completed",
+     "result": "[{\"kind\":\"object\",\"value\":{}},{\"kind\":\"object\",\"value\":{\"items\":[]}}]",
+     "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>2</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "nudged-invalid",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "text": "PLAIN-FIFTY-ONE"
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "text": "PLAIN-AGAIN"
+    },
+    {
+     "entry": 6,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 7,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 8,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "agentRequests": 3,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3252,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3274,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "lastUserText": "[structured-output-enforce] You MUST call the StructuredOutput tool to complete this request. Call this tool now."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 3379,
+      "messages": 6,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case one-schema\" completed",
+     "result": "{\"threw\":\"Error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)\"}",
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>1</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "deny",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "deny": [
+      "StructuredOutput"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "text": "PLAIN-FIFTY-ONE"
+    },
+    {
+     "entry": 5,
+     "text": "PLAIN-AGAIN"
+    },
+    {
+     "entry": 6,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 7,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 8,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "agentRequests": 3,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2529,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2611,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Permission to use StructuredOutput has been denied."
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 2633,
+      "messages": 6,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "lastUserText": "[structured-output-enforce] You MUST call the StructuredOutput tool to complete this request. Call this tool now."
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case one-schema\" completed",
+     "result": "{\"threw\":\"Error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)\"}",
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>1</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": "",
+    "permissionDenials": [
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so01",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "case": "deny-exhausted",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "deny": [
+      "StructuredOutput"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so02",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so03",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so04",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 7,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so05",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 8,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so06",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 9,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so07",
+      "input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    },
+    {
+     "entry": 10,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 11,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 12,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 10,
+    "agentRequests": 5,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2521,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2613,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Permission to use StructuredOutput has been denied."
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 2638,
+      "messages": 6,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so02",
+        "is_error": true,
+        "content": "Permission to use StructuredOutput has been denied."
+       }
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "tMs": 2660,
+      "messages": 8,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so03",
+        "is_error": true,
+        "content": "Permission to use StructuredOutput has been denied."
+       }
+      ]
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "tMs": 2680,
+      "messages": 10,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so04",
+        "is_error": true,
+        "content": "Permission to use StructuredOutput has been denied."
+       }
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case one-schema\" completed",
+     "result": "{\"threw\":\"TelemetrySafeError: agent({schema}): StructuredOutput retry cap (5) exceeded — 5 failed calls with no valid output — last StructuredOutput error: Permission to use StructuredOutput has been denied.\"}",
+     "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>5</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/permission_denied",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "user",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": "",
+    "permissionDenials": [
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so01",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     },
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so02",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     },
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so03",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     },
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so04",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     },
+     {
+      "tool_name": "StructuredOutput",
+      "tool_use_id": "toolu_so05",
+      "tool_input": {
+       "color": "red",
+       "count": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "case": "api-refused",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'one-schema', description: 'Schema case one-schema' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 7,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 8,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "refused by the mock"
+      }
+     }
+    },
+    {
+     "entry": 9,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 10,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 11,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 9,
+    "agentRequests": 6,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3119,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3129,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 3141,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "tMs": 3166,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "Edit",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Monitor",
+       "NotebookEdit",
+       "Read",
+       "ReportFindings",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch",
+       "Write",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "tMs": 3175,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "Edit",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Monitor",
+       "NotebookEdit",
+       "Read",
+       "ReportFindings",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch",
+       "Write",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "tMs": 3185,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "Edit",
+       "EnterWorktree",
+       "ExitWorktree",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Monitor",
+       "NotebookEdit",
+       "Read",
+       "ReportFindings",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch",
+       "Write",
+       "StructuredOutput"
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case one-schema\" completed",
+     "result": "{\"kind\":\"null\",\"value\":null}",
+     "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "wide-error",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'closed', description: 'Schema case closed' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nconst closed = { type: 'object', properties: {}, additionalProperties: false };\nreturn await attempt('Report.', { schema: closed });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'closed', description: 'Schema case closed' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nconst closed = { type: 'object', properties: {}, additionalProperties: false };\nreturn await attempt('Report.', { schema: closed });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5": 1
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so02",
+      "input": {
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5": 1
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so03",
+      "input": {
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5": 1
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so04",
+      "input": {
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5": 1
+      }
+     }
+    },
+    {
+     "entry": 7,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so05",
+      "input": {
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4": 1,
+       "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5": 1
+      }
+     }
+    },
+    {
+     "entry": 8,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 9,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 10,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 8,
+    "agentRequests": 5,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2633,
+      "messages": 2,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2779,
+      "messages": 4,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Output does not match required schema: root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5' is not allowed)"
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 2819,
+      "messages": 6,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so02",
+        "is_error": true,
+        "content": "Output does not match required schema: root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5' is not allowed)"
+       }
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "tMs": 2865,
+      "messages": 8,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so03",
+        "is_error": true,
+        "content": "Output does not match required schema: root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5' is not allowed)"
+       }
+      ]
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "tMs": 2907,
+      "messages": 10,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so04",
+        "is_error": true,
+        "content": "Output does not match required schema: root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀4' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀5' is not allowed)"
+       }
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case closed\" completed",
+     "result": "{\"threw\":\"TelemetrySafeError: agent({schema}): StructuredOutput retry cap (5) exceeded — 5 failed calls with no valid output — last StructuredOutput error: Output does not match required schema: root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀0' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀1' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀2' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀3' is not allowed), root: must NOT have additional properties ('😀😀😀😀😀😀😀😀😀😀…\"}",
+     "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>5</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "stalled",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'stall', description: 'Schema case stall' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema, stallMs: 1500 });\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'stall', description: 'Schema case stall' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report the color as data.', { schema, stallMs: 1500 });\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 5,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so02",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 7,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so03",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 8,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 9,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so04",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 10,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 11,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so05",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 12,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 13,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so06",
+      "input": {
+       "color": "red",
+       "count": "three"
+      }
+     }
+    },
+    {
+     "entry": 14,
+     "text": "LATE",
+     "heldMs": 6000
+    },
+    {
+     "entry": 15,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 16,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 17,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 15,
+    "agentRequests": 12,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2559,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2636,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 4160,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "tMs": 4196,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so02",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "tMs": 5705,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "tMs": 5735,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so03",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "tMs": 7255,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 10,
+      "role": "agent",
+      "tMs": 7290,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so04",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     },
+     {
+      "seq": 11,
+      "role": "agent",
+      "tMs": 8803,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 12,
+      "role": "agent",
+      "tMs": 8859,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so05",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     },
+     {
+      "seq": 13,
+      "role": "agent",
+      "tMs": 10359,
+      "messages": 2,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 14,
+      "role": "agent",
+      "tMs": 10392,
+      "messages": 4,
+      "task": "Report the color as data.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so06",
+        "is_error": true,
+        "content": "Output does not match required schema: /count: must be integer"
+       }
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case stall\" completed",
+     "result": "{\"threw\":\"Error: agent stalled on all 6 attempts (no progress for 1500ms each) — 1 StructuredOutput validation failure on the last attempt\"}",
+     "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>78</subagent_tokens><tool_uses>6</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "nullable",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'nullable', description: 'Schema case nullable' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report.', { schema: { type: 'object', properties: { color: { type: 'string', nullable: true } } } });",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf51",
+      "input": {
+       "script": "export const meta = { name: 'nullable', description: 'Schema case nullable' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst schema = { type: 'object', properties: { color: { type: 'string' }, count: { type: 'integer' } }, required: ['color', 'count'] };\nconst attempt = async (prompt, options) => {\n  try { const value = await agent(prompt, options); return { kind: value === null ? 'null' : typeof value, value }; }\n  catch (error) { return { threw: error.name + ': ' + error.message }; }\n};\nreturn await attempt('Report.', { schema: { type: 'object', properties: { color: { type: 'string', nullable: true } } } });"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-ONE"
+    },
+    {
+     "entry": 3,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so01",
+      "input": {
+       "color": 5
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "StructuredOutput",
+      "id": "toolu_so02",
+      "input": {
+       "color": null
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "text": "SPARE-1"
+    },
+    {
+     "entry": 6,
+     "text": "SPARE-2"
+    },
+    {
+     "entry": 7,
+     "text": "SPARE-3"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "agentRequests": 2,
+    "requests": [
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2411,
+      "messages": 2,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2491,
+      "messages": 4,
+      "task": "Report.",
+      "toolsOffered": [
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Write",
+       "DeferredToolPlaceholder",
+       "StructuredOutput"
+      ],
+      "toolResults": [
+       {
+        "tool_use_id": "toolu_so01",
+        "is_error": true,
+        "content": "Output does not match required schema: /color: must be string"
+       }
+      ]
+     }
+    ],
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Schema case nullable\" completed",
+     "result": "{\"kind\":\"object\",\"value\":{\"color\":null}}",
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "stderrUtf8": ""
+   }
   }
+ ],
+ "schemas": [
+  {"schema": {"type": "object", "title": "T", "description": "D", "properties": {"list": {"type": "array", "description": "d", "minItems": 0, "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["x", "y"]}, "when": {"type": "string", "format": "date-time"}, "code": {"type": "string", "pattern": "^[a-z]+$", "default": "a", "examples": ["b"]}}, "required": ["kind"], "additionalProperties": false}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"oneOf": [{"const": "x"}, {"type": "number", "minimum": 1, "exclusiveMaximum": 5, "multipleOf": 0.5}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"allOf": [{"type": "object", "properties": {"b": {"type": "string"}}}, {"required": ["b"]}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/x", "description": "d"}}, "$defs": {"x": {"type": "object", "properties": {"next": {"$ref": "#/$defs/x"}}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/definitions/x"}, "b": {"$ref": "#"}}, "definitions": {"x": {"type": "integer"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": ["string", "null"]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "nullable": true}}}, "taken": true},
+  {"schema": {"type": "object", "additionalProperties": {"type": "string"}, "propertyNames": {"pattern": "^k"}, "patternProperties": {"^x": {"type": "number"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "items": [{"type": "string"}], "additionalItems": false, "contains": {"type": "string"}, "uniqueItems": true}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"if": {"type": "string"}, "then": {"minLength": 1}, "else": {"type": "number"}, "not": {"const": 5}}}}, "taken": true},
+  {"schema": {"type": "object", "dependencies": {"a": ["b"], "c": {"required": ["d"]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "format": "nonsense"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "deprecated": true, "readOnly": true, "writeOnly": false, "$comment": "c", "contentEncoding": "base64"}}}, "taken": true},
+  {"schema": {"$schema": "http://json-schema.org/draft-07/schema#", "$id": "http://x.test/s.json", "type": "object", "properties": {"a": {"$ref": "s.json#/definitions/z"}}, "definitions": {"z": {"type": "string"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "http://json-schema.org/draft-07/schema#"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/a%20b"}}, "$defs": {"a b": {"type": "string"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$id": "http://x.test/i.json", "type": "object", "properties": {"b": {"$ref": "#/definitions/z"}}, "definitions": {"z": {"type": "string"}}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#foo"}}, "definitions": {"z": {"$id": "#foo", "type": "string"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{}, {"example": 1}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"description": "any"}, {"type": "string", "example": 1}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"if": {"example": 1}, "then": {}}}}, "taken": true},
+  {"schema": {"type": "object", "$defs": 5}, "taken": true},
+  {"schema": {"type": "object", "$defs": {"x": {"type": "nonsense"}}}, "taken": true},
+  {"schema": {"type": "object", "$defs": {"x": {"example": 1}}, "definitions": {"y": {"example": 1}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "writeOnly": "x", "deprecated": 5}}}, "taken": true},
+  {"schema": {"type": "object", "required": ["constructor"], "properties": {}, "additionalProperties": false}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"enum": [{"example": 1}, "x"], "default": {"example": 1}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$async": 0, "type": "string"}}}, "taken": true},
+  {"schema": {"$async": false, "type": "object"}, "taken": true},
+  {"schema": {"$async": 0, "type": "object"}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": true}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/properties/b"}, "b": {"type": "array", "items": {}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$async": true}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/"}}}, "taken": true},
+  {"schema": {"$schema": "http://json-schema.org/schema", "type": "object"}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "null", "nullable": true}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "$schema": "https://json-schema.org/draft/2020-12/schema"}}}, "taken": true},
+  {"schema": {"$schema": "", "type": "object"}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "example": "x"}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"prefixItems": [{}]}}}, "invalid": "strict mode: unknown keyword: \"prefixItems\""},
+  {"schema": {"type": "object", "properties": {"a": {"if": {}}}}, "invalid": "strict mode: \"if\" without \"then\" and \"else\" is ignored"},
+  {"schema": {"type": "object", "properties": {"a": {"then": {}}}}, "invalid": "strict mode: \"then\" without \"if\" is ignored"},
+  {"schema": {"type": "object", "properties": {"a": {"else": {}}}}, "invalid": "strict mode: \"else\" without \"if\" is ignored"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "additionalItems": false}}}, "invalid": "strict mode: \"additionalItems\" is ignored when \"items\" is not an array of schemas"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "items": {}, "additionalItems": false}}}, "invalid": "strict mode: \"additionalItems\" is ignored when \"items\" is not an array of schemas"},
+  {"schema": {"type": "object", "properties": {"a": {"nullable": true}}}, "invalid": "\"nullable\" cannot be used without \"type\""},
+  {"schema": {"type": "object", "properties": {"a": {"type": "null", "nullable": false}}}, "invalid": "type: null contradicts nullable: false"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "nullable": "x"}}}, "invalid": "nullable value must be [\"boolean\"]"},
+  {"schema": {"type": "object", "properties": {"a": {"id": "a"}}}, "invalid": "NOT SUPPORTED: keyword \"id\", use \"$id\" for schema ID"},
+  {"schema": {"type": "object", "properties": {"a": {"id": "a", "example": 1}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"id": "a", "nullable": true}}}, "invalid": "\"nullable\" cannot be used without \"type\""},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/none"}}}, "invalid": "can't resolve reference #/$defs/none from id #"},
+  {"schema": {"$id": "http://x.test/s.json", "type": "object", "properties": {"a": {"$ref": "#/$defs/none"}}}, "invalid": "can't resolve reference #/$defs/none from id http://x.test/s.json"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "Person"}}}, "invalid": "can't resolve reference Person from id #"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#foo"}}}, "invalid": "can't resolve reference #foo from id #"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/a%20b"}}}, "invalid": "can't resolve reference #/$defs/a%20b from id #"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": ""}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$async": true, "type": "string"}}}, "invalid": "async schema in sync schema"},
+  {"schema": {"$async": true, "type": 5}, "invalid": "$async schemas are not supported"},
+  {"schema": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}, "invalid": "no schema with key or ref \"https://json-schema.org/draft/2020-12/schema\""},
+  {"schema": {"$schema": 5, "type": "object"}, "invalid": "$schema must be a string"},
+  {"schema": {"type": "object", "properties": {"a": {"$schema": 5, "type": "object"}}}, "invalid": "data/properties/a/$schema must be string"},
+  {"schema": {"type": "object", "properties": {"a": {"enum": []}}}, "invalid": "data/properties/a/enum must NOT have fewer than 1 items"},
+  {"schema": {"type": "object", "properties": {"a": {"enum": ["x", "x"]}}}, "invalid": "data/properties/a/enum must NOT have duplicate items (items ## 0 and 1 are identical)"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "object", "required": ["b", "b"]}}}, "invalid": "data/properties/a/required must NOT have duplicate items (items ## 1 and 0 are identical)"},
+  {"schema": {"type": "object", "properties": {"a": {"type": ["string", "string"]}}}, "invalid": "data/properties/a/type must be equal to one of the allowed values, data/properties/a/type must NOT have duplicate items (items ## 0 and 1 are identical), data/properties/a/type must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": []}}}, "invalid": "data/properties/a/type must be equal to one of the allowed values, data/properties/a/type must NOT have fewer than 1 items, data/properties/a/type must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": ["string", "x"]}}}, "invalid": "data/properties/a/type must be equal to one of the allowed values, data/properties/a/type/1 must be equal to one of the allowed values, data/properties/a/type must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "number", "multipleOf": 0}}}, "invalid": "data/properties/a/multipleOf must be > 0"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "uniqueItems": 1}}}, "invalid": "data/properties/a/uniqueItems must be boolean"},
+  {"schema": {"type": "object", "properties": {"a": {"description": 5}}}, "invalid": "data/properties/a/description must be string"},
+  {"schema": {"type": "object", "properties": {"a": {"examples": "x"}}}, "invalid": "data/properties/a/examples must be array"},
+  {"schema": {"type": "object", "properties": {"a": {"dependencies": 5}}}, "invalid": "data/properties/a/dependencies must be object"},
+  {"schema": {"type": "object", "properties": {"a": {"dependencies": {"a": [5]}}}}, "invalid": "data/properties/a/dependencies/a must be object,boolean, data/properties/a/dependencies/a/0 must be string, data/properties/a/dependencies/a must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"dependencies": {"a": 5}}}}, "invalid": "data/properties/a/dependencies/a must be object,boolean, data/properties/a/dependencies/a must be array, data/properties/a/dependencies/a must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "minContains": 1}}}, "invalid": "strict mode: unknown keyword: \"minContains\""},
+  {"schema": {"type": "object", "properties": {"a": {"$anchor": "x", "type": "string"}}}, "invalid": "strict mode: unknown keyword: \"$anchor\""},
+  {"schema": {"type": "object", "properties": {"a": {"type": "object", "unevaluatedProperties": false}}}, "invalid": "strict mode: unknown keyword: \"unevaluatedProperties\""},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "minLength": -1}}}, "invalid": "data/properties/a/minLength must be >= 0"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "minLength": 1.5}}}, "invalid": "data/properties/a/minLength must be integer"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "items": 5}}}, "invalid": "data/properties/a/items must be object,boolean, data/properties/a/items must be array, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "items": {"type": "nonsense"}}}}, "invalid": "data/properties/a/items/type must be equal to one of the allowed values, data/properties/a/items/type must be array, data/properties/a/items/type must match a schema in anyOf, data/properties/a/items must be array, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "items": {"type": "string", "required": true}}}}, "invalid": "data/properties/a/items/required must be array, data/properties/a/items must be array, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "required": true}}}, "invalid": "data/properties/a/required must be array"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "number", "exclusiveMinimum": true}}}, "invalid": "data/properties/a/exclusiveMinimum must be number"},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": []}}}, "invalid": "data/properties/a/anyOf must NOT have fewer than 1 items"},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": "x"}}}, "invalid": "data/properties/a/anyOf must be array"},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"type": "string", "example": 1}, {}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"type": "null"}, {"type": "string", "example": 1}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": "string", "example": 1}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": "nonsense"}}}, "invalid": "type must be JSONType or JSONType[]: nonsense"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "pattern": "("}}}, "invalid": "Invalid regular expression: missing )"},
+  {"schema": {"type": "object", "properties": {"ab": {"type": "string"}}, "patternProperties": {"^a": {"type": "string"}}}, "invalid": "strict mode: property ab matches pattern ^a (use allowMatchingProperties)"},
+  {"schema": {"type": "object", "properties": {"a": null}}, "invalid": "data/properties/a must be object,boolean"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "object", "additionalProperties": "x"}}}, "invalid": "data/properties/a/additionalProperties must be object,boolean"},
+  {"schema": {"type": "object", "name": "out", "strict": true}, "invalid": "strict mode: unknown keyword: \"name\""},
+  {"schema": {"type": "object", "properties": 5, "required": 5}, "invalid": "data/required must be array, data/properties must be object"},
+  {"schema": {"type": "object", "properties": {"a": {"$defs": {"x": {"type": "string"}}, "$ref": "#/$defs/x"}}}, "invalid": "can't resolve reference #/$defs/x from id #"},
+  {"schema": {"type": "object", "properties": {"a": {"items": []}}}, "invalid": "data/properties/a/items must be object,boolean, data/properties/a/items must NOT have fewer than 1 items, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"items": [{"type": "nonsense"}]}}}, "invalid": "data/properties/a/items must be object,boolean, data/properties/a/items/0/type must be equal to one of the allowed values, data/properties/a/items/0/type must be array, data/properties/a/items/0/type must match a schema in anyOf, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"items": [5, {"type": "string"}]}}}, "invalid": "data/properties/a/items must be object,boolean, data/properties/a/items/0 must be object,boolean, data/properties/a/items must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": true}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"required": "x"}}}, "invalid": "required value must be [\"array\"]"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"enum": []}}}, "invalid": "enum must have non-empty array"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": "string", "minLength": -1}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"properties": 5}}}, "invalid": "properties value must be [\"object\"]"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": ["string", "x", 5]}}}, "invalid": "type must be JSONType or JSONType[]: string,x,5"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": []}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"properties": {"b": 5}}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"type": "string", "description": 5}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"$ref": "#/$defs/none"}}}, "invalid": "can't resolve reference #/$defs/none from id #"},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}}, "$defs": {"w": {"minLength": "x", "nullable": 1, "enum": 5}}}, "invalid": "\"nullable\" cannot be used without \"type\""},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [true, {"example": 1}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [false, {"example": 1}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"$comment": "c"}, {"example": 1}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"anyOf": [{"type": "object", "properties": {"b": {"example": 1}}}, {}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"oneOf": [{}, {"example": 1}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"allOf": [{}, {"example": 1}]}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"if": {}, "then": {"example": 1}}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"if": {"example": 1}, "then": {}, "else": {"type": "string"}}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"not": {"example": 1}}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"propertyNames": {"example": 1}}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"contains": {"example": 1}}}}, "invalid": "strict mode: unknown keyword: \"example\""},
+  {"schema": {"type": "object", "properties": {"a": {"$async": true, "description": "d"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$async": true, "$comment": "c"}}}, "invalid": "async schema in sync schema"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "pattern": "^(?=a)(?!b)"}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "string", "pattern": "["}}}, "invalid": "Invalid regular expression: missing terminating ] for character class"},
+  {"schema": {"type": "object", "properties": {"ab": {}, "b": {}}, "patternProperties": {"^x": {}, "^b": {}}}, "taken": true},
+  {"schema": {"type": "object", "patternProperties": {"(": {}}}, "taken": true},
+  {"schema": {"$schema": "https://json-schema.org/draft-07/schema#", "type": "object"}, "invalid": "no schema with key or ref \"https://json-schema.org/draft-07/schema#\""},
+  {"schema": {"$schema": "http://json-schema.org/draft-07/schema", "type": "object"}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "#/properties/b/anyOf/1"}, "b": {"anyOf": [{"type": "null"}, {"type": "string"}]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"$ref": "http://json-schema.org/draft-07/schema#/definitions/none"}}}, "invalid": "can't resolve reference http://json-schema.org/draft-07/schema#/definitions/none from id #"},
+  {"schema": {"$id": "http://x.test/s.json#", "type": "object", "properties": {"a": {"$ref": "#/none"}}}, "invalid": "can't resolve reference #/none from id http://x.test/s.json"},
+  {"schema": {"$id": "http://x.test/s.json", "type": "object", "properties": {"a": {"$ref": "other.json"}}}, "invalid": "can't resolve reference other.json from id http://x.test/s.json"},
+  {"schema": {"$id": "http://x.test/s.json", "type": "object", "properties": {"a": {"$ref": "#foo"}}}, "invalid": "can't resolve reference #foo from id http://x.test/s.json"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "object", "required": ["toString", "b"], "properties": {}, "additionalProperties": false}}}, "unusable": "one property or item sub-schema admits no value, so any output that fills it in fails validation: the sub-schema at /properties/a lists \"b\" in required but does not declare it in properties, and additionalProperties is false, so no object can satisfy it — declare the property or drop it from required. The subagent was not started — fix the schema and call agent() again."},
+  {"schema": {"type": "object", "properties": {"a": {"type": "object", "required": ["toString", "valueOf"], "maxProperties": 1}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"const": null, "enum": [null]}}}, "taken": true},
+  {"schema": {"type": "object", "properties": {"a": {"type": "nonsense", "example": 1, "id": "x"}}}, "invalid": "data/properties/a/type must be equal to one of the allowed values, data/properties/a/type must be array, data/properties/a/type must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"required": ["a", 5]}}}, "invalid": "data/properties/a/required/1 must be string"},
+  {"schema": {"type": "object", "properties": {"a": {"dependencies": {"a": ["x", "x"]}}}}, "invalid": "data/properties/a/dependencies/a must be object,boolean, data/properties/a/dependencies/a must NOT have duplicate items (items ## 1 and 0 are identical), data/properties/a/dependencies/a must match a schema in anyOf"},
+  {"schema": {"type": "object", "properties": {"a": {"minimum": "x"}}}, "invalid": "data/properties/a/minimum must be number"},
+  {"schema": {"type": "object", "properties": {"a": {"type": "array", "maxItems": "3"}}}, "invalid": "data/properties/a/maxItems must be integer"},
+  {"schema": {"type": "object", "properties": {"a": {"title": 5, "minLength": "x", "required": 5}}}, "invalid": "data/properties/a/title must be string, data/properties/a/minLength must be integer, data/properties/a/required must be array"}
  ]
 }

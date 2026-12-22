@@ -808,7 +808,8 @@ fn a_schema_call_whose_calls_all_failed_throws_the_retry_cap_and_counts_as_an_er
     assert_eq!(counted(&agents), (1, 0, 1, 0));
 }
 
-/// The last failure a thrown error repeats is cut at 600 characters (chunk-ye70jqxe.js `boa`).
+/// The last failure a thrown error repeats is cut at 600 UTF-16 code units
+/// (workflow-schema-print.json, wide-error).
 #[test]
 fn a_long_last_failure_is_cut_in_the_thrown_error() {
     let long = json!({"schema": {"type": "object", "additionalProperties": false}});
@@ -825,12 +826,16 @@ fn a_long_last_failure_is_cut_in_the_thrown_error() {
 }
 
 /// An agent that stalled on every attempt after calls that failed its schema throws with the
-/// number of those calls on the last attempt (chunk-dy1shxyf.js, `structuredOutputAttempts>0`).
+/// number of those calls on the last attempt (workflow-schema-print.json, stalled).
 #[test]
 fn a_stalled_schema_agent_names_its_failed_calls() {
     let wrong = json!({"count": "x"});
     for (inputs, failed) in [
-        (vec![wrong; 2], Some("2 failed StructuredOutput calls")),
+        (
+            vec![wrong.clone()],
+            Some("1 failed StructuredOutput call on the last one"),
+        ),
+        (vec![wrong; 2], Some("2 failed StructuredOutput calls on")),
         (Vec::new(), None),
     ] {
         let (start, offered) = calling(inputs, End::Stalled);

@@ -350,7 +350,8 @@ impl Judgement {
             .map(|structured| structured.spec)
     }
 
-    fn structured_for_agent(&self) -> bool {
+    /// Whether the StructuredOutput tool here is a workflow agent's.
+    pub(super) fn structured_for_agent(&self) -> bool {
         (self.structured.as_ref()).is_some_and(structured_output::Structured::is_agents)
     }
 

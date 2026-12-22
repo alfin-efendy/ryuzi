@@ -53,8 +53,8 @@ pub const RETRIES: usize = 5;
 /// The widest limit RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS sets (chunk-gw03y702.js `GO`).
 const WIDEST: u64 = 256;
 
-/// How much of an agent's last failed StructuredOutput call a thrown error repeats, in characters
-/// (chunk-ye70jqxe.js `boa`).
+/// How much of an agent's last failed StructuredOutput call a thrown error repeats, in UTF-16
+/// code units (workflow-schema-print.json, wide-error; chunk-ye70jqxe.js `boa`).
 const LAST_ERROR: usize = 600;
 
 /// The longest default label: a prompt's first 60 UTF-16 code units (chunk-dy1shxyf.js,
@@ -446,6 +446,7 @@ impl Crew {
                     let failed = structured.as_ref().map_or(0, Structured::failed);
                     let calls = match failed {
                         0 => String::new(),
+                        1 => ", with 1 failed StructuredOutput call on the last one".to_owned(),
                         n => format!(", with {n} failed StructuredOutput calls on the last one"),
                     };
                     let message = format!(
@@ -559,8 +560,9 @@ fn completed(
             attempts, error, ..
         }) => {
             counts.errors += 1;
-            let mut last: String = error.trim().chars().take(LAST_ERROR).collect();
-            if last.len() < error.trim().len() {
+            let error = spaced(&error);
+            let mut last = cut(&error, LAST_ERROR);
+            if last.len() < error.len() {
                 last.push('\u{2026}');
             }
             let message = format!(
@@ -644,15 +646,23 @@ fn empty(text: &str) -> bool {
 /// pair cut in two dropped, with each run of white space as one space (chunk-dy1shxyf.js, `Ze`;
 /// chunk-qdr03d6g.js `Ioa`).
 fn label(prompt: &str, options: Option<&Value>) -> String {
-    let cut = text_option(options, "label").unwrap_or_else(|| {
-        let mut units = 0;
-        let fits = |c: &char| {
-            units += c.len_utf16();
-            units <= LABEL_UNITS
-        };
-        prompt.chars().take_while(fits).collect()
-    });
-    cut.split_whitespace().collect::<Vec<_>>().join(" ")
+    let label = text_option(options, "label");
+    spaced(&label.unwrap_or_else(|| cut(prompt, LABEL_UNITS)))
+}
+
+/// The first `most` UTF-16 code units of `text`, a surrogate pair cut in two dropped.
+fn cut(text: &str, most: usize) -> String {
+    let mut units = 0;
+    let fits = |c: &char| {
+        units += c.len_utf16();
+        units <= most
+    };
+    text.chars().take_while(fits).collect()
+}
+
+/// `text` with each run of white space as one space, and none at its ends.
+fn spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The task an agent is given: the prompt framed as a workflow script's output, each of its
