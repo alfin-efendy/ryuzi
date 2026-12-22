@@ -144,7 +144,10 @@ mod tests {
             );
             return;
         }
-        in_own_process("a_program_that_does_not_start_is_named_with_its_error", false);
+        in_own_process(
+            "a_program_that_does_not_start_is_named_with_its_error",
+            false,
+        );
     }
 
     #[test]
