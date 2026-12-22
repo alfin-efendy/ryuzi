@@ -243,18 +243,14 @@ fn main() -> ExitCode {
                     option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                // A background Session publishes its inbox at startup. An explicit pipe we
-                // cannot serve ends the launch before the console opens (chunk-byewpw7x.js).
-                let inbox = if hosted.is_some() || messaging.is_some() {
-                    match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
-                        Ok(inbox) => inbox,
-                        Err(message) => {
-                            tui::name_console();
-                            return cli::refuse(&message, 1);
-                        }
+                // The inbox for local peers is bound before the console opens; an explicit pipe
+                // it cannot serve ends the launch (chunk-byewpw7x.js, the setup's inbox start).
+                let inbox = match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
+                    Ok(inbox) => inbox,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
                     }
-                } else {
-                    None
                 };
                 let launched = tui::Launched {
                     slash_commands,
