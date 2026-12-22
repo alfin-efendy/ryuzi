@@ -1,9 +1,10 @@
 //! `--bg`: a new Session handed to the profile's background service, the service's own roles in
 //! the one executable (ADR 0089), `agents` and `stop`, which list and stop the profile's
-//! Sessions, and `attach`, which opens one in this terminal. What they print follows the
-//! recordings (fixtures/background/bg-launch-piped.json, agents-list-piped.json,
-//! agents-cwd-piped.json, stop-and-kill.json and attach-120x40.json) with Ryuzi's name
-//! (ADR 0003); the faults no recording shows are reported in Ryuzi's words.
+//! Sessions, `attach`, which opens one in this terminal, and `logs`, which prints its screen.
+//! What they print follows the recordings (fixtures/background/bg-launch-piped.json,
+//! agents-list-piped.json, agents-cwd-piped.json, stop-and-kill.json, attach-120x40.json and
+//! logs-piped.json) with Ryuzi's name (ADR 0003); the faults no recording shows are reported in
+//! Ryuzi's words.
 
 use std::env;
 use std::io::{self, IsTerminal};
@@ -57,6 +58,10 @@ static AGENTS_FLAGS: [&str; 6] = [
 const STOP_USAGE: &str = "Usage: ryuzi stop <id>";
 /// The usage line of `attach` (chunk-06334fgv.js `aRc`).
 const ATTACH_USAGE: &str = "Usage: ryuzi attach <id|name>";
+/// The usage line of `logs` (chunk-06334fgv.js `iRc`).
+const LOGS_USAGE: &str = "Usage: ryuzi logs <id|name>";
+/// `logs` while the variable that turns the agent view off is set (chunk-5kmbjrwz.js).
+const LOGS_DISABLED: &str = "'logs' is disabled by RYUZI_DISABLE_AGENT_VIEW.";
 /// A Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
 
@@ -429,13 +434,14 @@ pub fn shell(
     }
 }
 
-/// `agents`, `stop` (alias `kill`) and `attach`, or `None` for any other command line.
+/// `agents`, `stop` (alias `kill`), `attach` and `logs`, or `None` for any other command line.
 pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let words = |rest: &[&str]| rest.iter().map(|word| (*word).to_owned()).collect();
     match args {
         ["agents", rest @ ..] => Some(agents_options(rest)),
         ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop { words: words(rest) })),
         ["attach", rest @ ..] => Some(Ok(Invocation::Attach { words: words(rest) })),
+        ["logs", rest @ ..] => Some(Ok(Invocation::Logs { words: words(rest) })),
         _ => None,
     }
 }
@@ -584,26 +590,14 @@ pub fn stop(words: &[String]) -> ExitCode {
 /// are ignored with a warning, and a missing operand or an option is refused with the usage line.
 /// Help is not built.
 pub fn attach(words: &[String]) -> ExitCode {
-    let extra = ignored(words.get(1..).unwrap_or_default());
-    if !extra.is_empty() {
-        report(format!(
-            "warning: extra arguments ignored: {}",
-            extra.join(" ")
-        ));
-    }
-    let text = words.first().map(String::as_str).unwrap_or_default();
-    match text {
-        "--help" | "-h" => return unsupported(),
-        "" => return refuse(ATTACH_USAGE, 1),
-        option if option.starts_with('-') => {
-            return refuse(&format!("unknown option '{option}'\n{ATTACH_USAGE}"), 1)
-        }
-        _ => {}
-    }
+    let (text, extra) = match operand(words, ATTACH_USAGE) {
+        Ok(operand) => operand,
+        Err(refused) => return refused,
+    };
     let Some(profile) = daemon::Profile::current() else {
         return unsupported();
     };
-    let (short, named) = match daemon::lookup(&profile, text, !extra.is_empty(), "ryuzi") {
+    let (short, named) = match daemon::lookup(&profile, text, extra, "ryuzi") {
         Lookup::Found { short, named } => (short, named),
         Lookup::Refused(message) => return refuse(message.trim_end_matches('\n'), 1),
     };
@@ -624,7 +618,7 @@ pub fn attach(words: &[String]) -> ExitCode {
     }
     let mut woken = false;
     loop {
-        match daemon::attach(&profile, &short) {
+        match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
             daemon::Attached::Replaced(notice) => {
                 report(notice);
@@ -656,6 +650,84 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return refuse(&format!("Couldn't attach to {short} — {reason}"), 1)
             }
         }
+    }
+}
+
+/// `logs <id|name>` (chunk-06334fgv.js `iRc`): the screen of the Session the id or a word of its
+/// name selects, as its service keeps it, written as what draws it on a terminal
+/// (fixtures/background/logs-piped.json). It starts no service. On a terminal, line ends first
+/// move what the terminal showed out of the way, the cursor ends on the last row, and a name
+/// match's line, which the replay erased, is written again. Help is not built.
+pub fn logs(words: &[String]) -> ExitCode {
+    let disabled = env::var("RYUZI_DISABLE_AGENT_VIEW").ok();
+    if crate::adapters::input::debug::truthy(disabled) {
+        return refuse(LOGS_DISABLED, 1);
+    }
+    let (text, extra) = match operand(words, LOGS_USAGE) {
+        Ok(operand) => operand,
+        Err(refused) => return refused,
+    };
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    let (short, named) = match daemon::lookup(&profile, text, extra, "ryuzi") {
+        Lookup::Found { short, named } => (short, named),
+        Lookup::Refused(message) => return refuse(message.trim_end_matches('\n'), 1),
+    };
+    let named = named.as_deref().map(|lines| lines.trim_end_matches('\n'));
+    if let Some(lines) = named {
+        report(lines);
+    }
+    if !daemon::SUPPORTED {
+        return refuse(UNSUPPORTED, 1);
+    }
+    let replay = match daemon::screen(&profile, &short) {
+        Ok(replay) => replay,
+        Err(reason) => return refuse(&format!("Couldn't read logs for {short} — {reason}"), 1),
+    };
+    if !io::stdout().is_terminal() {
+        return answer(&replay);
+    }
+    #[cfg(windows)]
+    crossterm::ansi_support::supports_ansi();
+    let rows = crossterm::terminal::size().map_or(0, |(_, rows)| rows);
+    let printed = answer(&on_terminal(&replay, rows));
+    if let Some(lines) = named.filter(|_| io::stderr().is_terminal()) {
+        report(format!("\x1b[J{lines}"));
+    }
+    printed
+}
+
+/// `replay` as a terminal of `rows` takes it (chunk-06334fgv.js `iRc`): after line ends that
+/// keep what it showed, and before the cursor moves to its last row. A terminal of unknown height
+/// has `rows` 0.
+fn on_terminal(replay: &str, rows: u16) -> String {
+    let before = match rows {
+        0 => String::new(),
+        rows => "\n".repeat(usize::from(rows) - 1) + "\x1b[1;1H",
+    };
+    let last = if rows == 0 { 9999 } else { rows };
+    format!("{before}{replay}\x1b[0m\x1b[{last};1H\n")
+}
+
+/// The operand of `attach` or `logs` and whether words followed it, or the exit of its refusal
+/// (chunk-06334fgv.js `It` and `Fe`): the words after it are ignored with a warning, and a missing
+/// operand or an option is refused with `usage`. Help is not built.
+fn operand<'a>(words: &'a [String], usage: &str) -> Result<(&'a str, bool), ExitCode> {
+    let extra = ignored(words.get(1..).unwrap_or_default());
+    if !extra.is_empty() {
+        report(format!(
+            "warning: extra arguments ignored: {}",
+            extra.join(" ")
+        ));
+    }
+    match words.first().map(String::as_str).unwrap_or_default() {
+        "--help" | "-h" => Err(unsupported()),
+        "" => Err(refuse(usage, 1)),
+        option if option.starts_with('-') => {
+            Err(refuse(&format!("unknown option '{option}'\n{usage}"), 1))
+        }
+        text => Ok((text, !extra.is_empty())),
     }
 }
 

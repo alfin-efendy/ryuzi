@@ -21,7 +21,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, End, Resolved, Spawned, Spawner, Start, Waiting, NAME,
+    Attempt, End, Isolate, Resolved, Spawned, Spawner, Start, Waiting, NAME,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -671,10 +671,11 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
 ) -> Spawner {
-    Arc::new(move |template: Template| -> Start {
+    Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
-        Arc::new(move |attempt: Attempt| -> Waiting {
+        let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
@@ -689,12 +690,14 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
+            let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
             let (worker, task) = lock(&template).worker(
                 effects(),
                 attempt.prompt,
                 &attempt.label,
                 attempt.structured,
+                folder,
             );
             let id = task.task.id.clone();
             let model = outgoing.model();
@@ -781,7 +784,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: seen.denials,
                 }
             })
-        })
+        });
+        (start, isolate)
     })
 }
 

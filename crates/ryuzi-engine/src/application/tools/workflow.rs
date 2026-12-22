@@ -65,6 +65,8 @@ pub mod stagger;
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
+/// The comparator tells of agent()'s isolation in a skill Ryuzi has not, or here where no skill
+/// can be loaded (chunk-tczzfxcc.js `wea`, `opts.isolation`).
 pub const SPEC: ToolSpec = ToolSpec {
     name: "Workflow",
     description: "Runs a workflow script: deterministic JavaScript that coordinates sub-agents. \
@@ -83,7 +85,11 @@ pub const SPEC: ToolSpec = ToolSpec {
                   of a script: do not set it beside a script. `args` reaches the script as its \
                   global `args`, as given: pass a list or an object as JSON, not as a string. \
                   `scriptPath` runs a script file the tool saved before, after you edited it. \
-                  `resumeFromRunId` resumes an earlier run of this session by its run ID.",
+                  `resumeFromRunId` resumes an earlier run of this session by its run ID.\n\nIn \
+                  agent(prompt, opts), `opts.isolation` set to 'worktree' gives that agent a git \
+                  worktree of its own. Each one costs time and disk space, so ask for it only \
+                  where agents change files at the same time and would conflict. A worktree its \
+                  agent changed nothing in is removed when the agent ends.",
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"script":{"description":"The workflow script itself: `export const meta = { name, description, phases }` as a plain literal, then the body that calls agent(), parallel(), pipeline() and phase()","type":"string","maxLength":524288},"name":{"description":"The name of a saved workflow, built in or from .ryuzi/workflows/, to run in place of a script","type":"string"},"description":{"description":"Not used: the description comes from the script's meta","type":"string"},"title":{"description":"Not used: the title comes from the script's meta","type":"string"},"args":{"description":"A value the script reads as its global `args`, as given. Pass a list or an object as JSON, not as a string that holds JSON. Named workflows take their input here"},"scriptPath":{"description":"The path of a workflow script file. Each run saves its script in the session's folder and names the file in its result: edit that file and pass its path here to run it again without sending the whole script. It comes before script and name","type":"string"},"resumeFromRunId":{"description":"The run ID of an earlier run of this session to resume. Its agent() calls give their saved results again up to the first call that failed, changed, moved or never started; that call and every later one run anew. Stop the earlier run first with TaskStop","type":"string","pattern":"^wf_[a-z0-9-]{6,}$"}},"additionalProperties":false}"#,
 };
 
@@ -641,11 +647,15 @@ pub(super) struct Stopped {
 
 impl Runs {
     /// Stops the runs that still run, as print mode's wait ceiling does, and waits for their
-    /// threads; each keeps its place in the list. Their ends are never told. The runs stopped, in
-    /// launch order.
+    /// threads; each keeps its place in the list. Their ends are never told, and their isolated
+    /// agents leave their worktrees. The runs stopped, in launch order.
     pub(super) fn stop_running(&mut self) -> Vec<Stopped> {
         let running = |run: &&mut Run| run.state == State::Running;
         for run in self.list.iter_mut().filter(running) {
+            // Before the script stops: its end stops the agents too.
+            if let Some(agents) = &run.agents {
+                agents.leave_worktrees();
+            }
             run.stop.stop();
         }
         for run in self.list.iter_mut().filter(running) {
@@ -974,6 +984,7 @@ pub(super) fn launch(
     let callbacks: Arc<dyn Callbacks> = match &agents {
         Some(agents) => {
             agents.find_children_with(offline);
+            agents.set_run(&run.id);
             Arc::new(agents.clone())
         }
         None => Arc::new(offline),

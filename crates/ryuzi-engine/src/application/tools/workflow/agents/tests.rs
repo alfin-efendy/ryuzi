@@ -21,6 +21,8 @@ use crate::application::workflow::{Call, Settlement};
 
 const WAIT: Duration = Duration::from_secs(10);
 
+mod isolation;
+
 #[test]
 fn without_an_override_the_limit_is_the_processors_less_two_from_2_to_16() {
     assert_eq!(limit(1, None), 2);

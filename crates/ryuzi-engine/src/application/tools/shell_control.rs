@@ -762,10 +762,11 @@ impl<E: Effects> Actions<E> {
         let folder = self.session_folder();
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
-            let start = spawner(self.workflow_template(&call.id));
+            let (start, isolate) = spawner(self.workflow_template(&call.id));
             let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall())
                 .reading(self.effects.patterns());
             agents.warm_with(self.workflows.warmth.clone());
+            agents.isolate_with(isolate);
             agents
         });
         if let (Some(agents), Some(keeping), Some(folder), Some(session)) =

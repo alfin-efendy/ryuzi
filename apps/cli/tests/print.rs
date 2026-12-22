@@ -67,6 +67,9 @@ mod switches;
 mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[cfg(windows)]
+#[path = "print/workflow_isolation.rs"]
+mod workflow_isolation;
 #[path = "print/workflow_journal.rs"]
 mod workflow_journal;
 #[cfg(windows)]

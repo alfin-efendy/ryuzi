@@ -9,6 +9,7 @@ mod client;
 mod console;
 #[cfg(windows)]
 mod detached;
+mod grid;
 #[cfg(windows)]
 mod inbox;
 mod modes;
@@ -37,7 +38,7 @@ pub use client::{attach, wake};
 #[cfg(windows)]
 pub use inbox::{pid_domain, send, Inbox};
 #[cfg(windows)]
-pub use windows::{dispatch, host, running, start, supervise};
+pub use windows::{dispatch, host, running, screen, start, supervise};
 #[cfg(windows)]
 use windows::{held, kill};
 
@@ -853,11 +854,15 @@ mod elsewhere {
         1
     }
 
+    pub fn screen(_: &Profile, _: &str) -> Result<String, String> {
+        Err("background sessions are not available on this platform".into())
+    }
+
     pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
 
-    pub fn attach(_: &Profile, _: &str) -> super::Attached {
+    pub fn attach(_: &Profile, _: &str, _: bool) -> super::Attached {
         super::Attached::Failed("background sessions are not available on this platform".into())
     }
 
@@ -868,7 +873,7 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, running, send, start, supervise, wake, Inbox,
+    attach, dispatch, host, pid_domain, running, screen, send, start, supervise, wake, Inbox,
 };
 #[cfg(not(windows))]
 use elsewhere::{held, kill};
