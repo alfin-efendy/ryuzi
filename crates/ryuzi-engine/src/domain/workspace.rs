@@ -51,6 +51,32 @@ impl TrustRoot {
             TrustRoot::Folder | TrustRoot::Home => workspace,
         }
     }
+
+    /// Whether a record trusts `folder` as the check of the folders above a Workspace reads the
+    /// records (chunk-48dbct1s.js `KDt`, `VA` and `YA`; fixtures/background/
+    /// workflow-names-print.json, n-repo-untrusted): inside a repository, the root's record or
+    /// that of `folder` or of any folder between it and the root; outside one, that of `folder`
+    /// or of any folder above it.
+    pub fn trusts_folder(&self, folder: &Path, accepted: impl Fn(&Path) -> bool) -> bool {
+        match self {
+            TrustRoot::Repository(root) => {
+                accepted(root)
+                    || (folder.ancestors())
+                        .take_while(|above| above.starts_with(root))
+                        .any(accepted)
+            }
+            TrustRoot::Folder | TrustRoot::Home => folder.ancestors().any(accepted),
+        }
+    }
+
+    /// The folder that stands for `folder` when the check compares two folders' repositories
+    /// (chunk-48dbct1s.js `Jv`): the repository's root, or `folder` itself outside one.
+    pub fn key<'a>(&'a self, folder: &'a Path) -> &'a Path {
+        match self {
+            TrustRoot::Repository(root) => root,
+            TrustRoot::Folder | TrustRoot::Home => folder,
+        }
+    }
 }
 
 /// What a project settings file sets that print mode uses before its first request.
@@ -351,5 +377,36 @@ mod tests {
         let root = TrustRoot::Repository(PathBuf::from(r"D:\o\repo"));
         assert_eq!(root.recorded(ws), Some(Path::new(r"D:\o\repo")));
         assert_eq!(TrustRoot::Home.recorded(ws), None);
+    }
+
+    /// The folder check of the workflows above a Workspace (workflow-names-print.json,
+    /// n-repo-untrusted): inside a repository, a record between the folder and the root trusts
+    /// it as the root's does; one above the root or beside the folder does not.
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_in_a_repository_is_trusted_by_a_record_up_to_its_root() {
+        let root = TrustRoot::Repository(PathBuf::from(r"D:\o\repo"));
+        let ws = Path::new(r"D:\o\repo\ws\deep");
+        let records = |list: &'static [&'static str]| {
+            move |folder: &Path| list.iter().any(|record| Path::new(record) == folder)
+        };
+        assert!(root.trusts_folder(ws, records(&[r"D:\o\repo"])));
+        assert!(root.trusts_folder(ws, records(&[r"D:\o\repo\ws"])));
+        assert!(root.trusts_folder(ws, records(&[r"D:\o\repo\ws\deep"])));
+        assert!(!root.trusts_folder(ws, records(&[r"D:\o"])));
+        assert!(!root.trusts_folder(ws, records(&[r"D:\o\repo\other"])));
+        assert_eq!(root.key(ws), Path::new(r"D:\o\repo"));
+    }
+
+    /// Outside a repository, a record of the folder or of any folder above it trusts it, and the
+    /// folder stands for itself.
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_outside_a_repository_is_trusted_by_any_record_above_it() {
+        let ws = Path::new(r"D:\o\run\ws");
+        let above = |folder: &Path| folder == Path::new(r"D:\o");
+        assert!(TrustRoot::Folder.trusts_folder(ws, above));
+        assert!(!TrustRoot::Folder.trusts_folder(Path::new(r"D:\p"), above));
+        assert_eq!(TrustRoot::Folder.key(ws), ws);
     }
 }

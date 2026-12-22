@@ -143,6 +143,7 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.discard_agents();
+        self.agents.listed.clear();
         self.workflows.stop();
         self.taken.clear();
         self.untold.clear();
@@ -219,6 +220,12 @@ impl<E: Effects> Actions<E> {
     /// notification's Turn, even for a script that returns at once).
     pub fn awaits_workflow(&self) -> bool {
         self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
+    }
+
+    /// Whether the end of the task `task` was taken up and waits for a Turn of its own: no
+    /// request of a Turn carried it yet ([`Actions::ended_within_turn`]).
+    pub fn holds_end(&self, task: &str) -> bool {
+        self.taken.iter().any(|n| n.ended.task.id == task)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -643,10 +650,11 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script as a
-    /// background Task, or gives the result of a script that did not compile, which starts
-    /// nothing ([`workflow::launch`]). Its agent() calls start agents on the shared child runner
-    /// the client set, at most the client's limit of them at once ([`workflow::agents`]).
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
+    /// its name found when it was checked, as a background Task, or gives the result of a script
+    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
+    /// agents on the shared child runner the client set, at most the client's limit of them at
+    /// once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -654,6 +662,10 @@ impl<E: Effects> Actions<E> {
         };
         let Some(runner) = self.effects.workflow_runner() else {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
+        };
+        let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
+        let Some((_, catalog)) = reviewed else {
+            return refused("The workflow was not checked before its launch".to_owned());
         };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let folder = self
@@ -673,7 +685,15 @@ impl<E: Effects> Actions<E> {
                 .map_err(|error| format!("The workflow could not be launched: {error}"))
         };
         let runs = &mut self.workflows;
-        match workflow::launch(call, runner, runs, folder.as_deref(), agents, output) {
+        match workflow::launch(
+            call,
+            runner,
+            runs,
+            folder.as_deref(),
+            agents,
+            output,
+            catalog,
+        ) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -715,18 +735,21 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands and sub-agents whose ends were taken up
-    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
-    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
-    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
-    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn).
-    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+    /// The notifications of the background commands, sub-agents and workflows whose ends were
+    /// taken up while a Turn runs ([`Actions::ended_now`] just before), in the order they ended,
+    /// whose notices the Turn's next request carries with the results of `calls` (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19; a sub-agent's:
+    /// fixtures/background/print-concurrency-print.json, in-turn-tool; a workflow's:
+    /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
+    /// told later, however soon it ended: no recorded request carries both a launch's result and
+    /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
+    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.workflow);
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
+            .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
         self.taken.extend(kept);
         within
     }

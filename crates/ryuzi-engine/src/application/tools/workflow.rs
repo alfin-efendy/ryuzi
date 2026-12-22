@@ -11,11 +11,15 @@
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
 //! words, the ID forms, the summaries and the first sentences of the errors are the recording's.
-//! A script's agent() calls run agents of the default type on the Session's shared child runner,
-//! at most a limit of them at once for each run ([`agents`]; ticket 44), where the client set
-//! that runner; elsewhere they fail with an error the script can catch. Named workflows (ticket
-//! 45), script files (46) and resume (54) are not built yet: their inputs are refused with
-//! Ryuzi's own words, and a script's workflow() calls fail with an error the script can catch.
+//! A `name` runs the custom workflow of that name ([`lookup`]; ticket 45,
+//! fixtures/background/workflow-names-print.json), and a script's `workflow(name, args)` runs one
+//! as its child, one level deep. A script's agent() calls run agents of the default type on the
+//! Session's shared child runner, at most a limit of them at once for each run ([`agents`];
+//! ticket 44), where the client set that runner; elsewhere they fail with an error the script can
+//! catch. Script files (46) and resume (54) are not built yet: their inputs are refused with
+//! Ryuzi's own words.
+//!
+//! [`lookup`]: crate::application::workflow::lookup
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -31,8 +35,9 @@ use serde_json::{json, Value};
 use super::bash::{utf16_len, utf16_prefix};
 use super::{monitor, ToolSpec};
 use crate::application::workflow::globals::{
-    AgentCall, Callbacks, Globals, Progress, Reference, Resolution, Wall,
+    AgentCall, Callbacks, ChildScript, Globals, Progress, Reference, Resolution, Wall,
 };
+use crate::application::workflow::lookup::{Catalog, Found};
 use crate::application::workflow::validation::{self, Origin, Validated};
 use crate::application::workflow::{
     overlong_script, Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
@@ -95,18 +100,37 @@ const CONTROL: &str = r#"InputValidationError: [
   }
 ]"#;
 
-/// Ryuzi's own refusals of the inputs later tickets build (45, 46 and 54).
-const NO_NAMES: &str =
-    "Workflow cannot run a saved workflow by name in this build. Pass the script inline in script.";
+/// Ryuzi's own refusals of the inputs later tickets build (46 and 54).
 const NO_FILES: &str =
     "Workflow cannot run a script file in this build. Pass the script inline in script.";
 const NO_RESUME: &str =
     "Workflow cannot resume a run in this build. Start a new run without resumeFromRunId.";
 
 /// What a script's agent() calls fail with where no shared child runner is set, and its
-/// workflow() calls until ticket 45 runs them.
+/// workflow() calls with a script path until ticket 46 reads one.
 const NO_AGENTS: &str = "agent() cannot start an agent in this build of Ryuzi";
-const NO_CHILDREN: &str = "workflow() cannot run another workflow in this build of Ryuzi";
+const NO_CHILD_FILES: &str =
+    "workflow({ scriptPath }) cannot run a script file in this build of Ryuzi: name the workflow";
+
+/// A `name` that no workflow has: the comparator's text, with the names there are
+/// (chunk-8d7sd4x9.js `z`; workflow-names-print.json, n-repo-trusted and p-unknown-allow).
+fn not_found(name: &str, catalog: &Catalog) -> String {
+    format!(
+        "Workflow \"{name}\" not found. Available: {}",
+        catalog.available()
+    )
+}
+
+/// A named workflow's file with a control character an approval cannot show: the recorded first
+/// sentence, then Ryuzi's own words (workflow-names-print.json, n-repo-trusted, code 17).
+fn file_control(name: &str) -> String {
+    format!(
+        "The file of workflow \"{name}\" contains a control character that an approval prompt \
+         cannot show. Every byte below a space but a tab and a line feed counts, a carriage return \
+         outside a CRLF line end included, and so do DEL and the C1 range: remove it from the \
+         file and call Workflow again."
+    )
+}
 
 /// What a workflow's notification says before its task, in the place of a background command's
 /// notice: Ryuzi's own words, as those are.
@@ -201,10 +225,34 @@ fn run_id_pattern(id: &str) -> bool {
     })
 }
 
+/// The name a call gives, when it gives one.
+fn named(input: &Input) -> Option<&str> {
+    input.name.as_deref().filter(|name| !name.is_empty())
+}
+
+/// The name whose permission rules decide a call: its `name`, when it gives no script path
+/// (chunk-8d7sd4x9.js, `checkPermissions`).
+pub(super) fn rule_name(input: &Input) -> Option<&str> {
+    named(input).filter(|_| input.script_path.as_deref().is_none_or(str::is_empty))
+}
+
+/// The catalog of the custom workflows `found`, in which a script needs to pass validation to
+/// replace another (no plugin or built-in workflow is read yet: F10 and ticket 55).
+pub(super) fn catalog(found: Found, runner: &dyn Runner) -> Catalog {
+    let valid = |script: &str| validation::validate(script, Origin::Stored, runner).is_ok();
+    Catalog::new(Vec::new(), Vec::new(), found, valid)
+}
+
 /// The validation stage of an input the schema took (chunk-8d7sd4x9.js, `validateInput`): the
-/// inputs not built yet are refused, and an inline script is validated by ticket 41's checks.
-/// The refusal's text, without its error mark.
-pub(super) fn validate(input: &Input, runner: &dyn Runner) -> Result<Validated, String> {
+/// inputs not built yet are refused; a `name` must name a workflow of `catalog`, whose file then
+/// holds the script, unless the call gives one inline; the script must show no control
+/// character, and is validated by ticket 41's checks, an inline one also for the clock. The
+/// refusal's text, without its error mark.
+pub(super) fn validate(
+    input: &Input,
+    runner: &dyn Runner,
+    catalog: &Catalog,
+) -> Result<Validated, String> {
     let given = |member: &Option<String>| member.as_deref().is_some_and(|text| !text.is_empty());
     if input.resume.is_some() {
         return Err(NO_RESUME.into());
@@ -212,11 +260,36 @@ pub(super) fn validate(input: &Input, runner: &dyn Runner) -> Result<Validated, 
     if given(&input.script_path) {
         return Err(NO_FILES.into());
     }
-    if given(&input.name) {
-        return Err(NO_NAMES.into());
+    let found = match named(input) {
+        Some(name) => match catalog.find(name) {
+            Some(found) => Some(found),
+            None => return Err(not_found(name, catalog)),
+        },
+        None => None,
+    };
+    let (script, origin) = match (input.script.as_deref(), found) {
+        (Some(script), _) => (script, Origin::Inline),
+        (None, Some(found)) => (found.script.as_str(), Origin::Stored),
+        (None, None) => ("", Origin::Inline),
+    };
+    if let (Some(name), true) = (named(input), hidden_control(script)) {
+        return Err(file_control(name));
     }
-    let script = input.script.as_deref().unwrap_or_default();
-    validation::validate(script, Origin::Inline, runner).map_err(|failure| failure.to_string())
+    validation::validate(script, origin, runner).map_err(|failure| failure.to_string())
+}
+
+/// The script a launch runs: a named workflow's own, even beside an inline script, as the
+/// permission decision hands the call its definition's script (workflow-names-print.json,
+/// p-mismatch-rule and p-mismatch-whole); else the inline script, as validated.
+fn selected(input: &Input, runner: &dyn Runner, catalog: &Catalog) -> Result<Validated, String> {
+    match named(input) {
+        Some(name) => {
+            let found = catalog.find(name).ok_or_else(|| not_found(name, catalog))?;
+            validation::validate(&found.script, Origin::Stored, runner)
+                .map_err(|failure| failure.to_string())
+        }
+        None => validate(input, runner, catalog),
+    }
 }
 
 /// The state of a run in the Session's run list.
@@ -483,18 +556,22 @@ impl Drop for Runs {
     }
 }
 
-/// What the globals of a run ask of the Session where no shared child runner is set, and of its
-/// child workflows until they are built (45, 46): each call is answered at once, so that no
-/// callback holds the run (ADR 0088).
-struct Offline;
+/// What the globals of a run ask of the Session for its child workflows, whether its agents run
+/// or not, and for its agent() calls where no shared child runner is set: each call is answered at
+/// once, so that no callback holds the run (ADR 0088). A child workflow is looked up by name in
+/// the catalog the launch read; a script file is not read yet (46).
+struct Offline {
+    catalog: Arc<Catalog>,
+    runner: Arc<dyn Runner + Send + Sync>,
+}
 
 impl Callbacks for Offline {
     fn agent(&self, _call: AgentCall, answer: Answer) {
         answer.error(NO_AGENTS);
     }
 
-    fn child(&self, _reference: &Reference, answer: Resolution) {
-        answer.complete(Err(NO_CHILDREN.into()));
+    fn child(&self, reference: &Reference, answer: Resolution) {
+        answer.complete(child(&self.catalog, self.runner.as_ref(), reference));
     }
 
     fn progress(&self, _event: Progress) {}
@@ -502,6 +579,38 @@ impl Callbacks for Offline {
     fn spent(&self) -> u64 {
         0
     }
+}
+
+/// The child workflow `reference` names: its name and the body after its `meta`, once it passed
+/// validation and compilation; or why there is none, as the comparator's errors start
+/// (chunk-dy1shxyf.js `Zr` and `As`; workflow-names-print.json, c-child).
+fn child(
+    catalog: &Catalog,
+    runner: &dyn Runner,
+    reference: &Reference,
+) -> Result<ChildScript, String> {
+    let name = match reference {
+        Reference::Name(name) => name,
+        Reference::ScriptPath(_) => return Err(NO_CHILD_FILES.into()),
+    };
+    let Some(found) = catalog.find(name) else {
+        return Err(format!(
+            "workflow('{name}'): no workflow with that name. Available: {}",
+            catalog.available()
+        ));
+    };
+    let validated =
+        validation::validate(&found.script, Origin::Stored, runner).map_err(|failure| {
+            let text = failure.to_string();
+            let text = text.strip_prefix(validation::INVALID).unwrap_or(&text);
+            format!("workflow('{name}'): {text}")
+        })?;
+    validation::compile(&validated)
+        .map_err(|failure| format!("workflow('{}'): {failure}", validated.meta.name))?;
+    Ok(ChildScript {
+        name: validated.meta.name.clone(),
+        body: validated.body,
+    })
 }
 
 /// A new run's Task ID: `w` and 8 characters of a-z and 0-9 (workflow-inline-print.json,
@@ -601,8 +710,9 @@ pub(super) struct Launch {
 }
 
 /// Launches the Workflow `call` of the Session whose output files `output` creates and whose
-/// folder `session` is: compiles its script and starts its run in `runs`, whose agent() calls
-/// `agents` runs, or fail without one.
+/// folder `session` is: compiles its script, or the script of the workflow its `name` finds in
+/// `catalog`, and starts its run in `runs`, whose children `catalog` finds too and whose agent()
+/// calls `agents` runs, or fail without one.
 pub(super) fn launch(
     call: &ToolUse,
     runner: Arc<dyn Runner + Send + Sync>,
@@ -610,9 +720,10 @@ pub(super) fn launch(
     session: Option<&Path>,
     agents: Option<Agents>,
     output: impl FnOnce(&str) -> Result<PathBuf, String>,
+    catalog: Catalog,
 ) -> Result<Launch, String> {
     let input = input(call).map_err(|text| text.unwrap_or_default())?;
-    let validated = validate(&input, runner.as_ref())?;
+    let validated = selected(&input, runner.as_ref(), &catalog)?;
     let transcripts = session.map(|folder| folder.join("subagents").join("workflows"));
     let mut run = new_run(&validated, &call.id, PathBuf::new(), transcripts);
     if let Err(failure) = validation::compile(&validated) {
@@ -626,9 +737,16 @@ pub(super) fn launch(
     run.file = output(&run.task)?;
     let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
+    let offline = Offline {
+        catalog: Arc::new(catalog),
+        runner: runner.clone(),
+    };
     let callbacks: Arc<dyn Callbacks> = match &agents {
-        Some(agents) => Arc::new(agents.clone()),
-        None => Arc::new(Offline),
+        Some(agents) => {
+            agents.find_children_with(offline);
+            Arc::new(agents.clone())
+        }
+        None => Arc::new(offline),
     };
     run.agents = agents;
     let host = Globals::new(callbacks, runner.clone(), Arc::new(Wall::default()), None);

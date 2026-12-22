@@ -48,6 +48,7 @@ pub mod themes;
 pub mod tools;
 mod web_fetch;
 pub mod workflow;
+pub mod workflows;
 
 /// User content for Providers that take a single text prompt, including reminders
 /// only at the first prompt. The literal slash invocation stays in the transcript.

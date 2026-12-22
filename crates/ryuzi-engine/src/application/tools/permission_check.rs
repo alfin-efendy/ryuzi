@@ -760,6 +760,13 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // SendMessage refuses a broadcast and a team address before any lookup or question
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if name == messaging::SEND.name {
+            if let Some(text) = messaging::refusal(call) {
+                return refused(text);
+            }
+        }
         // TaskStop checks its input and looks its task up before its permission decision, so an
         // ID that names no task is refused without a question and lists no denial
         // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
@@ -801,7 +808,10 @@ impl<E: Effects> Actions<E> {
             let Some(runner) = self.effects.workflow_runner() else {
                 return invalid();
             };
-            if let Err(text) = workflow::validate(&input, runner.as_ref()) {
+            let print = judged.entrypoint == Entrypoint::Print;
+            let found = self.effects.workflows(&self.cwd(), print);
+            let catalog = workflow::catalog(found, runner.as_ref());
+            if let Err(text) = workflow::validate(&input, runner.as_ref(), &catalog) {
                 return refused(text);
             }
             if one_call {
@@ -811,7 +821,10 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
-            return match judged.policy.decide(Call::Workflow, &judged.places) {
+            self.reviewed = Some((call.id.clone(), catalog));
+            let call_name = workflow::rule_name(&input);
+            return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
+            {
                 Decision::Allow(grant) => Check::Run(grant),
                 Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
                 Decision::Deny(denial) => denied(denial),
@@ -1046,6 +1059,7 @@ impl<E: Effects> Actions<E> {
                     None => Decision::Ask(Ask::Mcp),
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
+                (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -1436,6 +1450,8 @@ pub(super) fn denial_text(tool: &str, denial: &Denial) -> String {
             "{DANGEROUS_REMOVAL}'{}'\n\n{DANGEROUS_REMOVAL_PROSE}",
             path.display()
         ),
+        // fixtures/background/workflow-names-print.json, p-name-deny: the whole text, unmarked.
+        Denial::WorkflowRule(name) => format!("Workflow {name} blocked by permission rules"),
     }
 }
 
