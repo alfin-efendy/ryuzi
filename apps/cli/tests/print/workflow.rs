@@ -477,9 +477,9 @@ fn the_mode_decides_an_inline_review_without_a_rule() {
     }
 }
 
-/// Until child workflows land (ticket 45), the script catches workflow()'s Error and chooses its
-/// own result. An agent() call runs its agent now (ticket 44): the requests are the launch, its
-/// reply, the agent's and the notification's.
+/// No workflow has the child's name, so the script catches workflow()'s Error and chooses its own
+/// result. An agent() call runs its agent (ticket 44): the requests are the launch, its reply, the
+/// agent's and the notification's.
 #[test]
 fn an_unavailable_child_workflow_fails_and_the_script_can_recover() {
     let mut input = case("wf-quick");

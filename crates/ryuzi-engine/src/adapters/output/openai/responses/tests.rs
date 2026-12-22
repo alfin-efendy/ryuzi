@@ -2987,6 +2987,7 @@ fn codex_session_survives_tools_compaction_model_switch_and_resume() {
     messages.push(Message::UserBlocks(vec![Content::ToolResult(ToolResult {
         tool_use_id: "call_a".into(),
         content: "done".into(),
+        text_block: false,
         image: None,
         outcome: crate::domain::action::Outcome::Ran(Some(true)),
     })]));
@@ -3234,6 +3235,7 @@ fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
         Message::UserBlocks(vec![Content::ToolResult(ToolResult {
             tool_use_id: "call_a".into(),
             content: "done".into(),
+            text_block: false,
             image: None,
             outcome: crate::domain::action::Outcome::Ran(Some(true)),
         })]),

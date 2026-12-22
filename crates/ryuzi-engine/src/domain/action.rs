@@ -31,6 +31,8 @@ impl ToolUse {
 pub struct ToolResult {
     pub tool_use_id: String,
     pub content: String,
+    /// Carry this text as a single block on transports that distinguish it from a string.
+    pub text_block: bool,
     /// Read returns only an image. For a captioned MCP image, `content` holds
     /// the caption and a final line naming the saved file.
     pub image: Option<Image>,
@@ -72,6 +74,7 @@ impl ToolResult {
         ToolResult {
             tool_use_id: tool_use_id.to_owned(),
             content: content.into(),
+            text_block: false,
             image: None,
             outcome: Outcome::NotRun,
         }
@@ -87,6 +90,7 @@ impl ToolResult {
         ToolResult {
             tool_use_id: tool_use_id.to_owned(),
             content: content.into(),
+            text_block: false,
             image: None,
             outcome: Outcome::Ran(is_error),
         }
@@ -97,6 +101,7 @@ impl ToolResult {
         ToolResult {
             tool_use_id: tool_use_id.to_owned(),
             content: UNKNOWN_OUTCOME.to_owned(),
+            text_block: false,
             image: None,
             outcome: Outcome::Unknown,
         }

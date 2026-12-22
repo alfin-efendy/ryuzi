@@ -1,0 +1,1557 @@
+{
+  "case": "list-agents-command-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "17e1c3c7-7711-4e3a-9059-16634572016d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run on the host with a loopback mock Provider and a dead proxy; nothing but 127.0.0.1 was contacted and no process was left.",
+    "Fresh home, profile, app data and temporary directories per run. PATH contains only Windows system directories. The working directory is {ws}, empty at the start.",
+    "In {profile} the .claude.json file sets hasCompletedOnboarding and hasTrustDialogAccepted for {ws}.",
+    "User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Wait up to 90000 ms for the composer, sleep 1500 ms and take the start snapshot.",
+    "Each launch has its own reply queue. The sub-agent's reply is held 30000 ms after its request arrived."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "/list-agents names this Session and lists no agent, then a background sub-agent called with the name alpha as running and as completed. ListAgents lists it by name and ref. SendMessage to a missing name is not sent and to * is refused. CLAUDE_CODE_DISABLE_SUBAGENT_NAMES set changes none of it.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "names-1",
+      "case": "tty-names",
+      "env": {},
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "position": 1,
+            "toolUse": {
+              "id": "toolu_f1209_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "Say WORKER_ONE_DONE.",
+                "subagent_type": "general-purpose",
+                "name": "alpha",
+                "run_in_background": true
+              }
+            }
+          },
+          {
+            "position": 2,
+            "id": "msg_f1209_launched",
+            "text": "TOOLS_LAUNCHED"
+          },
+          {
+            "position": 3,
+            "id": "msg_f1209_sub",
+            "text": "WORKER_ONE_DONE",
+            "heldMs": 30000
+          },
+          {
+            "position": 4,
+            "id": "msg_f1209_noted",
+            "text": "NOTED"
+          },
+          {
+            "position": 5,
+            "toolUse": {
+              "id": "toolu_f1209_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:ListAgents,SendMessage"
+              }
+            }
+          },
+          {
+            "position": 6,
+            "toolUse": {
+              "id": "toolu_f1209_la",
+              "name": "ListAgents",
+              "input": {}
+            }
+          },
+          {
+            "position": 7,
+            "toolUse": {
+              "id": "toolu_f1209_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "nobody",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 8,
+            "toolUse": {
+              "id": "toolu_f1209_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "*",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 9,
+            "id": "msg_f1209_sent",
+            "text": "SENT_DONE"
+          },
+          {
+            "position": 10,
+            "id": "msg_f1209_spare1",
+            "text": "SPARE_ONE"
+          },
+          {
+            "position": 11,
+            "id": "msg_f1209_spare2",
+            "text": "SPARE_TWO"
+          }
+        ],
+        "note": "Requests for claude-opus-5-5 take the scripts in arrival order; the title requests get ok."
+      },
+      "steps": [
+        {
+          "label": "list-empty",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "6": "❯ /list-agents",
+            "7": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "8": "",
+            "9": "     No subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer",
+            "10": "     messaging itself is available."
+          }
+        },
+        {
+          "label": "launch",
+          "input": [
+            {
+              "text": "Start a worker."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "TOOLS_LAUNCHED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "12": "❯ Start a worker.",
+            "14": "● Agent(Worker Alpha)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● TOOLS_LAUNCHED",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                             2s"
+          }
+        },
+        {
+          "label": "list-running",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "21": "❯ /list-agents",
+            "22": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "23": "",
+            "24": "     Subagents (1):",
+            "25": "       [running]  ·  alpha  ·  general-purpose  ·  started 3s ago"
+          }
+        },
+        {
+          "label": "finished",
+          "input": [
+            {
+              "waitFor": "NOTED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "27": "● Agent \"Worker Alpha\" finished · 30s",
+            "29": "● NOTED",
+            "31": "✻ Worked for 30s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "list-completed",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "30": "❯ /list-agents",
+            "31": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "32": "",
+            "33": "     Subagents (1):",
+            "34": "       [completed]  ·  alpha  ·  general-purpose  ·  started 32s ago"
+          }
+        },
+        {
+          "label": "sends",
+          "input": [
+            {
+              "text": "Send the messages."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "SENT_DONE"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "28": "❯ Send the messages.",
+            "29": "  ⎿  Not sent — no agent named 'nobody' is reachable.",
+            "30": "  ⎿  Error: broadcast (to: \"*\") is no longer supported — send a message per recipient",
+            "31": "",
+            "32": "● SENT_DONE",
+            "33": "",
+            "34": "✻ Cooked for 0s · done {clock}",
+            "35": "",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "waitExit": true
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {
+          "request": 1,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 2,
+          "kind": "main",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 3,
+          "kind": "main",
+          "messages": 4
+        },
+        {
+          "request": 4,
+          "kind": "subagent",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 5,
+          "kind": "main",
+          "messages": 6
+        },
+        {
+          "request": 6,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 7,
+          "kind": "main",
+          "messages": 8
+        },
+        {
+          "request": 8,
+          "kind": "main",
+          "messages": 10,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "SendMessage (defer_loading)",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 9,
+          "kind": "main",
+          "messages": 12
+        },
+        {
+          "request": 10,
+          "kind": "main",
+          "messages": 14
+        },
+        {
+          "request": 11,
+          "kind": "main",
+          "messages": 16
+        }
+      ],
+      "commandBlocks": {
+        "request": 2,
+        "message": 0,
+        "blocks": [
+          {
+            "block": 1,
+            "length": 218,
+            "startsWith": "<local-command-caveat>",
+            "endsWith": "</local-command-caveat>\n"
+          },
+          {
+            "block": 2,
+            "text": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>\n"
+          },
+          {
+            "block": 3,
+            "length": 141,
+            "startsWith": "<system-reminder>\n",
+            "endsWith": "\n</system-reminder>\n",
+            "facts": [
+              "The output of /list-agents was shown to the user, not to the Model.",
+              "ListAgents shows what it lists."
+            ]
+          },
+          {
+            "block": 4,
+            "text": "Start a worker."
+          }
+        ]
+      },
+      "listResult": {
+        "request": 11,
+        "message": 11,
+        "block": 0,
+        "contentType": "str",
+        "textEnd": "\n\nSubagents (1):\n  alpha [{ref}]  ·  general-purpose  ·  completed  ·  started {age} ago",
+        "refForm": "the first 6 hexadecimal digits of the SHA-256 of 'subagent:' and the agent ID",
+        "textStart": "This session is ws-{suffix} [{short}]",
+        "sessionExplanationLength": 118
+      },
+      "sendResults": [
+        {
+          "message": 13,
+          "block": 0,
+          "tool_use_id": "toolu_f1209_sm1",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 116,
+              "json": {
+                "success": false,
+                "messageStart": "No agent named 'nobody' is reachable."
+              },
+              "guidanceLength": 47,
+              "guidanceFacts": [
+                "ListAgents lists everyone the caller can message."
+              ]
+            }
+          ]
+        },
+        {
+          "message": 15,
+          "block": 0,
+          "type": "tool_result",
+          "content": "<tool_use_error>broadcast (to: \"*\") is no longer supported — send a message per recipient</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_f1209_sm2"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "names-2",
+      "case": "tty-names",
+      "env": {},
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "position": 1,
+            "toolUse": {
+              "id": "toolu_f1209_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "Say WORKER_ONE_DONE.",
+                "subagent_type": "general-purpose",
+                "name": "alpha",
+                "run_in_background": true
+              }
+            }
+          },
+          {
+            "position": 2,
+            "id": "msg_f1209_launched",
+            "text": "TOOLS_LAUNCHED"
+          },
+          {
+            "position": 3,
+            "id": "msg_f1209_sub",
+            "text": "WORKER_ONE_DONE",
+            "heldMs": 30000
+          },
+          {
+            "position": 4,
+            "id": "msg_f1209_noted",
+            "text": "NOTED"
+          },
+          {
+            "position": 5,
+            "toolUse": {
+              "id": "toolu_f1209_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:ListAgents,SendMessage"
+              }
+            }
+          },
+          {
+            "position": 6,
+            "toolUse": {
+              "id": "toolu_f1209_la",
+              "name": "ListAgents",
+              "input": {}
+            }
+          },
+          {
+            "position": 7,
+            "toolUse": {
+              "id": "toolu_f1209_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "nobody",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 8,
+            "toolUse": {
+              "id": "toolu_f1209_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "*",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 9,
+            "id": "msg_f1209_sent",
+            "text": "SENT_DONE"
+          },
+          {
+            "position": 10,
+            "id": "msg_f1209_spare1",
+            "text": "SPARE_ONE"
+          },
+          {
+            "position": 11,
+            "id": "msg_f1209_spare2",
+            "text": "SPARE_TWO"
+          }
+        ],
+        "note": "Requests for claude-opus-5-5 take the scripts in arrival order; the title requests get ok."
+      },
+      "steps": [
+        {
+          "label": "list-empty",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "6": "❯ /list-agents",
+            "7": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "8": "",
+            "9": "     No subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer",
+            "10": "     messaging itself is available."
+          }
+        },
+        {
+          "label": "launch",
+          "input": [
+            {
+              "text": "Start a worker."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "TOOLS_LAUNCHED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "12": "❯ Start a worker.",
+            "14": "● Agent(Worker Alpha)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● TOOLS_LAUNCHED",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                             2s"
+          }
+        },
+        {
+          "label": "list-running",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "21": "❯ /list-agents",
+            "22": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "23": "",
+            "24": "     Subagents (1):",
+            "25": "       [running]  ·  alpha  ·  general-purpose  ·  started 3s ago"
+          }
+        },
+        {
+          "label": "finished",
+          "input": [
+            {
+              "waitFor": "NOTED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "27": "● Agent \"Worker Alpha\" finished · 30s",
+            "29": "● NOTED",
+            "31": "✻ Churned for 30s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "list-completed",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "30": "❯ /list-agents",
+            "31": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "32": "",
+            "33": "     Subagents (1):",
+            "34": "       [completed]  ·  alpha  ·  general-purpose  ·  started 32s ago"
+          }
+        },
+        {
+          "label": "sends",
+          "input": [
+            {
+              "text": "Send the messages."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "SENT_DONE"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "28": "❯ Send the messages.",
+            "29": "  ⎿  Not sent — no agent named 'nobody' is reachable.",
+            "30": "  ⎿  Error: broadcast (to: \"*\") is no longer supported — send a message per recipient",
+            "31": "",
+            "32": "● SENT_DONE",
+            "33": "",
+            "34": "✻ Sautéed for 0s · done {clock}",
+            "35": "",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "waitExit": true
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {
+          "request": 1,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 2,
+          "kind": "main",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 3,
+          "kind": "main",
+          "messages": 4
+        },
+        {
+          "request": 4,
+          "kind": "subagent",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 5,
+          "kind": "main",
+          "messages": 6
+        },
+        {
+          "request": 6,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 7,
+          "kind": "main",
+          "messages": 8
+        },
+        {
+          "request": 8,
+          "kind": "main",
+          "messages": 10,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "SendMessage (defer_loading)",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 9,
+          "kind": "main",
+          "messages": 12
+        },
+        {
+          "request": 10,
+          "kind": "main",
+          "messages": 14
+        },
+        {
+          "request": 11,
+          "kind": "main",
+          "messages": 16
+        }
+      ],
+      "commandBlocks": {
+        "request": 2,
+        "message": 0,
+        "blocks": [
+          {
+            "block": 1,
+            "length": 218,
+            "startsWith": "<local-command-caveat>",
+            "endsWith": "</local-command-caveat>\n"
+          },
+          {
+            "block": 2,
+            "text": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>\n"
+          },
+          {
+            "block": 3,
+            "length": 141,
+            "startsWith": "<system-reminder>\n",
+            "endsWith": "\n</system-reminder>\n",
+            "facts": [
+              "The output of /list-agents was shown to the user, not to the Model.",
+              "ListAgents shows what it lists."
+            ]
+          },
+          {
+            "block": 4,
+            "text": "Start a worker."
+          }
+        ]
+      },
+      "listResult": {
+        "request": 11,
+        "message": 11,
+        "block": 0,
+        "contentType": "str",
+        "textEnd": "\n\nSubagents (1):\n  alpha [{ref}]  ·  general-purpose  ·  completed  ·  started {age} ago",
+        "refForm": "the first 6 hexadecimal digits of the SHA-256 of 'subagent:' and the agent ID",
+        "textStart": "This session is ws-{suffix} [{short}]",
+        "sessionExplanationLength": 118
+      },
+      "sendResults": [
+        {
+          "message": 13,
+          "block": 0,
+          "tool_use_id": "toolu_f1209_sm1",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 116,
+              "json": {
+                "success": false,
+                "messageStart": "No agent named 'nobody' is reachable."
+              },
+              "guidanceLength": 47,
+              "guidanceFacts": [
+                "ListAgents lists everyone the caller can message."
+              ]
+            }
+          ]
+        },
+        {
+          "message": 15,
+          "block": 0,
+          "type": "tool_result",
+          "content": "<tool_use_error>broadcast (to: \"*\") is no longer supported — send a message per recipient</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_f1209_sm2"
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "nonames-1",
+      "case": "tty-nonames",
+      "env": {
+        "CLAUDE_CODE_DISABLE_SUBAGENT_NAMES": "1"
+      },
+      "provider": {
+        "tool": "pymock.py",
+        "scripts": [
+          {
+            "position": 1,
+            "toolUse": {
+              "id": "toolu_f1209_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "Say WORKER_ONE_DONE.",
+                "subagent_type": "general-purpose",
+                "name": "alpha",
+                "run_in_background": true
+              }
+            }
+          },
+          {
+            "position": 2,
+            "id": "msg_f1209_launched",
+            "text": "TOOLS_LAUNCHED"
+          },
+          {
+            "position": 3,
+            "id": "msg_f1209_sub",
+            "text": "WORKER_ONE_DONE",
+            "heldMs": 30000
+          },
+          {
+            "position": 4,
+            "id": "msg_f1209_noted",
+            "text": "NOTED"
+          },
+          {
+            "position": 5,
+            "toolUse": {
+              "id": "toolu_f1209_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:ListAgents,SendMessage"
+              }
+            }
+          },
+          {
+            "position": 6,
+            "toolUse": {
+              "id": "toolu_f1209_la",
+              "name": "ListAgents",
+              "input": {}
+            }
+          },
+          {
+            "position": 7,
+            "toolUse": {
+              "id": "toolu_f1209_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "nobody",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 8,
+            "toolUse": {
+              "id": "toolu_f1209_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "*",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 9,
+            "toolUse": {
+              "id": "toolu_f1209_sm3",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "Say HELLO."
+              }
+            }
+          },
+          {
+            "position": 10,
+            "id": "msg_f1209_sent",
+            "text": "SENT_DONE"
+          },
+          {
+            "position": 11,
+            "id": "msg_f1209_spare1",
+            "text": "SPARE_ONE"
+          },
+          {
+            "position": 12,
+            "id": "msg_f1209_spare2",
+            "text": "SPARE_TWO"
+          }
+        ],
+        "note": "Requests for claude-opus-5-5 take the scripts in arrival order; the title requests get ok."
+      },
+      "steps": [
+        {
+          "label": "list-empty",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "6": "❯ /list-agents",
+            "7": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "8": "",
+            "9": "     No subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer",
+            "10": "     messaging itself is available."
+          }
+        },
+        {
+          "label": "launch",
+          "input": [
+            {
+              "text": "Start a worker."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "TOOLS_LAUNCHED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "12": "❯ Start a worker.",
+            "14": "● Agent(Worker Alpha)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● TOOLS_LAUNCHED",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                             2s"
+          }
+        },
+        {
+          "label": "list-running",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "21": "❯ /list-agents",
+            "22": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "23": "",
+            "24": "     Subagents (1):",
+            "25": "       [running]  ·  alpha  ·  general-purpose  ·  started 3s ago"
+          }
+        },
+        {
+          "label": "finished",
+          "input": [
+            {
+              "waitFor": "NOTED"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "27": "● Agent \"Worker Alpha\" finished · 30s",
+            "29": "● NOTED",
+            "31": "✻ Crunched for 30s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "list-completed",
+          "input": [
+            {
+              "text": "/list-agents"
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "sleepMs": 2500
+            }
+          ],
+          "rows": {
+            "30": "❯ /list-agents",
+            "31": "  ⎿  This session: ws-{suffix} [{short}] (the name other sessions use to message it)",
+            "32": "",
+            "33": "     Subagents (1):",
+            "34": "       [completed]  ·  alpha  ·  general-purpose  ·  started 33s ago"
+          }
+        },
+        {
+          "label": "sends",
+          "input": [
+            {
+              "text": "Send the messages."
+            },
+            {
+              "keys": [
+                "Enter"
+              ]
+            },
+            {
+              "waitFor": "SENT_DONE"
+            },
+            {
+              "sleepMs": 1500
+            }
+          ],
+          "rows": {
+            "21": "❯ Send the messages.",
+            "22": "  ⎿  Not sent — no agent named 'nobody' is reachable.",
+            "23": "  ⎿  Error: broadcast (to: \"*\") is no longer supported — send a message per recipient",
+            "24": "  ⎿  Resuming agent alpha",
+            "25": "",
+            "26": "● SPARE_ONE",
+            "27": "",
+            "28": "✻ Sautéed for 0s · done {clock}",
+            "29": "",
+            "30": "● Agent \"Worker Alpha\" finished · 37s",
+            "31": "",
+            "32": "● SPARE_TWO",
+            "33": "",
+            "34": "✻ Cooked for 0s · done {clock}",
+            "35": "",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "keys": [
+                "Ctrl+C"
+              ]
+            },
+            {
+              "waitExit": true
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {
+          "request": 1,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 2,
+          "kind": "main",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 3,
+          "kind": "main",
+          "messages": 4
+        },
+        {
+          "request": 4,
+          "kind": "subagent",
+          "messages": 2,
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 5,
+          "kind": "main",
+          "messages": 6
+        },
+        {
+          "request": 6,
+          "kind": "title",
+          "messages": 1
+        },
+        {
+          "request": 7,
+          "kind": "main",
+          "messages": 8
+        },
+        {
+          "request": 8,
+          "kind": "main",
+          "messages": 10,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "SendMessage (defer_loading)",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder (defer_loading)",
+            "Write"
+          ]
+        },
+        {
+          "request": 9,
+          "kind": "main",
+          "messages": 12
+        },
+        {
+          "request": 10,
+          "kind": "main",
+          "messages": 14
+        },
+        {
+          "request": 11,
+          "kind": "main",
+          "messages": 16
+        },
+        {
+          "request": 12,
+          "kind": "subagent",
+          "messages": 4
+        },
+        {
+          "request": 13,
+          "kind": "main",
+          "messages": 19
+        },
+        {
+          "request": 14,
+          "kind": "main",
+          "messages": 21
+        }
+      ],
+      "commandBlocks": {
+        "request": 2,
+        "message": 0,
+        "blocks": [
+          {
+            "block": 1,
+            "length": 218,
+            "startsWith": "<local-command-caveat>",
+            "endsWith": "</local-command-caveat>\n"
+          },
+          {
+            "block": 2,
+            "text": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>\n"
+          },
+          {
+            "block": 3,
+            "length": 141,
+            "startsWith": "<system-reminder>\n",
+            "endsWith": "\n</system-reminder>\n",
+            "facts": [
+              "The output of /list-agents was shown to the user, not to the Model.",
+              "ListAgents shows what it lists."
+            ]
+          },
+          {
+            "block": 4,
+            "text": "Start a worker."
+          }
+        ]
+      },
+      "listResult": {
+        "request": 14,
+        "message": 11,
+        "block": 0,
+        "contentType": "str",
+        "textEnd": "\n\nSubagents (1):\n  alpha [{ref}]  ·  general-purpose  ·  completed  ·  started {age} ago",
+        "refForm": "the first 6 hexadecimal digits of the SHA-256 of 'subagent:' and the agent ID",
+        "textStart": "This session is ws-{suffix} [{short}]",
+        "sessionExplanationLength": 118
+      },
+      "sendResults": [
+        {
+          "message": 13,
+          "block": 0,
+          "tool_use_id": "toolu_f1209_sm1",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 116,
+              "json": {
+                "success": false,
+                "messageStart": "No agent named 'nobody' is reachable."
+              },
+              "guidanceLength": 47,
+              "guidanceFacts": [
+                "ListAgents lists everyone the caller can message."
+              ]
+            }
+          ]
+        },
+        {
+          "message": 15,
+          "block": 0,
+          "type": "tool_result",
+          "content": "<tool_use_error>broadcast (to: \"*\") is no longer supported — send a message per recipient</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_f1209_sm2"
+        },
+        {
+          "message": 17,
+          "block": 0,
+          "tool_use_id": "toolu_f1209_sm3",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"success\":true,\"message\":\"Resuming agent alpha\",\"resumedAgentId\":\"{agentId}\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "definitions": {
+      "ListAgents": {
+        "name": "ListAgents",
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "maxLength": 256,
+              "descriptionLength": 41
+            },
+            "q": {
+              "type": "string",
+              "maxLength": 256,
+              "descriptionLength": 41
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 256,
+              "descriptionLength": 96
+            }
+          },
+          "additionalProperties": false
+        },
+        "descriptionLength": 1433
+      },
+      "SendMessage": {
+        "name": "SendMessage",
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^[^\\n\\r]*$"
+                },
+                {
+                  "pattern": "^[\\s\\S]{0,300}$"
+                }
+              ],
+              "descriptionLength": 155
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 200,
+              "descriptionLength": 167
+            },
+            "message": {
+              "default": "",
+              "type": "string",
+              "descriptionLength": 247
+            },
+            "notify_when_idle": {
+              "type": "boolean",
+              "descriptionLength": 289
+            }
+          },
+          "required": [
+            "to",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        "defer_loading": true,
+        "descriptionLength": 4761
+      }
+    },
+    "requests": {
+      "mainTools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder (defer_loading)",
+        "Write"
+      ],
+      "subagentTools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder (defer_loading)",
+        "Write"
+      ],
+      "mainAnnounced": [
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "Monitor",
+        "NotebookEdit",
+        "SendMessage",
+        "TaskStop",
+        "WebFetch",
+        "WebSearch"
+      ],
+      "subagentAnnounced": [
+        "EnterWorktree",
+        "ExitWorktree",
+        "Monitor",
+        "NotebookEdit",
+        "SendMessage",
+        "TaskStop",
+        "WebFetch",
+        "WebSearch"
+      ],
+      "afterSearch": "From the request after ToolSearch on, main adds SendMessage with defer_loading true; ListAgents keeps its place."
+    },
+    "namesSwitch": "Launch nonames-1 sets CLAUDE_CODE_DISABLE_SUBAGENT_NAMES=1. Its screens, tool lists, prompts and results agree with names-1 and names-2 after the substitutions; its third send to alpha found the named agent and resumed it (Resuming agent alpha, then a second end), which is ticket 57's.",
+    "agentPanel": "While alpha runs, the panel row reads '◯ alpha  Worker Alpha' and the runtime."
+  },
+  "normalizations": [
+    "{home} is the run directory and {ws} its ws subdirectory. {suffix} is the two hexadecimal characters after the workspace name and {short} the six hexadecimal characters in brackets of the Session's name; each run had its own.",
+    "{clock} replaces the displayed time. Ages ('started 3s ago'), durations, spinner glyphs and verbs are observations. {ref} is the sub-agent's six-character ref and {age} its age in the ListAgents result.",
+    "Rows are selected from the snapshots with trailing spaces removed; row numbers start at 0. Requests count from 1 including titles.",
+    "Script positions are the queue order of the mock; held scripts give the hold in milliseconds."
+  ],
+  "coverage": "Two runs of tty-names and one of tty-nonames agreed after substitution. Each destination was tried once per run. A send to a running named sub-agent (ticket 56) and to a completed one (57) were not measured beyond nonames-1's resume; the /peers alias was not used. The comparator's -p /list-agents is in list-agents-command-print.json."
+}

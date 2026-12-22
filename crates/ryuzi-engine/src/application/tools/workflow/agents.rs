@@ -19,7 +19,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -209,16 +209,21 @@ impl Gate {
         }
     }
 
-    /// Closes the gate: the jobs that wait are dropped without running, and no job starts any
-    /// more. Waits for the threads of the jobs that run.
-    pub fn close(&self) {
-        let (waiting, threads) = {
+    /// Closes the gate without waiting: the jobs that wait are dropped without running, and no
+    /// job starts any more.
+    pub fn shut(&self) {
+        let waiting = {
             let mut line = lock(&self.line);
             line.closed = true;
-            let waiting = std::mem::take(&mut line.waiting);
-            (waiting, std::mem::take(&mut line.threads))
+            std::mem::take(&mut line.waiting)
         };
         drop(waiting);
+    }
+
+    /// Closes the gate ([`Gate::shut`]) and waits for the threads of the jobs that run.
+    pub fn close(&self) {
+        self.shut();
+        let threads = std::mem::take(&mut lock(&self.line).threads);
         for thread in threads {
             let _ = thread.join();
         }
@@ -289,6 +294,8 @@ struct Crew {
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
     stopped: AtomicBool,
+    /// What looks the run's child workflows up: set by its launch.
+    children: OnceLock<super::Offline>,
 }
 
 #[derive(Default)]
@@ -311,7 +318,13 @@ impl Agents {
             tally: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
+            children: OnceLock::new(),
         }))
+    }
+
+    /// Answers the run's workflow() calls as `children` does. A run's launch sets it, once.
+    pub(super) fn find_children_with(&self, children: super::Offline) {
+        let _ = self.0.children.set(children);
     }
 
     /// What the notification counts.
@@ -334,13 +347,19 @@ impl Agents {
         lock(&self.0.tally).denials.clone()
     }
 
-    /// Stops the run's agents: the calls that wait never start, and the attempts that run are
-    /// stopped and waited for. Their calls get no answer: the run has ended.
-    pub fn stop(&self) {
+    /// Stops the run's agents without waiting for them: the calls that wait never start, and the
+    /// attempts that run are cancelled through their handles. Their calls get no answer.
+    pub fn cancel(&self) {
         self.0.stopped.store(true, Ordering::SeqCst);
         for (_, cancel) in lock(&self.0.running).iter() {
             cancel.stop();
         }
+        self.0.gate.shut();
+    }
+
+    /// Stops the run's agents ([`Agents::cancel`]) and waits for them: the run has ended.
+    pub fn stop(&self) {
+        self.cancel();
         self.0.gate.close();
     }
 }
@@ -426,20 +445,22 @@ impl Crew {
             tally.counts.tokens += spawned.tokens;
             tally.counts.tool_uses += spawned.tool_uses;
             let ended = match spawned.end {
-                End::Completed(text) => {
-                    Some(completed(&mut tally.counts, structured.as_ref(), text))
-                }
-                End::Stopped if self.stopped() => {
+                // Whatever an attempt ends with once its run was stopped is no outcome of its
+                // call.
+                _ if self.stopped() => {
                     tally.counts.stopped += 1;
                     drop(tally);
                     self.set(index, State::Failed, attempt);
                     return;
                 }
+                End::Completed(text) => {
+                    Some(completed(&mut tally.counts, structured.as_ref(), text))
+                }
                 End::Failed(_) | End::Stopped => {
                     tally.counts.errors += 1;
                     Some((State::Failed, Ok(Some(Value::Null))))
                 }
-                End::Stalled if attempt <= RETRIES && !self.stopped() => None,
+                End::Stalled if attempt <= RETRIES => None,
                 End::Stalled => {
                     tally.counts.errors += 1;
                     let ms = stall.map_or(0, |stall| stall.as_millis());
@@ -523,8 +544,11 @@ impl Callbacks for Agents {
         }
     }
 
-    fn child(&self, _reference: &Reference, answer: Resolution) {
-        answer.complete(Err(super::NO_CHILDREN.into()));
+    fn child(&self, reference: &Reference, answer: Resolution) {
+        match self.0.children.get() {
+            Some(children) => children.child(reference, answer),
+            None => answer.complete(Err("workflow() has no workflows to look in".into())),
+        }
     }
 
     fn progress(&self, _event: Progress) {}

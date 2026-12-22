@@ -789,6 +789,8 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if messaging::is_tool(&call.name) {
+                    actions.run_messaging(call, grant)
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();
@@ -867,9 +869,13 @@ pub fn run_with_hooks<E: Effects>(
             };
             // A start is told before the call's result, as print mode's stream-json writes it
             // (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
-            let began = (needs_shell(&call.name) || call.name == agent::SPEC.name)
-                .then(|| actions.began(&call.id))
-                .flatten();
+            // So is a tool server's call that print mode moved to the background
+            // (fixtures/background/bg-mcp-task-print.json, records 2 and 3).
+            let began = (needs_shell(&call.name)
+                || call.name == agent::SPEC.name
+                || call.name.starts_with("mcp__"))
+            .then(|| actions.began(&call.id))
+            .flatten();
             if let Some(began) = &began {
                 observe(Step::Began(began), meta);
             }
@@ -911,7 +917,9 @@ pub fn run_with_hooks<E: Effects>(
                 // A start's object, as the recordings' journals keep it
                 // (fixtures/background/bg-start-1-print.json, expected.journal). A sub-agent's
                 // launch is recorded as an ordinary result.
-                if let Some(began) = began.as_ref().filter(|began| began.launched.is_none()) {
+                // A moved MCP call keeps its content blocks (bg-mcp-task-print.json, userRecords).
+                let command = |began: &&Background| began.launched.is_none() && began.mcp.is_none();
+                if let Some(began) = began.as_ref().filter(command) {
                     let entrypoint = actions.judged().entrypoint;
                     let record = start_record(call, began, &model, entrypoint);
                     tool_record = Some(ToolRecord::Background(record));
@@ -1069,7 +1077,7 @@ pub fn run_with_hooks<E: Effects>(
             for ended in actions.ended_now() {
                 observe(Step::Ended(&ended), Meta::Ordinary);
             }
-            for ended in actions.ended_within_turn() {
+            for ended in actions.ended_within_turn(&calls) {
                 let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);
