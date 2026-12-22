@@ -274,6 +274,11 @@ fn main_is_offered_list_agents_and_send_message_answers_through_the_actions() {
     assert!(!has(child.offered(), "ListAgents"));
     assert!(!has(child.offered(), "SendMessage"));
     assert!(!child.available("ListAgents"));
+    // A foreground sub-agent is offered ListAgents, and SendMessage stays deferred
+    // (subagent-limits-print.json, depth-fg and nested-fg).
+    child.judged().foreground_child = true;
+    assert!(has(child.offered(), "ListAgents"));
+    assert!(!has(child.offered(), "SendMessage"));
 }
 
 fn launch(actions: &mut Actions<&mut Memory>, id: &str) {

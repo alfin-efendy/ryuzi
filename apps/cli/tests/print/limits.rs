@@ -25,11 +25,6 @@ const NOT_BUILT: [&str; 3] = [
     "ReportFindings",
     "ScheduleWakeup",
 ];
-/// The tools Ryuzi offers only the main conversation, though the recording offers them a
-/// foreground sub-agent too (depth-fg 2 and 3, nested-fg 2 to 4); a background one is offered
-/// neither (depth-bg 3, nested-bg 3 to 5; list-agents-command-120x40.json,
-/// expected.requests.subagentTools).
-const MAIN_ONLY: [&str; 1] = ["ListAgents"];
 const PROMPT: [&str; 7] = [
     "-p",
     "Run the sub-agent.",
@@ -65,17 +60,14 @@ fn recorded_stats(name: &str) -> Value {
     result.unwrap()["subagent_stats"].clone()
 }
 
-/// The tools recorded request `seq` of case `name` offers, less those this build lacks or offers
-/// only the main conversation.
+/// The tools recorded request `seq` of case `name` offers, less those this build lacks.
 fn recorded_tools(name: &str, seq: u64) -> Vec<String> {
     let expect = recorded(name);
     let requests = expect["requests"].as_array().unwrap();
     let request = requests.iter().find(|r| r["seq"] == seq).unwrap();
-    let main = request["conversation"] == "main";
     (request["tools"].as_array().unwrap().iter())
         .map(|tool| tool.as_str().unwrap().to_owned())
         .filter(|tool| !NOT_BUILT.contains(&tool.as_str()))
-        .filter(|tool| main || !MAIN_ONLY.contains(&tool.as_str()))
         .collect()
 }
 

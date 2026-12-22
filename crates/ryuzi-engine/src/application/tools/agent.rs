@@ -1525,6 +1525,8 @@ fn prepare<E: Effects>(
     // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
     // (list-agents-and-send-message-120x40.json, expected.requests.tools).
     child.discovery.loaded.remove(super::messaging::SEND.name);
+    // Not inherited from a foreground parent: the call settles it once the child is prepared.
+    child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     // The shell keeps questions to the main conversation (nested-agents-120x40.json).
@@ -2254,6 +2256,7 @@ pub(super) fn run_with_questions<E: Effects>(
             Err(text) => refused(text),
         };
     }
+    judged(&child.judgement).foreground_child = true;
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {
