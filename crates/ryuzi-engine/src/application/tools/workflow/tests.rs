@@ -929,3 +929,53 @@ fn the_rules_for_a_name_decide_its_run_as_recorded() {
     }
     assert_eq!(replayed, 10);
 }
+
+/// A run whose engine thread cannot start is no run: the Client is not left with its watch,
+/// which would show it running for good.
+#[test]
+fn a_run_that_cannot_start_leaves_no_watch() {
+    struct NoThread(QuickJs);
+    impl Runner for NoThread {
+        fn start(
+            &self,
+            _script: Script,
+            _host: Box<dyn crate::application::workflow::Host>,
+            _stop: Stop,
+            _ended: Box<dyn FnOnce(Outcome) + Send>,
+        ) -> std::io::Result<JoinHandle<()>> {
+            Err(std::io::Error::other("no thread"))
+        }
+
+        fn run(
+            &self,
+            script: &Script,
+            host: Box<dyn crate::application::workflow::Host>,
+            stop: &Stop,
+        ) -> Outcome {
+            self.0.run(script, host, stop)
+        }
+
+        fn check(&self, body: &str) -> Result<(), crate::application::workflow::Diagnostic> {
+            self.0.check(body)
+        }
+    }
+
+    let mut runs = Runs::default();
+    let script = "export const meta = { name: 'a', description: 'b' };
+return 1;";
+    let failed = launch(
+        &workflow(json!({ "script": script })),
+        Arc::new(NoThread(QuickJs::default())),
+        &mut runs,
+        None,
+        None,
+        |task| Ok(PathBuf::from(format!("{task}.output"))),
+        Catalog::default(),
+    );
+    assert_eq!(failed.err().as_deref(), Some("no thread"));
+    assert!(runs.list().is_empty());
+    assert!(lock(&runs.launched).is_empty());
+
+    launched(&mut runs, json!({ "script": script }));
+    assert_eq!(lock(&runs.launched).len(), 1);
+}

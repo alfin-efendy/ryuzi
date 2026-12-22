@@ -224,7 +224,7 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Starts the agents of each workflow run on the Session's shared child runner with
-    /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
+    /// `spawner`, at most `limit` of a run's agents at once (F12 R66, tickets 44 and 53;
     /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
     /// the script can catch.
     pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {

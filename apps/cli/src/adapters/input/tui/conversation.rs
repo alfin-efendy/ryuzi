@@ -438,12 +438,11 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                if let Some(row) = workflows::ended_row(prompt) {
+                    entries.push(Entry::Wrapped(row));
+                    continue;
+                }
                 entries.push(match bash::summary_of(prompt) {
-                    // A failed workflow's summary holds its error's lines.
-                    Some(summary) if summary.contains('\n') => {
-                        let words = summary.split_whitespace().collect::<Vec<_>>();
-                        Entry::Wrapped(format!("● {}", words.join(" ")))
-                    }
                     Some(summary) => Entry::Row(format!("● {summary}")),
                     None => Entry::Submitted {
                         line: prompt.clone(),

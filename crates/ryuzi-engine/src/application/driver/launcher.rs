@@ -661,9 +661,9 @@ impl Summarized {
 /// ticket 44): each attempt runs on Actions of its own on the Effects `effects` gives, readied
 /// from its run's template, on the Provider, account and Model that answered the Session's last
 /// Turn, with that Turn's tool hooks. Its end goes to its run alone. Its questions go on `ask`;
-/// without one nobody answers them, as in print mode. A request that showed no progress for the attempt's stall time
-/// ends it as stalled, and the run counts the tokens of its last reply as that reply's last block
-/// reported them (fixtures/background/workflow-agents-print.json, stall and one).
+/// without one nobody answers them, as in print mode. A request that showed no progress for the
+/// attempt's stall time ends it as stalled, and the run counts the tokens of its last reply as that
+/// reply's last block reported them (fixtures/background/workflow-agents-print.json, stall and one).
 pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,

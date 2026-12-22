@@ -18,18 +18,25 @@ const WARNING: &str = "Dynamic workflows can use a lot of tokens quickly by runn
                        in /config.";
 const EMPTIED: &str = "(the edited script is empty — approval is unavailable; edit it again, deny \
                        or send feedback)";
+const ARGS_WITHHELD: &str = "(value cannot be shown in full — approval withheld; one-time options \
+                             only)";
 const EDIT_HINT: &str = "  ctrl+g to edit script in $EDITOR";
 /// The cells before a choice's label.
 const INDENT: usize = 7;
 /// The characters of a prompt a phase shows, the last of a longer one an ellipsis.
 const SHOWN: usize = 60;
+/// The most UTF-16 code units of a script and of its arguments the review shows in full: a longer
+/// script cannot be approved (`de`), and longer arguments save no rule (chunk-3ng23a62.js `pD`).
+const FULL: usize = 200_000;
+/// The cells of a description or of arguments that need no gutter (chunk-3ng23a62.js `eO`).
+const PLAIN: usize = 80;
 
 /// What the review dialog holds of its call.
 pub(super) struct Review {
     /// The script that runs if the call is allowed.
     script: String,
     args: Option<String>,
-    /// The rule the second choice saves, for a call by name.
+    /// The rule the second choice saves, for a call by name whose arguments show in full.
     rule: Option<Rule>,
     workspace: String,
     description: Option<String>,
@@ -83,10 +90,14 @@ impl Review {
     }
 
     fn new(script: String, args: Option<String>, rule: Option<Rule>, workspace: String) -> Self {
+        let withheld = args.as_ref().is_some_and(|args| units(args) > FULL);
         let mut review = Review {
             script,
-            args,
-            rule,
+            args: match withheld {
+                true => Some(ARGS_WITHHELD.to_owned()),
+                false => args,
+            },
+            rule: rule.filter(|_| !withheld),
             workspace,
             description: None,
             phases: Vec::new(),
@@ -98,8 +109,13 @@ impl Review {
     }
 
     /// Reads the script's description and phases: those of its `meta`, each with the calls that
-    /// stand where it does, then the calls left over, or the calls alone.
+    /// stand where it does, then the calls left over, or the calls alone. A script that cannot
+    /// be approved shows neither.
     fn read(&mut self) {
+        if self.unapprovable().is_some() {
+            (self.description, self.phases) = (None, Vec::new());
+            return;
+        }
         let parts = validation::parts(&self.script);
         let (meta, body) = match &parts {
             Some((meta, body)) => (Some(meta), *body),
@@ -159,10 +175,25 @@ impl Review {
         self.edited.then(|| self.script.clone())
     }
 
-    /// The choices and their labels. An emptied script cannot be approved.
+    /// Why the script cannot be approved: it is empty, or too long to be shown in full.
+    fn unapprovable(&self) -> Option<String> {
+        if self.script.trim().is_empty() {
+            return Some(EMPTIED.to_owned());
+        }
+        let units = units(&self.script);
+        (units > FULL).then(|| {
+            format!(
+                "(script of {} characters cannot be shown in full — approval is unavailable; deny \
+                 or send feedback)",
+                grouped(units)
+            )
+        })
+    }
+
+    /// The choices and their labels. A script that cannot be approved leaves No alone.
     pub(super) fn choices(&self) -> Vec<(Choice, String)> {
         let mut choices = Vec::new();
-        if !self.script.trim().is_empty() {
+        if self.unapprovable().is_none() {
             choices.push((Choice::Yes, "Yes, run it".to_owned()));
             if let Some(name) = self.rule.as_ref().and_then(|rule| rule.content.as_deref()) {
                 let name = one_line(name);
@@ -240,17 +271,11 @@ impl Review {
             String::new(),
         ];
         if let Some(description) = &self.description {
-            // A description that needs more than a row stands behind a gutter.
-            if description.contains('\n') || wrap::cells(description) > room {
-                let lines = wrap::hard(description, width.saturating_sub(6));
-                rows.extend(lines.iter().map(|line| format!("  │ {line}")));
-            } else {
-                rows.push(format!("  {description}"));
-            }
+            rows.extend(guttered(description, description, room));
             rows.push(String::new());
         }
-        if self.script.trim().is_empty() {
-            rows.extend(indented(EMPTIED, room));
+        if let Some(why) = self.unapprovable() {
+            rows.extend(indented(&why, room));
         } else if self.phases.is_empty() || self.raw {
             rows.extend(self.code(width));
         } else {
@@ -258,8 +283,8 @@ impl Review {
         }
         if let Some(args) = &self.args {
             rows.push(String::new());
-            let args = web_permission_text(args, false);
-            rows.extend(indented(&format!("args: {args}"), room));
+            let args = web_permission_text(args, true);
+            rows.extend(guttered(&format!("args: {args}"), &args, room));
         }
         rows.push(String::new());
         rows.extend(indented(WARNING, room));
@@ -281,6 +306,35 @@ fn indented(text: &str, room: usize) -> Vec<String> {
         .into_iter()
         .map(|line| format!("  {line}"))
         .collect()
+}
+
+/// `text` as [`indented`] wraps it, behind a gutter when `value`, what it shows, has more than one
+/// line or [`PLAIN`] cells.
+fn guttered(text: &str, value: &str, room: usize) -> Vec<String> {
+    if !value.contains('\n') && wrap::cells(value) <= PLAIN {
+        return indented(text, room);
+    }
+    wrap::hard(text, room.saturating_sub(2))
+        .into_iter()
+        .map(|line| format!("  │ {line}"))
+        .collect()
+}
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// `count` with a comma before each group of three digits.
+fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut shown = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            shown.push(',');
+        }
+        shown.push(digit);
+    }
+    shown
 }
 
 /// The first two different prompts of `group`, each cut, and how many more there are.

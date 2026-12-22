@@ -2426,7 +2426,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
 
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
     /// child runner, beside the main conversation, at most `limit` of a run's agents at once
-    /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
+    /// (F12 R66, tickets 44 and 53): each attempt runs on Actions of its own on `effects`,
     /// on the Provider, account and Model that answered the Session's last Turn. Each run's
     /// journal, agents' conversations and snapshot are written with `records`, without the
     /// credentials `mask` knows (ticket 47). Their questions go on `ask`; without one nobody

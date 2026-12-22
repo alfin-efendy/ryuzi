@@ -181,3 +181,96 @@ fn an_emptied_script_cannot_be_approved() {
     let edited = prompt.workflow.as_ref().unwrap().edited_script();
     assert_eq!(edited.as_deref(), Some(""));
 }
+
+/// The reviewed script and arguments of a prompt for the case `r-args`, replaced.
+fn replaced(script: &str, args: Value, name: Option<&str>) -> Prompt {
+    let mut prompt = prompt(&recorded("r-args"), r"C:\ws");
+    let rule = name.map(|name| Rule {
+        tool: "Workflow".into(),
+        content: Some(name.into()),
+    });
+    prompt.question.offer = rule.map_or(Offer::Nothing, Offer::Rule);
+    prompt.question.workflow = Some(Box::new(crate::application::tools::workflow::Review {
+        script: script.into(),
+        args: Some(args),
+    }));
+    prompt.workflow = Review::of(&prompt.question, None);
+    prompt
+}
+
+/// A script of more than 200,000 UTF-16 units is not shown, so it cannot be approved, whatever
+/// its phases (source only, chunk-9sxvdk0x.js `kn`, `de`).
+#[test]
+fn a_script_too_long_to_show_cannot_be_approved() {
+    let script = |units: usize| {
+        let head = "export const meta = { name: 'a', description: 'Too long' };
+await agent('x');
+//";
+        format!("{head}{}", "x".repeat(units - head.len()))
+    };
+    let shown = replaced(&script(200_000), Value::from("a"), Some("marker53"));
+    assert_eq!(shown.choices().len(), 4);
+
+    let mut hidden = replaced(&script(200_001), Value::from("a"), Some("marker53"));
+    assert_eq!(hidden.choices(), ["No"]);
+    let rows = permission_rows(&hidden, 120, 40);
+    let why = "  (script of 200,001 characters cannot be shown in full — approval is unavailable; \
+               deny or send feedback)";
+    assert!(rows.iter().any(|row| row == why), "{rows:?}");
+    assert!(!rows.iter().any(|row| row.contains("Too long")), "{rows:?}");
+    // The editor can still make it one that can be shown.
+    hidden.workflow.as_mut().unwrap().edit(&script(200_000));
+    assert_eq!(hidden.choices().len(), 4);
+}
+
+/// Arguments of more than 200,000 UTF-16 units are not shown, so no rule is offered (source
+/// only, chunk-3ng23a62.js `sb` and `pD`; chunk-9sxvdk0x.js `kn`).
+#[test]
+fn arguments_too_long_to_show_take_the_rule_away() {
+    let script = "export const meta = { name: 'a', description: 'b' };
+await agent('x');
+";
+    let shown = replaced(script, "a".repeat(200_000).into(), Some("marker53"));
+    assert_eq!(shown.choices().len(), 4);
+    let hidden = replaced(script, "a".repeat(200_001).into(), Some("marker53"));
+    assert_eq!(hidden.choices(), ["Yes, run it", "View raw script", "No"]);
+    let rows = permission_rows(&hidden, 120, 40);
+    let why = "  args: (value cannot be shown in full — approval withheld; one-time options only)";
+    assert!(rows.iter().any(|row| row == why), "{rows:?}");
+}
+
+/// A description or arguments of more than one line or 80 cells stand behind a gutter (source
+/// only below the screen's width, chunk-3ng23a62.js `eO`).
+#[test]
+fn more_than_a_line_or_80_cells_stand_behind_a_gutter() {
+    let script = |description: &str| {
+        format!(
+            "export const meta = {{ name: 'a', description: '{description}' }};
+return 1;
+"
+        )
+    };
+    let rows = |cells: usize, args: Value| {
+        permission_rows(&replaced(&script(&"d".repeat(cells)), args, None), 120, 40)
+    };
+    let has = |rows: &[String], row: String| assert!(rows.contains(&row), "{row}: {rows:?}");
+    has(&rows(80, "a".into()), format!("  {}", "d".repeat(80)));
+    has(&rows(81, "a".into()), format!("  │ {}", "d".repeat(81)));
+
+    has(
+        &rows(1, "a".repeat(80).into()),
+        format!("  args: {}", "a".repeat(80)),
+    );
+    has(
+        &rows(1, "a".repeat(81).into()),
+        format!("  │ args: {}", "a".repeat(81)),
+    );
+    let lines = rows(
+        1,
+        "one
+two"
+        .into(),
+    );
+    has(&lines, "  │ args: one".into());
+    has(&lines, "  │ two".into());
+}

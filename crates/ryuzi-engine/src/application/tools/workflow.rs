@@ -597,7 +597,10 @@ impl Runs {
         lock(&self.launched).push(run.watch());
         let thread = runner
             .start(script, Box::new(host), stop, Box::new(ended))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                lock(&self.launched).retain(|watch| watch.task != run.task);
+                error.to_string()
+            })?;
         run.thread = Some(thread);
         self.list.push(run);
         Ok(())

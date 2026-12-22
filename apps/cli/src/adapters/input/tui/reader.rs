@@ -396,7 +396,9 @@ fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, 
     let rows: Vec<String> = panel.iter().filter_map(|row| flat(row)).collect();
     // The choices are numbered from the last "1.": what stands above them may be numbered too,
     // as the phases of a Workflow review are.
-    let first = rows.iter().rposition(|row| row.starts_with("1. "));
+    // A scrolled list may start past it.
+    let first = (rows.iter().rposition(|row| row.starts_with("1. ")))
+        .or_else(|| rows.iter().position(|row| is_choice(row)));
     let Some(first) = first else {
         return (rows, None);
     };
@@ -832,6 +834,17 @@ mod tests {
         );
         assert_eq!(lines[answer - 2..answer], ["1. Yes, run it", "2. No"]);
         assert!(lines.contains(&"> 1. Ask".to_owned()), "{lines:?}");
+    }
+
+    /// A list scrolled past its first choice still has its answer line: the model picker shows
+    /// only the entries around the focused one.
+    #[test]
+    fn a_scrolled_list_keeps_its_answer_line() {
+        let panel = ["  Select a model", "    7. One", "  ❯ 8. Two", ""].map(str::to_owned);
+        let (lines, caret) = panel_lines(&panel, &Extra::default());
+        assert!(caret.is_some(), "{lines:?}");
+        assert_eq!(lines[1..3], ["7. One", "8. Two"]);
+        assert!(lines[3].starts_with("Select with numbers"), "{lines:?}");
     }
 
     #[test]

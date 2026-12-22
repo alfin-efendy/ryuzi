@@ -115,3 +115,57 @@ fn the_question_of_a_run_that_stopped_is_withdrawn() {
     conversation.poll_agents(&mut Vec::new());
     assert!(conversation.panel.is_none());
 }
+
+/// A stored script that is no workflow ran nothing, and its call says so reopened as it did live.
+#[test]
+fn a_reopened_call_of_an_invalid_file_shows_its_live_row() {
+    let content = "Invalid workflow script: no meta";
+    let titles = || ("Workflow(a.js)".to_owned(), "Workflow(a.js)".to_owned());
+    let report = Report::Workflow {
+        grant: permission::Grant::Mode,
+        record: json!(format!("Error: {content}")),
+    };
+    let live = rows_of(entry(titles(), &report, content).unwrap());
+    assert_eq!(live, ["Error: Invalid workflow script: no meta"]);
+    assert_eq!(rows_of(reopened(titles(), Some(true), content)), live);
+}
+
+/// Another Session taken up in the shell takes the rows of the runs that are over, and not those
+/// of the runs that go on: their questions and their ends still come to the shell.
+#[test]
+fn a_resumed_session_keeps_the_runs_that_go_on() {
+    let mut workflows = Workflows::default();
+    let watches = [
+        Watch::standing("w1", "going", State::Running),
+        Watch::standing("w2", "untold", State::Completed),
+        Watch::standing("w3", "told", State::Completed),
+        Watch::standing("w4", "stopped", State::Stopped),
+    ];
+    workflows.launched.lock().unwrap().extend(watches);
+    workflows.take_up();
+    workflows.told("w3");
+    workflows.clear();
+    let names: Vec<&str> = (workflows.runs.iter())
+        .map(|run| run.watch.name.as_str())
+        .collect();
+    assert_eq!(names, ["going", "untold"]);
+}
+
+/// The row of a run's end reads reopened as it did live: the notification's entities as the
+/// characters they stand for, a failure's lines joined, and controls as text.
+#[test]
+fn a_reopened_end_reads_as_it_did_live() {
+    let row = |sentence: &str, summary: &str| {
+        let file = std::path::Path::new("w1.output");
+        let summary = tools::monitor::escape(summary);
+        let notice = bash::notice(sentence, "w1", "call", file, "failed", &summary, &[]);
+        ended_row(&bash::notification(&notice))
+    };
+    let failed = "Dynamic workflow \"a &lt; b\" failed: Error: \u{1b}[2J\n    at <anonymous>";
+    assert_eq!(
+        row(tools::workflow::NOTICE, failed).as_deref(),
+        Some("● Dynamic workflow \"a &lt; b\" failed: Error: \\u{1b}[2J at <anonymous>")
+    );
+    assert_eq!(row(bash::NOTICE, "Background command \"x\" failed"), None);
+    assert_eq!(ended_row("typed"), None);
+}

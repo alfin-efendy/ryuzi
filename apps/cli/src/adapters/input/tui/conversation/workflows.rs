@@ -7,7 +7,7 @@ use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
-use crate::application::tools::workflow::{Launched, State, Watch};
+use crate::application::tools::workflow::{Launched, State, Watch, NOT_LAUNCHED};
 use crate::application::workflow::validation::{self, Origin};
 
 #[cfg(test)]
@@ -41,6 +41,11 @@ struct Shown {
 }
 
 impl Shown {
+    /// Whether its end is still to be told.
+    fn pending(&self) -> bool {
+        !self.told && self.watch.state() != State::Stopped
+    }
+
     /// When its row leaves: once it ended and its end was told, or a stop ended it.
     fn leaves(&self) -> Option<Instant> {
         let done = self.told || self.watch.state() == State::Stopped;
@@ -57,9 +62,10 @@ impl Workflows {
         self.launched = launched;
     }
 
-    /// The runs of another Session: none of them is shown.
+    /// Another Session is taken up: the runs that are over leave, and one that goes on stays,
+    /// since its end and its agents' questions still come to the shell.
     pub(super) fn clear(&mut self) {
-        self.runs.clear();
+        self.runs.retain(Shown::pending);
     }
 
     /// Takes up the runs launched since it last looked.
@@ -78,8 +84,7 @@ impl Workflows {
 
     /// How many runs' ends are still to be told.
     pub(super) fn pending(&self) -> usize {
-        let pending = |run: &&Shown| !run.told && run.watch.state() != State::Stopped;
-        self.runs.iter().filter(pending).count()
+        self.runs.iter().filter(|run| run.pending()).count()
     }
 
     /// The name of the running run whose agent `id` is.
@@ -345,8 +350,9 @@ pub(super) fn reopened(
 ) -> Entry {
     let result = match failed {
         Some(false) => vec![VIEW_RUNS.to_owned()],
-        // A script that did not compile is the one result of a call that ran with an error.
-        Some(true) => uncompiled(content),
+        Some(true) if content.starts_with(NOT_LAUNCHED) => uncompiled(content),
+        // A script file that turned out to be no script.
+        Some(true) => refused(content),
         None if content == REJECTED => vec![CANCELLED.to_owned()],
         None => refused(content),
     };
@@ -356,6 +362,20 @@ pub(super) fn reopened(
         task: None,
         result,
     }
+}
+
+/// The row of the end of the run that the notification `prompt` of a reopened Session tells of,
+/// or none when it tells of no run.
+pub(super) fn ended_row(prompt: &str) -> Option<String> {
+    let notice = prompt.strip_prefix("<system-reminder>\n")?;
+    if !notice.starts_with(tools::workflow::NOTICE) {
+        return None;
+    }
+    let summary = bash::summary_of(prompt)?;
+    // The notification holds these as entities (`tools::monitor::escape`).
+    let summary = summary.replace("&lt;", "<").replace("&gt;", ">");
+    let summary = one_line(&summary.replace("&amp;", "&"));
+    Some(format!("● {summary}"))
 }
 
 /// The row of a Turn that ended while `agents` background sub-agents run or `workflows` runs are

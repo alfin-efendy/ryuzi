@@ -29,6 +29,23 @@ impl PartialEq for Watch {
 impl Eq for Watch {}
 
 impl Watch {
+    /// The watch of a run without agents that stands as `state` says.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn standing(task: &str, name: &str, state: State) -> Watch {
+        let now = Instant::now();
+        let ended = OnceLock::new();
+        if state != State::Running {
+            let _ = ended.set((state, now));
+        }
+        Watch {
+            task: task.to_owned(),
+            name: name.to_owned(),
+            started: now,
+            ended: Arc::new(ended),
+            agents: None,
+        }
+    }
+
     pub fn state(&self) -> State {
         self.ended.get().map_or(State::Running, |(state, _)| *state)
     }
