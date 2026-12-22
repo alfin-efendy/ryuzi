@@ -26,7 +26,15 @@ fn runner() -> Arc<dyn Runner + Send + Sync> {
 fn launched(runs: &mut Runs, input: serde_json::Value) -> Launch {
     let folder = PathBuf::from(r"D:\s\session");
     let output = |task: &str| Ok(PathBuf::from(format!(r"D:\t\tasks\{task}.output")));
-    launch(&workflow(input), runner(), runs, Some(&folder), output).unwrap()
+    launch(
+        &workflow(input),
+        runner(),
+        runs,
+        Some(&folder),
+        None,
+        output,
+    )
+    .unwrap()
 }
 
 /// The end of the run `runs` holds, once it came.

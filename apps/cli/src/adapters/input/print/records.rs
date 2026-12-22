@@ -572,6 +572,47 @@ impl Records {
         self.task_ended(&notification.ended, status, &notification.summary);
     }
 
+    /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
+    /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
+    /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
+    /// counts the agent's request). The calls its agents were denied join the result still held
+    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
+    /// the next result written.
+    pub(super) fn workflow_ended(
+        &mut self,
+        notification: &Notification,
+        runs: &[tools::workflow::Run],
+    ) {
+        let task = &notification.ended.task.id;
+        let Some(run) = runs
+            .iter()
+            .find(|run| notification.workflow && run.task == *task)
+        else {
+            return;
+        };
+        self.agent_usage.borrow_mut().push(run.usage());
+        let denials = run.denials();
+        if denials.is_empty() {
+            return;
+        }
+        let held = self.held.last_mut().and_then(|members| {
+            let member = members
+                .iter_mut()
+                .find(|(name, _)| *name == "permission_denials");
+            member.map(|(_, value)| value)
+        });
+        match held {
+            Some(value) => {
+                let added = super::denials(&denials);
+                *value = match (value.as_str(), &added[1..added.len() - 1]) {
+                    ("[]", _) => added,
+                    (listed, more) => format!("{},{more}]", &listed[..listed.len() - 1]),
+                };
+            }
+            None => self.agent_denials.borrow_mut().extend(denials),
+        }
+    }
+
     /// Writes the records of a background command's end: the task's change to the status
     /// `updated`, its notification with the status `notified` and `summary`, and the background
     /// tasks still running. A background sub-agent's notification has its final message as the

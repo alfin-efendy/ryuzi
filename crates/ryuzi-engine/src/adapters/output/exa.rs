@@ -1,6 +1,6 @@
 //! A single approved web search via Exa's MCP endpoint.
 use std::io::Read;
-use std::net::{IpAddr, Shutdown, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -119,23 +119,9 @@ fn search_with(
         if let Some(key) = key.as_deref() {
             headers.push(("x-api-key", key));
         }
-        let result = http::post(
-            &endpoint,
-            &target,
-            &headers,
-            body.as_bytes(),
-            &mut |socket| {
-                if let Ok(socket) = socket.try_clone() {
-                    request.on_set(Box::new(move || {
-                        let _ = socket.shutdown(Shutdown::Both);
-                    }));
-                } else {
-                    let _ = socket.shutdown(Shutdown::Both);
-                }
-            },
-        )
-        .map_err(transport_error)
-        .and_then(|reply| response(reply.status, reply.body(), advanced, key.as_deref()));
+        let result = http::post(&endpoint, &target, &headers, body.as_bytes(), &request)
+            .map_err(transport_error)
+            .and_then(|reply| response(reply.status, reply.body(), advanced, key.as_deref()));
         let _ = tx.send(result);
     });
     let answer = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));

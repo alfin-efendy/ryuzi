@@ -4,6 +4,7 @@
 //! inline on the main screen, which a launch also falls back to after a fullscreen start failed
 //! (ADR 0015 for what that leaves in the global state file).
 
+mod agent_view;
 mod background_exit;
 mod background_panel;
 mod boot;
@@ -73,6 +74,7 @@ use crate::adapters::output::{history, process, profile, settings, temporary};
 use crate::application::chat::Chat;
 use crate::application::model::ModelSources;
 use crate::domain::command::Catalog;
+pub use agent_view::open as agent_view;
 use boot::Boot;
 pub use boot::{run, EnvironmentKey, Hosted, Launched, Models};
 use composer::{Composer, Effect, EXIT_WINDOW};

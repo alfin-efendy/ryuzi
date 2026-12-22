@@ -669,6 +669,7 @@ impl<E: Effects> Actions<E> {
             worktree: None,
             moved: None,
             workflows: Default::default(),
+            workflow_agents: None,
         }
     }
 

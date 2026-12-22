@@ -4,11 +4,14 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod client;
+#[cfg(windows)]
 mod console;
 #[cfg(windows)]
 mod detached;
 #[cfg(windows)]
 mod inbox;
+mod modes;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
@@ -30,6 +33,8 @@ use super::{files, history, process};
 use crate::domain::{background, peer};
 
 #[cfg(windows)]
+pub use client::{attach, wake};
+#[cfg(windows)]
 pub use inbox::{pid_domain, send, Inbox};
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
@@ -49,6 +54,9 @@ const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
 const REGISTRATION_LIMIT: u64 = 256 * 1024;
 /// The variable through which a worker tells the Session's process the short id of its job.
 pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
+/// What a waiting Session waits for while its permission prompt is open
+/// (fixtures/background/bg-worktree-permission.json, `waitingOnPermission.agentsJson`).
+const PERMISSION_PROMPT: &str = "permission prompt";
 
 /// The background files of one profile.
 pub struct Profile {
@@ -273,6 +281,18 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
     )
 }
 
+/// The background Sessions the agent view lists under `filter`: what `agents --json --all`
+/// lists with an id, each with its job's record (chunk-sk23fbq3.js: `--all` changes only the
+/// JSON list, so the view keeps the ended ones too).
+pub fn sessions(profile: &Profile, filter: Option<&Path>) -> Vec<(Value, Value)> {
+    (agents(profile, filter, true).into_iter())
+        .filter_map(|entry| {
+            let job = profile.job_record(entry["id"].as_str()?)?;
+            Some((entry, job))
+        })
+        .collect()
+}
+
 /// The profile's other Sessions that take messages from local peers: each live registration of
 /// another process that names an inbox's pipe, without the spare and parked ones
 /// (chunk-cappy2yf.js `v`, `Qja` and `pe`). A registration whose process ended, or whose id a
@@ -346,6 +366,42 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
             }
         }
     }
+}
+
+/// How an attached Client ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Attached {
+    /// Ctrl+Z: the Client left, and the Session runs on.
+    Detached,
+    /// Another Client took the Session; the notice to show.
+    Replaced(String),
+    /// The Session's console ended while the Client was attached.
+    Ended,
+    /// The service holds no running Session of that id.
+    NoSession,
+    /// Why the Client could not attach.
+    Failed(String),
+}
+
+/// Why a stopped Session was not woken.
+#[derive(Debug)]
+pub enum Wake {
+    /// No service takes requests now: none runs, or it is shutting down.
+    Unavailable,
+    /// The service refused, for this reason.
+    Refused(String),
+}
+
+/// The job `text` names among the profile's jobs, as `attach` looks it up
+/// (domain::background::lookup).
+pub fn lookup(profile: &Profile, text: &str, extra: bool, program: &str) -> background::Lookup {
+    let jobs: Vec<(String, Value)> = (profile.job_names().into_iter())
+        .map(|short| {
+            let job = profile.job_record(&short).unwrap_or(Value::Null);
+            (short, job)
+        })
+        .collect();
+    background::lookup(&jobs, text, true, extra, program)
 }
 
 /// Why a launch was not handed to the service.
@@ -500,6 +556,26 @@ impl Log {
     }
 }
 
+/// Records on the job `job` of the Session `session_id` the worktree that Session's process
+/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
+/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
+/// The process writes this once, at its start: the service wrote the job before it let the
+/// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
+/// A missing, invalid or unrelated job is left untouched.
+pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let mut record = profile
+        .job_record(job)
+        .ok_or_else(|| io::Error::other("missing or invalid job record"))?;
+    if record["sessionId"] != session_id {
+        return Err(io::Error::other("job belongs to another Session"));
+    }
+    record["worktreePath"] = path.to_string_lossy().into();
+    record["worktreeBranch"] = branch.into();
+    record["updatedAt"] = process::now_ms().into();
+    write_json(&profile.job(job).join("state.json"), &record)
+}
+
 /// A Session's own registration, `sessions/<pid>.json` in the profile: written by the Session's
 /// process when its shell opens, rewritten when the Session turns busy or idle or takes another
 /// id, and removed when the process ends on its own (ADR 0089). A process that is ended from
@@ -591,15 +667,28 @@ impl Registration {
         self.inbox.as_ref()
     }
 
-    /// Records whether the Session is `busy` and which Session it is, when that changed.
-    pub fn update(&mut self, busy: bool, session_id: &str) {
+    /// Records whether the Session is `busy`, or `asking` at its permission prompt, and which
+    /// Session it is, when that changed. A Session that asks is `waiting`, for its permission
+    /// prompt (fixtures/background/bg-worktree-permission.json, `waitingOnPermission`).
+    pub fn update(&mut self, busy: bool, asking: bool, session_id: &str) {
         if let Some(inbox) = &self.inbox {
             inbox.update(busy, session_id);
         }
-        if self.record["status"] != status(busy) || self.record["sessionId"] != session_id {
-            self.record["status"] = status(busy).into();
-            self.record["sessionId"] = session_id.into();
-            let _ = publish(&self.path, &self.record);
+        let status = if asking { "waiting" } else { status(busy) };
+        if self.record["status"] != status || self.record["sessionId"] != session_id {
+            let mut next = self.record.clone();
+            next["status"] = status.into();
+            next["sessionId"] = session_id.into();
+            if let Some(record) = next.as_object_mut() {
+                match asking {
+                    true => record.insert("waitingFor".into(), PERMISSION_PROMPT.into()),
+                    false => record.remove("waitingFor"),
+                };
+            }
+            // Keep the last published state so a failed transition is still due next frame.
+            if publish(&self.path, &next).is_ok() {
+                self.record = next;
+            }
         }
     }
 }
@@ -727,16 +816,54 @@ mod elsewhere {
     pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
+
+    pub fn attach(_: &Profile, _: &str) -> super::Attached {
+        super::Attached::Failed("background sessions are not available on this platform".into())
+    }
+
+    pub fn wake(_: &Profile, _: &str) -> Result<(), super::Wake> {
+        Err(super::Wake::Unavailable)
+    }
 }
 
 #[cfg(not(windows))]
-pub use elsewhere::{dispatch, host, pid_domain, running, send, start, supervise, Inbox};
+pub use elsewhere::{
+    attach, dispatch, host, pid_domain, running, send, start, supervise, wake, Inbox,
+};
 #[cfg(not(windows))]
 use elsewhere::{held, kill};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed publication must not leave a waiting Session listed as busy for the rest
+    /// of the prompt. The next frame still has the same permission question.
+    #[test]
+    fn a_waiting_registration_survives_a_failed_publication() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("waiting-registration");
+        let path = scratch.0.join("session.json");
+        let record = serde_json::json!({"sessionId": "same", "status": "busy"});
+        publish(&path, &record).unwrap();
+        let mut registration = Registration {
+            path: path.clone(),
+            record,
+            inbox: None,
+        };
+        let stage = path.with_extension(format!("{}.tmp", std::process::id()));
+        fs::create_dir(&stage).unwrap();
+        registration.update(true, true, "same");
+        let read = || read_record(&path, REGISTRATION_LIMIT).unwrap();
+        assert_eq!(read()["status"], "busy");
+        fs::remove_dir(stage).unwrap();
+        registration.update(true, true, "same");
+        assert_eq!(read()["status"], "waiting");
+        assert_eq!(read()["waitingFor"], "permission prompt");
+        registration.update(false, false, "same");
+        assert_eq!(read()["status"], "idle");
+        assert!(read().get("waitingFor").is_none());
+    }
 
     /// chunk-48dbct1s.js `kd` and `WPi`: the folder name's first four words as a slug of at most
     /// 40 characters, or the product's name, then the suffix.

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/44
 type: story
 title: "Workflow agents run together under a per-run limit"
-status: ready-for-agent
+status: done
 blocked_by: [38, 43]
 covers: [R66]
 areas: [workflow-agents]

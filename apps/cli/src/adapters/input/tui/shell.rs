@@ -2159,7 +2159,8 @@ impl Shell<'_> {
             }
         }
         if let Some(registration) = &mut self.registration {
-            registration.update(self.conversation.busy(), &self.session);
+            let asking = self.conversation.asking();
+            registration.update(self.conversation.busy(), asking, &self.session);
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

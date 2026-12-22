@@ -10,9 +10,11 @@
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
 //! words, the ID forms, the summaries and the first sentences of the errors are the recording's.
-//! Named workflows (ticket 45), script files (46), resume (54) and agent() calls (44) are not
-//! built yet: their inputs are refused with Ryuzi's own words, and a script's agent() and
-//! workflow() calls fail with an error the script can catch.
+//! A script's agent() calls run agents of the default type on the Session's shared child runner,
+//! at most a limit of them at once for each run ([`agents`]; ticket 44), where the client set
+//! that runner; elsewhere they fail with an error the script can catch. Named workflows (ticket
+//! 45), script files (46) and resume (54) are not built yet: their inputs are refused with
+//! Ryuzi's own words, and a script's workflow() calls fail with an error the script can catch.
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -35,6 +37,10 @@ use crate::application::workflow::{
     overlong_script, Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
 };
 use crate::domain::action::ToolUse;
+use crate::domain::turn::Usage;
+use agents::{Agents, Counts};
+
+pub mod agents;
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
@@ -96,7 +102,8 @@ const NO_FILES: &str =
 const NO_RESUME: &str =
     "Workflow cannot resume a run in this build. Start a new run without resumeFromRunId.";
 
-/// What a script's agent() and workflow() calls fail with until tickets 44 and 45 run them.
+/// What a script's agent() calls fail with where no shared child runner is set, and its
+/// workflow() calls until ticket 45 runs them.
 const NO_AGENTS: &str = "agent() cannot start an agent in this build of Ryuzi";
 const NO_CHILDREN: &str = "workflow() cannot run another workflow in this build of Ryuzi";
 
@@ -239,6 +246,35 @@ pub struct Run {
     started: Instant,
     stop: Stop,
     thread: Option<JoinHandle<()>>,
+    /// The run's agents, where the client set a shared child runner.
+    agents: Option<Agents>,
+}
+
+impl Run {
+    /// The usage of every reply the run's agents got.
+    pub fn usage(&self) -> Usage {
+        self.agents.as_ref().map(Agents::usage).unwrap_or_default()
+    }
+
+    /// The calls the run's agents were denied.
+    pub fn denials(&self) -> Vec<ToolUse> {
+        self.agents
+            .as_ref()
+            .map(Agents::denials)
+            .unwrap_or_default()
+    }
+
+    /// What the notification counts of the run's agents.
+    fn counts(&self) -> Counts {
+        self.agents.as_ref().map(Agents::counts).unwrap_or_default()
+    }
+
+    /// Stops the run's agents that wait or run, and waits for them.
+    fn stop_agents(&self) {
+        if let Some(agents) = &self.agents {
+            agents.stop();
+        }
+    }
 }
 
 /// How a run ended, sent by its thread.
@@ -296,8 +332,15 @@ impl Runs {
         let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
         let started = run.started;
         let on_end = self.on_end;
+        let agents = run.agents.clone();
         let ended = move |outcome| {
             let took = started.elapsed();
+            // An agent the script did not wait for ends with the run, before the end is sent:
+            // not once the main conversation takes it up, which may be much later
+            // (chunk-j66yfj5v.js `O`, the run's abort as it settles).
+            if let Some(agents) = &agents {
+                agents.stop();
+            }
             // The Session may have ended: then nobody takes the end up.
             if sender.send(Ended { id, outcome, took }).is_ok() {
                 on_end();
@@ -330,6 +373,9 @@ impl Runs {
         for run in &self.list {
             run.stop.stop();
         }
+        for run in &self.list {
+            run.stop_agents();
+        }
         for run in self.list.drain(..) {
             if let Some(thread) = run.thread {
                 let _ = thread.join();
@@ -358,6 +404,9 @@ impl Runs {
         for run in self.list.iter_mut().filter(running) {
             run.stop.stop();
         }
+        for run in self.list.iter_mut().filter(running) {
+            run.stop_agents();
+        }
         let mut stopped = Vec::new();
         for run in self.list.iter_mut().filter(running) {
             if let Some(thread) = run.thread.take() {
@@ -384,8 +433,9 @@ impl Drop for Runs {
     }
 }
 
-/// What the globals of a run ask of the Session until the agents (44) and child workflows (45,
-/// 46) are built: each call is answered at once, so that no callback holds the run (ADR 0088).
+/// What the globals of a run ask of the Session where no shared child runner is set, and of its
+/// child workflows until they are built (45, 46): each call is answered at once, so that no
+/// callback holds the run (ADR 0088).
 struct Offline;
 
 impl Callbacks for Offline {
@@ -486,6 +536,7 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
         started: Instant::now(),
         stop: Stop::default(),
         thread: None,
+        agents: None,
     }
 }
 
@@ -499,12 +550,14 @@ pub(super) struct Launch {
 }
 
 /// Launches the Workflow `call` of the Session whose output files `output` creates and whose
-/// folder `session` is: compiles its script and starts its run in `runs`.
+/// folder `session` is: compiles its script and starts its run in `runs`, whose agent() calls
+/// `agents` runs, or fail without one.
 pub(super) fn launch(
     call: &ToolUse,
     runner: Arc<dyn Runner + Send + Sync>,
     runs: &mut Runs,
     session: Option<&Path>,
+    agents: Option<Agents>,
     output: impl FnOnce(&str) -> Result<PathBuf, String>,
 ) -> Result<Launch, String> {
     let input = input(call).map_err(|text| text.unwrap_or_default())?;
@@ -522,12 +575,12 @@ pub(super) fn launch(
     run.file = output(&run.task)?;
     let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
-    let host = Globals::new(
-        Arc::new(Offline),
-        runner.clone(),
-        Arc::new(Wall::default()),
-        None,
-    );
+    let callbacks: Arc<dyn Callbacks> = match &agents {
+        Some(agents) => Arc::new(agents.clone()),
+        None => Arc::new(Offline),
+    };
+    run.agents = agents;
+    let host = Globals::new(callbacks, runner.clone(), Arc::new(Wall::default()), None);
     runs.launch(runner, host, &validated, input.args, run)?;
     Ok(Launch {
         text,
@@ -547,6 +600,8 @@ pub(super) struct End {
     pub notice: String,
     pub summary: String,
     pub completed: bool,
+    /// The usage of every reply the run's agents got.
+    pub usage: Usage,
 }
 
 impl Runs {
@@ -572,14 +627,15 @@ impl Runs {
             notice,
             summary,
             completed: status == "completed",
+            usage: run.usage(),
         })
     }
 }
 
 /// How `run`, which took `took`, ended as its notification tells it: its status, its summary,
 /// and the lines after the summary: the result of a run that returned a value, the recovery note
-/// of one that failed, and the usage (chunk-j66yfj5v.js, `Ooa`; workflow-inline-print.json,
-/// notifications). No agent runs yet, so every count is 0.
+/// of one that failed, and the usage with the counts of its agents (chunk-j66yfj5v.js, `Ooa`;
+/// workflow-inline-print.json and workflow-agents-print.json, notifications).
 fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, Vec<String>) {
     let mut lines = Vec::new();
     let status = match outcome {
@@ -606,11 +662,23 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         }
     };
     let summary = utf16_prefix(&summary, SUMMARY_UNITS).to_owned();
+    let mut counts = run.counts();
+    // A completed run counts the agents its end stopped as failed; a failed run counts them
+    // neither done nor failed (chunk-j66yfj5v.js `Ooa`: `o==="completed"?G(b,o,...):b`).
+    if status == "completed" {
+        counts.errors += counts.stopped;
+    }
     lines.push(format!(
-        "<usage><agent_count>0</agent_count><agents_done>0</agents_done><agents_error>0\
-         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0\
-         </agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses>\
+        "<usage><agent_count>{}</agent_count><agents_done>{}</agents_done><agents_error>{}\
+         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>{}\
+         </agents_empty_result><subagent_tokens>{}</subagent_tokens><tool_uses>{}</tool_uses>\
          <duration_ms>{}</duration_ms></usage>",
+        counts.agents,
+        counts.done,
+        counts.errors,
+        counts.empty,
+        counts.tokens,
+        counts.tool_uses,
         took.as_millis()
     ));
     (status, summary, lines)

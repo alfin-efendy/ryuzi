@@ -1,0 +1,868 @@
+{
+  "case": "agent-view-dispatch-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "f12-67/dispatch-ctrlc/run-2; f12-67/dispatch-escape/run-1",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (inbox conhost) with WT_SESSION set, launched by the comparator harness (driver/b2.py, driver/f12_67_dispatch.py). A thread polled the profile's daemon.lock and jobs\\*\\state.json every 100 ms during each launch; after it the service was watched until it exited by itself.",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "One fresh run per launch: its home, profile, AppData and temporary directory, a workspace {ws} that is no git repository, no Session, no worktree and no service before the launch.",
+    "The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character dummy key suffix and hasTrustDialogAccepted true for {ws}. User settings are {\"theme\": \"auto\"}.",
+    "ANTHROPIC_MODEL is claude-opus-5-5. The mock answers the first request for claude-opus-5-5 with the launch's reply text and every other request with ok.",
+    "Each launch types its prompt once and submits it with Enter: a single dispatch. The dispatched Session is removed through the view (Ctrl+X, 2.5 s, Ctrl+X, Ctrl+X), as remove-dirty-sibling-120x40.json removes one, before the exit.",
+    "Launch 1 exits with two Ctrl+C keys; launch 2 types a draft, clears it with two Escape keys, dispatches, removes and exits with one Escape."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One scripted reply per launch for the first request to the target Model: the launch's reply text."
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "ANTHROPIC_MODEL": "claude-opus-5-5"
+  },
+  "userSettings": {
+    "theme": "auto"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "agents"
+  ],
+  "stdinUtf8": null,
+  "summary": "The agent view opens empty, takes a typed prompt, dispatches it as a background Session in the view's Workspace and selects its new row under Working. Removing the Session empties the view again. Two Ctrl+C keys, or Escape with an empty composer, exit with status 0; the background service exits by itself about 5 s later.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "dispatch-ctrlc",
+      "argv": [
+        "agents"
+      ],
+      "prompt": "AVD_CTRLC_PROMPT",
+      "reply": "AVD_CTRLC_DONE",
+      "steps": [
+        {
+          "label": "empty-view",
+          "input": {
+            "required": true,
+            "timeoutMs": 60000,
+            "waitFor": [
+              "describe a task for a new session"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   nothing running",
+            "5": "  Needs input",
+            "6": "  Sessions that have a question or need your decision land here",
+            "8": "  Working",
+            "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "11": "  Completed",
+            "12": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "Rows 1-3 are the logo beside the product and version, the new Sessions' Model, effort and Workspace, and the count line. Row 37 is the composer's placeholder between two rules."
+        },
+        {
+          "label": "composer",
+          "input": {
+            "text": "AVD_CTRLC_PROMPT"
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "",
+            "6": "",
+            "8": "",
+            "9": "",
+            "11": "",
+            "12": "",
+            "33": "",
+            "34": "",
+            "37": "❯ AVD_CTRLC_PROMPT",
+            "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+          },
+          "cursorVisible": false,
+          "note": "Typing hides the descriptions of the empty sections and the introduction. The cursor stays hidden."
+        },
+        {
+          "label": "dispatched",
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 working",
+            "5": "  Working",
+            "6": "❯ ✻ AVD_CTRLC_PROMPT  AVD_CTRLC_PROMPT                                                                                0s",
+            "37": "❯ describe a task for a new session",
+            "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "The new row is selected under Working with the prompt as its name and as its detail. The Working heading has no description now."
+        },
+        {
+          "label": "labelled",
+          "input": {
+            "snapshot": true
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "6": "❯ ✻ ok            AVD_CTRLC_DONE                                                                                      1s"
+          },
+          "cursorVisible": false,
+          "note": "The row takes the label request's reply as its name and the Turn's reply as its detail. A frame in between showed the name being replaced character by character."
+        },
+        {
+          "label": "stop-choice",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 completed",
+            "6": "❯ ∙ ok            stopped · ctrl+x again to remove                                                                    6s",
+            "39": "  ctrl+x to confirm"
+          },
+          "cursorVisible": false,
+          "note": "The first Ctrl+X stops the selected working Session at once and offers removal for 2 s."
+        },
+        {
+          "label": "stopped",
+          "input": {
+            "sleepMs": 2500
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "  Completed",
+            "6": "❯ ∙ ok            stopped                                                                                             6s",
+            "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "After 2 s the stopped Session is under Completed; its age stays as it was when it stopped."
+        },
+        {
+          "label": "remove-choice",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "6": "❯ ∙ ok            ctrl+x again to remove                                                                              6s",
+            "39": "  ctrl+x to confirm"
+          },
+          "cursorVisible": false,
+          "note": "Ctrl+X on a stopped Session offers removal for 2 s."
+        },
+        {
+          "label": "after-remove",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   nothing running",
+            "5": "  Needs input",
+            "6": "  Sessions that have a question or need your decision land here",
+            "8": "  Working",
+            "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "11": "  Completed",
+            "12": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "39": "  ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "The second Ctrl+X within 2 s removes the job; the view is empty again."
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "cursorVisible": false,
+          "note": "Without a running Session the hint has no count of Sessions that keep running. It lasts about 800 ms."
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "buffer": "main",
+          "title": "",
+          "rows": {
+            "1": "",
+            "2": "",
+            "3": "",
+            "5": "",
+            "6": "",
+            "8": "",
+            "9": "",
+            "11": "",
+            "12": "",
+            "33": "",
+            "34": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "cursorVisible": true,
+          "exitCode": 0,
+          "note": "The second Ctrl+C within the window exits with status 0 to the main buffer, blank, cursor at row 0 column 0."
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "dispatch-escape",
+      "argv": [
+        "agents"
+      ],
+      "prompt": "AVD_ESC_PROMPT",
+      "reply": "AVD_ESC_DONE",
+      "steps": [
+        {
+          "label": "empty-view",
+          "input": {
+            "required": true,
+            "timeoutMs": 60000,
+            "waitFor": [
+              "describe a task for a new session"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   nothing running",
+            "5": "  Needs input",
+            "6": "  Sessions that have a question or need your decision land here",
+            "8": "  Working",
+            "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "11": "  Completed",
+            "12": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "Rows 1-3 are the logo beside the product and version, the new Sessions' Model, effort and Workspace, and the count line. Row 37 is the composer's placeholder between two rules."
+        },
+        {
+          "label": "draft",
+          "input": {
+            "text": "AVD_ESC_DRAFT"
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "",
+            "6": "",
+            "8": "",
+            "9": "",
+            "11": "",
+            "12": "",
+            "33": "",
+            "34": "",
+            "37": "❯ AVD_ESC_DRAFT",
+            "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+          },
+          "cursorVisible": false,
+          "note": "The draft is typed before the prompt; it is never dispatched."
+        },
+        {
+          "label": "draft-esc-1",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "39": "  esc again to clear"
+          },
+          "cursorVisible": false,
+          "note": "The first Escape with a draft keeps it and names the second."
+        },
+        {
+          "label": "draft-esc-2",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "  Needs input",
+            "6": "  Sessions that have a question or need your decision land here",
+            "8": "  Working",
+            "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "11": "  Completed",
+            "12": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "37": "❯ describe a task for a new session",
+            "39": "  Cleared · ctrl+y to restore"
+          },
+          "cursorVisible": false,
+          "note": "The second Escape clears the draft and brings back the empty view's sections."
+        },
+        {
+          "label": "composer",
+          "input": {
+            "text": "AVD_ESC_PROMPT"
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "",
+            "6": "",
+            "8": "",
+            "9": "",
+            "11": "",
+            "12": "",
+            "33": "",
+            "34": "",
+            "37": "❯ AVD_ESC_PROMPT",
+            "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+          },
+          "cursorVisible": false,
+          "note": "Typing hides the descriptions of the empty sections and the introduction. The cursor stays hidden."
+        },
+        {
+          "label": "dispatched",
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 working",
+            "5": "  Working",
+            "6": "❯ ✻ AVD_ESC_PROMPT  AVD_ESC_PROMPT                                                                                    0s",
+            "37": "❯ describe a task for a new session",
+            "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "The new row is selected under Working with the prompt as its name and as its detail. The Working heading has no description now."
+        },
+        {
+          "label": "labelled",
+          "input": {
+            "snapshot": true
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "6": "❯ ✻ ok            AVD_ESC_DONE                                                                                        2s"
+          },
+          "cursorVisible": false,
+          "note": "The row takes the label request's reply as its name and the Turn's reply as its detail. A frame in between showed the name being replaced character by character."
+        },
+        {
+          "label": "stop-choice",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   1 completed",
+            "6": "❯ ∙ ok            stopped · ctrl+x again to remove                                                                    6s",
+            "39": "  ctrl+x to confirm"
+          },
+          "cursorVisible": false,
+          "note": "The first Ctrl+X stops the selected working Session at once and offers removal for 2 s."
+        },
+        {
+          "label": "stopped",
+          "input": {
+            "sleepMs": 2500
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "5": "  Completed",
+            "6": "❯ ∙ ok            stopped                                                                                             6s",
+            "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "After 2 s the stopped Session is under Completed; its age stays as it was when it stopped."
+        },
+        {
+          "label": "remove-choice",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "6": "❯ ∙ ok            ctrl+x again to remove                                                                              6s",
+            "39": "  ctrl+x to confirm"
+          },
+          "cursorVisible": false,
+          "note": "Ctrl+X on a stopped Session offers removal for 2 s."
+        },
+        {
+          "label": "after-remove",
+          "input": {
+            "keys": [
+              "Ctrl+X"
+            ]
+          },
+          "buffer": "alternate",
+          "title": "claude agents",
+          "rows": {
+            "3": " ▝▝   ▝▝   nothing running",
+            "5": "  Needs input",
+            "6": "  Sessions that have a question or need your decision land here",
+            "8": "  Working",
+            "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "11": "  Completed",
+            "12": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "39": "  ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "note": "The second Ctrl+X within 2 s removes the job; the view is empty again."
+        },
+        {
+          "label": "esc-exit",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "buffer": "main",
+          "title": "",
+          "rows": {
+            "1": "",
+            "2": "",
+            "3": "",
+            "5": "",
+            "6": "",
+            "8": "",
+            "9": "",
+            "11": "",
+            "12": "",
+            "33": "",
+            "34": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "cursorVisible": true,
+          "exitCode": 0,
+          "note": "Escape with an empty composer exits with status 0 to the main buffer, blank, cursor at row 0 column 0."
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "launches": [
+      {
+        "label": "dispatch-ctrlc",
+        "exitCode": 0,
+        "terminatedByHarness": false,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "x-app": "cli-bg",
+            "stream": true,
+            "messages[0].role": "user",
+            "messages[0].content[1].text": "AVD_CTRLC_PROMPT",
+            "messages[1].role": "system",
+            "messages[1] environment lines": [
+              " - Primary working directory: {ws}",
+              " - Is a git repository: false"
+            ],
+            "tools": 16
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "classification",
+            "markers": [
+              "AVD_CTRLC_PROMPT"
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "classification",
+            "markers": [
+              "AVD_CTRLC_PROMPT"
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "label",
+            "markers": [
+              "AVD_CTRLC_PROMPT"
+            ]
+          }
+        ],
+        "profileTimeline": [
+          {
+            "t": 0.0,
+            "path": "daemon.lock",
+            "value": null
+          },
+          {
+            "t": 0.33,
+            "path": "job:{short}",
+            "value": null
+          },
+          {
+            "t": 0.99,
+            "path": "daemon.lock",
+            "value": "{servicePid}"
+          },
+          {
+            "t": 1.53,
+            "path": "job:pins.json",
+            "value": null
+          },
+          {
+            "t": 2.94,
+            "path": "job:{draft}",
+            "value": null
+          },
+          {
+            "t": 4.36,
+            "path": "job:{short}",
+            "value": {
+              "state": "working",
+              "detail": "AVD_CTRLC_PROMPT",
+              "tempo": "active",
+              "name": null,
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 4.36,
+            "path": "job:{spare}",
+            "value": null
+          },
+          {
+            "t": 4.46,
+            "path": "job:{short}",
+            "value": {
+              "state": "working",
+              "detail": "AVD_CTRLC_DONE",
+              "tempo": "idle",
+              "name": "ok",
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 4.57,
+            "path": "job:{draft}",
+            "value": "<absent>"
+          },
+          {
+            "t": 10.89,
+            "path": "job:{short}",
+            "value": {
+              "state": "stopped",
+              "detail": "stopped",
+              "tempo": "idle",
+              "name": "ok",
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 15.13,
+            "path": "job:{short}",
+            "value": "<absent>"
+          },
+          {
+            "t": 17.96,
+            "path": "job:{spare}",
+            "value": "<absent>"
+          },
+          {
+            "t": 22.96,
+            "path": "daemon.lock",
+            "value": null
+          }
+        ],
+        "daemonLog": [
+          "[supervisor] ─── daemon start ─── version=2.1.337 pid={servicePid} origin=transient",
+          "[supervisor] auth: no token found, will re-check keychain every 30s",
+          "[supervisor] workers=0",
+          "[bg] bg: control socket bound at \\\\.\\pipe\\cc-daemon-*-control",
+          "[bg] bg spawned {short} (spare)",
+          "[bg] bg spawned {spare} (spare)",
+          "[bg] bg settled {short} (killed)",
+          "[bg] bg settled {spare} (killed)",
+          "[supervisor] idle 5s with no clients — exiting",
+          "[supervisor] shutting down (cause=idle_exit, uptime=22s, leases=0, live_workers=0)"
+        ],
+        "serviceExitedSecondsAfterViewExit": 5.3,
+        "afterServiceExit": {
+          "daemon.lock": false,
+          "daemon.status.json": false,
+          "jobs": [
+            "pins.json"
+          ]
+        },
+        "leftoverProcesses": [],
+        "nonLoopback": []
+      },
+      {
+        "label": "dispatch-escape",
+        "exitCode": 0,
+        "terminatedByHarness": false,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "x-app": "cli-bg",
+            "stream": true,
+            "messages[0].role": "user",
+            "messages[0].content[1].text": "AVD_ESC_PROMPT",
+            "messages[1].role": "system",
+            "messages[1] environment lines": [
+              " - Primary working directory: {ws}",
+              " - Is a git repository: false"
+            ],
+            "tools": 16
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "classification",
+            "markers": [
+              "AVD_ESC_PROMPT"
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "classification",
+            "markers": [
+              "AVD_ESC_PROMPT"
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "x-app": "cli-bg",
+            "stream": false,
+            "purpose": "label",
+            "markers": [
+              "AVD_ESC_PROMPT"
+            ]
+          }
+        ],
+        "profileTimeline": [
+          {
+            "t": 0.0,
+            "path": "daemon.lock",
+            "value": null
+          },
+          {
+            "t": 0.32,
+            "path": "job:{short}",
+            "value": null
+          },
+          {
+            "t": 0.97,
+            "path": "daemon.lock",
+            "value": "{servicePid}"
+          },
+          {
+            "t": 1.62,
+            "path": "job:pins.json",
+            "value": null
+          },
+          {
+            "t": 3.04,
+            "path": "job:{draft}",
+            "value": null
+          },
+          {
+            "t": 5.11,
+            "path": "job:{draft}",
+            "value": "<absent>"
+          },
+          {
+            "t": 6.73,
+            "path": "job:{draft}",
+            "value": null
+          },
+          {
+            "t": 8.15,
+            "path": "job:{short}",
+            "value": {
+              "state": "working",
+              "detail": "AVD_ESC_PROMPT",
+              "tempo": "active",
+              "name": null,
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 8.15,
+            "path": "job:{spare}",
+            "value": null
+          },
+          {
+            "t": 8.37,
+            "path": "job:{short}",
+            "value": {
+              "state": "working",
+              "detail": "AVD_ESC_DONE",
+              "tempo": "idle",
+              "name": "ok",
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 8.48,
+            "path": "job:{draft}",
+            "value": "<absent>"
+          },
+          {
+            "t": 14.9,
+            "path": "job:{short}",
+            "value": {
+              "state": "stopped",
+              "detail": "stopped",
+              "tempo": "idle",
+              "name": "ok",
+              "cwd": "{ws}"
+            }
+          },
+          {
+            "t": 19.13,
+            "path": "job:{short}",
+            "value": "<absent>"
+          },
+          {
+            "t": 21.52,
+            "path": "job:{spare}",
+            "value": "<absent>"
+          },
+          {
+            "t": 26.63,
+            "path": "daemon.lock",
+            "value": null
+          }
+        ],
+        "daemonLog": [
+          "[supervisor] ─── daemon start ─── version=2.1.337 pid={servicePid} origin=transient",
+          "[supervisor] auth: no token found, will re-check keychain every 30s",
+          "[supervisor] workers=0",
+          "[bg] bg: control socket bound at \\\\.\\pipe\\cc-daemon-*-control",
+          "[bg] bg spawned {short} (spare)",
+          "[bg] bg spawned {spare} (spare)",
+          "[bg] bg settled {short} (killed)",
+          "[bg] bg settled {spare} (killed)",
+          "[supervisor] idle 5s with no clients — exiting",
+          "[supervisor] shutting down (cause=idle_exit, uptime=26s, leases=0, live_workers=0)"
+        ],
+        "serviceExitedSecondsAfterViewExit": 7.0,
+        "afterServiceExit": {
+          "daemon.lock": false,
+          "daemon.status.json": false,
+          "jobs": [
+            "pins.json"
+          ]
+        },
+        "leftoverProcesses": [],
+        "nonLoopback": []
+      }
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code and its version in row 1 and Claude in the introduction at rows 33-34; Opus 5.5 in row 2.",
+      "sessions": "claude agents in each title."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory, {profile} its profile and {temp} its temporary directory. {dummyKey} is the disposable credential, {dummyGuid} the WT_SESSION value, {mockPort} the mock's loopback port and {sshStub} the Git SSH command. The screen shows the workspace as ~\\ws.",
+    "Rows start at 0. The first step of a launch lists every non-blank row; each later step lists the rows that changed since the step before it, a blanked row as an empty string. {ruleN} is a row of N box-drawing horizontal lines. Trailing spaces are dropped. Ages are observations.",
+    "{short} is the dispatched job's short id, {spare} the job the view starts beside it, {draft} the folder that holds the typed draft and {servicePid} the service's process id. profileTimeline t is seconds from the launch's start.",
+    "Requests start at the first one the mock logged in the launch. Only the listed facts are compared."
+  ],
+  "coverage": "One run of each launch is kept. Run 1 of dispatch-ctrlc sent the remove and exit keys further apart than their windows (2 s for Ctrl+X, 800 ms for Ctrl+C): the stopped Session stayed under Completed, the view did not exit and the harness ended it (49374); its service, kept alive by the spare job, was ended by the harness. Runs 2 and 1 agree on every row but the prompt and reply texts and the ages. Not covered: a draft typed while Sessions are listed, the Enter, Space, Ctrl+F and Ctrl+Y actions the hints name, a workspace that is a git repository (the Working description names a worktree default), the view's options (ticket 68) and any second dispatch."
+}

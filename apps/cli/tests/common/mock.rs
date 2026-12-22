@@ -54,6 +54,11 @@ impl MockProvider {
         self.port
     }
 
+    /// A live process the test owns, for seeding a Session registration.
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// The base URL a client points at the mock.
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)

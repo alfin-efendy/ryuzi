@@ -144,6 +144,10 @@ pub struct Actions<E: Effects> {
     moved: Option<String>,
     /// The Session's workflow runs.
     workflows: workflow::Runs,
+    /// What starts the agents of a workflow run on the Session's shared child runner, and how
+    /// many of a run's agents run at once, when the client set one
+    /// ([`Actions::start_workflow_agents_with`]).
+    workflow_agents: Option<(workflow::agents::Spawner, usize)>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
