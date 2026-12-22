@@ -556,6 +556,16 @@ impl Log {
     }
 }
 
+/// The name the Session of the job `job` registers under: the job's name, else the task it was
+/// started with (chunk-dmyq58fg.js, `CLAUDE_CODE_SESSION_NAME`).
+pub fn job_name(job: &str) -> Option<String> {
+    let record = Profile::current()?.job_record(job)?;
+    (["name", "intent"].iter())
+        .filter_map(|key| record[*key].as_str())
+        .find(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
 /// Records on the job `job` of the Session `session_id` the worktree that Session's process
 /// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
 /// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).

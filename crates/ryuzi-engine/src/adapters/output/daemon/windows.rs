@@ -1,5 +1,5 @@
 //! The background service on Windows: the Client's start and launch, the service's loop over its
-//! control pipe, and the worker it starts for each Session (ADR 0089).
+//! control pipe, and the worker it starts for each Session and again after a crash (ADR 0089).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -9,7 +9,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -20,11 +20,11 @@ use serde_json::{json, Value};
 use super::pipe::{self, Connection, Listener};
 use super::terminal::{Frames, Terminal, INPUT, RESIZE};
 use super::{
-    fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
-    COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
+    fault, read_record, write_json, Accepted, Failure, Holder, Keys, Log, Profile,
+    ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT, REGISTRATION_WAIT,
 };
-use crate::adapters::output::process;
-use crate::domain::background::{self, Launch};
+use crate::adapters::output::{journal, process};
+use crate::domain::background::{self, After, Ending, Launch, Restarting};
 use crate::identity::VERSION;
 
 /// A worker has no console of its own and so no window: the pseudo-console it makes is the only
@@ -42,6 +42,10 @@ const IDLE_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_IDLE_GRACE: Duration = Duration::from_secs(50);
 /// How long a stopped worker may take to end before the service ends it.
 const KILL_WAIT: Duration = Duration::from_secs(2);
+/// What a crashed Session's screen says of its restart (logs-piped.json
+/// `expected.afterSessionProcessDied`, row 48); the delay is [`background::RESTART_DELAY`].
+const RESTARTING: &str =
+    "restarting this session in 10 seconds — anything typed before then is lost";
 
 /// Whether the profile's service runs: the lock names a live process, and that process answers a
 /// ping on the profile's control pipe.
@@ -341,6 +345,29 @@ struct Worker {
     terminal: Arc<Terminal>,
     /// Its roster entry.
     entry: Value,
+    /// When its process was started.
+    spawned: Instant,
+    /// Whether it crashed and its replacement is due, so that no process runs for the Session.
+    pending: bool,
+}
+
+/// A worker just started, which holds its Session's process suspended.
+struct Hosted {
+    child: Child,
+    /// Its terminal pipe.
+    pipe: String,
+    session_pid: u32,
+    spawned: Instant,
+}
+
+/// The entry of the Session of `short` while it is still the one whose screen is `terminal`: a
+/// stop removes it, and a later wake makes another.
+fn own<'a>(
+    workers: &'a mut BTreeMap<String, Worker>,
+    short: &str,
+    terminal: &Arc<Terminal>,
+) -> Option<&'a mut Worker> {
+    (workers.get_mut(short)).filter(|worker| Arc::ptr_eq(&worker.terminal, terminal))
 }
 
 struct Service {
@@ -638,35 +665,203 @@ impl Service {
             };
         }
         drop(connection);
-        // A test keeps the acknowledged Session suspended while `hold-<short>` exists.
         #[cfg(feature = "testing")]
-        held_while(|| {
-            self.profile.root.join(format!("hold-{short}")).exists()
-                && self
-                    .workers()
-                    .get(&short)
-                    .is_some_and(|worker| worker.killed.is_none())
-        });
-        self.run(&short, &mut child);
+        self.hold_back(&short, &mut child);
+        self.run(&launch, child);
     }
 
-    /// Lets the Session of `short` run and waits for its worker to end. The thread that started
+    /// A test keeps the Session's process suspended while `hold-<short>` exists, its worker runs
+    /// and no stop asked for it.
+    #[cfg(feature = "testing")]
+    fn hold_back(&self, short: &str, child: &mut Child) {
+        held_while(|| {
+            self.profile.root.join(format!("hold-{short}")).exists()
+                && matches!(child.try_wait(), Ok(None))
+                && (self.workers().get(short)).is_some_and(|worker| worker.killed.is_none())
+        });
+    }
+
+    /// Lets the Session of `launch` run and waits for its worker to end. The thread that started
     /// the worker owns its handle; it waits outside the workers lock so that other Sessions and
-    /// requests keep running. The job survives the worker (ADR 0089).
-    fn run(&self, short: &str, child: &mut Child) {
-        self.start(short);
-        match self.wait(short, child) {
-            Ok(()) => {
-                if self.unregister(short, true) {
-                    self.log.line(&format!("bg settled {short} (killed)"));
+    /// requests keep running. The job survives the worker (ADR 0089). A worker that crashes is
+    /// started again for the same Session, unless the Session is given up
+    /// ([`background::Attempts`]).
+    fn run(&self, launch: &Launch, mut child: Child) {
+        let short = launch.short();
+        let terminal = (self.workers().get(short)).map(|worker| Arc::clone(&worker.terminal));
+        let Some(terminal) = terminal else {
+            return end(&mut child);
+        };
+        let mut attempts = background::Attempts::default();
+        loop {
+            self.start(short);
+            let (status, registered) = match self.wait(short, &mut child, attempts.attempt() > 1) {
+                Ok(ended) => ended,
+                Err(error) => {
+                    self.log.line(&format!("bg {short} wait failed: {error}"));
+                    end(&mut child);
+                    self.unregister(short, false);
+                    return;
+                }
+            };
+            // The console's last output comes before anything said about its end.
+            terminal.drain();
+            let mut workers = self.workers();
+            let Some(worker) = own(&mut workers, short, &terminal) else {
+                return;
+            };
+            let after = match worker.killed {
+                Some(_) => After::Over,
+                None => attempts.ended(Ending {
+                    code: status.code().map_or(1, |code| code as u32),
+                    registered,
+                    printed: terminal.printed(),
+                    ran: worker.spawned.elapsed(),
+                }),
+            };
+            match after {
+                After::Over => {
+                    if self.remove(&mut workers, short, true) {
+                        self.log.line(&format!("bg settled {short} (killed)"));
+                    }
+                    return;
+                }
+                After::GiveUp(why) => return self.give_up(&mut workers, short, &why),
+                After::Restart(exit) => {
+                    worker.pending = true;
+                    worker.input = None;
+                    terminal.disconnect();
+                    self.update_job(short, &worker.entry, |job| {
+                        let crashed = Restarting::Crashed(&exit);
+                        background::restarting(job, crashed, process::now_ms())
+                    });
+                    drop(workers);
+                    self.log
+                        .line(&format!("bg {short} crashed ({exit}); respawning"));
+                    terminal.note(&format!("session crashed ({exit})"));
+                    terminal.note(RESTARTING);
                 }
             }
-            Err(error) => {
-                self.log.line(&format!("bg {short} wait failed: {error}"));
-                end(child);
-                self.unregister(short, false);
-            }
+            child = match self.restart(launch, &terminal, attempts.attempt()) {
+                Some(child) => child,
+                None => return,
+            };
         }
+    }
+
+    /// Starts the crashed worker of `launch`'s Session again once [`background::RESTART_DELAY`]
+    /// has passed, as its `attempt`th, and returns its process; `None` when the Session was
+    /// stopped meanwhile or is given up.
+    fn restart(&self, launch: &Launch, terminal: &Arc<Terminal>, attempt: u32) -> Option<Child> {
+        let short = launch.short();
+        let workers = self.workers();
+        let (mut workers, _) = self
+            .unregistered
+            .wait_timeout_while(workers, background::RESTART_DELAY, |workers| {
+                own(workers, short, terminal).is_some()
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        own(&mut workers, short, terminal)?;
+        drop(workers);
+        let replacement = self.replacement(launch, terminal);
+        let mut workers = self.workers();
+        let Some(worker) = own(&mut workers, short, terminal) else {
+            // Stopped while the replacement started.
+            if let Ok(mut hosted) = replacement {
+                end(&mut hosted.child);
+            }
+            return None;
+        };
+        let mut hosted = match replacement {
+            Ok(hosted) => hosted,
+            Err(why) => {
+                self.give_up(&mut workers, short, &why);
+                return None;
+            }
+        };
+        let pid = hosted.child.id();
+        worker.session_pid = hosted.session_pid;
+        worker.input = hosted.child.stdin.take();
+        worker.spawned = hosted.spawned;
+        worker.pending = false;
+        worker.entry["pid"] = pid.into();
+        worker.entry["procStart"] = process::started(pid).unwrap_or_default().into();
+        worker.entry["startedAt"] = process::now_ms().into();
+        worker.entry["attempt"] = attempt.into();
+        let entry = worker.entry.clone();
+        let registered = write_text(&self.profile.pid_file(short), &pid.to_string())
+            .and_then(|()| self.write_registrations(&workers));
+        if let Err(error) = registered {
+            let why = format!("its worker could not register: {error}");
+            self.give_up(&mut workers, short, &why);
+            end(&mut hosted.child);
+            return None;
+        }
+        self.update_job(short, &entry, |job| {
+            background::restarting(job, Restarting::Resuming, process::now_ms())
+        });
+        drop(workers);
+        self.log.line(&format!(
+            "bg respawned {short} (worker {pid}, attempt {attempt})"
+        ));
+        #[cfg(feature = "testing")]
+        self.hold_back(short, &mut hosted.child);
+        Some(hosted.child)
+    }
+
+    /// Starts a worker for the crashed Session of `launch` and connects its console to
+    /// `terminal`, or tells why it cannot. It resumes the Session in the worktree it made, if
+    /// any.
+    fn replacement(&self, launch: &Launch, terminal: &Terminal) -> Result<Hosted, String> {
+        let short = launch.short();
+        // The Workspace must still be trusted (ADR 0089).
+        requested_launch(&launch.to_json())?;
+        let job = (self.profile.job_record(short))
+            .filter(|job| job["sessionId"] == launch.session_id.as_str())
+            .ok_or("its job record is gone")?;
+        let worktree = background::worktree(&job, &launch.workspace)
+            .filter(|folder| Path::new(folder).is_dir());
+        let journaled = journal::find(&self.profile.root, &launch.session_id).is_some();
+        let arguments = launch.restart_arguments(journaled, worktree.is_some());
+        let folder = worktree.unwrap_or(&launch.workspace);
+        let size = terminal.size();
+        let failed = |error: io::Error| format!("its worker didn't start: {error}");
+        let mut hosted = self
+            .host_worker(short, folder, &arguments, size)
+            .map_err(failed)?;
+        let pid = hosted.child.id();
+        if let Err(error) = terminal.reconnect(&hosted.pipe, pid, &self.keys.control, size) {
+            end(&mut hosted.child);
+            return Err(failed(error));
+        }
+        Ok(hosted)
+    }
+
+    /// Rewrites the job of the Session that `entry` registers with `change`. Called with the
+    /// workers locked, so that a stop's record is never written over.
+    fn update_job(&self, short: &str, entry: &Value, change: impl FnOnce(&Value) -> Value) {
+        let job =
+            (self.profile.job_record(short)).filter(|job| job["sessionId"] == entry["sessionId"]);
+        let Some(job) = job else {
+            return;
+        };
+        let path = self.profile.job(short).join("state.json");
+        if let Err(error) = write_json(&path, &change(&job)) {
+            self.log
+                .line(&format!("bg {short} job not updated: {error}"));
+        }
+    }
+
+    /// Gives the Session of `short` up for `why`: its job has failed and its worker leaves.
+    fn give_up(&self, workers: &mut BTreeMap<String, Worker>, short: &str, why: &str) {
+        if let Some(worker) = workers.get(short) {
+            self.update_job(short, &worker.entry, |job| {
+                background::failed(job, why, process::now_ms())
+            });
+        }
+        self.log
+            .line(&format!("bg settled {short} (crashed): {why}"));
+        self.remove(workers, short, false);
     }
 
     /// `attach`: makes the requesting Client the one attached to the Session `short` names, in
@@ -731,7 +926,9 @@ impl Service {
                 Ok(None) => continue,
                 Err(_) => break,
             };
-            let driven = match frame {
+            // A console that has just ended takes nothing. The Client stays until it leaves or
+            // the Session ends: a crashed worker is replaced on the same screen.
+            let _ = match frame {
                 (INPUT, bytes) => terminal.drive(client, INPUT, &bytes),
                 (RESIZE, size) => match size[..] {
                     [c0, c1, r0, r1] => {
@@ -746,9 +943,6 @@ impl Service {
                 },
                 _ => Ok(()),
             };
-            if driven.is_err() {
-                break;
-            }
         }
         terminal.detach(client);
         self.log
@@ -854,15 +1048,48 @@ impl Service {
         let answer = json!({"ok": true, "op": "wake", "short": short, "pid": worker_pid});
         let _ = reply(&mut connection, &answer);
         drop(connection);
-        self.run(&short, &mut child);
+        self.run(&launch, child);
     }
 
     /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
-    /// not within [`KILL_WAIT`].
-    fn wait(&self, short: &str, child: &mut Child) -> io::Result<()> {
+    /// not within [`KILL_WAIT`]. Returns its status and whether its Session's process registered.
+    /// Once a `restarted` Session waits at its prompt again, its job says so.
+    fn wait(
+        &self,
+        short: &str,
+        child: &mut Child,
+        restarted: bool,
+    ) -> io::Result<(ExitStatus, bool)> {
+        let registration = (self.workers().get(short)).map(|worker| {
+            let name = format!("{}.json", worker.session_pid);
+            self.profile.sessions().join(name)
+        });
+        let (mut registered, mut resuming) = (false, restarted);
         loop {
-            if child.try_wait()?.is_some() {
-                return Ok(());
+            // The status is taken first, so that the registration is read once more after the
+            // end before saying there was none.
+            let ended = child.try_wait()?;
+            if !registered || resuming {
+                let record = (registration.as_deref())
+                    .and_then(|path| read_record(path, REGISTRATION_LIMIT))
+                    .filter(|record| record["jobId"] == short);
+                if let Some(record) = record {
+                    registered = true;
+                    if resuming && record["status"] == "idle" {
+                        resuming = false;
+                        let workers = self.workers();
+                        let worker = workers.get(short).filter(|worker| worker.killed.is_none());
+                        if let Some(worker) = worker {
+                            self.update_job(short, &worker.entry, |job| {
+                                let running = Restarting::Running;
+                                background::restarting(job, running, process::now_ms())
+                            });
+                        }
+                    }
+                }
+            }
+            if let Some(status) = ended {
+                return Ok((status, registered));
             }
             let killed = self.workers().get(short).and_then(|worker| worker.killed);
             if killed.is_some_and(|at| at.elapsed() >= KILL_WAIT) {
@@ -910,6 +1137,10 @@ impl Service {
         let session_id = worker.entry["sessionId"].clone();
         worker.killed.get_or_insert_with(Instant::now);
         drop(worker.input.take());
+        // Between a crash and its replacement no process is left to confirm the stop.
+        if worker.pending && self.remove(&mut workers, short, true) {
+            self.log.line(&format!("bg settled {short} (killed)"));
+        }
         let (workers, _) = self
             .unregistered
             .wait_timeout_while(workers, KILL_WAIT * 2, |workers| {
@@ -1021,7 +1252,16 @@ impl Service {
 
     /// Removes the worker of `short`; whether a client had asked to stop it.
     fn unregister(&self, short: &str, acknowledged: bool) -> bool {
-        let mut workers = self.workers();
+        self.remove(&mut self.workers(), short, acknowledged)
+    }
+
+    /// [`Service::unregister`] with the workers locked already.
+    fn remove(
+        &self,
+        workers: &mut BTreeMap<String, Worker>,
+        short: &str,
+        acknowledged: bool,
+    ) -> bool {
         let Some(worker) = workers.remove(short) else {
             return false;
         };
@@ -1051,9 +1291,10 @@ impl Service {
         {
             let _ = fs::remove_file(path);
         }
+        worker.terminal.end();
         drop(worker);
         let _ = fs::remove_file(self.profile.pid_file(short));
-        if let Err(error) = self.write_registrations(&workers) {
+        if let Err(error) = self.write_registrations(workers) {
             self.log
                 .line(&format!("could not restore registrations: {error}"));
         }
@@ -1071,21 +1312,75 @@ impl Service {
         (columns, rows): (u16, u16),
         mode: Value,
     ) -> io::Result<(Worker, Child)> {
+        let short = launch.short();
+        let mut hosted = self.host_worker(short, &launch.workspace, session, (columns, rows))?;
+        let pid = hosted.child.id();
+        let console = match Terminal::connect(&hosted.pipe, pid, &self.keys.control) {
+            Ok(console) => Arc::new(console),
+            Err(error) => {
+                end(&mut hosted.child);
+                return Err(error);
+            }
+        };
+        console.sized(columns, rows);
+        let entry = json!({
+            "pid": pid,
+            "procStart": process::started(pid).unwrap_or_default(),
+            "sessionId": launch.session_id,
+            "ptySock": hosted.pipe,
+            "cliVersion": VERSION,
+            "startedAt": process::now_ms(),
+            "attempt": 1,
+            "cwd": launch.workspace,
+            "dispatch": {
+                "proto": 1,
+                "short": short,
+                "sessionId": launch.session_id,
+                "createdAt": launch.created_at,
+                "source": launch.source.name(),
+                "cwd": launch.workspace,
+                "launch": mode,
+            },
+        });
+        Ok((
+            Worker {
+                input: hosted.child.stdin.take(),
+                killed: None,
+                session_pid: hosted.session_pid,
+                terminal: console,
+                entry,
+                spawned: hosted.spawned,
+                pending: false,
+            },
+            hosted.child,
+        ))
+    }
+
+    /// Starts a worker of the Session of `short` in `folder`, whose Session's process takes
+    /// `session` as its arguments in a console of `columns` by `rows`, and waits for its
+    /// registration line.
+    fn host_worker(
+        &self,
+        short: &str,
+        folder: &str,
+        session: &[String],
+        (columns, rows): (u16, u16),
+    ) -> io::Result<Hosted> {
         let program = env::current_exe()?;
         let worker = if fault("worker") {
             self.profile.root.join("no-such-worker.exe")
         } else {
             program.clone()
         };
-        let short = launch.short();
         let terminal = self.keys.pipe(&format!("pty-{short}"));
+        let spawned = Instant::now();
         let mut child = Command::new(worker)
             .arg("--bg-pty-host")
             .arg(&terminal)
             .args([columns.to_string(), rows.to_string(), "--".to_owned()])
             .arg(&program)
             .args(session)
-            .current_dir(&launch.workspace)
+            .current_dir(folder)
             .env(JOB_VARIABLE, short)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1110,50 +1405,17 @@ impl Service {
             .filter(|pid| *pid != 0);
         let Some((_, session_pid)) = arguments.filter(|args| *args == session).zip(session_pid)
         else {
-            let _ = child.kill();
-            let _ = child.wait();
+            end(&mut child);
             return Err(io::Error::other(
                 "it did not register the requested Session",
             ));
         };
-        let pid = child.id();
-        let console = match Terminal::connect(&terminal, pid, &self.keys.control) {
-            Ok(console) => Arc::new(console),
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error);
-            }
-        };
-        let entry = json!({
-            "pid": pid,
-            "procStart": process::started(pid).unwrap_or_default(),
-            "sessionId": launch.session_id,
-            "ptySock": terminal,
-            "cliVersion": VERSION,
-            "startedAt": process::now_ms(),
-            "attempt": 1,
-            "cwd": launch.workspace,
-            "dispatch": {
-                "proto": 1,
-                "short": short,
-                "sessionId": launch.session_id,
-                "createdAt": launch.created_at,
-                "source": launch.source.name(),
-                "cwd": launch.workspace,
-                "launch": mode,
-            },
-        });
-        Ok((
-            Worker {
-                input: child.stdin.take(),
-                killed: None,
-                session_pid,
-                terminal: console,
-                entry,
-            },
+        Ok(Hosted {
             child,
-        ))
+            pipe: terminal,
+            session_pid,
+            spawned,
+        })
     }
 
     /// Writes the roster and the status from `workers`.
@@ -1240,7 +1502,7 @@ fn end(child: &mut Child) {
 
 /// Waits while `holding`, for a minute at most: a test's gate in the service.
 #[cfg(feature = "testing")]
-fn held_while(holding: impl Fn() -> bool) {
+fn held_while(mut holding: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while holding() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
@@ -1357,6 +1619,8 @@ mod tests {
             input: None,
             terminal,
             entry: json!({}),
+            spawned: Instant::now(),
+            pending: false,
         };
         service.workers().insert("0c12c12c".into(), worker_entry);
         let mut listener = Listener::bind(&control).unwrap();

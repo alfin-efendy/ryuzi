@@ -94,9 +94,19 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
 ### Cold start, restart and exit
 
 - `RYUZI_DAEMON_COLD_START`, when it is `transient` or `ask`, comes before the `daemonColdStart` setting of the local, project and user settings files, and the default is transient (`chunk-5kmbjrwz.js` `Psi`). The reference offers to install a persistent service for `ask` only behind its `tengu_amber_anchor` flag, which is off by default (`chunk-1wrt1neb.js` `$t`). Ryuzi has no installer, so `ask` starts a transient service.
-- A crashed worker is restarted from its journal by ticket 64.
+- A crashed worker is restarted from its journal; see the amendment below.
 - Listing, `stop` and the service's exit 5 seconds after the last Session settles, with its lock, status and pid files removed, belong to ticket 17. Until then the service runs until it is ended from outside.
 - The service is built for Windows. On other platforms `--bg` refuses with Ryuzi's message until a later ticket builds a socket transport.
+
+**Amendment 2026-12-22 (f12-background-and-delegated-work/64): restart of a crashed worker.** The rules follow `chunk-dmyq58fg.js` (`onExit`, `scheduleRespawn`, `gt`) and [agents-list-piped.json](../../tests/fixtures/background/agents-list-piped.json), `expected.afterRestart`.
+
+- A worker that ends with a status other than 0 without a stop has crashed. The worker takes the low byte of its Session process's status, never 0 for a failure, and ends with a failure when its console host is lost. A status of 0 ends the Session without a restart.
+- The service keeps the Session's job, roster entry and screen, waits 10 seconds and starts another worker under the same Session id. The job reads `crashed` with `exit <n>; respawning`, then `resuming`, then `running` once the new Session process is idle. The roster's `attempt` counts up.
+- The new Session process starts with `--resume <S>` and the launch's `--permission-mode`, or as it was launched when no journal was written yet. A `-w` Session runs again in the worktree its job names under `.ryuzi\worktrees`. The service checks the Workspace's trust again.
+- The screen shows `session crashed (exit <n>)` and that the Session restarts in 10 seconds. An attached Client stays through the restart, and what it types meanwhile is lost.
+- A stop during the wait cancels the restart. The wait also ends with the service.
+- The Session is given up, its job `failed` with the reason, when a worker ends before its Session registered (except a first worker that printed nothing, which is replaced once), when three in a row end within 5 seconds of their start, and at the twentieth attempt. A worker that ran for 300 seconds starts the count again.
+- Ryuzi takes the Session's registration as the sign that a worker is ready, where the reference waits for its rendezvous connection. It resumes the launch's Session id, also after `/clear` or `/resume` switched the conversation in the Session, and it does not continue an interrupted Turn ([F06 R32](../specs/2026-12-18-f06-sessions-and-history/spec.md)).
 
 ## Options not chosen
 

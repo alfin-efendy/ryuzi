@@ -642,8 +642,11 @@ pub(super) fn session<P: Profile>(
     let busy = initial_prompt.is_some();
     let registration = match hosted {
         Some(hosted) => {
-            let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
-            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
+            // A resumed Session has no prompt of its own and keeps its job's name.
+            let name = daemon::job_name(&hosted.job)
+                .or_else(|| hosted.prompt.clone())
+                .unwrap_or_else(|| hosted.job.clone());
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, &name, busy, inbox)
         }
         None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
     };

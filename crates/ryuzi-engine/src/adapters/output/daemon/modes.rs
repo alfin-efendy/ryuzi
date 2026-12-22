@@ -25,6 +25,8 @@ pub struct Modes {
     title: Option<String>,
     /// An escape sequence whose end has not arrived yet.
     pending: Vec<u8>,
+    /// Whether anything but escape sequences, spaces and controls has been written.
+    printed: bool,
 }
 
 impl Modes {
@@ -35,6 +37,7 @@ impl Modes {
         let mut at = 0;
         while let Some(found) = input[at..].iter().position(|&byte| byte == 0x1b) {
             let start = at + found;
+            self.text(&input[at..start]);
             match sequence(&input[start..]) {
                 Some((length, sequence)) => {
                     self.apply(sequence);
@@ -48,6 +51,11 @@ impl Modes {
                 }
             }
         }
+        self.text(&input[at..]);
+    }
+
+    fn text(&mut self, bytes: &[u8]) {
+        self.printed |= bytes.iter().any(|&byte| byte > b' ' && byte != 0x7f);
     }
 
     fn apply(&mut self, sequence: Sequence) {
@@ -70,6 +78,17 @@ impl Modes {
             Sequence::Title(title) => self.title = Some(title),
             Sequence::Other => {}
         }
+    }
+
+    /// Whether the output read so far printed anything.
+    pub fn printed(&self) -> bool {
+        self.printed
+    }
+
+    /// Reads another console's output from here on: what is printed counts anew.
+    pub fn next_console(&mut self) {
+        self.pending.clear();
+        self.printed = false;
     }
 
     /// The tracked modes that are set, in the order they were first set.
@@ -207,6 +226,34 @@ mod tests {
             modes.leave(),
             "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2031l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[?1049l\x1b[>4m"
         );
+    }
+
+    /// Only what a Session writes besides escape sequences, spaces and controls counts as
+    /// printed, also when a sequence is cut between two reads.
+    #[test]
+    fn only_text_between_sequences_counts_as_printed() {
+        let mut modes = Modes::default();
+        for chunk in [
+            START.as_bytes(),
+            b"\r\n \x07",
+            b"\x1b[2",
+            b"J\x1b]0;a",
+            b"b\x07",
+        ] {
+            modes.feed(chunk);
+            assert!(!modes.printed(), "{chunk:?}");
+        }
+        modes.feed(b"\x1b[31mE\x1b[0m");
+        assert!(modes.printed());
+        // Another console's output: a sequence the earlier one cut short is not glued to it.
+        modes.feed(b"\x1b]0;cut");
+        modes.next_console();
+        assert!(!modes.printed());
+        modes.feed(b"\x1b]2;next\x07");
+        assert!(modes.enter(true).ends_with("\x1b]0;next\x07"), "{modes:?}");
+        assert!(!modes.printed());
+        modes.feed(b"x");
+        assert!(modes.printed());
     }
 
     /// A sequence cut between two reads is read whole, a reset mode leaves the list and comes

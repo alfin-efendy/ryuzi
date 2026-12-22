@@ -152,16 +152,22 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 
 /// The Session's process of the background job `job`: `--session-id <id>`, its Session options
 /// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), or
-/// `--resume <id>` for a woken Session, when `job` is the Session's short id.
+/// `--resume <id>` for a woken or restarted Session, with a restart's permission mode
+/// (domain::background::Launch::restart_arguments), when `job` is the Session's short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
-    if let ["--resume", id] = args {
-        return (job == Some(background::short_id(id)) && crate::application::session::is_uuid(id))
-            .then(|| Invocation::Hosted {
-                session_id: (*id).to_owned(),
-                prompt: None,
-                resume: true,
-                options: Default::default(),
-            });
+    if let ["--resume", id, rest @ ..] = args {
+        let (options, taken) = background::leading_options(rest).ok()?;
+        // The worktree of a resumed Session is where its worker started it.
+        let resumes = taken == rest.len() && options.worktree.is_none();
+        return (resumes
+            && job == Some(background::short_id(id))
+            && crate::application::session::is_uuid(id))
+        .then(|| Invocation::Hosted {
+            session_id: (*id).to_owned(),
+            prompt: None,
+            resume: true,
+            options,
+        });
     }
     let ["--session-id", id, rest @ ..] = args else {
         return None;
@@ -888,8 +894,9 @@ mod tests {
         }
     }
 
-    /// A woken Session's process continues its conversation: `--resume <id>` and nothing else,
-    /// only as the process its worker started for that Session.
+    /// A woken or restarted Session's process continues its conversation: `--resume <id>`, with
+    /// the launch's permission mode on a restart, and only as the process its worker started for
+    /// that Session.
     #[test]
     fn a_woken_sessions_process_resumes_its_conversation() {
         let id = "0c12c12c-1111-4222-8333-c12c12c00001";
@@ -897,6 +904,12 @@ mod tests {
             hosted(&["--resume", id], Some("0c12c12c")),
             Some(Invocation::Hosted { session_id, prompt: None, resume: true, options }) if session_id == id && options == SessionOptions::default()
         ));
+        assert!(matches!(
+            hosted(&["--resume", id, "--permission-mode", "default"], Some("0c12c12c")),
+            Some(Invocation::Hosted { resume: true, prompt: None, options, .. })
+                if options.mode == Some(crate::domain::permission::Mode::Default)
+        ));
+        assert!(hosted(&["--resume", id, "-w", "c12wt"], Some("0c12c12c")).is_none());
         assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
         assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());

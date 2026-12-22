@@ -11,6 +11,8 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/restart.rs"]
+mod restart;
 #[path = "background/worktree.rs"]
 mod worktree;
 
@@ -590,6 +592,11 @@ mod processes {
     /// Ends the process that `pid` named when it started at `started`, if it still runs, and
     /// waits up to 10 s for it to be gone. True once it is gone.
     pub fn end(pid: u32, started: u64) -> bool {
+        end_with(pid, started, 1)
+    }
+
+    /// [`end`], with the exit status `code` for the process it ends.
+    pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
         };
@@ -599,7 +606,7 @@ mod processes {
         // SAFETY: the handle is open with terminate and synchronize access.
         unsafe {
             if WaitForSingleObject(handle.0, 0) != WAIT_OBJECT_0 {
-                TerminateProcess(handle.0, 1);
+                TerminateProcess(handle.0, code);
             }
             WaitForSingleObject(handle.0, 10_000) == WAIT_OBJECT_0
         }
@@ -1539,22 +1546,39 @@ fn check_end(first: &str) {
         _ => unreachable!(),
     }
     tree.gone();
-    wait_for(
-        Duration::from_secs(10),
-        "the worker to leave the roster",
-        || {
-            probe.read("daemon/roster.json")["workers"][&short]
-                .is_null()
-                .then_some(())
-        },
-    );
-    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-    assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
-    assert!(probe.session(&short).is_none());
-    assert_eq!(
-        probe.control(json!({"op":"terminal","short":short}))["code"],
-        "ENOJOB"
-    );
+    // A shell that exits on its own releases its registrations. A worker or console host that
+    // is ended is a crash: the service starts another worker for the same Session (ticket 64).
+    let replaced = if first == "shell" {
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the roster",
+            || {
+                probe.read("daemon/roster.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
+        assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        assert!(probe.session(&short).is_none());
+        assert_eq!(
+            probe.control(json!({"op":"terminal","short":short}))["code"],
+            "ENOJOB"
+        );
+        None
+    } else {
+        wait_for(Duration::from_secs(40), "a replacement worker", || {
+            (worker_of(&probe, &short) != tree.worker).then_some(())
+        });
+        registered(&probe, &short);
+        owned.record();
+        let replaced = Tree::record(&probe, &short, &mut owned);
+        assert_eq!(
+            probe.read("daemon/roster.json")["workers"][&short]["attempt"],
+            2
+        );
+        Some(replaced)
+    };
     assert!(probe.exists(&format!("jobs/{short}/state.json")));
     for (pid, started) in [survivor.worker, survivor.shell, survivor.console] {
         assert!(processes::running(pid, started));
@@ -1569,6 +1593,9 @@ fn check_end(first: &str) {
         number(&lock["procStartFt"])
     ));
     survivor.gone();
+    if let Some(replaced) = replaced {
+        replaced.gone();
+    }
     owned.end();
 }
 
