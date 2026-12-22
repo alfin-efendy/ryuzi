@@ -138,9 +138,8 @@ fn calls_the_session_resolved_otherwise_or_with_another_shared_head_do_not_wait(
 /// schema-differ).
 #[test]
 fn a_call_waits_only_for_one_that_names_the_same_schema() {
-    let schema = |member: &str| {
-        Some(json!({ "schema": { "type": "object", "required": [member] } }))
-    };
+    let schema =
+        |member: &str| Some(json!({ "schema": { "type": "object", "required": [member] } }));
     let (start, attempts) = runner();
     let run = agents(start, &patient());
     let _differ = [
@@ -177,7 +176,10 @@ fn a_false_zero_or_empty_schema_shares_the_prefix_of_a_call_without_one() {
         ];
         let first = next(&attempts);
         let early = attempts.recv_timeout(Duration::from_millis(150));
-        assert!(early.is_err(), "schema {unset}: the second call did not wait");
+        assert!(
+            early.is_err(),
+            "schema {unset}: the second call did not wait"
+        );
         first.entered.replied();
         drop(next(&attempts));
         drop(first.end);
