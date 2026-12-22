@@ -111,6 +111,8 @@ pub enum Effect {
     PluginPanel(String),
     Hooks,
     Tasks,
+    /// /list-agents: its line.
+    ListAgents(String),
     /// /subtask: its line and its task, empty when none was given.
     Subtask {
         line: String,

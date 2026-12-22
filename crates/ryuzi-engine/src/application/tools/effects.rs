@@ -303,6 +303,13 @@ pub trait Effects {
     fn agent_output(&mut self, _id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
         Err("There is no folder for a background task's output".to_owned())
     }
+    /// The runner of workflow scripts, when this build has one: the Workflow tool is offered
+    /// only with it.
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        None
+    }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
     fn agent_output_path(&self, _id: &str, _cwd: &Path, _session: &str) -> Option<PathBuf> {
@@ -489,6 +496,10 @@ pub enum Report {
     /// tool's own check; `record` is what the comparator's records report of it: the moves'
     /// object, or the failure's text (fixtures/background/worktree-tools-print.json).
     Worktree { grant: Grant, record: Value },
+    /// Workflow ran under this grant; `record` is what the comparator's records report of it: the
+    /// launch's object, or that of a script that failed to compile
+    /// (fixtures/background/workflow-inline-print.json, toolUseResults).
+    Workflow { grant: Grant, record: Value },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
     /// A redirection denial also names the source of the file rule in the shell.
@@ -657,6 +668,12 @@ pub enum Answer {
 impl Effects for Box<dyn Effects + Send> {
     fn has_shell(&self) -> bool {
         (**self).has_shell()
+    }
+
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        (**self).workflow_runner()
     }
 
     fn shell_home(&self) -> Option<&str> {

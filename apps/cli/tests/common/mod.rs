@@ -23,13 +23,35 @@ use json::Json;
 
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
 /// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
-/// fixtures/background/subagent-offer-print.json offers Agent first.
-pub const OFFERED: [&str; 9] = [
+/// fixtures/background/subagent-offer-print.json offers Agent first,
+/// fixtures/background/list-agents-command-120x40.json ListAgents directly, and Workflow between
+/// ToolSearch and Write (fixtures/background/workflow-inline-print.json, wf-quick).
+pub const OFFERED: [&str; 11] = [
     "Agent",
     "Bash",
     "Edit",
     "Glob",
     "Grep",
+    "ListAgents",
+    "Read",
+    "Skill",
+    "ToolSearch",
+    "Workflow",
+    "Write",
+];
+/// A foreground sub-agent's offer in fixtures/background/subagent-run-print.json (run-2, request
+/// 2), restricted to Ryuzi: Agent too, below the spawn depth limit
+/// (f12-background-and-delegated-work/02), and ListAgents, but no Workflow, which only the main
+/// conversation is offered (f12-background-and-delegated-work/43). A background sub-agent is
+/// offered no ListAgents (run-1, request 3; fixtures/background/list-agents-command-120x40.json,
+/// expected.requests.subagentTools).
+pub const SUBAGENT_OFFERED: [&str; 10] = [
+    "Agent",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "ListAgents",
     "Read",
     "Skill",
     "ToolSearch",
@@ -37,13 +59,14 @@ pub const OFFERED: [&str; 9] = [
 ];
 /// First main request in fixtures/background/subagent-run-120x40.json and
 /// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi.
-pub const SHELL_OFFERED: [&str; 10] = [
+pub const SHELL_OFFERED: [&str; 11] = [
     "Agent",
     "AskUserQuestion",
     "Bash",
     "Edit",
     "Glob",
     "Grep",
+    "ListAgents",
     "Read",
     "Skill",
     "ToolSearch",
@@ -52,7 +75,7 @@ pub const SHELL_OFFERED: [&str; 10] = [
 
 /// Print mode's deferred tools in fixtures/context/tool-search-select-print.json, restricted to
 /// Ryuzi; EnterWorktree and ExitWorktree are print mode's alone (worktree-tools-print.json).
-pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
 /// fixtures/background/subagent-{offer-print,run-120x40}.json list agent types in the
 /// environment. Ryuzi lists its built-in types before the deferred tools, in the recorded order
 /// without the comparator's `claude` (fixtures/background/subagent-types-print.json), each with
@@ -70,14 +93,14 @@ pub fn agent_type_line(name: &str) -> &'static str {
 /// Deferred paragraph in fixtures/context/tool-search-120x40.json, restricted to Ryuzi.
 /// EnterPlanMode and ExitPlanMode are deferred even in fixtures/authorization/plan-mode-120x40.json.
 /// Monitor is the shell's too (fixtures/background/bg-monitor-tty-120x40.json, ADR 0092).
-pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
 /// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.
 pub fn with_tasks(announcement: &str) -> String {
     announcement.replace(
-        "NotebookEdit\nTaskStop\n",
-        "NotebookEdit\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\n",
+        "SendMessage\nTaskStop\n",
+        "SendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\n",
     )
 }
 

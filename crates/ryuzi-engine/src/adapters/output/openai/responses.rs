@@ -7,7 +7,6 @@ mod stream;
 
 use std::cell::RefCell;
 use std::io::Read;
-use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 #[cfg(test)]
 use std::time::UNIX_EPOCH;
@@ -360,22 +359,9 @@ fn exchange(
     };
     let path = target.endpoint.target(identity::RESPONSES_PATH);
     let sent = Instant::now();
-    let mut connected = |stream: &TcpStream| {
-        if let Ok(stream) = stream.try_clone() {
-            interrupt.on_set(Box::new(move || {
-                let _ = stream.shutdown(Shutdown::Both);
-            }));
-        }
-    };
     let limit = Arc::new(http::ReadLimit::default());
     let outcome = match target.access {
-        Access::Zen => http::post(
-            target.endpoint,
-            &path,
-            &headers,
-            body.as_bytes(),
-            &mut connected,
-        ),
+        Access::Zen => http::post(target.endpoint, &path, &headers, body.as_bytes(), interrupt),
         Access::Codex(..) => {
             *policy = retry::Policy::CodexRequest;
             http::post_stream(
@@ -447,7 +433,6 @@ fn exchange(
         }
         state.finish(sinks)
     });
-    interrupt.clear_close();
     match outcome {
         _ if interrupt.is_set() => Err(TurnError::Interrupted),
         Err(TurnError::Failed(reason)) => Err(failed(target.access.redact(&reason))),

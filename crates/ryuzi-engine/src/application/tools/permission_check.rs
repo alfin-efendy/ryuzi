@@ -699,6 +699,7 @@ impl<E: Effects> Actions<E> {
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || judged.entrypoint == Entrypoint::Print)
+                && (name != workflow::SPEC.name || judged.entrypoint == Entrypoint::Print)
                 && (name != plan::SPEC.name || judged.capabilities.plan_approval)
                 && (name != plan::ENTER.name || judged.capabilities.plan_approval)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
@@ -759,6 +760,13 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // SendMessage refuses a broadcast and a team address before any lookup or question
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if name == messaging::SEND.name {
+            if let Some(text) = messaging::refusal(call) {
+                return refused(text);
+            }
+        }
         // TaskStop checks its input and looks its task up before its permission decision, so an
         // ID that names no task is refused without a question and lists no denial
         // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
@@ -785,6 +793,34 @@ impl<E: Effects> Actions<E> {
                 _ => Check::Refuse(result, Report::Denied),
             }
         };
+        // Workflow's schema and its validation come before its permission decision
+        // (chunk-8d7sd4x9.js, `validateInput` then `checkPermissions`; fixtures/background/
+        // workflow-inline-print.json, the v- cases with an allow rule and p-none without one).
+        if name == workflow::SPEC.name {
+            let input = match workflow::input(call) {
+                Ok(input) => input,
+                Err(Some(text)) => return refused(text),
+                Err(None) => return invalid(),
+            };
+            let Some(runner) = self.effects.workflow_runner() else {
+                return invalid();
+            };
+            if let Err(text) = workflow::validate(&input, runner.as_ref()) {
+                return refused(text);
+            }
+            if one_call {
+                let whole = Rule {
+                    tool: name.into(),
+                    content: None,
+                };
+                judged.policy.allow(whole, Source::Session);
+            }
+            return match judged.policy.decide(Call::Workflow, &judged.places) {
+                Decision::Allow(grant) => Check::Run(grant),
+                Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
+                Decision::Deny(denial) => denied(denial),
+            };
+        }
         // Monitor checks its input, then asks where a rule asks before the whole Monitor tool
         // runs. Otherwise its decision is Bash's for its command, below, made with each allow
         // rule for the whole Monitor tool standing in the place of those for the whole Bash
@@ -1014,6 +1050,7 @@ impl<E: Effects> Actions<E> {
                     None => Decision::Ask(Ask::Mcp),
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
+                (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -1525,6 +1562,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             path.display()
         ),
         Ask::Worktree(question) => question.clone(),
+        Ask::Workflow => workflow::REVIEW.to_owned(),
         Ask::Rule
         | Ask::Mcp
         | Ask::Skill { .. }

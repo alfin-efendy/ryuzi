@@ -59,6 +59,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// Whether this sub-agent runs within its Agent call: it is offered ListAgents, which a
+    /// background one is not (subagent-run-print.json, run-2 against run-1).
+    pub(super) foreground_child: bool,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -93,6 +96,8 @@ pub struct Judgement {
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
     /// nowhere, ToolSearch's list of deferred tools included.
     shell_missing: bool,
+    /// Whether the effects can run workflow scripts.
+    workflows: bool,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
     pub(super) structured: Option<structured_output::Structured>,
 }
@@ -271,6 +276,21 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // Workflow is print mode's main conversation's, where the build runs scripts: the
+            // shell's is ticket 53's, and a sub-agent is offered none
+            // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
+            || (name == workflow::SPEC.name
+                && (!self.workflows
+                    || self.entrypoint == Entrypoint::Shell
+                    || matches!(self.agents, agent::Scope::Child(_))))
+            // The shell's child inherits the Client's capabilities, but both ListAgents and
+            // AskUserQuestion are absent from its offer (list-agents-command-120x40.json,
+            // expected.requests.subagentTools and subagent-run-120x40.json, request 4). A
+            // foreground sub-agent is offered ListAgents (subagent-limits-print.json, depth-fg and
+            // nested-fg).
+            || (((name == messaging::LIST.name && !self.foreground_child)
+                || name == question::SPEC.name)
+                && matches!(self.agents, agent::Scope::Child(_)))
             || self.policy.disables(name, server)
     }
 
@@ -586,6 +606,7 @@ fn content_hash(bytes: &[u8]) -> u64 {
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         let shell_missing = !effects.has_shell();
+        let workflows = effects.workflow_runner().is_some();
         Actions {
             agents: agent::Runner::default(),
             #[cfg(any(test, feature = "testing"))]
@@ -599,6 +620,7 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                foreground_child: false,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -620,6 +642,7 @@ impl<E: Effects> Actions<E> {
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
+                workflows,
                 structured: None,
             })),
             effects,
@@ -645,6 +668,8 @@ impl<E: Effects> Actions<E> {
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
+            workflows: Default::default(),
+            workflow_agents: None,
         }
     }
 
@@ -840,6 +865,7 @@ impl<E: Effects> Actions<E> {
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
+        self.agents.listed.clear();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

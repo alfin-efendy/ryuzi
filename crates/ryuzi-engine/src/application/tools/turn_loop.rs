@@ -789,10 +789,19 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if messaging::is_tool(&call.name) {
+                    actions.run_messaging(call, grant)
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();
                     outcome
+                } else if call.name == workflow::SPEC.name {
+                    let (result, report) = actions.run_workflow(call, grant);
+                    // The launch's object, as the journal keeps a start's.
+                    if let Report::Workflow { record, .. } = &report {
+                        tool_record = Some(ToolRecord::Background(record.clone()));
+                    }
+                    (result, report)
                 } else if call.name == agent::SPEC.name {
                     agent::run_with_questions(
                         actions,

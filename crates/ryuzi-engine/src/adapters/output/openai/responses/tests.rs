@@ -1,7 +1,7 @@
 use super::super::valid_codex_version;
 use super::*;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -2002,7 +2002,7 @@ fn codex_refusal_longer_than_the_cut_body_is_final() {
     // Another reply of that length keeps the cut body and its retry.
     let body = json!({"error":{"type":"rate_limit_error","message":long}});
     let (endpoint, worker) = mock(vec![(LIMITED, body.to_string())]);
-    let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+    let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
     let key = Credential::api_key(TOKEN);
     let TurnError::Answered(answer) =
         answered(reply, None, Access::Codex(&key, None), "fixture-model")
@@ -2119,7 +2119,7 @@ fn codex_refusal_kinds_count_only_in_the_error_of_a_429() {
         ),
     ] {
         let (endpoint, worker) = mock(vec![(head, body.to_string())]);
-        let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+        let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
         let TurnError::Answered(answer) = answered(reply, None, access, "fixture-model") else {
             panic!("{body}")
         };
@@ -2153,7 +2153,7 @@ fn codex_denial(head: &str, body: &str) -> Box<Answer> {
 /// What one reply becomes, read without the retry engine, which may send its request again.
 fn codex_answer(head: &str, body: &str, access: Access<'_>) -> TurnError {
     let (endpoint, worker) = mock(vec![(head, body.to_owned())]);
-    let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+    let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
     let error = answered(reply, None, access, "fixture-model");
     worker.join().unwrap();
     error
@@ -2987,6 +2987,7 @@ fn codex_session_survives_tools_compaction_model_switch_and_resume() {
     messages.push(Message::UserBlocks(vec![Content::ToolResult(ToolResult {
         tool_use_id: "call_a".into(),
         content: "done".into(),
+        text_block: false,
         image: None,
         outcome: crate::domain::action::Outcome::Ran(Some(true)),
     })]));
@@ -3234,6 +3235,7 @@ fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
         Message::UserBlocks(vec![Content::ToolResult(ToolResult {
             tool_use_id: "call_a".into(),
             content: "done".into(),
+            text_block: false,
             image: None,
             outcome: crate::domain::action::Outcome::Ran(Some(true)),
         })]),

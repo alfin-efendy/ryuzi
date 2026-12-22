@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
+use super::permission::Mode;
+
 /// How the first `--bg` of a profile starts the background service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColdStart {
@@ -38,8 +40,30 @@ pub const IDLE_DETAIL: &str = "(idle — send a prompt to start)";
 /// The detail of a job whose Session is starting its first Turn.
 const STARTING_DETAIL: &str = "starting…";
 
+/// Where a launch request comes from (chunk-06334fgv.js, the dispatch's `source`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--bg` on the command line: the Client prints its block and exits before the Session's
+    /// first request (fixtures/background/bg-launch-piped.json).
+    Shell,
+    /// A prompt the agent view dispatches: the view stays open, the Session runs at once and its
+    /// job's detail is the prompt (fixtures/background/agent-view-dispatch-120x40.json).
+    View,
+}
+
+impl Source {
+    /// The request's name for the source, the reference's (`shell`, `fleet`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Shell => "shell",
+            Source::View => "fleet",
+        }
+    }
+}
+
 /// A Client's request that the background service start a Session: its id, its Workspace, the
-/// prompt of its first Turn, if any, and the Session options it starts with, in order.
+/// prompt of its first Turn, if any, the Session options it starts with, in order, and where it
+/// comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub session_id: String,
@@ -48,6 +72,7 @@ pub struct Launch {
     pub options: Vec<String>,
     /// When the Client made the request, in milliseconds since the epoch.
     pub created_at: u64,
+    pub source: Source,
 }
 
 impl Launch {
@@ -56,13 +81,14 @@ impl Launch {
     }
 
     /// The arguments the Session's process starts with: its id, its options and its prompt. A
-    /// prompt that starts like an option follows `--`, so the Session's process takes it as the
-    /// prompt and never as an option.
+    /// prompt that starts like an option, or that follows a `-w` without a name, follows `--`, so
+    /// the Session's process takes it as the prompt and never as an option or a name.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec!["--session-id".to_owned(), self.session_id.clone()];
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
-            if prompt.starts_with('-') {
+            let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
+            if prompt.starts_with('-') || unnamed {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -80,8 +106,14 @@ impl Launch {
             "prompt": self.prompt,
             "options": self.options,
             "createdAt": self.created_at,
-            "source": "shell",
+            "source": self.source.name(),
         })
+    }
+
+    /// Whether the service holds the acknowledged Session until the Client has exited: only a
+    /// `--bg` Client exits before the first request; the agent view stays open.
+    pub fn waits_for_client(&self) -> bool {
+        self.source == Source::Shell
     }
 
     /// The request `value` carries, or why the service refuses it.
@@ -110,19 +142,30 @@ impl Launch {
                 .ok_or("the request's options are not text")?,
             None => return Err("the request has no options list".into()),
         };
+        let source = match value["source"].as_str() {
+            Some("fleet") => Source::View,
+            _ => Source::Shell,
+        };
         Ok(Launch {
             session_id,
             workspace,
             prompt,
             options,
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
+            source,
         })
     }
 
     /// The durable record of the job the service accepted at `now`: its id, its Session, its
-    /// Workspace, its times and its state. A job without a prompt waits idle for one.
+    /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
+    /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
         let idle = self.prompt.is_none();
+        let detail = match (&self.prompt, self.source) {
+            (None, _) => IDLE_DETAIL,
+            (Some(prompt), Source::View) => prompt.as_str(),
+            (Some(_), Source::Shell) => STARTING_DETAIL,
+        };
         json!({
             "short": self.short(),
             "sessionId": self.session_id,
@@ -134,11 +177,60 @@ impl Launch {
             "intent": self.prompt.as_deref().unwrap_or_default(),
             "name": null,
             "state": "working",
-            "detail": if idle { IDLE_DETAIL } else { STARTING_DETAIL },
+            "detail": detail,
             "tempo": if idle { "blocked" } else { "active" },
             "createdAt": self.created_at,
             "updatedAt": now,
         })
+    }
+}
+
+/// The Session options a background launch hands to its Session's process
+/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): `-w`,
+/// `--worktree [name]`, a worktree named or not, and `--permission-mode <mode>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionOptions {
+    pub worktree: Option<Option<String>>,
+    pub mode: Option<Mode>,
+}
+
+/// Whether `word` asks for a worktree.
+fn is_worktree_option(word: &str) -> bool {
+    matches!(word, "-w" | "--worktree")
+}
+
+/// The Session options at the start of `words`, and how many words they take: `-w` or
+/// `--worktree` takes the next word as its name unless it starts with `-`, and
+/// `--permission-mode` takes a mode Ryuzi offers (ADR 0025: no auto mode). The first other word
+/// ends them. A later option of the same kind replaces an earlier one.
+pub fn leading_options(words: &[&str]) -> Result<(SessionOptions, usize), String> {
+    let mut options = SessionOptions::default();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match *word {
+            option if is_worktree_option(option) => {
+                let name =
+                    (words.get(at + 1)).filter(|name| !name.is_empty() && !name.starts_with('-'));
+                options.worktree = Some(name.map(|name| (*name).to_owned()));
+                at += 1 + usize::from(name.is_some());
+            }
+            "--permission-mode" => {
+                let mode = (words.get(at + 1)).and_then(|mode| Mode::parse(mode));
+                options.mode = Some(mode.ok_or("the permission mode is not one Ryuzi offers")?);
+                at += 2;
+            }
+            _ => break,
+        }
+    }
+    Ok((options, at))
+}
+
+/// The Session options `options` gives, when it holds nothing else.
+pub fn session_options(options: &[String]) -> Result<SessionOptions, String> {
+    let words: Vec<&str> = options.iter().map(String::as_str).collect();
+    match leading_options(&words)? {
+        (options, taken) if taken == words.len() => Ok(options),
+        _ => Err("the request's options hold one a background Session does not take".into()),
     }
 }
 
@@ -203,6 +295,193 @@ pub fn matching<'a>(shorts: impl IntoIterator<Item = &'a str>, prefix: &str) -> 
         .collect()
 }
 
+/// What `attach <id|name>` found for the text it was given (chunk-06334fgv.js `Fe`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Lookup {
+    /// The job of this short id. A name match carries the lines that name it on stderr.
+    Found {
+        short: String,
+        named: Option<String>,
+    },
+    /// Nothing or more than one job: the message for stderr, with its line ends.
+    Refused(String),
+}
+
+/// How many ids a list of task-text matches shows (chunk-06334fgv.js `Bn`).
+const LISTED: usize = 20;
+/// How many finished matches the line of a name match shows (chunk-06334fgv.js `Mn`).
+const ALSO_LISTED: usize = 3;
+/// The widest a name or task text is shown (chunk-06334fgv.js `Gn`).
+const SHOWN_WIDTH: usize = 32;
+
+/// `text` as a lookup lists it (chunk-06334fgv.js `Ee`): without terminal escapes, its runs of
+/// whitespace one space, and cut to 32 characters with an ellipsis.
+fn listed_text(text: &str) -> String {
+    if text.len() > 65_536 {
+        return "…".into();
+    }
+    let text = shown(text);
+    if text.len() > 4_096 {
+        return "…".into();
+    }
+    match text.chars().count() > SHOWN_WIDTH {
+        true => text.chars().take(SHOWN_WIDTH - 1).chain(['…']).collect(),
+        false => text,
+    }
+}
+
+/// How well the job `job` matches the lowercase `text` (chunk-06334fgv.js `WLo`): 3 for its
+/// whole name, 2 for a part of its name, 1 for a part of its task text, 0 for none.
+fn rank(job: &Value, text: &str) -> u8 {
+    if text.is_empty() {
+        return 0;
+    }
+    let name = job["name"].as_str().unwrap_or_default().to_lowercase();
+    if name == text {
+        return 3;
+    }
+    if name.contains(text) {
+        return 2;
+    }
+    let intent = |key: &str| (job[key].as_str()).is_some_and(|t| t.to_lowercase().contains(text));
+    u8::from(intent("displayIntent") || intent("intent"))
+}
+
+/// What a lookup shows of a job: its name, else its task text.
+fn label(job: &Value) -> String {
+    let label = ["name", "displayIntent", "intent"]
+        .iter()
+        .filter_map(|key| job[*key].as_str())
+        .find(|text| !text.is_empty())
+        .unwrap_or_default();
+    listed_text(label)
+}
+
+/// `n` with `word`, in the plural unless it is one.
+fn counted(n: usize, word: &str) -> String {
+    match n {
+        1 => word.to_owned(),
+        _ => format!("{word}s"),
+    }
+}
+
+/// The job that `text` names among `jobs` (their short ids and records), as `attach` and `logs`
+/// look it up (chunk-06334fgv.js `Fe`): the one job whose id starts with `text`, else, when
+/// `names` allows it and `text` cannot be the start of an id, the one job whose name holds it.
+/// `extra` says words followed `text`; a name must then be the only argument. `program` is the
+/// command's name in the messages.
+pub fn lookup(
+    jobs: &[(String, Value)],
+    text: &str,
+    names: bool,
+    extra: bool,
+    program: &str,
+) -> Lookup {
+    let jobs: Vec<&(String, Value)> = jobs.iter().filter(|(short, _)| is_short(short)).collect();
+    let ids = matching(jobs.iter().map(|(short, _)| short.as_str()), text);
+    if let [short] = ids.as_slice() {
+        return Lookup::Found {
+            short: short.clone(),
+            named: None,
+        };
+    }
+    let folded = text.trim().to_lowercase();
+    let id_like = !folded.is_empty()
+        && folded.len() <= 8
+        && folded
+            .bytes()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+    let by_name = names && !id_like;
+    if by_name && !extra {
+        let found: Vec<(&str, &Value, u8)> = (jobs.iter())
+            .map(|(short, job)| (short.as_str(), job, rank(job, &folded)))
+            .filter(|(_, _, rank)| *rank != 0)
+            .collect();
+        let named = found.iter().any(|(_, _, rank)| *rank >= 2);
+        let kept: Vec<_> = (found.iter())
+            .filter(|(_, job, rank)| *rank != 1 || !settled(job))
+            .collect();
+        if let ([(short, job, _)], true) = (kept.as_slice(), named) {
+            let mut others: Vec<_> = (found.iter())
+                .filter(|(other, _, _)| other != short)
+                .collect();
+            others.sort_by(|(a, x, _), (b, y, _)| {
+                let at = |job: &Value| job["lastTerminalAt"].as_u64().unwrap_or(0);
+                at(y).cmp(&at(x)).then(a.cmp(b))
+            });
+            let mut lines = format!("Session {short} · {}\n", label_of_name(job));
+            if !others.is_empty() {
+                lines += &format!(
+                    "The task text of {} finished {} has '{}' too:\n",
+                    others.len(),
+                    counted(others.len(), "session"),
+                    listed_text(text)
+                );
+                for (other, job, _) in others.iter().take(ALSO_LISTED) {
+                    lines += &format!("  {other}  {}\n", label(job));
+                }
+                if others.len() > ALSO_LISTED {
+                    lines += &format!("  … and {} more\n", others.len() - ALSO_LISTED);
+                }
+            }
+            return Lookup::Found {
+                short: (*short).to_owned(),
+                named: Some(lines),
+            };
+        }
+        if !found.is_empty() {
+            let mut sorted = found.clone();
+            sorted.sort_by(|(a, _, x), (b, _, y)| (*x == 1).cmp(&(*y == 1)).then(a.cmp(b)));
+            let shown = listed_text(text);
+            let mut message = match named {
+                true => format!("{} sessions match '{shown}':\n", found.len()),
+                false => format!(
+                    "No session name matches '{shown}'.\nThe task text of {} {} has it:\n",
+                    found.len(),
+                    counted(found.len(), "session")
+                ),
+            };
+            for (short, job, rank) in sorted.iter().take(LISTED) {
+                let note = if named && *rank == 1 {
+                    "  (task text)"
+                } else {
+                    ""
+                };
+                message += &format!("  {short}  {}{note}\n", label(job));
+            }
+            if sorted.len() > LISTED {
+                message += &format!("  … and {} more\n", sorted.len() - LISTED);
+            }
+            message += match (named, found.iter().any(|(_, _, rank)| *rank == 2)) {
+                (false, _) => "Use the id, or a session name.\n",
+                (true, true) => "Use more of the name, or the id.\n",
+                (true, false) => "Use the id.\n",
+            };
+            return Lookup::Refused(message);
+        }
+    }
+    let hint = match (names, is_short(&folded), extra, by_name) {
+        (false, _, _, _) | (_, true, _, _) => "",
+        (_, _, true, _) => "A name must be the only argument. Put a name with spaces in quotes.\n",
+        (_, _, _, true) => "",
+        _ => "Text that can be the start of an id is not read as a name. Use more of the name.\n",
+    };
+    Lookup::Refused(match ids.is_empty() {
+        true => format!(
+            "No session matching '{text}'. Run '{program} agents' to list running sessions.\n{hint}"
+        ),
+        false => format!(
+            "'{text}' matches more than one session: {}\n",
+            ids.join(", ")
+        ),
+    })
+}
+
+/// The name of a job found by its name, as the lookup's line shows it.
+fn label_of_name(job: &Value) -> String {
+    listed_text(job["name"].as_str().unwrap_or_default())
+}
+
 /// Whether the job `job` has ended and nothing runs for it (chunk-fhsb242g.js `Fu`).
 pub fn settled(job: &Value) -> bool {
     matches!(job["state"].as_str(), Some("done" | "failed" | "stopped")) && job["tempo"] != "active"
@@ -226,6 +505,17 @@ pub fn stopped(job: &Value, now: u64) -> Value {
         }
         record.insert("lastTerminalAt".into(), now.into());
     }
+    job
+}
+
+/// The job `job` once a Client woke its stopped Session at `now`: working again and idle at its
+/// prompt, which waits for one, with its terminal times kept.
+pub fn woken(job: &Value, now: u64) -> Value {
+    let mut job = job.clone();
+    job["state"] = "working".into();
+    job["detail"] = IDLE_DETAIL.into();
+    job["tempo"] = "idle".into();
+    job["updatedAt"] = now.into();
     job
 }
 
@@ -306,7 +596,7 @@ fn job_directory(job: &Value) -> &str {
 
 /// A name as a listing shows it (chunk-wpg1dt0m.js `Sr`): without terminal escapes, with each run
 /// of whitespace one space, trimmed.
-fn shown(name: &str) -> String {
+pub fn shown(name: &str) -> String {
     let mut plain = String::new();
     let mut chars = name.chars().peekable();
     while let Some(c) = chars.next() {
@@ -514,7 +804,32 @@ mod tests {
             prompt: prompt.map(str::to_owned),
             options: vec![],
             created_at: 7,
+            source: Source::Shell,
         }
+    }
+
+    /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt
+    /// as its detail at once (`profileTimeline`, the first record of `{short}`), and its Session
+    /// runs while the view stays open; a `--bg` job starts as `starting…` (bg-launch-piped.json)
+    /// after its Client has exited. The request names the source as the reference does.
+    #[test]
+    fn a_launch_from_the_agent_view_shows_its_prompt_and_waits_for_no_client() {
+        let view = Launch {
+            source: Source::View,
+            ..launch(Some("AVD_CTRLC_PROMPT"))
+        };
+        let job = view.job(9);
+        assert_eq!(job["state"], "working");
+        assert_eq!(job["detail"], "AVD_CTRLC_PROMPT");
+        assert_eq!(job["tempo"], "active");
+        assert!(!view.waits_for_client());
+        assert_eq!(view.to_json()["source"], "fleet");
+        assert_eq!(Launch::from_json(&view.to_json()).unwrap(), view);
+        let shell = launch(Some("AVD_CTRLC_PROMPT"));
+        assert_eq!(shell.job(9)["detail"], STARTING_DETAIL);
+        assert!(shell.waits_for_client());
+        assert_eq!(shell.to_json()["source"], "shell");
+        assert_eq!(Launch::from_json(&shell.to_json()).unwrap(), shell);
     }
 
     #[test]
@@ -544,6 +859,92 @@ mod tests {
             ]
         );
         assert_eq!(launch(Some("Say -p hello.")).arguments().len(), 3);
+    }
+
+    /// bg-worktree-permission.json `expected.launch.sessionProcess`: the Session's process starts
+    /// with its id, its options as given and its prompt; a prompt after a `-w` without a name
+    /// follows `--`, so it is never read as the name.
+    #[test]
+    fn the_sessions_options_come_between_its_id_and_its_prompt() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let mut request = launch(Some("Create the marker directory."));
+        request.options = ["-w", "c12wt", "--permission-mode", "default"]
+            .map(String::from)
+            .to_vec();
+        let received = Launch::from_json(&request.to_json()).unwrap();
+        assert_eq!(received, request);
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "-w",
+                "c12wt",
+                "--permission-mode",
+                "default",
+                "Create the marker directory."
+            ]
+        );
+        request.options = vec!["--worktree".into()];
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "--worktree",
+                "--",
+                "Create the marker directory."
+            ]
+        );
+        request.prompt = None;
+        assert_eq!(request.arguments(), ["--session-id", id, "--worktree"]);
+    }
+
+    /// What the service takes as a Session's options: a worktree with or without a name and a
+    /// permission mode Ryuzi offers, and nothing else.
+    #[test]
+    fn the_session_options_are_a_worktree_and_a_permission_mode() {
+        let options = |words: &[&str]| {
+            session_options(&words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            options(&["-w", "c12wt", "--permission-mode", "default"]),
+            Ok(SessionOptions {
+                worktree: Some(Some("c12wt".into())),
+                mode: Some(Mode::Default),
+            })
+        );
+        assert_eq!(
+            options(&["--worktree", "--permission-mode", "acceptEdits"]),
+            Ok(SessionOptions {
+                worktree: Some(None),
+                mode: Some(Mode::AcceptEdits),
+            })
+        );
+        assert_eq!(options(&[]), Ok(SessionOptions::default()));
+        for refused in [
+            &["--model", "m"][..],
+            &["--permission-mode", "auto"],
+            &["--permission-mode"],
+            &["-w", "c12wt", "extra"],
+            &["--"],
+        ] {
+            assert!(options(refused).is_err(), "{refused:?}");
+        }
+        assert_eq!(
+            leading_options(&["-w", "c12wt", "Say hello."]),
+            Ok((
+                SessionOptions {
+                    worktree: Some(Some("c12wt".into())),
+                    mode: None,
+                },
+                2
+            ))
+        );
+        assert_eq!(
+            leading_options(&["-w", "--", "-x"]).map(|(_, taken)| taken),
+            Ok(1)
+        );
     }
 
     #[test]
@@ -867,5 +1268,148 @@ mod tests {
         let mut value = launch(Some("x")).to_json();
         value["sessionId"] = "0C12C12C-1111-4222-8333-C12C12C00001".into();
         assert!(Launch::from_json(&value).is_err());
+    }
+
+    fn named(short: &str, name: Option<&str>, intent: &str, state: &str) -> (String, Value) {
+        let mut job = launch(Some(intent)).job(1_000);
+        job["short"] = short.into();
+        job["name"] = name.into();
+        job["state"] = state.into();
+        job["tempo"] = "idle".into();
+        (short.to_owned(), job)
+    }
+
+    fn found(short: &str, named: Option<&str>) -> Lookup {
+        Lookup::Found {
+            short: short.to_owned(),
+            named: named.map(str::to_owned),
+        }
+    }
+
+    const NO_MATCH: &str =
+        "No session matching '{text}'. Run 'ryuzi agents' to list running sessions.\n";
+
+    /// chunk-06334fgv.js `Fe`: one id that starts with the text wins; a text that can start an id
+    /// is never read as a name, which a shorter one is told; nothing, or more than one id, is
+    /// refused with the recorded words (attach-120x40.json `negativePaths[0]`,
+    /// attach-failed-and-draft-120x40.json `launches[0].steps[0]`).
+    #[test]
+    fn an_id_or_its_start_selects_one_job() {
+        let jobs = [
+            named("0c12c12c", None, "Say hello.", "working"),
+            named("0c12dead", None, "Other.", "working"),
+        ];
+        let look = |text: &str| lookup(&jobs, text, true, false, "ryuzi");
+        assert_eq!(look("0c12c"), found("0c12c12c", None));
+        assert_eq!(look("0c12d"), found("0c12dead", None));
+        assert_eq!(
+            look("0c12"),
+            Lookup::Refused("'0c12' matches more than one session: 0c12c12c, 0c12dead\n".into())
+        );
+        for text in ["abc12345", "00000000-0000-4000-8000-000000000036"] {
+            assert_eq!(
+                look(text),
+                Lookup::Refused(NO_MATCH.replace("{text}", text)),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            look("beef"),
+            Lookup::Refused(
+                NO_MATCH.replace("{text}", "beef")
+                    + "Text that can be the start of an id is not read as a name. Use more of the name.\n"
+            )
+        );
+    }
+
+    /// logs-piped.json `expected.byName`, `wordOfThePrompt` and `twoWords`: a word of the name
+    /// selects the job with its id and name; a word only of its task text lists it; a name
+    /// must be the only argument.
+    #[test]
+    fn a_word_of_a_name_selects_a_job_and_task_text_lists_it() {
+        let unnamed = [named("0c12c12c", None, "Say hello.", "working")];
+        let look = |jobs: &[(String, Value)], text: &str, extra: bool| {
+            lookup(jobs, text, true, extra, "ryuzi")
+        };
+        assert_eq!(
+            look(&unnamed, "greeting", false),
+            Lookup::Refused(NO_MATCH.replace("{text}", "greeting"))
+        );
+        let listed = |name: &str| {
+            format!(
+                "No session name matches 'hello'.\nThe task text of 1 session has it:\n  0c12c12c  {name}\nUse the id, or a session name.\n"
+            )
+        };
+        assert_eq!(
+            look(&unnamed, "hello", false),
+            Lookup::Refused(listed("Say hello."))
+        );
+        let jobs = [named(
+            "0c12c12c",
+            Some("c12 probe greeting"),
+            "Say hello.",
+            "working",
+        )];
+        assert_eq!(
+            look(&jobs, "Greeting", false),
+            found("0c12c12c", Some("Session 0c12c12c · c12 probe greeting\n"))
+        );
+        assert_eq!(
+            look(&jobs, "c12 probe greeting", false),
+            found("0c12c12c", Some("Session 0c12c12c · c12 probe greeting\n"))
+        );
+        assert_eq!(
+            look(&jobs, "hello", false),
+            Lookup::Refused(listed("c12 probe greeting"))
+        );
+        assert_eq!(
+            look(&jobs, "probe", true),
+            Lookup::Refused(
+                NO_MATCH.replace("{text}", "probe")
+                    + "A name must be the only argument. Put a name with spaces in quotes.\n"
+            )
+        );
+    }
+
+    /// chunk-06334fgv.js `Fe`: a name shared by two jobs lists both, with the task-text matches
+    /// marked; a name match over finished task-text matches selects it and names them.
+    #[test]
+    fn several_matches_are_listed_and_finished_task_text_is_named() {
+        let jobs = [
+            named("0c12c12c", Some("probe one"), "x", "working"),
+            named("0c12dead", Some("probe two"), "x", "working"),
+            named("abcdef01", None, "a probe task", "working"),
+        ];
+        assert_eq!(
+            lookup(&jobs, "probe", true, false, "ryuzi"),
+            Lookup::Refused(
+                "3 sessions match 'probe':\n  0c12c12c  probe one\n  0c12dead  probe two\n  abcdef01  a probe task  (task text)\nUse more of the name, or the id.\n"
+                    .into()
+            )
+        );
+        let jobs = [
+            named("0c12c12c", Some("probe one"), "x", "working"),
+            named("abcdef01", None, "a probe task", "stopped"),
+        ];
+        assert_eq!(
+            lookup(&jobs, "probe", true, false, "ryuzi"),
+            found(
+                "0c12c12c",
+                Some("Session 0c12c12c · probe one\nThe task text of 1 finished session has 'probe' too:\n  abcdef01  a probe task\n")
+            )
+        );
+    }
+
+    /// A woken job works again, idle at its prompt, with its record otherwise kept.
+    #[test]
+    fn a_woken_job_works_again() {
+        let job = stopped(&launch(Some("Say hello.")).job(9), 20);
+        let woken = woken(&job, 30);
+        assert!(!settled(&woken));
+        assert_eq!(woken["state"], "working");
+        assert_eq!(woken["tempo"], "idle");
+        assert_eq!(woken["updatedAt"], 30);
+        assert_eq!(woken["intent"], "Say hello.");
+        assert_eq!(woken["lastTerminalAt"], 20);
     }
 }

@@ -505,10 +505,15 @@ pub fn notification(notice: &str) -> String {
 /// any other prompt.
 pub fn summary_of(prompt: &str) -> Option<&str> {
     let rest = prompt.strip_prefix("<system-reminder>\n")?;
-    let rest = [NOTICE, EVENT_NOTICE, super::agent::NOTICE]
-        .into_iter()
-        .find_map(|sentence| rest.strip_prefix(sentence))?
-        .strip_prefix("\n\n<task-notification>\n")?;
+    let rest = [
+        NOTICE,
+        EVENT_NOTICE,
+        super::agent::NOTICE,
+        super::workflow::NOTICE,
+    ]
+    .into_iter()
+    .find_map(|sentence| rest.strip_prefix(sentence))?
+    .strip_prefix("\n\n<task-notification>\n")?;
     let (_, rest) = rest.split_once("<summary>")?;
     rest.split_once("</summary>").map(|(summary, _)| summary)
 }

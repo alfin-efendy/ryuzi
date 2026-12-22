@@ -40,7 +40,9 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
-use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
+use crate::application::tools::{
+    agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
+};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -648,6 +650,15 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
+/// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
+fn is_list_agents(options: &PrintOptions, prompt: &str) -> bool {
+    options.output == OutputFormat::Text
+        && prompt
+            .trim()
+            .strip_prefix("/list-agents")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// A print launch that reopens a Session needs its route before configuring the
 /// Provider. Keep the same journal open through dispatch, and bind the recipient
 /// after the usual consent checks. Fresh launches still open after configuration.
@@ -817,6 +828,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
+    // /list-agents prints this Session's name and its reachable agents, none in a print run, on
+    // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
+    if is_list_agents(&options, prompt) {
+        let cwd = env::current_dir().unwrap_or_default();
+        let text = messaging::command_text(&messaging::identity(&cwd), &[], Instant::now());
+        return cli::answer(&format!("{text}\n"));
+    }
     // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
     // Session's journal opens now, with the recipient its Chat gives.
     let fresh = match session {
@@ -972,6 +990,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 let mut init = |actions: &Actions<E>, key_source: &str| {
                     for notification in told {
                         records.ended(notification);
+                        records.workflow_ended(notification, actions.workflow_runs());
                     }
                     records.init(actions, key_source);
                 };
@@ -1355,18 +1374,32 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
                 stopped.extend(actions.stop_monitors());
                 stopped.extend(actions.stop_agents());
+                // A workflow's task records are F01's shapes, not written yet: it is only listed.
+                let workflows = actions.stop_workflows();
                 drop(actions);
-                if !stopped.is_empty() {
-                    let tasks = stopped
-                        .iter()
+                if !stopped.is_empty() || !workflows.is_empty() {
+                    let kind = |task: &Background| match task.launched {
+                        Some(_) => "subagent",
+                        None => "monitor",
+                    };
+                    let mut tasks: Vec<(Instant, String)> = (stopped.iter())
                         .map(|task| {
-                            let kind = if task.launched.is_some() {
-                                "subagent"
-                            } else {
-                                "monitor"
-                            };
-                            listed(kind, &task.shell.description)
+                            (
+                                task.shell.started,
+                                listed(kind(task), &task.shell.description),
+                            )
                         })
+                        .chain(workflows.iter().map(|task| {
+                            (
+                                task.shell.started,
+                                listed("workflow", &task.shell.description),
+                            )
+                        }))
+                        .collect();
+                    // In the order the tasks started (chunk-jweyq8hm.js, `jwe`).
+                    tasks.sort_by_key(|(started, _)| *started);
+                    let tasks = (tasks.into_iter())
+                        .map(|(_, task)| task)
                         .collect::<Vec<_>>()
                         .join(", ");
                     let time = monitor::shown(ceiling.as_millis() as f64);
@@ -1662,7 +1695,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             // leave its notification waiting until the next prompt or EOF.
             if !closed {
                 let mut actions = run.actions();
-                if actions.agents.active().next().is_some() {
+                if runs_beside(&actions) {
                     actions.take_up_ends();
                 }
             }
@@ -1680,7 +1713,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             if closed || run.interrupt.is_set() {
                 return ExitCode::SUCCESS;
             }
-            if run.actions().agents.active().next().is_none() {
+            if !runs_beside(&run.actions()) {
                 next = input.next();
                 break;
             }
@@ -1688,6 +1721,13 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Whether background work runs beside the main conversation whose end starts a Turn of its
+/// own: a sub-agent launched in the background, or a workflow, also one that ended with that
+/// Turn still to run ([`Actions::awaits_workflow`]).
+fn runs_beside<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.agents.active().next().is_some() || actions.awaits_workflow()
 }
 
 /// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
@@ -1703,7 +1743,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
     last: bool,
 ) -> Result<End, ExitCode> {
     let awaited: fn(&Actions<E>) -> bool = match last {
-        true => |actions| actions.awaits_agent_turn() || actions.agents.active().next().is_some(),
+        true => |actions| actions.awaits_agent_turn() || runs_beside(actions),
         false => Actions::awaits_agent_turn,
     };
     let mut stopped = Vec::new();
@@ -1719,6 +1759,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
             let mut init = |actions: &Actions<E>, key_source: &str| {
                 for notification in told {
                     records.ended(notification);
+                    records.workflow_ended(notification, actions.workflow_runs());
                 }
                 records.init(actions, key_source);
             };

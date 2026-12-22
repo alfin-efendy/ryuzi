@@ -18,6 +18,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod messaging;
 pub mod monitor;
 mod permission_check;
 use permission_check::{
@@ -55,6 +56,7 @@ mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod workflow;
 pub mod worktree;
 
 use std::io;
@@ -140,6 +142,12 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// The Session's workflow runs.
+    workflows: workflow::Runs,
+    /// What starts the agents of a workflow run on the Session's shared child runner, and how
+    /// many of a run's agents run at once, when the client set one
+    /// ([`Actions::start_workflow_agents_with`]).
+    workflow_agents: Option<(workflow::agents::Spawner, usize)>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -192,6 +200,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -1442,6 +1451,19 @@ mod tests {
         assert_eq!(stats.completed, 0);
     }
 
+    /// Checking recipients holds the Session's Actions. Taking up a command end here would
+    /// also join its thread under that lock (Effects::ended_task).
+    #[test]
+    fn listing_sub_agents_leaves_command_ends_to_the_task_loop() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        actions.effects.ended.push_back("b1".into());
+        assert!(actions.listed_agents().is_empty());
+        assert_eq!(actions.shell_count(), 1);
+        assert_eq!(actions.ended_now().len(), 1);
+    }
+
     /// The end of a sub-agent launched in the background that arrived from its own thread is
     /// taken up between the main conversation's steps as a command's end is: told once
     /// ([`Actions::ended_now`]) and carried by the running Turn's next request
@@ -1487,6 +1509,10 @@ mod tests {
         arrival
             .send(Arrived::ended(id.clone(), end, Box::new(|| {})))
             .unwrap();
+        assert_eq!(
+            actions.listed_agents()[0].status,
+            messaging::Status::Completed
+        );
         let told = actions.ended_now();
         let [told] = told.as_slice() else {
             panic!("{told:?}");
@@ -2663,9 +2689,11 @@ mod tests {
                     "ExitWorktree",
                     "Glob",
                     "Grep",
+                    "ListAgents",
                     "Monitor",
                     "NotebookEdit",
                     "Read",
+                    "SendMessage",
                     "TaskStop",
                     "WebFetch",
                     "WebSearch",
@@ -3025,6 +3053,7 @@ mod tests {
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
+                "SendMessage",
                 "TaskStop",
                 "WebFetch"
             ]
@@ -3069,6 +3098,7 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
@@ -3437,6 +3467,7 @@ mod tests {
     /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     pub(super) struct Memory {
+        pub(super) workflows: bool,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3459,6 +3490,13 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn workflow_runner(
+            &self,
+        ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+            self.workflows
+                .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
         fn has_shell(&self) -> bool {
             !self.no_shell
         }
