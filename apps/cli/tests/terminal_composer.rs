@@ -1983,7 +1983,7 @@ fn kill_rows(step: &Json) -> (usize, String, Vec<(usize, String)>) {
     (notice, text, draft)
 }
 
-/// The step that waits for draft text `now` shows and `before` did not, or for text `before`
+/// The step that waits for the last draft text `now` shows and `before` did not, or for text `before`
 /// showed and `now` does not; with neither, for the prompt. Rows are compared without the prompt
 /// and the space after it, which the screen draws as U+00A0.
 fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
@@ -1995,7 +1995,9 @@ fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
     };
     let (before, now) = (texts(before), texts(now));
     let shown = |rows: &[String], text: &str| rows.iter().any(|row| row.contains(text));
-    if let Some(new) = now.iter().find(|row| !shown(&before, row)) {
+    // The last new row is drawn when all of the step's text is: the first can be drawn while a
+    // wrapped rest still waits on a busy machine.
+    if let Some(new) = now.iter().rev().find(|row| !shown(&before, row)) {
         return wait_for(label, new);
     }
     if let Some(gone) = before.iter().find(|row| !shown(&now, row)) {
