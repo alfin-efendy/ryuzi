@@ -9,13 +9,17 @@
 //! [`Inbox`] for its next tool round (fixtures/background/send-message-delivery-print.json and
 //! send-message-delivery-120x40.json; chunk-nkgzbsyw.js `agent-live` and chunk-apeq4vjx.js
 //! `jDe`). In the interactive shell the send also moves the sub-agent's running command to the
-//! background, so that the round comes sooner (chunk-nkgzbsyw.js `Fs`).
+//! background, so that the round comes sooner (chunk-nkgzbsyw.js `Fs`), and while the message
+//! waits, one that runs later.
 use super::{
     bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
 };
+use crate::domain::turn::is_blank;
 use serde_json::{json, Map, Value};
 use std::path::Path;
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// ListAgents, offered directly to the main conversation alone (list-agents-command-120x40.json,
@@ -46,6 +50,9 @@ pub const SEND: ToolSpec = ToolSpec {
 pub fn is_tool(name: &str) -> bool {
     name == LIST.name || name == SEND.name
 }
+
+/// How often a message that waits looks for a command to move (chunk-debmregp.js `te`).
+const LOOK: Duration = Duration::from_secs(1);
 
 /// The name of the main conversation as a recipient, which no sub-agent takes.
 pub const MAIN: &str = "main";
@@ -130,28 +137,48 @@ impl Inbox {
         std::mem::take(&mut self.mail().waiting)
     }
 
-    /// The sub-agent's command of the Bash call `call` runs now: a message may move it.
-    pub(super) fn running(&self, call: &str) {
+    /// Runs the sub-agent's command of the Bash call `call` with `run`, which a message may move
+    /// to the background through `cancel` meanwhile: one sent while it runs, or one that waits
+    /// already, which looks for a command every second (chunk-debmregp.js `oZt`). What `run`
+    /// gave, and whether a message asked to move the command.
+    pub(super) fn while_running<R>(
+        &self,
+        call: &str,
+        cancel: &Cancel,
+        run: impl FnOnce() -> R,
+    ) -> (R, bool) {
         self.mail().movable = Some(call.to_owned());
-    }
-
-    /// The command of `call` no longer runs in the foreground: whether a message asked to move
-    /// it.
-    pub(super) fn ran(&self, call: &str) -> bool {
+        let ran = thread::scope(|scope| {
+            let (running, ended) = channel::<()>();
+            scope.spawn(move || {
+                while ended.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                    if self.waiting() > 0 {
+                        self.move_command(cancel);
+                    }
+                }
+            });
+            let ran = run();
+            drop(running);
+            ran
+        });
         let mut mail = self.mail();
         mail.movable = None;
-        mail.moving.take().is_some_and(|moving| moving == call)
+        let moved = mail.moving.take().is_some_and(|moving| moving == call);
+        (ran, moved)
     }
 
     /// Moves the command that runs to the background through the sub-agent's `cancel`, if one
-    /// that may move runs: whether it was asked to.
+    /// that may move has run for two seconds: whether it was asked to.
     fn move_command(&self, cancel: &Cancel) -> bool {
         let mut mail = self.mail();
         let Some(call) = mail.movable.clone() else {
             return false;
         };
-        // A command not yet spawned is left for a later message to move.
-        if !cancel.try_background(&call, bash::AfterMove::Continue) {
+        // The comparator can move a command once it shows its progress (chunk-apeq4vjx.js `ori`
+        // after `Jnr`): a short one is left to end by itself.
+        let shows = (cancel.foreground().as_ref())
+            .is_some_and(|shell| shell.progress(Instant::now()).is_some());
+        if !shows || !cancel.try_background(&call, bash::AfterMove::Continue) {
             return false;
         }
         mail.movable = None;
@@ -369,7 +396,8 @@ fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
 
 /// The refusal of a SendMessage input before any lookup, in the comparator's words, which a
 /// program parses (chunk-nkgzbsyw.js `validateInput`): a broadcast (list-agents-command-120x40.json,
-/// sends) and an address with an at sign (list-agents-and-send-message-120x40.json, run 3).
+/// sends), an address with an at sign (list-agents-and-send-message-120x40.json, run 3) and an
+/// empty message (read from source, unmeasured).
 pub(super) fn refusal(call: &ToolUse) -> Option<String> {
     let to = call.text("to")?;
     if to == "*" {
@@ -377,8 +405,11 @@ pub(super) fn refusal(call: &ToolUse) -> Option<String> {
             r#"broadcast (to: "*") is no longer supported — send a message per recipient"#.into(),
         );
     }
-    to.contains('@')
-        .then(|| "to must be a bare teammate name — there is only one team per session".to_owned())
+    if to.contains('@') {
+        return Some("to must be a bare teammate name — there is only one team per session".into());
+    }
+    (is_blank(call.text("message").unwrap_or_default()) && !asks_of_idle(call))
+        .then(|| "message must not be empty".to_owned())
 }
 
 /// The sub-agent `to` names among `agents`: by its agent ID, or by the name its call gave.
@@ -402,14 +433,15 @@ const QUEUED: &str = "Message queued for delivery to ";
 /// The message of the answer to a send that was queued for `to`: the recorded first sentence,
 /// then Ryuzi's words (ADR 0025). `moved` is None where a send moves nothing, else whether it
 /// moved the recipient's running command (send-message-delivery-120x40.json, t-send and
-/// t-ping). Facts: what was moved to the background, so whether the round waits, and that a
-/// recipient that ends first does not get the message (its resumption is ticket 57's).
+/// t-ping). Facts: what was moved to the background, so whether the round waits, which a later
+/// move can change, and that a recipient that ends first does not get the message (its
+/// resumption is ticket 57's).
 fn queued(to: &str, moved: Option<bool>) -> String {
     let notice = match moved {
         None => "",
         Some(false) => {
-            " Nothing it is running was moved to the background for this, so the message waits \
-             for that round."
+            " Nothing it is running was moved to the background for this now, so the message \
+             waits for that round, unless a command it runs is moved sooner."
         }
         Some(true) => {
             " The command it is running was moved to the background and not stopped, so that \
@@ -420,6 +452,22 @@ fn queued(to: &str, moved: Option<bool>) -> String {
         "{QUEUED}{to} at its next tool round.{notice} If {to} ends before that round, it does \
          not get the message."
     )
+}
+
+/// What the first line of the answer to a send ends with whose name reached another sub-agent
+/// before.
+const CHANGED_HANDS: &str = "now means a different agent than it did earlier in this conversation";
+
+/// The answer to a send whose name `to` reached the sub-agent `before` and now names `now`: it is
+/// sent to neither (chunk-debmregp.js `h2l`; read from source, unmeasured). Ryuzi's words (ADR
+/// 0025; facts: where earlier messages went, and that each of the two takes one by its agent ID).
+fn changed_hands(to: &str, before: &str, now: &str) -> String {
+    let message = format!(
+        "Not sent: '{to}' {CHANGED_HANDS}.\nEarlier messages to '{to}' went to the agent \
+         {before}. Send it again to the agent ID of the one you mean: {now} has the name now, \
+         and {before} takes a message only while it runs."
+    );
+    json!({"success": false, "message": message}).to_string()
 }
 
 /// A message as the recipient's next request carries it: as written, framed in Ryuzi's words
@@ -503,7 +551,8 @@ fn asks_of_idle(call: &ToolUse) -> bool {
 /// The row the shell shows under a SendMessage call for its result `content`, or None for none:
 /// the message of a send that was queued (send-message-delivery-120x40.json, t-send), and why
 /// another was not sent (list-agents-command-120x40.json, sends: `Not sent — no agent named
-/// 'nobody' is reachable.`). A refusal shows as any tool's error.
+/// 'nobody' is reachable.`; a name that changed hands, chunk-nkgzbsyw.js `rebound`, read from
+/// source). A refusal shows as any tool's error.
 pub fn shown(content: &str) -> Option<String> {
     let answer: Value = serde_json::from_str(content).ok()?;
     let message = answer["message"].as_str()?;
@@ -515,10 +564,15 @@ pub fn shown(content: &str) -> Option<String> {
         Some(rest) if first.ends_with(" is reachable.") => {
             Some(format!("Not sent — no agent named {rest}"))
         }
-        _ => Some(format!(
-            "Not sent — {}",
-            first.strip_prefix("Not sent: ").unwrap_or(first)
-        )),
+        _ => {
+            let reason = first.strip_prefix("Not sent: ").unwrap_or(first);
+            Some(match reason.strip_suffix('.') {
+                Some(changed) if changed.ends_with(CHANGED_HANDS) => {
+                    format!("Not sent — {changed}; asked Ryuzi to confirm which one it wants.")
+                }
+                _ => format!("Not sent — {reason}"),
+            })
+        }
     }
 }
 
@@ -574,13 +628,19 @@ impl<E: Effects> Actions<E> {
 
     /// Queues the message of `call` for its recipient's next tool round, when the main
     /// conversation sends it to a sub-agent among `agents` that runs: the answer, and whether it
-    /// says what the send moved to the background. None for every other send.
+    /// says what the send moved to the background. A name that reached another sub-agent before
+    /// queues nothing, and its answer says so. None for every other send.
     fn queue_message(&mut self, agents: &[Listed], call: &ToolUse) -> Option<(String, bool)> {
         if self.agent_owner.is_some() || asks_of_idle(call) {
             return None;
         }
         let to = call.text("to")?;
         let agent = lookup(agents, to).filter(|agent| agent.takes_messages())?;
+        let reached = self.agents.reached.entry(to.to_owned());
+        let before = reached.or_insert_with(|| agent.id.clone());
+        if *before != agent.id {
+            return Some((changed_hands(to, before, &agent.id), false));
+        }
         if !(agent.inbox).post(call.text("message").unwrap_or_default()) {
             return None;
         }

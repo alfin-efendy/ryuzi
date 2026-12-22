@@ -55,10 +55,10 @@ impl Foreground {
 /// TaskStop, which reaches no sub-agent's command here.
 pub fn moved_for_message(id: &str, file: &Path) -> String {
     format!(
-        "Command was moved to the background (ID: {id}) so that a message that arrived while it \
-         was running can reach you; it was not interrupted. Its output goes on to {}. You are \
-         notified when it completes. It is still running: do not start a second copy of it. To \
-         see its output so far, use Read on that file.",
+        "Command was moved to the background (ID: {id}) so that a message sent to you can reach \
+         you; it was not interrupted. Its output goes on to {}. You are notified when it \
+         completes. It is still running: do not start a second copy of it. To see its output so \
+         far, use Read on that file.",
         file.display()
     )
 }

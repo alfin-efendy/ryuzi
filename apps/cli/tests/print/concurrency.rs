@@ -94,7 +94,7 @@ fn text(id: &str, words: &str) -> String {
 /// A case's folders, mock and gates: the replies of `queue`, in order, each for the first
 /// request its rules accept.
 pub(super) struct Case {
-    dirs: FreshDirs,
+    pub(super) dirs: FreshDirs,
     mock: MockProvider,
 }
 

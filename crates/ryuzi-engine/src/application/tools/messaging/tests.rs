@@ -681,48 +681,161 @@ fn a_send_that_asks_to_hear_of_an_idle_recipient_delivers_nothing() {
         .all(|request| delivered(request, "MARKER").is_empty()));
 }
 
-/// In the shell a message may move the command its recipient runs to the background, but not a
-/// `sleep`, which is never moved on its own (send-message-delivery-120x40.json, t-ping and
-/// t-busy). The fake shell holds the command as the real one does while it runs.
+/// Runs alpha in the shell through one Bash call of `command`: a message is sent to it while its
+/// first request is out when `waiting`, and `during` runs in the command's place with the handle
+/// that moves it, once the fake shell holds a command that has run for `age`. Gives what the
+/// send's answer said.
+fn during_command(
+    command: &str,
+    age: Duration,
+    waiting: bool,
+    during: impl FnOnce(&Cancel, &Inbox) + 'static,
+) -> String {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::BypassPermissions;
+    let mut actions = Actions::new(policy, places(), &mut memory)
+        .for_client(ClientCapabilities::none(), Entrypoint::Shell);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    launch_named(&mut actions, "a", "alpha");
+    let inbox = actions.agents.listed[0].inbox.clone();
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let stop = cancel.clone();
+    worker.effects.during_bash = Some(Box::new(move || {
+        *stop.foreground() = Some(bash::Foreground {
+            call: "b".into(),
+            started: Instant::now().checked_sub(age).unwrap(),
+            lines: 0,
+            requested: None,
+        });
+        during(&stop, &inbox);
+    }));
+    let input = json!({"command": command}).to_string();
+    let mut replies = vec![
+        reply(vec![Content::Text("Done.".into())], "end_turn"),
+        reply(
+            vec![Content::ToolUse(call("b", "Bash", &input))],
+            "tool_use",
+        ),
+    ];
+    let mut said = String::new();
+    worker.run_agent(
+        &cancel,
+        &mut |_, _, _| {
+            if waiting && replies.len() == 2 {
+                let (answer, _) = send(&mut actions, "alpha", "MARKER.");
+                said = answer["message"].as_str().unwrap().to_owned();
+            }
+            Ok(replies.pop().expect("a reply"))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::No,
+        &mut |_, _, _| None,
+    );
+    said
+}
+
+/// In the shell a message may move the command its recipient runs to the background once that has
+/// run for two seconds (chunk-apeq4vjx.js `Jnr`, the age at which the comparator registers a
+/// command it can move; read from source, unmeasured), but not a `sleep`, which is never moved on
+/// its own (send-message-delivery-120x40.json, t-ping and t-busy). The fake shell holds the
+/// command as the real one does while it runs.
 #[test]
 fn a_message_may_move_a_running_command_but_no_sleep() {
-    for (command, movable) in [("ping -n 13 127.0.0.1", true), ("sleep 12", false)] {
-        let mut memory = Memory::default();
-        let mut other = Memory::default();
-        let mut policy = Policy::default();
-        policy.mode = Mode::BypassPermissions;
-        let mut actions = Actions::new(policy, places(), &mut memory)
-            .for_client(ClientCapabilities::none(), Entrypoint::Shell);
-        actions.enable_agents(&Default::default(), Vec::new(), None);
-        launch_named(&mut actions, "a", "alpha");
-        let inbox = actions.agents.listed[0].inbox.clone();
-        let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let ping = "ping -n 13 127.0.0.1";
+    for (command, seconds, movable) in [(ping, 2, true), (ping, 0, false), ("sleep 12", 2, false)] {
         let asked = Rc::new(Cell::new(None));
-        let (told, stop) = (asked.clone(), cancel.clone());
-        worker.effects.during_bash = Some(Box::new(move || {
-            *stop.foreground() = Some(bash::Foreground {
-                call: "b".into(),
-                started: Instant::now(),
-                lines: 0,
-                requested: None,
-            });
-            told.set(Some(inbox.move_command(&stop)));
-        }));
-        let input = json!({"command": command}).to_string();
-        let mut replies = vec![
-            reply(vec![Content::Text("Done.".into())], "end_turn"),
-            reply(
-                vec![Content::ToolUse(call("b", "Bash", &input))],
-                "tool_use",
-            ),
-        ];
-        worker.run_agent(
-            &cancel,
-            &mut |_, _, _| Ok(replies.pop().expect("a reply")),
-            &mut |_, _| Ok(()),
-            &mut |_, _| Answer::No,
-            &mut |_, _, _| None,
-        );
-        assert_eq!(asked.get(), Some(movable), "{command}");
+        let told = asked.clone();
+        let age = Duration::from_secs(seconds);
+        during_command(command, age, false, move |cancel, inbox| {
+            told.set(Some(inbox.move_command(cancel)));
+        });
+        assert_eq!(asked.get(), Some(movable), "{command} after {seconds} s");
     }
+}
+
+/// A message that found nothing to move moves the command its recipient starts later: the
+/// comparator looks again every second until the message is delivered (chunk-debmregp.js `oZt`,
+/// `te`; read from source, unmeasured).
+#[test]
+fn a_message_that_waits_moves_the_command_that_starts_later() {
+    let moved = Rc::new(Cell::new(false));
+    let told = moved.clone();
+    let age = Duration::from_secs(2);
+    let said = during_command("ping -n 13 127.0.0.1", age, true, move |cancel, _| {
+        let bound = Instant::now() + Duration::from_secs(10);
+        while !told.get() && Instant::now() < bound {
+            std::thread::sleep(Duration::from_millis(20));
+            let foreground = cancel.foreground();
+            let requested = foreground.as_ref().and_then(|shell| shell.requested);
+            told.set(requested == Some(bash::AfterMove::Continue));
+        }
+    });
+    assert!(moved.get(), "the waiting message moved the command");
+    // Facts of the answer: nothing was moved by then, and the round waits unless something is.
+    assert!(
+        said.contains("Nothing it is running") && said.contains("unless a command"),
+        "{said}"
+    );
+}
+
+/// A name that a later sub-agent took over does not carry a message to it: the send is refused,
+/// for the sub-agent the name reached before may be the one that is meant (chunk-debmregp.js
+/// `h2l`, chunk-nkgzbsyw.js `rebound`; read from source, unmeasured). Facts in Ryuzi's words:
+/// nothing was sent, and each of the two is reached by its agent ID. The row the shell shows is
+/// the comparator's, with Ryuzi named (ADR 0003).
+#[test]
+fn a_name_that_changed_hands_is_not_sent_to() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let first = launch_named(&mut actions, "a", "alpha");
+    assert_eq!(send(&mut actions, "alpha", "ONE.").0["success"], true);
+    assert_eq!(send(&mut actions, "alpha", "TWO.").0["success"], true);
+    let second = launch_named(&mut actions, "b", "alpha");
+    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
+    assert_eq!(answer["success"], false, "{answer}");
+    assert_eq!(answer.get("pin"), None);
+    assert!(record.is_none());
+    let message = answer["message"].as_str().unwrap();
+    for fact in ["Not sent", "agent ID", first.as_str(), second.as_str()] {
+        assert!(message.contains(fact), "{fact}: {message}");
+    }
+    assert_eq!(
+        shown(&answer.to_string()).unwrap(),
+        "Not sent — 'alpha' now means a different agent than it did earlier in this \
+         conversation; asked Ryuzi to confirm which one it wants."
+    );
+    // By its ID the later one is reached, and nothing else was delivered to it.
+    assert_eq!(send(&mut actions, &second, "BY ID.").0["success"], true);
+    let (_first, _) = actions.next_agent(|| &mut other).unwrap();
+    let mut later = Memory::default();
+    let (mut worker, cancel) = actions.next_agent(|| &mut later).unwrap();
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert!(delivered(&requests[1], "MARKER").is_empty());
+    assert_eq!(delivered(&requests[1], "BY ID.").len(), 1);
+    // A name first used after it changed hands reaches the latest, and a Session left behind
+    // leaves no name taken.
+    actions.leave_session();
+    launch_named(&mut actions, "c", "alpha");
+    assert_eq!(send(&mut actions, "alpha", "MARKER.").0["success"], true);
+}
+
+/// A message of nothing but white space is refused before any lookup, in the comparator's words
+/// (chunk-nkgzbsyw.js `validateInput`, `Ct`; read from source, unmeasured), after the checks of
+/// the recipient. Only a send that asks to hear of an idle recipient may carry none.
+#[test]
+fn an_empty_message_is_refused() {
+    let send = |input: Value| call("s", "SendMessage", &input.to_string());
+    for message in ["", " \n\t\u{feff}"] {
+        assert_eq!(
+            refusal(&send(json!({"to": "alpha", "message": message}))).as_deref(),
+            Some("message must not be empty")
+        );
+    }
+    let team = json!({"to": "alpha@team", "message": ""});
+    assert!(refusal(&send(team)).unwrap().starts_with("to must be"));
+    let idle = json!({"to": "alpha", "message": "", "notify_when_idle": true});
+    assert_eq!(refusal(&send(idle)), None);
 }

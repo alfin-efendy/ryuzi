@@ -13,7 +13,7 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, post, text, wait_for, wait_for_within, Capture, Probe,
+    exit_by_ctrl_c_twice, keys, post, text, tree, wait_for, wait_for_within, Capture, Probe,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -1435,6 +1435,24 @@ fn screen_rows(capture: &Capture, label: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `toolUseResult` the Session's journal under `probe`'s profile keeps for the call `id`.
+fn journaled(probe: &Probe, id: &str) -> Value {
+    let root = probe.profile.join("projects");
+    let journals = tree(&root).into_iter().filter(|p| p.ends_with(".jsonl"));
+    let records: Vec<Value> = journals
+        .flat_map(|path| {
+            let text = fs::read_to_string(root.join(path)).unwrap();
+            let lines = text.lines().map(|line| serde_json::from_str(line).unwrap());
+            lines.collect::<Vec<Value>>()
+        })
+        .collect();
+    let mut found = (records.iter()).filter(|record| {
+        record["message"]["content"][0]["tool_use_id"] == id
+            && record.get("toolUseResult").is_some()
+    });
+    found.next().expect("the call's result")["toolUseResult"].clone()
+}
+
 /// The row under the launch that shows a send's answer and those it wraps onto, joined.
 fn answer_rows(rows: &[String]) -> String {
     let at = rows
@@ -1622,19 +1640,48 @@ fn send_in_the_shell(label: &str) {
     let answered: Value = serde_json::from_str(&answered).unwrap();
     assert_eq!(answered["success"], true);
     assert_eq!(answered["pin"]["name"], "alpha");
+    // The journal keeps the answer as an object, without queuedForAgent: it says what was moved.
+    assert_eq!(answered.get("queuedForAgent"), None);
+    assert_eq!(journaled(&probe, "toolu_f1256_sm"), answered);
 }
 
 /// f12-background-and-delegated-work/56 (send-message-delivery-120x40.json, t-ping): a send
 /// while the sub-agent's command runs moves the command to the background, so that the message
-/// reaches its next request at once, and the answer says so. The command is not stopped: the
-/// sub-agent waits for its end before it finishes, and hears of it. Ryuzi starts a sub-agent once
-/// the Turn that launched it has ended, so the send is a second prompt's here. Facts of the
-/// command's result, in Ryuzi's words: moved to the background with this ID, so that a message
-/// can reach the sub-agent, not interrupted, its output file, a notification at its end, not to be
-/// started twice, readable with Read.
+/// reaches its next request at once, and the answer says so.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
+    let answer = move_in_the_shell(false);
+    assert!(
+        answer.contains("command it is running was moved to the background")
+            && answer.contains("does not wait for it"),
+        "{answer}"
+    );
+}
+
+/// f12-background-and-delegated-work/56: a message sent while the sub-agent waits for its Model
+/// moves nothing by then, and moves the command the sub-agent starts next once that has run for
+/// two seconds (chunk-debmregp.js `oZt`; read from source, unmeasured). The replies are t-ping's.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_message_that_waits_moves_a_later_command_in_the_shell() {
+    let answer = move_in_the_shell(true);
+    assert!(
+        answer.contains("Nothing it is running was moved to the background")
+            && answer.contains("unless a command it runs is moved sooner"),
+        "{answer}"
+    );
+}
+
+/// Replays t-ping, with the send before the sub-agent's command when `first`, else once the
+/// command has run for as long as in the recording, and gives the send's answer. The command is
+/// moved and not stopped: the sub-agent's next request holds the message, and the sub-agent waits
+/// for the command's end before it finishes, and hears of it. Ryuzi starts a sub-agent once the
+/// Turn that launched it has ended, so the send is a second prompt's here. Facts of the command's
+/// result, in Ryuzi's words: moved to the background with this ID, so that a message can reach the
+/// sub-agent, not interrupted, its output file, a notification at its end, not to be started
+/// twice, readable with Read.
+fn move_in_the_shell(first: bool) -> String {
     let launch = delivery_launch("t-ping");
     let queue = &launch["queue"];
     let (main, child) = (queue["main"].array(), queue["CHILD_ALPHA"].array());
@@ -1648,7 +1695,9 @@ fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
         r#"{"permissions":{"allow":["Read","Bash(ping:*)"]}}"#,
     )
     .unwrap();
-    let gate = probe.dir("gate").join("main");
+    // Holds the send's reply, or the sub-agent's command until the send was answered.
+    let gate = probe.dir("gate").join("held");
+    let hold = |held: bool| held.then_some(gate.as_path());
     let of_child = [CHILD, "CHILD_ALPHA"];
     let of_main = |script: String| routed(&[], &[CHILD], None, script);
     // The recorded main replies, with a reply that ends the launching Turn between them.
@@ -1659,7 +1708,7 @@ fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
         routed(
             &[],
             &[CHILD],
-            Some(&gate),
+            hold(!first),
             delivery_script(&main[2], "msg_main_send"),
         ),
     ];
@@ -1671,19 +1720,23 @@ fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
     // answers the notification of its end.
     scripts.extend(child.iter().enumerate().map(|(n, entry)| {
         let script = delivery_script(entry, &format!("msg_child{n}"));
-        routed(&of_child, &[], None, script)
+        routed(&of_child, &[], hold(first && n == 0), script)
     }));
     let mock = delivery_mock(&probe, &scripts);
     let done = Arc::new(AtomicBool::new(false));
-    // The send's reply comes once the command has been asked for and has had time to start.
+    // The send's reply comes four seconds after the command was asked for, as recorded: it can
+    // be moved from its third second on.
     let log = probe.dir("mock").join("mock.jsonl");
     let asked = std::sync::Mutex::new(None::<Instant>);
-    let opener = open_when(log, gate, done.clone(), move |records| {
+    let opener = open_when(log, gate.clone(), done.clone(), move |records| {
+        if first {
+            return answered(records, &["\"tool_use_id\":\"toolu_f1256_sm\""]);
+        }
         if !answered(records, &[CHILD, "CHILD_ALPHA"]) {
             return false;
         }
         let since = *asked.lock().unwrap().get_or_insert_with(Instant::now);
-        since.elapsed() > Duration::from_secs(2)
+        since.elapsed() > Duration::from_secs(4)
     });
     let mut steps = vec![
         wait_for("composer", MODEL),
@@ -1709,12 +1762,6 @@ fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
     assert_eq!(capture.exit_code(), 0);
     assert!(capture.waited("noted"));
 
-    let answer = answer_rows(&screen_rows(&capture, "sent"));
-    assert!(
-        answer.contains("command it is running was moved to the background")
-            && answer.contains("does not wait for it"),
-        "{answer}"
-    );
     let child: Vec<&Value> = (requests.iter())
         .filter(|body| body.to_string().contains(CHILD))
         .collect();
@@ -1750,4 +1797,5 @@ fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
         .collect();
     assert_eq!(notices.len(), 1, "{notices:#?}");
     assert!(notices[0].contains("ALPHA_SPARE"), "{}", notices[0]);
+    answer_rows(&screen_rows(&capture, "sent"))
 }

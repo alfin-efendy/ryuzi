@@ -149,6 +149,7 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
         self.taken.clear();

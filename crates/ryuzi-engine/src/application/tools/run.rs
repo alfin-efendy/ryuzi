@@ -179,9 +179,9 @@ impl<E: Effects> Actions<E> {
                     && self.agent_owner.is_none()
                     && !self.judged().no_background
                     && bash::moves_at_timeout(command);
-                // A message sent to this sub-agent may move the command to the background while
-                // it runs (interactive shell, send-message-delivery-120x40.json, t-ping), unless
-                // it is one that is never moved on its own (t-busy).
+                // A message to this sub-agent may move the command to the background while it
+                // runs (interactive shell, send-message-delivery-120x40.json, t-ping), unless it
+                // is one that is never moved on its own (t-busy).
                 let inbox = (self.inbox())
                     .filter(|_| {
                         shell.interactive.is_some()
@@ -189,14 +189,13 @@ impl<E: Effects> Actions<E> {
                             && bash::moves_at_timeout(command)
                     })
                     .cloned();
-                if let Some(inbox) = &inbox {
-                    inbox.running(&call.id);
-                }
-                let run = match moving {
-                    true => self.effects.bash_moving(&shell, cancel, session),
-                    false => self.effects.bash(&shell, cancel),
+                let (run, forwarded) = match inbox {
+                    Some(inbox) => {
+                        inbox.while_running(&call.id, cancel, || self.effects.bash(&shell, cancel))
+                    }
+                    None if moving => (self.effects.bash_moving(&shell, cancel, session), false),
+                    None => (self.effects.bash(&shell, cancel), false),
                 };
-                let forwarded = inbox.is_some_and(|inbox| inbox.ran(&call.id));
                 protect_result();
                 // Exit or timeout can win before the worker takes the move. Keep
                 // the command's result and carry Escape through to the Turn.

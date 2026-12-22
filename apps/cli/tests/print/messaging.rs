@@ -6,6 +6,7 @@
 //! reached.
 
 use super::concurrency::{Case, Ran, CHILD, MODEL};
+use super::monitor::journaled;
 use super::FreshDirs;
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
@@ -46,11 +47,12 @@ fn scripted(entry: &Value, id: String, rules: &[String]) -> String {
     format!("{}\n\n{script}", rules.join("\n"))
 }
 
-/// What a case's run left: the recorded case, the run's records and the bodies of the requests
-/// for the Model, in arrival order.
+/// What a case's run left: the recorded case, the run's records, what its journal keeps of each
+/// send's result, and the bodies of the requests for the Model, in arrival order.
 struct Replayed {
     recorded: Value,
     ran: Ran,
+    journaled: Vec<Value>,
     requests: Vec<Value>,
 }
 
@@ -143,6 +145,7 @@ fn replay(name: &str) -> Replayed {
     Replayed {
         recorded,
         ran,
+        journaled: sends.iter().map(|id| journaled(&case.dirs, id)).collect(),
         requests: bodies,
     }
 }
@@ -270,6 +273,7 @@ impl Replayed {
                 json!({"success": true, "message": message, "queuedForAgent": true, "pin": mine})
                     .to_string()
             );
+            assert_eq!(self.journaled[n], record["tool_use_result"]);
         }
 
         for (key, delivery) in expect["delivery"].as_object().unwrap() {

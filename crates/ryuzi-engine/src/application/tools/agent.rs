@@ -2,7 +2,7 @@
 //! within its Agent call, or in the background on its own worker.
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -452,6 +452,8 @@ pub struct Runner {
     /// The background sub-agents launched, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
+    /// The agent ID each recipient of a message named when it was first sent to.
+    pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
     /// A worker's sub-agent ID and the inbox it takes messages from.
     pub(super) mail: Option<(String, Inbox)>,
