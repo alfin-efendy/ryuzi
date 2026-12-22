@@ -175,7 +175,6 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 }
 
 /// The Session's process of the background job `job`: `--session-id <id>`, its Session options
-/// The Session's process of the background job `job`: `--session-id <id>`, its Session options
 /// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), with
 /// `--fork-session --resume <value>` before them for a copy of a conversation; or `--resume <id>`
 /// and the prompt after `--` for a Session that goes on or is woken, or with a restart's

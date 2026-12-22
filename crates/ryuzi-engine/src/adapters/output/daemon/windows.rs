@@ -24,6 +24,7 @@ use super::{
     ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT, REGISTRATION_WAIT,
 };
 use crate::adapters::output::{journal, process};
+use crate::application::session::is_uuid;
 use crate::domain::background::{self, After, Ending, Launch, Restarting};
 use crate::identity::VERSION;
 
@@ -933,7 +934,15 @@ impl Service {
             .ok_or_else(|| Unstarted::Ever("its job record is gone".into()))?;
         let worktree = background::worktree(&job, &launch.workspace)
             .filter(|folder| Path::new(folder).is_dir());
-        let journaled = journal::find(&self.profile.root, &launch.session_id).is_some();
+        let journal_of = |id: &str| is_uuid(id) && journal::find(&self.profile.root, id).is_some();
+        let journaled = journal_of(&launch.session_id);
+        // A copy that wrote nothing starts from its conversation again. A partial id or a title
+        // names no journal, so no second picker opens (chunk-dmyq58fg.js `doSpawn`).
+        let source = (launch.resumed.as_ref()).filter(|_| !journaled);
+        if let Some(resumed) = source.filter(|resumed| !journal_of(&resumed.from)) {
+            let from = background::shown(&resumed.from);
+            return Err(Unstarted::Ever(format!("source session {from} not found")));
+        }
         let arguments = launch.restart_arguments(journaled, worktree.is_some());
         let folder = worktree.unwrap_or(&launch.workspace);
         let size = terminal.size();
@@ -1492,6 +1501,7 @@ impl Service {
                 "source": launch.source.name(),
                 "cwd": launch.workspace,
                 "launch": mode,
+                "seed": {"intent": launch.prompt.as_deref().unwrap_or_default()},
             },
         });
         Ok((

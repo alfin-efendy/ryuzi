@@ -305,8 +305,8 @@ pub struct Hosted {
 }
 
 impl Hosted {
-    /// The name the Session registers under: its job's name or task, or else its prompt or its
-    /// job's id. A resumed or restarted Session so keeps its job's name.
+    /// The name the Session registers under: its job's name, the prompt it was launched with, its
+    /// job's first task, or its job's id. A restarted Session so keeps its name.
     pub fn name(&self) -> String {
         daemon::job_name(&self.job)
             .or_else(|| self.prompt.clone())

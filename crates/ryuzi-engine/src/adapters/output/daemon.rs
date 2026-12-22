@@ -232,11 +232,14 @@ impl Profile {
         live
     }
 
+    fn roster_record(&self) -> Option<Value> {
+        (fs::read(self.roster()).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    }
+
     /// The jobs whose worker the roster names as a running process, read when no service
     /// answers (chunk-yw9syv6a.js `GLo`).
     fn roster_workers(&self) -> BTreeSet<String> {
-        let roster: Option<Value> =
-            (fs::read(self.roster()).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let roster = self.roster_record();
         let workers = roster
             .as_ref()
             .and_then(|roster| roster["workers"].as_object());
@@ -579,14 +582,18 @@ impl Log {
     }
 }
 
-/// The name the Session of the job `job` registers under: the job's name, else the task it was
-/// started with (chunk-dmyq58fg.js, `CLAUDE_CODE_SESSION_NAME`).
+/// The name the Session of the job `job` registers under: the job's name, else the prompt of the
+/// launch that started it, which the roster keeps for a restart (chunk-dmyq58fg.js,
+/// `CLAUDE_CODE_SESSION_NAME`), else the job's first task.
 pub fn job_name(job: &str) -> Option<String> {
-    let record = Profile::current()?.job_record(job)?;
-    (["name", "intent"].iter())
-        .filter_map(|key| record[*key].as_str())
-        .find(|text| !text.is_empty())
-        .map(str::to_owned)
+    let profile = Profile::current()?;
+    let record = profile.job_record(job)?;
+    let roster = profile.roster_record().unwrap_or_default();
+    let launched = &roster["workers"][job]["dispatch"]["seed"]["intent"];
+    let name = ([&record["name"], launched, &record["intent"]].into_iter())
+        .filter_map(Value::as_str)
+        .find(|text| !text.is_empty());
+    name.map(str::to_owned)
 }
 
 /// Why the service gave up the Session of `short`, when its job says it did.
