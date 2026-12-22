@@ -573,6 +573,9 @@ fn a_type_a_deny_rule_names_is_refused_with_the_rule() {
         assert_eq!(run.agents().len(), calls.len(), "{name}");
         assert_eq!(run.returned(), recorded_returned(&case), "{name}");
         assert_eq!(run.usage(), recorded_usage(&case), "{name}");
+        if name == "denied-types" {
+            run.assert_records(name);
+        }
         // The main conversation's own list of types leaves the type out too.
         let environment = run.requests[0]["messages"][1]["content"][0]["text"].as_str();
         let listed: Vec<&str> = environment
@@ -788,6 +791,26 @@ fn a_rule_with_content_that_takes_a_types_last_tool_refuses_the_type() {
     };
     let expected = json!({"called": refusal("reader"), "defined": refusal("ruled")});
     assert_eq!(run.returned(), expected);
+}
+
+/// The progress of an agent left without a tool names the Model its type names: the agent started
+/// on it (read from source: chunk-dy1shxyf.js `gi`, whose `Dt` tells `Jt`). The recorded types of
+/// such agents name no Model.
+#[test]
+fn an_agent_left_without_a_tool_is_told_with_its_types_model() {
+    let calls = [("listed", "{ agentType: 'lost' }")];
+    let mut scenario = Scenario::unmeasured(&calls, &[], Vec::new());
+    let agents = json!({
+        "lost": {"description": "Lost", "prompt": "LOST", "tools": ["NoSuchTool"],
+                 "model": "claude-sonnet-5-5"},
+    });
+    scenario.args = vec!["--agents".to_owned(), agents.to_string()];
+    let run = scenario.run();
+    assert_eq!(run.agents().len(), 0);
+    let told = &Left::from(run.records.clone()).snapshot()["workflowProgress"][0];
+    assert_eq!(told["state"], "error");
+    assert_eq!(told["attempt"], 1, "it started: {told}");
+    assert_eq!(told["model"], "claude-sonnet-5-5");
 }
 
 /// An entry of disallowedTools that can take no tool away as it is written starts no agent,

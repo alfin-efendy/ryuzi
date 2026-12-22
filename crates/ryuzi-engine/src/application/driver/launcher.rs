@@ -672,7 +672,10 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                         usage: Usage::default(),
                         tokens: 0,
                         tool_uses: 0,
-                        end: End::Refused(refusal.why),
+                        end: End::Refused {
+                            why: refusal.why,
+                            model: refusal.model,
+                        },
                         denials: Vec::new(),
                     })
                 }

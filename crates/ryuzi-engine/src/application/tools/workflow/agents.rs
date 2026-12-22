@@ -141,7 +141,11 @@ pub enum End {
     Limited(String),
     Stalled,
     Stopped,
-    Refused(String),
+    Refused {
+        why: String,
+        /// The Model its type names, when the agent had an ID.
+        model: Option<String>,
+    },
 }
 
 /// An attempt's end with the usage of every reply it got, the tokens and tool uses the run's
@@ -733,7 +737,10 @@ impl Crew {
                 last.clone_from(&spawned.id);
                 // A type left without a tool is refused once its agent has an ID: it started and
                 // failed, without metadata (workflow-agent-records-print.json, left-workflow).
-                if matches!(spawned.end, End::Refused(_)) {
+                if let End::Refused { model, .. } = &spawned.end {
+                    if let Some(model) = model {
+                        self.tell(index, |told| told.model = Some(model.clone()));
+                    }
                     self.started(index, key, label, &spawned.id);
                 }
             }
@@ -785,7 +792,7 @@ impl Crew {
                 }
                 // A refused type or clamp counts as a failed agent, and the call throws
                 // (workflow-agent-types-print.json, types-refused and options-bad).
-                End::Refused(message) => {
+                End::Refused { why: message, .. } => {
                     tally.counts.errors += 1;
                     why = Some(message.clone());
                     Some((State::Failed, Err(message)))

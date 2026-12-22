@@ -30,16 +30,22 @@ pub(super) struct Readied {
 }
 
 /// Why no agent starts for a call, and the ID the agent had when it was left without a tool: its
-/// records tell that one as started (workflow-agent-records-print.json, left-workflow).
+/// records tell that one as started (workflow-agent-records-print.json, left-workflow), on the
+/// Model its type names, if any.
 #[derive(Debug)]
 pub struct Refusal {
     pub why: String,
     pub agent: Option<String>,
+    pub model: Option<String>,
 }
 
 impl From<String> for Refusal {
     fn from(why: String) -> Refusal {
-        Refusal { why, agent: None }
+        Refusal {
+            why,
+            agent: None,
+            model: None,
+        }
     }
 }
 
@@ -113,6 +119,7 @@ impl Template {
             restricted.map_err(|why| Refusal {
                 why,
                 agent: Some(task_id(Instant::now())),
+                model: model.clone(),
             })?;
         }
         let mut context = self.context.clone();
