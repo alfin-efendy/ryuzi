@@ -1870,6 +1870,7 @@ mod tests {
                 crate::domain::action::ToolResult {
                     tool_use_id: "call_1".into(),
                     content: "ryuzi".into(),
+                    text_block: false,
                     image: None,
                     outcome: crate::domain::action::Outcome::Ran(Some(true)),
                 },

@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::application::workflow::lookup::{Definition, Found, Source};
 use crate::application::workflow::{Call, Settlement};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -505,7 +506,17 @@ fn a_run_that_returns_stops_its_running_agents_before_its_end_is_sent() {
     let runner: Arc<dyn crate::application::workflow::Runner + Send + Sync> =
         Arc::new(crate::adapters::output::workflow::QuickJs::default());
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
-    super::super::launch(&tool, runner, &mut runs, None, Some(agents), output).unwrap();
+    let catalog = Default::default();
+    super::super::launch(
+        &tool,
+        runner,
+        &mut runs,
+        None,
+        Some(agents),
+        output,
+        catalog,
+    )
+    .unwrap();
     let mut started = [
         workers.attempts.recv_timeout(WAIT).unwrap(),
         workers.attempts.recv_timeout(WAIT).unwrap(),
@@ -526,6 +537,57 @@ fn a_run_that_returns_stops_its_running_agents_before_its_end_is_sent() {
         "{}",
         told.notice
     );
+}
+
+/// A script run by name where agents run finds its child workflows in the launch's catalog, as
+/// one without agents does: the named child runs, and its agent() call is one of the run's
+/// agents (workflow-names-print.json, c-child).
+#[test]
+fn a_script_run_by_name_with_agents_launches_a_named_child() {
+    let start: Start = Arc::new(|_| Box::new(|| completed("CHILD-AGENT", 13, 0)));
+    let agents = Agents::new(start, 1, None, None);
+    let runner: Arc<dyn crate::application::workflow::Runner + Send + Sync> =
+        Arc::new(crate::adapters::output::workflow::QuickJs::default());
+    let definition = |name: &str, body: &str| Definition {
+        source: Source::Project,
+        name: name.to_owned(),
+        description: format!("Marker {name}"),
+        script: format!(
+            "export const meta = {{ name: '{name}', description: 'Marker {name}' }};\n{body}"
+        ),
+        file: None,
+    };
+    let found = Found {
+        user: Vec::new(),
+        projects: vec![vec![
+            definition("flow", "return { got: await workflow('child') };"),
+            definition("child", "return await agent('Answer with the word ECHO.');"),
+        ]],
+    };
+    let catalog = super::super::catalog(found, runner.as_ref());
+    let tool = super::super::super::tests::call("toolu_wf45", "Workflow", r#"{"name":"flow"}"#);
+    let mut runs = super::super::Runs::default();
+    let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
+    super::super::launch(
+        &tool,
+        runner,
+        &mut runs,
+        None,
+        Some(agents),
+        output,
+        catalog,
+    )
+    .unwrap();
+    let end = runs.ends.recv_timeout(WAIT).expect("the run ended");
+    runs.sender.send(end).unwrap();
+    let told = runs.next_end().expect("the end is told");
+    assert!(told.completed, "{}", told.notice);
+    for fact in [
+        r#"<result>{"got":"CHILD-AGENT"}</result>"#,
+        "<agent_count>1</agent_count><agents_done>1</agents_done>",
+    ] {
+        assert!(told.notice.contains(fact), "{fact}: {}", told.notice);
+    }
 }
 
 #[test]

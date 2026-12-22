@@ -685,6 +685,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         expanded: Default::default(),
         draft_press: None,
+        workflow_warning: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

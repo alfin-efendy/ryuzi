@@ -499,6 +499,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         selection: Default::default(),
         expanded: Default::default(),
         draft_press: None,
+        workflow_warning: None,
     }
 }
 
@@ -7958,6 +7959,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 "Edit",
                 "Glob",
                 "Grep",
+                "ListAgents",
                 "Read",
                 "ToolSearch",
                 "Write"

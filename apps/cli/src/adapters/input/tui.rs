@@ -62,6 +62,7 @@ mod theme;
 mod tool_hooks;
 mod view;
 mod wheel;
+mod workflow_warning;
 mod wrap;
 
 use ratatui::text::Line;

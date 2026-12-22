@@ -65,7 +65,7 @@ pub struct Records {
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
     since: Vec<(ModelRef, Usage)>,
-    held: Vec<Vec<(&'static str, String)>>,
+    held: Vec<HeldResult>,
     holds: bool,
     runs: RefCell<Vec<(String, String)>>,
     began: RefCell<Vec<Background>>,
@@ -82,6 +82,17 @@ pub struct Records {
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
     /// was counted.
     agent_usage: RefCell<Vec<Usage>>,
+    /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
+    /// request has told them.
+    untold_workflows: RefCell<Vec<Notification>>,
+    /// The Workflow calls of the Turn that runs, whose result is not written or held yet.
+    workflow_calls: RefCell<Vec<String>>,
+}
+
+/// A result held back: its members, and the Workflow calls its Turn launched.
+struct HeldResult {
+    launched: Vec<String>,
+    members: Vec<(&'static str, String)>,
 }
 
 impl Records {
@@ -114,6 +125,8 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            untold_workflows: RefCell::default(),
+            workflow_calls: RefCell::default(),
         }
     }
 
@@ -341,6 +354,8 @@ impl Records {
             _ => {}
         });
         // Also when the Turn fails.
+        self.workflows_told_within(&run.actions());
+        let launched = self.workflow_calls.take();
         self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
@@ -453,7 +468,7 @@ impl Records {
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
         if self.holds && completed && super::runs_beside(&actions) {
-            self.held.push(members);
+            self.held.push(HeldResult { launched, members });
         } else {
             self.release(prices, &actions.agents.stats);
             self.write_result(members, prices);
@@ -505,7 +520,7 @@ impl Records {
     /// among it, and takes as it is written the run's usage by Model, the run's cost and the
     /// sub-agents' statistics `stats` (chunk-jweyq8hm.js, `WDr`).
     pub(super) fn release(&mut self, prices: &dyn Priced, stats: &agent::Stats) {
-        for mut members in std::mem::take(&mut self.held) {
+        for HeldResult { mut members, .. } in std::mem::take(&mut self.held) {
             for (name, value) in &mut members {
                 match *name {
                     "total_cost_usd" => *value = prices.total().to_string(),
@@ -523,6 +538,11 @@ impl Records {
     /// the summary, and the background commands still running
     /// (fixtures/background/bk-stop-print.json, stdout records 9 to 11).
     pub(super) fn stopped(&self, stopped: &Background) {
+        // A tool server's moved call's task records are F01's shapes, not written yet (F12 R36's
+        // gap; fixtures/background/bg-mcp-task-print.json records them).
+        if stopped.mcp.is_some() {
+            return;
+        }
         let summary = &stopped.shell.description;
         self.task_ended(stopped, ("killed", "stopped"), summary);
     }
@@ -536,8 +556,9 @@ impl Records {
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        // A workflow's task records are F01's shapes, not written yet (R66's gap).
-        if notification.workflow {
+        // A tool server's moved call's task records are F01's shapes, not written yet (R36's
+        // gap). A workflow's end is taken up further down (ticket 45).
+        if notification.ended.mcp.is_some() {
             return;
         }
         if (notification.agent
@@ -552,6 +573,13 @@ impl Records {
             return;
         }
         self.ended.borrow_mut().push(task.clone());
+        // A workflow's task records are F01's shapes, not written yet (R66's gap).
+        if notification.workflow {
+            self.untold_workflows
+                .borrow_mut()
+                .push(notification.clone());
+            return;
+        }
         // A sub-agent that ran on a thread of its own tells its tool uses with its end
         // (fixtures/background/task-records-print.json, bg-bash: task_progress before the end).
         if let Some(launched) = &notification.ended.launched {
@@ -572,18 +600,32 @@ impl Records {
         self.task_ended(&notification.ended, status, &notification.summary);
     }
 
+    /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
+    /// carried: those taken up that no longer wait for a Turn of their own.
+    fn workflows_told_within<E: Effects>(&mut self, actions: &Actions<E>) {
+        let untold = self.untold_workflows.take();
+        let (waiting, told): (Vec<_>, Vec<_>) =
+            (untold.into_iter()).partition(|end| actions.holds_end(&end.ended.task.id));
+        self.untold_workflows.replace(waiting);
+        for end in told {
+            self.workflow_ended(&end, actions.workflow_runs());
+        }
+    }
+
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
     /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
     /// counts the agent's request). The calls its agents were denied join the result still held
-    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
-    /// the next result written.
+    /// for the Turn that launched it (perm-ask: the first result's permission_denials; the
+    /// comparator's list is that Turn's too, chunk-nnhbb6n2.js `Ot`), or else the next result
+    /// written, the running Turn's for a run it launched itself.
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
         runs: &[tools::workflow::Run],
     ) {
         let task = &notification.ended.task.id;
+        (self.untold_workflows.borrow_mut()).retain(|end| end.ended.task.id != *task);
         let Some(run) = runs
             .iter()
             .find(|run| notification.workflow && run.task == *task)
@@ -595,8 +637,10 @@ impl Records {
         if denials.is_empty() {
             return;
         }
-        let held = self.held.last_mut().and_then(|members| {
-            let member = members
+        let call = &notification.ended.call;
+        let launching = (self.held.iter_mut()).find(|held| held.launched.contains(call));
+        let held = launching.and_then(|held| {
+            let member = (held.members)
                 .iter_mut()
                 .find(|(name, _)| *name == "permission_denials");
             member.map(|(_, value)| value)
@@ -721,6 +765,10 @@ impl Records {
     /// records 7 and 8). A foreground sub-agent's command is marked as the sub-agent's, with the
     /// sub-agent's ID as its parent (the comparator's agent-bash-foreground recording).
     fn began(&self, began: &Background) {
+        // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
+        if began.mcp.is_some() {
+            return;
+        }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
             self.moved(began);
@@ -988,10 +1036,13 @@ impl Records {
             // A Workflow launch reports its object, and so does a script that did not compile,
             // with the rule that let it run (fixtures/background/workflow-inline-print.json,
             // wf-quick and v-reserved, toolUseResults).
-            Report::Workflow { grant, record } => (
-                record.to_string(),
-                entry(("permission_decision", decision(*grant))),
-            ),
+            Report::Workflow { grant, record } => {
+                self.workflow_calls.borrow_mut().push(call.id.clone());
+                (
+                    record.to_string(),
+                    entry(("permission_decision", decision(*grant))),
+                )
+            }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch).
             Report::Refused if tools::worktree::is_tool(&call.name) => {

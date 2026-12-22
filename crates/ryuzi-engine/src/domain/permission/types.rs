@@ -231,8 +231,10 @@ pub enum Call<'a> {
     ToolSearch,
     /// A stop of a background command the Session holds.
     TaskStop,
-    /// A Workflow call with an inline script.
-    Workflow,
+    /// A Workflow call: with the name it runs, or with an inline script only.
+    Workflow {
+        name: Option<&'a str>,
+    },
     Mcp {
         name: &'a str,
         server: McpServer<'a>,
@@ -286,6 +288,8 @@ pub enum Denial {
     /// A recursive forced removal of this folder, the working directory or one of its
     /// ancestors ([`super::dangerous_removal`]).
     DangerousRemoval(PathBuf),
+    /// A deny rule names the workflow this Workflow call runs by name.
+    WorkflowRule(String),
 }
 
 /// What a call needs approval for.

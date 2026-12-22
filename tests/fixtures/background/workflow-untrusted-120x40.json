@@ -1,0 +1,1359 @@
+{
+ "case": "workflow-untrusted-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/45, case file driver/f12_45_names.py of the comparator harness, normalized by driver/f12_45_fixture.py",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model. Request n gets queue entry n."
+ },
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name and claude in the warning's text (ryuzi in Ryuzi, ADR 0001 and ADR 0003).",
+   "paths": "CLAUDE_ environment names and .claude folders, read as RYUZI_ and .ryuzi in Ryuzi (ADR 0004, 0005); the profile's .claude.json is Ryuzi's .ryuzi.json."
+  }
+ },
+ "layouts": {
+  "repo": "HOME is {run}\\home, not an ancestor of the workspace. {run} holds a .git folder (HEAD, config, objects and refs, as git init leaves them; no git command ran), so the repository root is {run} and the workspace {ws} a folder inside it. Workflow files sit in {ws}\\.claude\\workflows (the nearest project), {run}\\.claude\\workflows (the repository root), {case}\\.claude\\workflows (above the root) and {profile}\\workflows (the user's).",
+  "repo-profile-in-root": "repo, with CLAUDE_CONFIG_DIR {run}\\.claude: the profile's workflows folder is also the untrusted root's project folder. The trust records were copied there.",
+  "worktree": "{run}\\main is a repository; the workspace is its linked worktree wt ({ws}\\.git is a file naming {run}\\main\\.git\\worktrees\\wt). A workflow in the main checkout's .claude\\workflows only.",
+  "home": "HOME is {run}, the workspace's parent (the harness's default); a workflow in {run}\\.claude\\workflows, the home folder's own.",
+  "folders": "No repository. HOME is {run}\\home. The workspace's parent {run} and the folder above it, {case}, each hold a workflow in .claude\\workflows; neither is trusted.",
+  "plain": "Only {ws}\\.claude\\workflows. HOME is {run}."
+ },
+ "normalizations": [
+  "{run} is the run's folder, {case} the folder above it; {ws}, {profile} and {temp} are the run's ws, profile and temp folders. {projectKey} is the workspace path with every character but letters and digits as '-'.",
+  "{sessionId} is the Session's ID, {taskId} a Task ID (w and eight characters of a-z and 0-9), {runId} a run ID (wf_, eight hexadecimal digits, '-', three), {recordRunId} the run_id of the stream records, {hex16} the temporary folder's key; {epochMs} and {durationMs} are times.",
+  "Texts with backslashes keep the comparator's Windows spelling of the paths; the screen showed the D:\\ spelling."
+ ],
+ "host": "the shell in a 120x40 conhost pseudo-console (tools/conpty-capture), the default renderer",
+ "conditions": [
+  "Each case launches the shell several times in the same run folder, so the profile's .claude.json keeps its counts between launches. Each launch waits for the composer (snapshot start), waits up to 8 s for the warning (snapshot warned), then exits with Ctrl+C twice.",
+  "No prompt is typed: no Provider request is made."
+ ],
+ "summary": "The warning a launch shows when workflow folders above the workspace were not loaded because their folder is not trusted, and how many launches show it.",
+ "coverage": "Recorded: one untrusted folder (repo layout) and two (folders layout, the second named as one more folder); launches 1 to 3 show the warning, launch 4 and later do not, and the profile counts 3. Not recorded: a folder under the home folder (shown with ~), a folder inside the workspace (shown relative), and the warning beside a status line.",
+ "cases": [
+  {
+   "case": "t-untrusted-warning",
+   "layout": "repo",
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [
+    "{run}\\.git (folder)"
+   ],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\parent-only.js",
+     "text": "export const meta = { name: 'parent-only', description: 'Marker parent-only' };\nreturn 'parent-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\marker-user.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'user-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-only.js",
+     "text": "export const meta = { name: 'user-only', description: 'Marker user-only' };\nreturn 'user-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-ws.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'user-ws-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'root-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\root-only.js",
+     "text": "export const meta = { name: 'root-only', description: 'Marker root-only' };\nreturn 'root-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn 'root-shadow-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\bad-meta.js",
+     "text": "export const meta = { description: 'No name' };\nreturn 'bad';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\broken.js",
+     "text": "export const meta = { name: 'broken', description: 'Marker broken' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ctl.js",
+     "text": "export const meta = { name: 'ctl', description: 'Marker ctl' };\nreturn 'a\u001bb';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-c.cjs",
+     "text": "export const meta = { name: 'ext-cjs', description: 'Marker ext-cjs' };\nreturn 'cjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-m.mjs",
+     "text": "export const meta = { name: 'ext-mjs', description: 'Marker ext-mjs' };\nreturn 'mjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-t.ts",
+     "text": "export const meta = { name: 'ext-ts', description: 'Marker ext-ts' };\nreturn 'ts-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'ws-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\no-meta.js",
+     "text": "const first = 1;\nexport const meta = { name: 'no-meta-first', description: 'Marker no-meta-first' };\nreturn 'no-meta-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\random.js",
+     "text": "export const meta = { name: 'random', description: 'Marker random' };\nreturn Math.random() < 2 ? 'random-ran' : 'no';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\sub\\nested.js",
+     "text": "export const meta = { name: 'nested', description: 'Marker nested' };\nreturn 'nested-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "trustRecords": [
+    "{ws}"
+   ],
+   "launches": [
+    {
+     "launch": 1,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "▎ Auto mode is now Claude Code's default permission mode.",
+        "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "▎ https://code.claude.com/docs/en/permission-modes",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 7,
+        "pendingWrap": false,
+        "row": 1,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "▎ Auto mode is now Claude Code's default permission mode.",
+        "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "▎ https://code.claude.com/docs/en/permission-modes",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 7,
+        "pendingWrap": false,
+        "row": 1,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 2,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 3,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 4,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ],
+       "cursor": {
+        "col": 119,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 5,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ],
+       "cursor": {
+        "col": 119,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      }
+     }
+    }
+   ],
+   "seenNotificationsAfter": {
+    "workflow-folders-never-trusted": 3
+   }
+  },
+  {
+   "case": "t-untrusted-folders",
+   "layout": "folders",
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\case-only.js",
+     "text": "export const meta = { name: 'case-only', description: 'Marker case-only' };\nreturn 'case-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\run-only.js",
+     "text": "export const meta = { name: 'run-only', description: 'Marker run-only' };\nreturn 'run-only-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "trustRecords": [
+    "{ws}"
+   ],
+   "launches": [
+    {
+     "launch": 1,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "▎ Auto mode is now Claude Code's default permission mode.",
+        "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "▎ https://code.claude.com/docs/en/permission-modes",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 7,
+        "pendingWrap": false,
+        "row": 1,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "▎ Auto mode is now Claude Code's default permission mode.",
+        "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "▎ https://code.claude.com/docs/en/permission-modes",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 7,
+        "pendingWrap": false,
+        "row": 1,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 2,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 3,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⚠ Workflows in {run} weren't loaded because",
+        "  that folder isn't trusted. If you put them there, run claude in it and accept the trust dialog, which trusts",
+        "  everything under it · 1 more folder",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         34,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        33,
+        35,
+        36,
+        38
+       ]
+      }
+     }
+    },
+    {
+     "launch": 4,
+     "snapshots": {
+      "start": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       ],
+       "cursor": {
+        "col": 53,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      },
+      "warned": {
+       "rows": [
+        "",
+        " ▐▛███▛█   Claude Code v2.1.337",
+        "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        " ▝▝   ▝▝   {ws}",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ ",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ],
+       "cursor": {
+        "col": 119,
+        "pendingWrap": false,
+        "row": 39,
+        "visible": false
+       },
+       "styles": [
+        [
+         37,
+         2,
+         3,
+         "inverse"
+        ]
+       ],
+       "softWrappedRows": [
+        36,
+        38
+       ]
+      }
+     }
+    }
+   ],
+   "seenNotificationsAfter": {
+    "workflow-folders-never-trusted": 3
+   }
+  }
+ ]
+}

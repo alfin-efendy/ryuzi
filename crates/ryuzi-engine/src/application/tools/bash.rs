@@ -515,6 +515,7 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
         EVENT_NOTICE,
         super::agent::NOTICE,
         super::workflow::NOTICE,
+        super::mcp_task::NOTICE,
     ]
     .into_iter()
     .find_map(|sentence| rest.strip_prefix(sentence))?
@@ -523,16 +524,16 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
     rest.split_once("</summary>").map(|(summary, _)| summary)
 }
 
-/// TaskStop, which ends a background command the running Session started with Bash: the
-/// comparator's name and input schema, `shell_id` its deprecated spelling of `task_id`
-/// (fixtures/context/bg-select-print.json, expected.definitions.TaskStop; no member is required),
-/// with Ryuzi's own descriptions, whose texts the fixtures do not record.
+/// TaskStop, which ends a background task of the running Session: a command, a monitor, a
+/// sub-agent or a workflow. The comparator's name and input schema, `shell_id` its deprecated
+/// spelling of `task_id` (fixtures/context/bg-select-print.json, expected.definitions.TaskStop;
+/// no member is required), with Ryuzi's own descriptions, whose texts the fixtures do not record.
 pub const STOP: super::ToolSpec = super::ToolSpec {
     name: "TaskStop",
-    description: "Stops a background command that this session started with Bash and that is \
-                  still running. Give the task ID that the Bash result named when the command \
-                  started.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"task_id":{"description":"The ID of the background task to stop, as the Bash result named it","type":"string"},"shell_id":{"description":"Deprecated: use task_id instead","type":"string"}},"additionalProperties":false}"#,
+    description: "Stops a background task of this session that is still running: a command, a \
+                  monitor, a sub-agent or a workflow. Give the task ID that the result of the \
+                  call that started it named.",
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"task_id":{"description":"The ID of the background task to stop, as the result of the call that started it named it","type":"string"},"shell_id":{"description":"Deprecated: use task_id instead","type":"string"}},"additionalProperties":false}"#,
 };
 
 /// The task a TaskStop `input` names: its `task_id`, or else its `shell_id`. An input that names

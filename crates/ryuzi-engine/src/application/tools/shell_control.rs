@@ -98,6 +98,9 @@ pub struct Background {
     pub running: Vec<RunningShell>,
     pub launched: Option<agent::Launched>,
     pub owner: Option<String>,
+    /// For a call to a tool server that print mode moved to the background: the epoch
+    /// milliseconds of the move, which its records name as its start ([`super::mcp_task`]).
+    pub mcp: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +146,9 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.discard_agents();
+        self.agents.listed.clear();
         self.workflows.stop();
+        self.mcp_tasks.stop_all();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -158,6 +163,7 @@ impl<E: Effects> Actions<E> {
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
+            || !self.mcp_tasks.is_empty()
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -207,6 +213,7 @@ impl<E: Effects> Actions<E> {
             .cloned()
             .chain(agents)
             .chain(started)
+            .chain(self.mcp_running())
             .collect();
         running.sort_by_key(|task| task.started);
         running
@@ -225,6 +232,12 @@ impl<E: Effects> Actions<E> {
     /// notification's Turn, even for a script that returns at once).
     pub fn awaits_workflow(&self) -> bool {
         self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
+    }
+
+    /// Whether the end of the task `task` was taken up and waits for a Turn of its own: no
+    /// request of a Turn carried it yet ([`Actions::ended_within_turn`]).
+    pub fn holds_end(&self, task: &str) -> bool {
+        self.taken.iter().any(|n| n.ended.task.id == task)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -272,10 +285,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A Bash Task has its own deadline. Print mode's wait ceiling applies
-    /// when the remaining work consists of monitors, background sub-agents and workflows
-    /// (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
+    /// when the remaining work consists of monitors, background sub-agents, workflows and moved
+    /// calls to tool servers (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
     pub fn wait_ceiling_applies(&self) -> bool {
-        (!self.tasks.is_empty() || !self.agents.active.is_empty() || self.workflows.running())
+        (!self.tasks.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+            || !self.mcp_tasks.is_empty())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -337,6 +353,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.map(|owner| owner.id),
+            mcp: None,
         })
     }
 
@@ -366,10 +383,18 @@ impl<E: Effects> Actions<E> {
             .find(|started| started.task.id == id && started.owner.is_none())
     }
 
+    /// Whether the Task `id` names a workflow run a TaskStop call may stop
+    /// ([`workflow::Runs::stoppable`]). Every run is the main conversation's, so a sub-agent's
+    /// call reaches none, also where the sub-agent runs on these Actions.
+    pub(super) fn stoppable_run(&self, id: &str) -> bool {
+        !matches!(self.judged().agents, agent::Scope::Child(_)) && self.workflows.stoppable(id)
+    }
+
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
-    /// left as it is and the call gets the error that no task has its ID.
+    /// left as it is and the call gets the error that no task has its ID. A sub-agent or a
+    /// workflow run it names is stopped in its place.
     pub(super) fn run_stop(
         &mut self,
         call: &ToolUse,
@@ -394,6 +419,40 @@ impl<E: Effects> Actions<E> {
             })
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
+        // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the
+        // source, not recorded): only the main conversation reaches it.
+        let stopped = self.mcp_stoppable(id).then(|| self.stop_mcp(id)).flatten();
+        if let Some(stopped) = stopped {
+            let text = super::mcp_task::stopped(id, &stopped.shell.description);
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            return (ToolResult::ran(&call.id, text, None), report, Some(stopped));
+        }
+        let killed = match self.stoppable_run(id) {
+            true => self.workflows.kill(id),
+            false => None,
+        };
+        if let Some(description) = killed {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            // A workflow's task has its description where a command's has its command
+            // (chunk-g4xd0wj3.js, `Z$o`). Its task records are F01's shapes, not written yet, so
+            // the clients are told of no stopped task.
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({description})"),
+                "task_id": id,
+                "task_type": "local_workflow",
+                "command": description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
         }
         if self.stoppable(id).is_none() {
             return not_found();
@@ -467,6 +526,9 @@ impl<E: Effects> Actions<E> {
             if let Some(ended) = self.workflows.next_end() {
                 return Some(self.workflow_notification(ended));
             }
+            if let Some(ended) = self.mcp_ended() {
+                return Some(ended);
+            }
             let (id, code) = self.effects.ended_task(None)?;
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
@@ -516,6 +578,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             };
             let notification = Notification {
                 told: Told::Ended,
@@ -612,6 +675,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             },
             agent: started.owner.is_some(),
             workflow: false,
@@ -619,10 +683,11 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script as a
-    /// background Task, or gives the result of a script that did not compile, which starts
-    /// nothing ([`workflow::launch`]). Its agent() calls start agents on the shared child runner
-    /// the client set, at most the client's limit of them at once ([`workflow::agents`]).
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
+    /// its name found when it was checked, as a background Task, or gives the result of a script
+    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
+    /// agents on the shared child runner the client set, at most the client's limit of them at
+    /// once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -630,6 +695,10 @@ impl<E: Effects> Actions<E> {
         };
         let Some(runner) = self.effects.workflow_runner() else {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
+        };
+        let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
+        let Some((_, catalog)) = reviewed else {
+            return refused("The workflow was not checked before its launch".to_owned());
         };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         // A Session that is not saved keeps a run's records all the same, without its agents'
@@ -660,7 +729,15 @@ impl<E: Effects> Actions<E> {
                 .map_err(|error| format!("The workflow could not be launched: {error}"))
         };
         let runs = &mut self.workflows;
-        match workflow::launch(call, runner, runs, folder.as_deref(), agents, output) {
+        match workflow::launch(
+            call,
+            runner,
+            runs,
+            folder.as_deref(),
+            agents,
+            output,
+            catalog,
+        ) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -702,18 +779,21 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands and sub-agents whose ends were taken up
-    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
-    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
-    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
-    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn).
-    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+    /// The notifications of the background commands, sub-agents and workflows whose ends were
+    /// taken up while a Turn runs ([`Actions::ended_now`] just before), in the order they ended,
+    /// whose notices the Turn's next request carries with the results of `calls` (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19; a sub-agent's:
+    /// fixtures/background/print-concurrency-print.json, in-turn-tool; a workflow's:
+    /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
+    /// told later, however soon it ended: no recorded request carries both a launch's result and
+    /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
+    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.workflow);
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
+            .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
         self.taken.extend(kept);
         within
     }
@@ -753,6 +833,9 @@ impl<E: Effects> Actions<E> {
             if let Some(launched) = self.agents.began(call, self.running_tasks()) {
                 return Some(launched);
             }
+            if let Some(moved) = self.mcp_began(call) {
+                return Some(moved);
+            }
         }
         let started = self
             .tasks
@@ -765,6 +848,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+            mcp: None,
         })
     }
 
@@ -804,6 +888,7 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
         running: Vec::new(),
         launched: None,
         owner: None,
+        mcp: None,
     }
 }
 

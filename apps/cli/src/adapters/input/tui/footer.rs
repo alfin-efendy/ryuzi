@@ -628,6 +628,7 @@ mod tests {
                 Content::ToolResult(ToolResult {
                     tool_use_id: "toolu_1".into(),
                     content: "B".into(),
+                    text_block: false,
                     image: None,
                     outcome: Outcome::Ran(None),
                 }),
@@ -793,6 +794,7 @@ mod tests {
             Message::UserBlocks(vec![Content::ToolResult(ToolResult {
                 tool_use_id: "toolu_1".into(),
                 content: "https://example.test/issue/9".into(),
+                text_block: false,
                 image: None,
                 outcome: Outcome::Ran(None),
             })]),
