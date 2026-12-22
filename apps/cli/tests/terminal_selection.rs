@@ -1795,10 +1795,32 @@ fn double_click_url(name: &str) {
     // A click on a blank cell beside the header, before each gesture so that its first press is
     // not one more click of the gesture before, and before the exit keys so that they exit.
     let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    // Ryuzi draws the backticks of a submitted prompt, which the recording leaves out (the gap of
+    // R22 in the family's ledger): what follows one is as many cells further right.
+    let ticks = |gesture: &Json| match (name, gesture["label"].str()) {
+        ("prompt", "tick") => 1,
+        ("prompt", "single") => 2,
+        _ => 0,
+    };
+    let mut before: Option<&Json> = None;
     for gesture in case["steps"].array() {
         let label = gesture["label"].str();
         let sent = format!("{clear}{}", gesture["raw"].str());
-        steps.push(raw(label, &sent));
+        steps.push(raw(&format!("{label} input"), &sent));
+        // The snapshot waits for a cell the gesture before left alone, or else for the notice of
+        // its copy: a frame of the gesture before is not compared.
+        let new = match before {
+            Some(before) => newly_inverse(before, gesture),
+            None => scrolled_runs(gesture).first().map(|run| (run.0, run.1)),
+        };
+        steps.push(match new {
+            Some((row, column)) => wait_for_inverse(label, row, column + ticks(gesture)),
+            None => {
+                let count = gesture["writes"].strings()[0].chars().count();
+                wait_for(label, &format!("copied {count} char"))
+            }
+        });
+        before = Some(gesture);
     }
     steps.push(raw("cleared", clear));
     if draft {
@@ -1849,13 +1871,7 @@ fn double_click_url(name: &str) {
         } else {
             selection(screen)
         };
-        // Ryuzi draws the backticks of a submitted prompt, which the recording leaves out (the
-        // gap of R22 in the family's ledger): what follows one is as many cells further right.
-        let ticks = match (name, label) {
-            ("prompt", "tick") => 1,
-            ("prompt", "single") => 2,
-            _ => 0,
-        };
+        let ticks = ticks(gesture);
         let recorded: Vec<_> = scrolled_runs(gesture)
             .into_iter()
             .map(|(row, from, to)| (row, from + ticks, to + ticks))

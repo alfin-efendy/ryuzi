@@ -2541,8 +2541,8 @@ impl Frame<'_> {
     }
 
     /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
-    /// row. A transcript's URL also reads the rows a wrap joins to it; a row below the
-    /// transcript, the draft's among them, is read alone
+    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it; a row
+    /// below the transcript, the draft's among them, is read alone
     /// (fixtures/terminal/double-click-url-120x40.json).
     pub(super) fn url_at(
         &self,
@@ -2557,9 +2557,21 @@ impl Frame<'_> {
             return super::reply_links::under(|offset| (offset == 0).then_some((line, 0)), column);
         }
         let at = skipped + row;
+        let covered = !self.detailed && {
+            let room = match (&self.panel, &self.menu) {
+                (None, Some(_)) => self.room(screen.0, screen.1)?.1,
+                _ => *shown,
+            };
+            first_row_covered(above, *skipped, above.rows.len().saturating_sub(room))
+        };
+        // The rows whose text the screen shows.
+        let drawn = skipped + usize::from(covered)..skipped + shown;
         super::reply_links::under(
             |offset| {
                 let index = at.checked_add_signed(offset)?;
+                if !drawn.contains(&index) {
+                    return None;
+                }
                 let text = above.rows.get(index)?;
                 // The wrap between this row and the one towards the clicked row left nothing out.
                 let joint = match offset.signum() {
@@ -2787,10 +2799,7 @@ impl Frame<'_> {
                 }
             }
         }
-        if row == skipped
-            && ((skipped > 0 && above.entry_ends.contains(&(skipped + 1)))
-                || (skipped < bottom && above.prompts.iter().any(|&prompt| prompt <= skipped)))
-        {
+        if row == skipped && first_row_covered(above, skipped, bottom) {
             return None;
         }
         Some((row, false))
@@ -2918,6 +2927,13 @@ pub fn echo(command: &str) -> [String; 2] {
         format!("{} {command}", super::glyphs::glyphs().pointer),
         String::new(),
     ]
+}
+
+/// Whether the screen's first row shows something else than the transcript's row `skipped`: a
+/// blank for the lone last row of a clipped entry or, scrolled up from `bottom`, the pinned prompt.
+fn first_row_covered(above: &Above, skipped: usize, bottom: usize) -> bool {
+    (skipped > 0 && above.entry_ends.contains(&(skipped + 1)))
+        || (skipped < bottom && above.prompts.iter().any(|&prompt| prompt <= skipped))
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn

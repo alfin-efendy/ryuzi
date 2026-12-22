@@ -1354,3 +1354,53 @@ mod result_kinds {
         }
     }
 }
+
+/// The reference reads a URL from the cells of the screen (chunk-jejvrp4j.js `yx`): the rows of
+/// one that scrolled out, or that the pinned prompt covers, are no part of it, so without its
+/// scheme the word rule selects.
+#[test]
+fn a_double_click_reads_only_the_rows_of_a_url_that_are_on_the_screen() {
+    let part = format!("{}?{}", "m".repeat(50), "n".repeat(67));
+    let url = format!("https://a.invalid/{}{part}{part}end", "a".repeat(100));
+    let word = "n".repeat(67);
+    // The screen row of the URL's first row (-1 above the screen), whether the transcript is
+    // scrolled up, which pins the prompt over row 0, and what a double click selects two rows on.
+    for (first, scrolled, expected) in [
+        (0, false, &part),
+        (-1, false, &word),
+        (1, true, &part),
+        (0, true, &word),
+        (-1, true, &word),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        let mut lay = |lines: usize| {
+            shell.transcript = vec![
+                Entry::Submitted {
+                    line: "Show it.".into(),
+                    result: vec![],
+                },
+                Entry::reply(url.clone()),
+                Entry::reply(vec!["filler"; lines].join("\n")),
+            ];
+            let (_, frame) = shell.frame(None, 120, 40);
+            let (above, skipped, _) = frame.transcript_view(120, 40).unwrap();
+            let at = above.rows.iter().position(|row| row.contains("https://"));
+            (at.unwrap().checked_add_signed(-first).unwrap(), skipped)
+        };
+        let (top, skipped) = lay(60);
+        if scrolled {
+            shell.scroll = skipped - top;
+        } else {
+            assert_eq!(lay(60 + top - skipped), (top, top));
+        }
+        let row = first + 3;
+        let click = format!("\x1b[<0;100;{row}M\x1b[<0;100;{row}m");
+        report(&mut shell, &format!("{click}{click}"), Instant::now());
+        assert_eq!(
+            &shell.selected_text(),
+            expected,
+            "first row {first}, scrolled {scrolled}"
+        );
+    }
+}
