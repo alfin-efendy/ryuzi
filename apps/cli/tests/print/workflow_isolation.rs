@@ -23,6 +23,9 @@ use super::{forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KE
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
 
+#[path = "workflow_isolation/interrupt.rs"]
+mod interrupt;
+
 /// How long a test waits for what it expects of a run.
 const PATIENCE: Duration = Duration::from_secs(90);
 
