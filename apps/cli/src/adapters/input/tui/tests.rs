@@ -79,6 +79,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod replayed_results;
 mod reply_links;
 mod scheduled;
 mod session_recordings;
@@ -501,6 +502,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
         workflow_warning: None,
     }

@@ -121,6 +121,9 @@ pub(super) struct Shell<'a> {
     pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The message under the header of the last frame drawn, which a mouse report's rows are
+    /// read against.
+    pub(super) drawn_message: Option<&'static str>,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
@@ -3082,6 +3085,7 @@ impl Shell<'_> {
             self.conversation.decorate_agents(line.decorations());
             self.subagent_line = Some(line);
         }
+        self.drawn_message = drawing.message;
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         // The flat lines also show what the frame leaves out: the typed digits and the
         // announcements, which the writer compares itself.

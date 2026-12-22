@@ -133,7 +133,7 @@ pub fn blank(row: &str, column: usize) -> bool {
 impl Shell<'_> {
     /// A second click before redraw selects from the previous layout (seq and mixed).
     pub(super) fn mouse_frame(&self, width: usize, height: usize) -> super::view::Frame<'_> {
-        let (_, mut frame) = self.frame(None, width, height);
+        let (_, mut frame) = self.frame(self.drawn_message, width, height);
         if let Some((opened, scroll)) = &self.expanded.batch {
             frame.opened.clone_from(opened);
             frame.scroll = *scroll;

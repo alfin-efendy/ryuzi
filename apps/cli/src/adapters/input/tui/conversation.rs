@@ -574,9 +574,20 @@ fn transcript(
                     }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
-                            let mut rows = vec![format!("● {header}")];
-                            rows.extend(call.done(&change, None).0);
-                            entries.push(Entry::SuccessfulCall(rows));
+                            // The Session's count of changed lines is of what ran since it opened.
+                            let mut uncounted = SessionUsage::new();
+                            entries.push(call.changed(header, &change, &mut uncounted));
+                            continue;
+                        }
+                    }
+                    // A Write or an Edit that was refused, as it showed live. The journal keeps no
+                    // report, so the result's text tells a refusal from a denial or a rejection.
+                    if result.outcome == Outcome::NotRun
+                        && matches!(call.tool.as_str(), "Write" | "Edit")
+                        && tools::refused_change(&call.tool, &result.content)
+                    {
+                        if let Some(header) = call.header() {
+                            entries.push(call.not_changed(header, &result.content));
                             continue;
                         }
                     }
