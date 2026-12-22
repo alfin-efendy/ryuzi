@@ -507,7 +507,7 @@ fn a_run_that_returns_stops_its_running_agents_before_its_end_is_sent() {
     let runner: Arc<dyn crate::application::workflow::Runner + Send + Sync> =
         Arc::new(crate::adapters::output::workflow::QuickJs::default());
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
-    let catalog = Default::default();
+    let catalog = crate::application::workflow::lookup::Catalog::default();
     super::super::launch(
         &tool,
         runner,

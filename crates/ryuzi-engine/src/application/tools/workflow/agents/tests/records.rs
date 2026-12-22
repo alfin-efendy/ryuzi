@@ -143,6 +143,7 @@ fn the_snapshot_tells_phases_logs_and_previews_and_the_journal_the_tools() {
     let header = Header {
         task: "w1".into(),
         script: "the script".into(),
+        script_path: None,
         args: Some(json!({"a": 1})),
         name: "name".into(),
         description: "what it does".into(),

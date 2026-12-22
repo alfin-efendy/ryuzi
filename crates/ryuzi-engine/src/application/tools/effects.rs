@@ -315,6 +315,11 @@ pub trait Effects {
     fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
         Default::default()
     }
+    /// The files a Workflow call's `scriptPath` names and its launches save (F12 R66, ticket
+    /// 46): none without a file system.
+    fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        None
+    }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
     fn agent_output_path(&self, _id: &str, _cwd: &Path, _session: &str) -> Option<PathBuf> {
@@ -698,6 +703,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         (**self).workflows(cwd, print)
+    }
+
+    fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        (**self).script_files()
     }
 
     fn shell_home(&self) -> Option<&str> {

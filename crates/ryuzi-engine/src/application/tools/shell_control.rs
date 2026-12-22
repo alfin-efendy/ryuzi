@@ -695,10 +695,10 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
-    /// its name found when it was checked, as a background Task, or gives the result of a script
-    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
-    /// agents on the shared child runner the client set, at most the client's limit of them at
-    /// once ([`workflow::agents`]).
+    /// its name or its path found when it was checked, as a background Task, or gives the result
+    /// of a script that did not compile, which starts nothing ([`workflow::launch`]). Its agent()
+    /// calls start agents on the shared child runner the client set, at most the client's limit
+    /// of them at once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -708,15 +708,15 @@ impl<E: Effects> Actions<E> {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
         };
         let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
-        let Some((_, catalog)) = reviewed else {
+        let Some((_, mut reviewed)) = reviewed else {
             return refused("The workflow was not checked before its launch".to_owned());
         };
+        reviewed.mask = self
+            .workflow_records
+            .as_ref()
+            .map(|keeping| keeping.mask.clone());
         let session = self.session.as_ref().map(|(id, _)| id.clone());
-        // A Session that is not saved keeps a run's records all the same, without its agents'
-        // conversations (workflow-journal-print.json, no-persist).
-        let results = self.tool_results.as_deref();
-        let results = results.or(self.session.as_ref().map(|(_, results)| results.as_path()));
-        let folder = results.and_then(Path::parent).map(Path::to_path_buf);
+        let folder = self.session_folder();
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
@@ -749,8 +749,12 @@ impl<E: Effects> Actions<E> {
             folder.as_deref(),
             agents,
             output,
-            catalog,
+            reviewed,
         ) {
+            // A script file that turned out to be no script to run: an error with no record.
+            Ok(launch) if launch.record.is_null() => {
+                (ToolResult::not_run(&call.id, launch.text), Report::Refused)
+            }
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -760,6 +764,41 @@ impl<E: Effects> Actions<E> {
             ),
             Err(text) => refused(text),
         }
+    }
+
+    /// The Session's folder, named by its ID, among its project's: it holds what a workflow run
+    /// records and the scripts the Session's launches save. A Session that is not saved has one
+    /// all the same (workflow-journal-print.json, no-persist; workflow-paths-print.json,
+    /// nopersist).
+    pub(super) fn session_folder(&self) -> Option<PathBuf> {
+        let results = self.tool_results.as_deref();
+        let results = results.or(self.session.as_ref().map(|(_, results)| results.as_path()));
+        results.and_then(Path::parent).map(Path::to_path_buf)
+    }
+
+    /// What this Session reads script files with, under the rules and folders of `judged`, or
+    /// none without a file system.
+    pub(super) fn script_reader(&self, judged: &Judgement) -> Option<workflow::paths::Reader> {
+        let files = self.effects.script_files()?;
+        let resolved = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
+        let project = self
+            .session_folder()
+            .and_then(|folder| folder.parent().map(Path::to_path_buf))
+            .map(|project| {
+                let there = resolved(&project);
+                (project, there)
+            });
+        Some(workflow::paths::Reader {
+            files,
+            policy: judged.policy.clone(),
+            places: judged.places.clone(),
+            resolved: Places {
+                working: judged.places.working.iter().map(resolved).collect(),
+                home: judged.places.home.clone(),
+            },
+            project,
+            read_offered: !judged.disabled("Read"),
+        })
     }
 
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,

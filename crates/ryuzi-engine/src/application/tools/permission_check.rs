@@ -825,9 +825,20 @@ impl<E: Effects> Actions<E> {
             let print = judged.entrypoint == Entrypoint::Print;
             let found = self.effects.workflows(&self.cwd(), print);
             let catalog = workflow::catalog(found, runner.as_ref());
-            if let Err(text) = workflow::validate(&input, runner.as_ref(), &catalog) {
+            let reader = self.script_reader(&judged);
+            if let Err(text) =
+                workflow::validate(&input, runner.as_ref(), &catalog, reader.as_ref())
+            {
                 return refused(text);
             }
+            // The decision is made with a scriptPath's file read again, and what it read is
+            // what runs. A file that cannot be loaded now refuses the call as a rule does.
+            let script = match workflow::review(&input, reader.as_ref()) {
+                Ok(script) => script,
+                Err(text) => {
+                    return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+                }
+            };
             if one_call {
                 let whole = Rule {
                     tool: name.into(),
@@ -835,7 +846,13 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
-            self.reviewed = Some((call.id.clone(), catalog));
+            let reviewed = workflow::Reviewed {
+                catalog,
+                reader,
+                script,
+                mask: None,
+            };
+            self.reviewed = Some((call.id.clone(), reviewed));
             let call_name = workflow::rule_name(&input);
             return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
             {
@@ -1052,6 +1069,11 @@ impl<E: Effects> Actions<E> {
                 own.extend(path.parent().map(Path::to_path_buf));
             }
         }
+        // And a Read of a script a Session of this project saved gets that Session's scripts
+        // folder, so that the Model can edit what a launch named (F12 R66, ticket 46).
+        if let ("Read", Some(path)) = (name, path.as_deref()) {
+            own.extend(self.saved_scripts_holding(path));
+        }
         let (decision, blocked) = loop {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
@@ -1119,7 +1141,8 @@ impl<E: Effects> Actions<E> {
                     decision
                 }
                 ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
-                    match decide(Call::Edit { tool: name, path }) {
+                    let saved = name != "NotebookEdit" && self.writes_saved_script(path);
+                    match (judged.policy).decide_own_edit(name, path, &judged.places, saved) {
                         Decision::Ask(Ask::Edit(_))
                             if name != "NotebookEdit"
                                 && self.plan_file(&judged.plan, path, true) =>
@@ -1257,6 +1280,34 @@ impl<E: Effects> Actions<E> {
                 denied(denial)
             }
         }
+    }
+
+    /// The folder of saved scripts of a Session of this project that holds `path`, when
+    /// Windows reads its names as the rules do.
+    fn saved_scripts_holding(&self, path: &Path) -> Option<PathBuf> {
+        let folder = self.session_folder()?;
+        let folder = workflow::paths::saved_scripts(path, folder.parent()?)?;
+        (!workflow::paths::misread(path)).then_some(folder)
+    }
+
+    /// Whether `path` is a script a Write or an Edit changes without a question: a `.js` file
+    /// among the scripts this Session saved, where no link below the profile's project leads it
+    /// elsewhere and no second name of it lies elsewhere
+    /// (chunk-jr8btpsj.js `om`; fixtures/background/workflow-paths-print.json, own).
+    fn writes_saved_script(&self, path: &Path) -> bool {
+        let script = || -> Option<bool> {
+            let own = self.session_folder()?.join("workflows").join("scripts");
+            let folder = self.saved_scripts_holding(path)?;
+            let below = path.strip_prefix(&folder).ok()?;
+            if !permission::same_path(&folder, &own) || !path.to_str()?.ends_with(".js") {
+                return Some(false);
+            }
+            let (reached, exists) = self.reached(path)?;
+            let there = self.own_place(&folder, exists)?.join(below);
+            let alone = || matches!(self.effects.plan_entry(path), Some(PlanEntry::File { .. }));
+            Some(permission::same_path(&reached, &there) && (!exists || alone()))
+        };
+        script() == Some(true)
     }
 
     pub(super) fn file_read(&self, judged: &Judgement, path: &Path, own: &[PathBuf]) -> Decision {

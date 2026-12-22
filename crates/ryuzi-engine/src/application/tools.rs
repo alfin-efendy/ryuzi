@@ -122,9 +122,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
-    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
-    /// the script that was validated and allowed, whatever the file holds by then.
-    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
+    /// What the last checked Workflow call was decided on, with its ID: its launch runs the
+    /// script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, workflow::Reviewed)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,

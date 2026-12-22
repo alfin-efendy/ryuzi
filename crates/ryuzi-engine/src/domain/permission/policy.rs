@@ -1062,6 +1062,28 @@ impl Policy {
         Decision::Ask(Ask::Read(path.to_path_buf()))
     }
 
+    /// The decision for a Write or an Edit of `path`, which is a script the Session saved when
+    /// `saved`: the decision for any edit, except that such a script is not asked about, in any
+    /// mode, for being one that needs approval. A deny rule still denies, an ask rule still
+    /// asks and plan mode still refuses.
+    pub fn decide_own_edit(
+        &self,
+        tool: &str,
+        path: &Path,
+        places: &Places,
+        saved: bool,
+    ) -> Decision {
+        if saved
+            && matches!(
+                self.decide_edit(tool, path, places),
+                Decision::Ask(Ask::Edit(_))
+            )
+        {
+            return Decision::Allow(Grant::Workspace);
+        }
+        self.decide(Call::Edit { tool, path }, places)
+    }
+
     /// The decision for a read by Read, Grep or Glob of `path` while the running Session saves
     /// the long outputs of its tools in the folders `own`: the decision for any read, except that
     /// a path inside one of them is not asked about, in any mode, for lying outside the working
