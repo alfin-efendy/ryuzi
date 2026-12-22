@@ -52,13 +52,7 @@ impl Conversation {
     /// completion row that waited for the last teammate to go
     /// (team-in-process-120x40.json, t-kill and t-stop).
     fn poll_mates(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        let viewing = (self.agents.view.clone()).filter(|id| self.agents.mates.lists(id));
         let mut changed = self.agents.refresh_mates(Instant::now());
-        // Its view was open when TaskStop removed the teammate or its stopped row's time was up.
-        if viewing.is_some_and(|id| !self.agents.mates.lists(&id)) {
-            self.agents.view = None;
-            self.agents.focus = None;
-        }
         // A running Turn's own stop draws the row under its call ([`Self::poll`]).
         if self.running.is_none() {
             if let Some(row) = self.agents.mates.completion(&self.preferences) {
@@ -211,17 +205,31 @@ impl Agents {
         self.refresh_mates(Instant::now());
     }
 
-    /// Reads the roster again, with the pointer kept on its row: whether the screen changes.
+    /// Reads the roster again, with the pointer kept on its row: whether the screen changes. A
+    /// view closes with its teammate's row, once TaskStop removed the teammate or the stopped
+    /// row's time was up.
     pub(super) fn refresh_mates(&mut self, now: Instant) -> bool {
+        let viewing = (self.view.clone()).filter(|id| self.mates.lists(id));
         let on = self.pointed();
         let changed = self.mates.refresh(now);
         self.point(on);
+        if viewing.is_some_and(|id| !self.mates.lists(&id)) {
+            self.view = None;
+            if self.pointed().is_none() {
+                self.focus = None;
+            }
+        }
         changed
     }
 
     /// The agent the footer's pointer is on, for [`Self::point`] once rows came or went.
     fn pointed(&self) -> Option<String> {
         self.selected().map(|task| task.task.id.clone())
+    }
+
+    /// The teammate the pointer is on.
+    fn pointed_mate(&self) -> Option<String> {
+        self.pointed().filter(|id| self.mates.lists(id))
     }
 
     /// Puts the pointer on agent `on` again, wherever its row is now: none without the row.
@@ -242,6 +250,9 @@ pub(super) struct Agents {
     pub(super) active: Vec<tools::Background>,
     pub(super) managed: bool,
     focus: Option<usize>,
+    /// The agent the pointer was on when it ended with a view open, until its row is back as a
+    /// finished one or a key moves the pointer.
+    returning: Option<String>,
     view: Option<String>,
     /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues.
     stopped: Vec<(tools::Background, Duration)>,
@@ -271,6 +282,7 @@ impl Default for Agents {
             active: Vec::new(),
             managed: false,
             focus: None,
+            returning: None,
             view: None,
             stopped: Vec::new(),
             finished: Vec::new(),
@@ -332,7 +344,11 @@ impl Agents {
         if let Some(known) = self.known.iter_mut().find(|t| t.id == task.task.id) {
             known.ended(task.launched.as_ref());
         }
+        // A failed or a viewed one has a row, before the teammates'.
+        let back = self.returning.take_if(|id| *id == task.task.id);
+        let on = back.or_else(|| self.pointed_mate());
         self.finished.push(task);
+        self.point(on);
     }
 
     pub(super) fn reset_finished(&mut self) {
@@ -530,7 +546,10 @@ impl Conversation {
     /// What `subagentStatusLine` printed for each row, by Task id.
     pub(in super::super) fn decorate_agents(&mut self, decorations: &HashMap<String, String>) {
         if &self.agents.decorations != decorations {
+            // An empty one hides its row.
+            let on = self.agents.pointed_mate();
             self.agents.decorations = decorations.clone();
+            self.agents.point(on);
         }
     }
 
@@ -588,6 +607,7 @@ impl Conversation {
     pub(super) fn agent_input(&mut self, input: &Input, empty: bool) -> bool {
         let busy = self.busy();
         let agents = &mut self.agents;
+        agents.returning = None;
         if agents.active.is_empty()
             && agents.failed_elapsed.is_empty()
             && agents.view.is_none()
@@ -635,7 +655,9 @@ impl Conversation {
                     }
                     Some(index) if index > 0 => {
                         let id = agents.visible().nth(index - 1).map(|a| a.task.id.clone());
-                        agents.view = id;
+                        agents.view.clone_from(&id);
+                        // The row of a completed agent goes with its view.
+                        agents.point(id);
                     }
                     _ => {}
                 }
@@ -842,7 +864,7 @@ impl Conversation {
     pub(super) fn poll_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
         // The pointer stays on a teammate, whichever other row comes or goes.
         let mates = self.poll_mates(transcript);
-        let on = (self.agents.pointed()).filter(|id| self.agents.mates.lists(id));
+        let on = self.agents.pointed();
         let mut changed = false;
         if let Some((shared, _)) = self
             .actions
@@ -872,10 +894,14 @@ impl Conversation {
             }
         }
         if changed {
-            if on.is_some() {
-                self.agents.point(on);
-            } else if self.agents.view.is_none() {
+            let mate = (on.as_ref()).is_some_and(|id| self.agents.mates.lists(id));
+            if self.agents.view.is_none() && !mate {
                 self.agents.focus = None;
+            } else if on.is_some() {
+                self.agents.point(on.clone());
+                if self.agents.focus.is_none() {
+                    self.agents.returning = on;
+                }
             }
         }
         // TaskStop or the stop chord may have removed a worker while its prompt was visible.

@@ -1702,7 +1702,9 @@ fn prepare<E: Effects>(
         false => FRAME,
     };
     if let Some(file) = &file {
-        if let Err(text) = restrict(&mut child, file, shell) {
+        // A teammate has SendMessage, whatever its type's list resolves to ([`teammate_tools`]).
+        let refusable = !teammate || matches!(file.tools, Tools::Invalid(_));
+        if let (Err(text), true) = (restrict(&mut child, file, shell), refusable) {
             actions.agents.stats.failed += 1;
             return Err(text);
         }

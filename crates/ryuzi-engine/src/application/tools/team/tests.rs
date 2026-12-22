@@ -401,6 +401,19 @@ fn a_teammate_can_send_whatever_tools_its_type_has() {
     }
 }
 
+/// A type whose tools list leaves nothing else, or names no tool at all, starts with SendMessage
+/// alone: it is among the type's tools before they are counted (chunk-azkw7jhh.js, `dt`;
+/// chunk-4zpg8dzx.js, the zero tools refusal, which other sub-agents still get).
+#[test]
+fn a_teammate_with_no_other_tool_still_starts_and_can_send() {
+    for only in ["SendMessage", "Bogus"] {
+        let mut sender = agent_type("sender", "Sends");
+        sender.tools = Tools::Only(vec![only.into()]);
+        let request = first_request(vec![sender], &spawn_of("sender"));
+        assert_eq!(offered(&request), ["SendMessage"], "{only}");
+    }
+}
+
 /// Only an isolation the call asks for keeps a named call from starting a teammate: the
 /// comparator reads the type's only for the calls that start none (chunk-g998fret.js, the
 /// `spawnTeammate` branch before `Oe??g.isolation`).
