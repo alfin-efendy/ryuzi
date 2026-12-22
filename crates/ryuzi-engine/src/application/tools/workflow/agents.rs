@@ -194,16 +194,21 @@ impl Gate {
         }
     }
 
-    /// Closes the gate: the jobs that wait are dropped without running, and no job starts any
-    /// more. Waits for the threads of the jobs that run.
-    pub fn close(&self) {
-        let (waiting, threads) = {
+    /// Closes the gate without waiting: the jobs that wait are dropped without running, and no
+    /// job starts any more.
+    pub fn shut(&self) {
+        let waiting = {
             let mut line = lock(&self.line);
             line.closed = true;
-            let waiting = std::mem::take(&mut line.waiting);
-            (waiting, std::mem::take(&mut line.threads))
+            std::mem::take(&mut line.waiting)
         };
         drop(waiting);
+    }
+
+    /// Closes the gate ([`Gate::shut`]) and waits for the threads of the jobs that run.
+    pub fn close(&self) {
+        self.shut();
+        let threads = std::mem::take(&mut lock(&self.line).threads);
         for thread in threads {
             let _ = thread.join();
         }
@@ -319,13 +324,19 @@ impl Agents {
         lock(&self.0.tally).denials.clone()
     }
 
-    /// Stops the run's agents: the calls that wait never start, and the attempts that run are
-    /// stopped and waited for. Their calls get no answer: the run has ended.
-    pub fn stop(&self) {
+    /// Stops the run's agents without waiting for them: the calls that wait never start, and the
+    /// attempts that run are cancelled through their handles. Their calls get no answer.
+    pub fn cancel(&self) {
         self.0.stopped.store(true, Ordering::SeqCst);
         for (_, cancel) in lock(&self.0.running).iter() {
             cancel.stop();
         }
+        self.0.gate.shut();
+    }
+
+    /// Stops the run's agents ([`Agents::cancel`]) and waits for them: the run has ended.
+    pub fn stop(&self) {
+        self.cancel();
         self.0.gate.close();
     }
 }
@@ -405,23 +416,25 @@ impl Crew {
             tally.counts.tokens += spawned.tokens;
             tally.counts.tool_uses += spawned.tool_uses;
             let ended = match spawned.end {
+                // Whatever an attempt ends with once its run was stopped is no outcome of its
+                // call.
+                _ if self.stopped() => {
+                    tally.counts.stopped += 1;
+                    drop(tally);
+                    self.set(index, State::Failed, attempt);
+                    return;
+                }
                 End::Completed(text) => {
                     let counts = &mut tally.counts;
                     counts.done += 1;
                     counts.empty += usize::from(empty(&text));
                     Some((State::Done, Ok(Some(Value::String(text)))))
                 }
-                End::Stopped if self.stopped() => {
-                    tally.counts.stopped += 1;
-                    drop(tally);
-                    self.set(index, State::Failed, attempt);
-                    return;
-                }
                 End::Failed(_) | End::Stopped => {
                     tally.counts.errors += 1;
                     Some((State::Failed, Ok(Some(Value::Null))))
                 }
-                End::Stalled if attempt <= RETRIES && !self.stopped() => None,
+                End::Stalled if attempt <= RETRIES => None,
                 End::Stalled => {
                     tally.counts.errors += 1;
                     let ms = stall.map_or(0, |stall| stall.as_millis());

@@ -11,6 +11,8 @@ use super::super::tests::call;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
 
+mod stop;
+
 /// A bound for a test that never gets what it waits for, not a measure of anything.
 const WATCHDOG: Duration = Duration::from_secs(60);
 
