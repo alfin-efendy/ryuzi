@@ -583,7 +583,6 @@ fn a_refused_or_dismissed_review_starts_nothing() {
         ("r-path-escape", vec![press("escape", "Escape")]),
     ] {
         let case = Case::new(name);
-        let dismissed = name.ends_with("escape");
         let mut steps = review();
         steps.extend(answer);
         steps.push(wait_for("answered", "Dynamic workflow cancelled"));
