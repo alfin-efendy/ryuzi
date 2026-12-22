@@ -363,6 +363,11 @@ fn matched(name: &str) -> String {
     visible(name).to_lowercase().replace(' ', "-")
 }
 
+/// Whether `to` and `name` are one name, as names are matched.
+pub fn same_name(to: &str, name: &str) -> bool {
+    matched(to) == matched(name)
+}
+
 /// The name and ref of a `to` written `name [ref]` (chunk-z91079e9.js `uQ`).
 fn bracketed(to: &str) -> Option<(&str, &str)> {
     let (name, reference) = to.trim().strip_suffix(']')?.rsplit_once('[')?;

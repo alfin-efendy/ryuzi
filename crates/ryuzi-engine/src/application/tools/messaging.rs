@@ -21,7 +21,7 @@ use super::agent::{Kept, Scope};
 use super::{
     bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
 };
-use crate::domain::cross_session::{Class, PeerSession};
+use crate::domain::cross_session::{same_name, Class, PeerSession};
 use crate::domain::peer;
 use crate::domain::turn::is_blank;
 use serde_json::{json, Map, Value};
@@ -593,12 +593,16 @@ pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     }
 }
 
-/// The sub-agent `to` names among `agents`: by its agent ID, or by the name its call gave.
+/// The sub-agent `to` names among `agents`: by its agent ID or the name its call gave, else by
+/// either in another letter case or spacing (chunk-xs97k5af.js `me`; read from source,
+/// unmeasured).
 pub fn lookup<'a>(agents: &'a [Listed], to: &str) -> Option<&'a Listed> {
-    agents
-        .iter()
-        .rev()
-        .find(|agent| agent.id == to || agent.name.as_deref() == Some(to))
+    let find = |is: fn(&str, &str) -> bool| {
+        (agents.iter().rev()).find(|agent| {
+            is(to, &agent.id) || agent.name.as_deref().is_some_and(|name| is(to, name))
+        })
+    };
+    find(|to, name| to == name).or_else(|| find(same_name))
 }
 
 /// The first sentence of the answer to a send whose recipient is not reachable, which a program
@@ -767,6 +771,15 @@ pub fn sent_record(content: &str, noticed: bool) -> Option<Value> {
     Some(record.into())
 }
 
+/// Why a send that asks to hear of the sub-agent `name` idle was not sent.
+fn no_idle_notice(name: &str) -> String {
+    format!(
+        "Not sent: {name} is a sub-agent of this session, and only a session on this machine \
+         takes notify_when_idle.\nYour message was not sent; send it again without it to deliver \
+         it."
+    )
+}
+
 /// SendMessage's answer to a `call` that queued nothing and resumed nothing, for a caller that
 /// `lists`, whose tools hold ListAgents: a JSON object with `success` and `message`. A recipient
 /// the lookup does not find is not reachable, with Ryuzi's guidance after the first sentence (ADR
@@ -788,12 +801,9 @@ fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> Str
              gave.",
             unreachable(to)
         ),
-        Some(agent) if asks_of_idle(call) => format!(
-            "Not sent: {} is a sub-agent of this session, and only a session on this machine \
-             takes notify_when_idle.\nYour message was not sent; send it again without it to \
-             deliver it.",
-            agent.name.as_deref().unwrap_or(&agent.id)
-        ),
+        Some(agent) if asks_of_idle(call) => {
+            no_idle_notice(agent.name.as_deref().unwrap_or(&agent.id))
+        }
         Some(agent) if agent.takes_messages() => format!(
             "Not sent: {} is a sub-agent of this session, and Ryuzi cannot deliver a message \
              from one sub-agent to another yet.",
@@ -905,9 +915,16 @@ impl<E: Effects> Actions<E> {
         command_text(&self.identity(), &agents, &peers, Instant::now())
     }
 
+    /// Whether `name` is this conversation's own: `main`, or the name or agent ID of a sub-agent
+    /// started in it, listed or not, by it or by one of its sub-agents.
+    fn is_own_name(&self, name: &str) -> bool {
+        same_name(name, MAIN) || self.agents.names.hold(name)
+    }
+
     /// SendMessage's answer to a `call` that queued nothing and resumed nothing: to the Session of
-    /// this machine among `peers` that it names, else [`answer`]'s. A sub-agent of this
-    /// conversation is never a Session, listed or not, and an observer sends to neither.
+    /// this machine among `peers` that it names, else [`answer`]'s. A Session whose name is this
+    /// conversation's own takes a message by its address alone (chunk-xs97k5af.js `be` after
+    /// chunk-z91079e9.js `tFn`), and an observer sends to no one.
     fn send_message(&mut self, peers: &[PeerSession], call: &ToolUse) -> String {
         let to = call.text("to").unwrap_or_default();
         let observer = self.agents.watching.is_some();
@@ -918,13 +935,24 @@ impl<E: Effects> Actions<E> {
             return json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string();
         }
         let lists = self.available(LIST.name);
-        let own = !to.starts_with("uds:") && lookup(&self.agents.listed, to).is_some();
-        let port = self.agents.peers.clone().filter(|_| !own && !observer);
+        let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
+        let known = address || lookup(&self.agents.listed, to).is_some();
+        if !observer && !known && self.agents.names.hold(to) {
+            return local::failed(&match asks_of_idle(call) {
+                true => no_idle_notice(to),
+                false => format!(
+                    "Not sent: {to} is a sub-agent of this session, and Ryuzi cannot deliver a \
+                     message to it from here yet."
+                ),
+            });
+        }
+        let port = self.agents.peers.clone().filter(|_| !observer);
         let Some(port) = port else {
             return answer(&self.agents.listed, call, lists, observer);
         };
-        // `main` is the main conversation, never a Session of that name.
-        match (to != MAIN).then(|| local::target(peers, to)).flatten() {
+        let mut others = peers.to_vec();
+        others.retain(|peer| address || !self.is_own_name(&peer.name));
+        match local::target(&others, to) {
             Some(Ok(target)) => {
                 let request = {
                     let judged = self.judged();
@@ -968,6 +996,11 @@ impl<E: Effects> Actions<E> {
         }
         let to = call.text("to")?;
         let agent = lookup(agents, to)?;
+        // Another spelling of its name stands for the name (chunk-xs97k5af.js `ee`).
+        let to = match agent.name.as_deref() {
+            Some(name) if same_name(to, name) => name,
+            _ => &agent.id,
+        };
         if agent.inbox.stopped_by_person() {
             return Some((stopped_by_person(to), false));
         }
