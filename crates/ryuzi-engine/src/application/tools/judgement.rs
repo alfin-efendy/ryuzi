@@ -681,6 +681,7 @@ impl<E: Effects> Actions<E> {
             workflows: Default::default(),
             mcp_tasks: Default::default(),
             workflow_agents: None,
+            workflow_records: None,
         }
     }
 

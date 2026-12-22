@@ -233,6 +233,22 @@ fn webfetch_approval_stays_scoped_and_only_choice_two_saves_the_domain() {
             .into_iter()
             .map(|request| Json::parse(request["bodyUtf8"].str()))
             .collect();
+        // Each typed prompt starts a title request, distinct from the WebFetch summaries.
+        let (titles, bodies): (Vec<_>, Vec<_>) = bodies.into_iter().partition(|body| {
+            body["model"].str() == HELPER
+                && body["messages"][0]["content"][0]["text"]
+                    .str()
+                    .contains("Fetch ")
+        });
+        assert_eq!(titles.len(), if second { 2 } else { 1 });
+        assert!(titles[0]["messages"][0]["content"][0]["text"]
+            .str()
+            .contains("Fetch the page."));
+        if second {
+            assert!(titles[1]["messages"][0]["content"][0]["text"]
+                .str()
+                .contains("Fetch it again."));
+        }
         assert_eq!(
             bodies.len(),
             if reused {

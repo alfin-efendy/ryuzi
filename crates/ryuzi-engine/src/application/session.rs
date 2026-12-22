@@ -53,6 +53,9 @@ pub enum ToolRecord<'a> {
     /// What a Bash call that started a background command gives besides its result text: the
     /// command's ID and output file, in the shell result's object.
     Background(serde_json::Value),
+    /// A SendMessage result that queued its message: its answer, with whether it was queued for
+    /// a running sub-agent and nothing more was said of it.
+    Sent(serde_json::Value),
 }
 
 /// Why a call was refused, where a recording shows how the journal keeps it. Every other
@@ -729,6 +732,10 @@ impl Recorder {
                 protect_input(None, &mut value, &self.mask);
                 ToolRecord::Background(value)
             }
+            ToolRecord::Sent(mut value) => {
+                protect_input(None, &mut value, &self.mask);
+                ToolRecord::Sent(value)
+            }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);
                 ToolRecord::Loaded(&name, decision)
@@ -877,7 +884,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             redact(&mut boundary.context);
             return redact(&mut boundary.summary);
         }
-        Record::Title(title) => return redact(title),
+        Record::Title(title) | Record::AiTitle(title) => return redact(title),
         Record::TurnEnded { .. } | Record::NoResponse | Record::QueuedRefusal => return,
     };
     match message {

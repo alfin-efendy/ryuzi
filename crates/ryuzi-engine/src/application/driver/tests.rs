@@ -345,7 +345,10 @@ fn name(event: &Event) -> String {
         Event::Began(began) => format!("Began({})", began.task.id),
         Event::Ended(ended) => format!("Ended({})", ended.ended.task.id),
         Event::Delegated(task) => format!("Delegated({})", task.task.id),
-        Event::Progress(progress) => format!("Progress({})", progress.tool.id),
+        Event::Progress(progress) => {
+            let told = progress.tool.as_ref().map(|tool| &tool.id);
+            format!("Progress({})", told.or(progress.summary.as_ref()).unwrap())
+        }
         Event::TakePrompts(_) => "TakePrompts".into(),
         Event::Unrecorded(_) => "Unrecorded".into(),
         Event::Part(_) => "Part".into(),

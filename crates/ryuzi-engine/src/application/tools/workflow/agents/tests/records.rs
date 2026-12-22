@@ -1,0 +1,561 @@
+//! What a run records of its agents with controlled workers and a port that keeps the files in
+//! memory (ticket 47): what the print tests of
+//! fixtures/background/workflow-journal-print.json cannot reach, read from source
+//! (chunk-dy1shxyf.js `br`, `Gt`, `Ho`, `Kt` and `zKa`; chunk-gwsjqgy4.js, the `_6l` call).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::adapters::output::workflow::QuickJs;
+use crate::application::chat::CredentialMask;
+use crate::application::session::{Journal, Unsaved};
+use crate::application::tools::tests::call as tool_call;
+use crate::application::tools::workflow::records::{Header, Keeping, Place, Records};
+use crate::application::tools::workflow::{catalog, launch, Runs};
+
+/// The files a run wrote, by path.
+#[derive(Default)]
+pub(super) struct Memory(Mutex<BTreeMap<PathBuf, String>>);
+
+impl Records for Memory {
+    fn append(&self, path: &Path, line: &str) -> Result<(), String> {
+        let mut files = self.0.lock().unwrap();
+        let file = files.entry(path.to_owned()).or_default();
+        file.push_str(line);
+        file.push('\n');
+        Ok(())
+    }
+
+    fn write(&self, path: &Path, text: &str) -> Result<(), String> {
+        let mut files = self.0.lock().unwrap();
+        files.insert(path.to_owned(), text.to_owned());
+        Ok(())
+    }
+
+    fn conversation(&self, _: PathBuf, _: &Path) -> Box<dyn Journal> {
+        Box::new(Unsaved)
+    }
+
+    fn time(&self, _: u64) -> String {
+        "then".into()
+    }
+}
+
+impl Memory {
+    fn read(&self, path: &str) -> String {
+        let files = self.0.lock().unwrap();
+        let path = Path::new("session").join(path);
+        files.get(&path).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn journal(&self) -> Vec<Value> {
+        let journal = self.read("subagents/workflows/wf_1/journal.jsonl");
+        let lines = journal.lines();
+        lines
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    pub(super) fn snapshot(&self) -> Value {
+        serde_json::from_str(&self.read("workflows/wf_1.json")).unwrap()
+    }
+}
+
+/// Agents at most one at once, with the token target `total`, whose attempts end as `ends` says
+/// for their task's last line, and whose records go to a memory.
+pub(super) fn recording(
+    total: Option<u64>,
+    header: Header,
+    ends: fn(&str) -> Spawned,
+) -> (Agents, Arc<Memory>) {
+    let started = Arc::new(AtomicUsize::new(0));
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        let n = started.fetch_add(1, Ordering::SeqCst) + 1;
+        let id = format!("a{n}");
+        let recorder = (attempt.begin)(&id, "model-1");
+        assert!(recorder.is_none(), "the Session is not saved");
+        let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
+        Box::new(move || Spawned { id, ..ends(&task) })
+    });
+    let agents = Agents::new(start, 1, total, None);
+    let memory = kept(&agents, header);
+    (agents, memory)
+}
+
+/// Keeps the records of the run `wf_1` of `agents`, launched with `header`, in a memory.
+pub(super) fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
+    let memory = keep(agents);
+    agents.launched("wf_1", header);
+    memory
+}
+
+/// Has `agents` keep the records of its run in a memory.
+fn keep(agents: &Agents) -> Arc<Memory> {
+    let memory = Arc::new(Memory::default());
+    let keeping = Keeping {
+        records: memory.clone(),
+        mask: CredentialMask::default(),
+        model: Arc::new(|| Some("model-0".into())),
+    };
+    let place = Place {
+        folder: "session".into(),
+        session: "s1".into(),
+        cwd: "cwd".into(),
+        persisted: false,
+    };
+    agents.keep_records(keeping, place);
+    memory
+}
+
+/// Waits until the `n` calls of `agents` ended.
+fn settled(agents: &Agents, n: usize) {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let counts = agents.counts();
+        if counts.done + counts.errors == n {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "{counts:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn answer_long_or_fail(task: &str) -> Spawned {
+    if task == "one" {
+        let mut spawned = completed(&format!("  {}  ", "x".repeat(401)), 7, 5);
+        spawned.tools = ["Read", "Read", "Nope", "Grep", "Read"]
+            .map(str::to_owned)
+            .to_vec();
+        spawned
+    } else {
+        let reason = format!("{TERMINATED}API Error: 500 down");
+        ended(End::Failed(reason), 0, 0)
+    }
+}
+
+/// A call's result lists each known tool it used once, in the order of its first use; the
+/// snapshot holds the launch's title, args and phases, the `meta` phases first in the progress,
+/// each later phase as it is first named, the script's log lines, failed slots and failed agents,
+/// and a preview of a result cut after 400 UTF-16 code units.
+#[test]
+fn the_snapshot_tells_phases_logs_and_previews_and_the_journal_the_tools() {
+    let header = Header {
+        task: "w1".into(),
+        script: "the script".into(),
+        args: Some(json!({"a": 1})),
+        name: "name".into(),
+        description: "what it does".into(),
+        title: Some("Title".into()),
+        phases: vec![
+            json!({"title": "Plan"}),
+            json!({"title": "Check", "detail": "d"}),
+        ],
+    };
+    let (agents, memory) = recording(None, header, answer_long_or_fail);
+    agents.progress(Progress::Phase("Check".into()));
+    agents.progress(Progress::Log("said".into()));
+    agents.progress(Progress::SlotFailed {
+        helper: Helper::Parallel,
+        index: 1,
+        error: "boom".into(),
+    });
+    let one = call(&agents, "one", None, Some("Check"));
+    let options = json!({"phase": "Late", "agentType": "Explore"});
+    let two = call(&agents, "two", Some(options), Some("Check"));
+    settled(&agents, 2);
+    drop((one, two));
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::from_millis(5));
+
+    let journal = memory.journal();
+    let kinds: Vec<&str> = journal
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["launched", "started", "result", "started", "failed"]
+    );
+    assert_eq!(journal[2]["toolsUsed"], json!(["Read", "Grep"]));
+    assert_eq!(journal[2]["sessionId"], "s1");
+    assert_eq!(journal[3]["phase"], "Late");
+    let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+    let meta: Value = serde_json::from_str(&meta).unwrap();
+    assert_eq!(meta["workflowPhase"], "Check");
+    assert_eq!(meta["model"], "model-1");
+
+    let snapshot = memory.snapshot();
+    assert_eq!(snapshot["args"], json!({"a": 1}));
+    assert_eq!(snapshot["title"], "Title");
+    assert_eq!(
+        snapshot["phases"][1],
+        json!({"title": "Check", "detail": "d"})
+    );
+    assert_eq!(snapshot["defaultModel"], "model-0");
+    assert_eq!(snapshot["timestamp"], "then");
+    assert_eq!(
+        snapshot["logs"],
+        json!([
+            "said",
+            "parallel[1] failed: boom",
+            "[two] failed: API Error: 500 down"
+        ])
+    );
+    let progress: Vec<String> = (snapshot["workflowProgress"].as_array().unwrap().iter())
+        .map(|entry| match entry["title"].as_str() {
+            Some(title) => format!("{} {title}", entry["index"]),
+            None => format!("call {} in {}", entry["index"], entry["phaseTitle"]),
+        })
+        .collect();
+    assert_eq!(
+        progress,
+        [
+            "1 Plan",
+            "2 Check",
+            "call 1 in \"Check\"",
+            "3 Late",
+            "call 2 in \"Late\""
+        ]
+    );
+    let first = &snapshot["workflowProgress"][2];
+    assert_eq!(first["phaseIndex"], 2);
+    assert_eq!(first["lastToolName"], "Read");
+    assert_eq!(first["resultPreview"], format!("{}…", "x".repeat(400)));
+    let second = &snapshot["workflowProgress"][4];
+    assert_eq!(second["agentType"], "Explore");
+    assert_eq!(second["error"], "API Error: 500 down");
+}
+
+fn spend_five(_: &str) -> Spawned {
+    let mut spawned = completed("done", 5, 0);
+    spawned.usage.output_tokens = 5;
+    spawned
+}
+
+/// A call that waited while the run spent its token target gets no agent: it is journaled as
+/// failed for no agent.
+#[test]
+fn a_call_refused_for_the_budget_is_journaled_as_failed_without_an_agent() {
+    let (agents, memory) = recording(Some(1), Header::default(), spend_five);
+    let gate = agents.0.gate.clone();
+    let (hold, held) = mpsc::channel::<()>();
+    assert!(gate.submit(Box::new(move || {
+        let _ = held.recv_timeout(WAIT);
+    })));
+    let one = call(&agents, "one", None, None);
+    let two = call(&agents, "two", None, None);
+    hold.send(()).unwrap();
+    settled(&agents, 2);
+    drop((one, two));
+    agents.stop();
+    agents.ended(
+        "failed",
+        Some(Value::Null),
+        Some("spent".into()),
+        Duration::ZERO,
+    );
+
+    let journal = memory.journal();
+    let kinds: Vec<&str> = journal
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["launched", "started", "result", "failed"]);
+    assert_eq!(journal[3]["agentId"], "");
+    let refused = &memory.snapshot()["workflowProgress"][1];
+    assert_eq!(refused["state"], "error");
+    assert_eq!(refused.get("agentId"), None);
+}
+
+/// The journal's lines, each as its type and the agent it names.
+fn told(memory: &Memory) -> Vec<String> {
+    (memory.journal().iter())
+        .map(|entry| {
+            let agent = entry["agentId"].as_str().unwrap_or_default();
+            format!("{} {agent}", entry["type"].as_str().unwrap())
+        })
+        .collect()
+}
+
+fn limit_or_answer(task: &str) -> Spawned {
+    if task.starts_with("limited") {
+        ended(End::Limited(format!("{TERMINATED}API Error: 429")), 0, 0)
+    } else {
+        completed("done", 5, 0)
+    }
+}
+
+/// A call a rate limit refused stays started: only an answer to a call made after its refusal
+/// journals it as failed, before that answer (workflow-journal-print.json, limit; for a call made
+/// before the refusal, chunk-dy1shxyf.js `Kt` and `Se`). So a later run that reads the journal
+/// starts such a call again and still takes the answers after it.
+#[test]
+fn a_call_a_rate_limit_refused_is_failed_once_a_later_call_answers() {
+    let (agents, memory) = recording(None, Header::default(), limit_or_answer);
+    // Both calls are made before the first one is refused.
+    let gate = agents.0.gate.clone();
+    let (hold, held) = mpsc::channel::<()>();
+    assert!(gate.submit(Box::new(move || {
+        let _ = held.recv_timeout(WAIT);
+    })));
+    let first = keyed(&agents, "limited one", "k1");
+    let beside = keyed(&agents, "beside", "k2");
+    hold.send(()).unwrap();
+    settled(&agents, 2);
+    let mut expected = vec!["launched ", "started a1", "started a2", "result a2"];
+    assert_eq!(told(&memory), expected);
+    let after = keyed(&agents, "after", "k3");
+    settled(&agents, 3);
+    expected.extend(["started a3", "failed a1", "result a3"]);
+    assert_eq!(told(&memory), expected);
+    assert_eq!(memory.journal()[5]["key"], "k1");
+    // It is told as failed once, and the last refused call not at all.
+    let again = keyed(&agents, "again", "k4");
+    let last = keyed(&agents, "limited last", "k5");
+    settled(&agents, 5);
+    expected.extend(["started a4", "result a4", "started a5"]);
+    assert_eq!(told(&memory), expected);
+    drop((first, beside, after, again, last));
+    agents.stop();
+}
+
+/// A call of `prompt` under the replay key `key`.
+fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workflow::Call {
+    let (kept, answer) = Call::new(0);
+    let call = AgentCall {
+        prompt: prompt.into(),
+        options: None,
+        phase: None,
+        key: key.into(),
+    };
+    agents.agent(call, answer);
+    kept
+}
+
+/// An agent that fails while its run is being stopped leaves its call started, as one the stop
+/// ended does (chunk-dy1shxyf.js `dt`): a later run starts it again.
+#[test]
+fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
+    let (began, begun) = mpsc::channel();
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        assert!((attempt.begin)("a1", "model-1").is_none());
+        began.send(()).unwrap();
+        Box::new(move || {
+            let deadline = std::time::Instant::now() + WAIT;
+            while !attempt.cancel.is_cancelled() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Spawned {
+                id: "a1".into(),
+                ..ended(End::Failed("cut".into()), 0, 0)
+            }
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let one = keyed(&agents, "one", "k1");
+    begun.recv_timeout(WAIT).unwrap();
+    agents.stop();
+    drop(one);
+    assert_eq!(told(&memory), ["launched ", "started a1"]);
+}
+
+/// The run's log keeps its first 1000 lines, a longer line its first and last 5,000 characters
+/// (chunk-48dbct1s.js `Mb`), so that a script that logs without end holds no more of the host.
+#[test]
+fn the_run_keeps_its_first_thousand_lines_and_cuts_a_long_one() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let long = format!("{}{}", "a".repeat(6000), "b".repeat(6000));
+    agents.progress(Progress::Log(long));
+    for n in 1..1001 {
+        agents.progress(Progress::Log(n.to_string()));
+    }
+    agents.ended("completed", None, None, Duration::ZERO);
+    let logs = memory.snapshot()["logs"].take();
+    let logs = logs.as_array().unwrap();
+    assert_eq!((logs.len(), &logs[999]), (1000, &json!("999")));
+    let cut = format!(
+        "{}\n\n... [2000 characters truncated] ...\n\n{}",
+        "a".repeat(5000),
+        "b".repeat(5000)
+    );
+    assert_eq!(logs[0], json!(cut));
+}
+
+/// Past 1000 phases, one that phase() names takes the place of the last such one unless a call
+/// ran in it (chunk-dy1shxyf.js `ni`, `Cn` and `ya`), so that a script that names phases without
+/// end holds no more of the host, and each call still names its phase and the phase's number.
+#[test]
+fn past_a_thousand_phases_a_new_one_replaces_the_last_no_call_ran_in() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    for n in 1..=1002 {
+        agents.progress(Progress::Phase(n.to_string()));
+    }
+    let one = call(&agents, "one", None, Some("1002"));
+    settled(&agents, 1);
+    agents.progress(Progress::Phase("next".into()));
+    agents.progress(Progress::Phase("last".into()));
+    drop(one);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+    let progress = memory.snapshot()["workflowProgress"].take();
+    let progress = progress.as_array().unwrap();
+    let entry = |at: usize| {
+        let entry = &progress[at];
+        let title = entry.get("title").unwrap_or(&entry["phaseTitle"]);
+        let index = entry.get("phaseIndex").unwrap_or(&entry["index"]);
+        (title.as_str().unwrap().to_owned(), index.as_u64().unwrap())
+    };
+    assert_eq!(progress.len(), 1003);
+    assert_eq!(entry(999), ("1000".to_owned(), 1000));
+    assert_eq!(entry(1000), ("1002".to_owned(), 1001));
+    assert_eq!(entry(1001), ("1002".to_owned(), 1001));
+    assert_eq!(entry(1002), ("last".to_owned(), 1002));
+}
+
+/// A child workflow leaves lines in the run's log, and its phase in the progress once an agent of
+/// it runs there (workflow-journal-print.json, child); a phase no agent ran in keeps its number
+/// (chunk-dy1shxyf.js `reservePhase`), and a child that failed is one of the run's failures and
+/// its reason a line of the log (`As`).
+#[test]
+fn a_child_workflow_leaves_its_phase_and_its_log_lines() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let child = |label: &str, done: bool| {
+        let (label, name) = (label.to_owned(), "inner".to_owned());
+        agents.progress(Progress::ChildStarted {
+            label: label.clone(),
+            name: name.clone(),
+        });
+        if done {
+            agents.progress(Progress::ChildDone { label, name });
+        }
+    };
+    child("▸ inner", true);
+    child("▸ inner #2", false);
+    let options = json!({"phase": "▸ inner #2"});
+    let one = call(&agents, "one", Some(options), None);
+    settled(&agents, 1);
+    drop(one);
+    agents.progress(Progress::ChildFailed {
+        label: "▸ inner #2".into(),
+        name: "inner".into(),
+        error: "TypeError: no input".into(),
+    });
+    agents.progress(Progress::Phase("Own".into()));
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+    let snapshot = memory.snapshot();
+    assert_eq!(
+        snapshot["logs"],
+        json!([
+            "▸ running dynamic workflow inner",
+            "▸ inner done",
+            "▸ running dynamic workflow inner",
+            "▸ inner failed: TypeError: no input"
+        ])
+    );
+    let progress = &snapshot["workflowProgress"];
+    assert_eq!(
+        progress[0].to_string(),
+        r#"{"type":"workflow_phase","index":2,"title":"▸ inner #2","kind":"child"}"#
+    );
+    assert_eq!(progress[1]["phaseIndex"], 2);
+    assert_eq!(
+        progress[2],
+        json!({"type": "workflow_phase", "index": 3, "title": "Own"})
+    );
+    let failures = agents.failures();
+    assert_eq!(failures.as_deref(), Some("▸ inner #2: TypeError: no input"));
+}
+
+/// The failures the notification lists: each failed slot and each agent that answered null for a
+/// failure, in the order they failed, not the script's own log lines. Past 40,000 characters
+/// (chunk-j66yfj5v.js `te`) the rest are counted (Ryuzi's words).
+#[test]
+fn the_failures_of_a_run_are_its_failed_slots_and_agents() {
+    let (agents, _) = recording(None, Header::default(), answer_long_or_fail);
+    assert_eq!(agents.failures(), None);
+    agents.progress(Progress::Log("said".into()));
+    let slot = |index, error: String| Progress::SlotFailed {
+        helper: Helper::Pipeline,
+        index,
+        error,
+    };
+    agents.progress(slot(3, "boom".into()));
+    let two = call(&agents, "two", None, None);
+    settled(&agents, 1);
+    drop(two);
+    let first = "pipeline[3] failed: boom\n[two] failed: API Error: 500 down";
+    assert_eq!(agents.failures().as_deref(), Some(first));
+    for index in 0..5 {
+        agents.progress(slot(index, "x".repeat(9_000)));
+    }
+    agents.stop();
+    let failures = agents.failures().unwrap();
+    let line = |index: usize| format!("pipeline[{index}] failed: {}", "x".repeat(9_000));
+    let kept: Vec<String> = (0..4).map(line).collect();
+    assert_eq!(
+        failures,
+        format!(
+            "{first}\n{}\n… (1 more failure is not shown)",
+            kept.join("\n")
+        )
+    );
+}
+
+/// The snapshot of a run launched by name holds the script of its definition, which is the one
+/// that ran, also beside an inline script (chunk-8d7sd4x9.js, the `script` its launch passes on).
+#[test]
+fn a_named_runs_snapshot_holds_the_script_that_ran() {
+    let script = "export const meta = { name: 'marker', description: 'A marker' };
+return 47;
+";
+    let other = "export const meta = { name: 'other', description: 'Another' };
+return 1;
+";
+    for input in [
+        json!({"name": "marker"}),
+        json!({"name": "marker", "script": other}),
+        json!({ "script": script }),
+    ] {
+        let definition = Definition {
+            source: Source::Project,
+            name: "marker".into(),
+            description: "A marker".into(),
+            script: script.into(),
+            file: None,
+        };
+        let found = Found {
+            user: Vec::new(),
+            projects: vec![vec![definition]],
+        };
+        let start: Start = Arc::new(|_: Attempt| panic!("the script calls no agent"));
+        let agents = Agents::new(start, 1, None, None);
+        let memory = keep(&agents);
+        let mut runs = Runs::default();
+        launch(
+            &tool_call("toolu_wf47", "Workflow", &input.to_string()),
+            Arc::new(QuickJs::default()),
+            &mut runs,
+            None,
+            Some(agents),
+            |_| Ok("output".into()),
+            catalog(found, &QuickJs::default()),
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + WAIT;
+        while runs.next_end().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the run did not end");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let files = memory.0.lock().unwrap();
+        let snapshot = files
+            .iter()
+            .find(|(path, _)| path.starts_with("session/workflows"))
+            .expect("a snapshot");
+        let snapshot: Value = serde_json::from_str(snapshot.1).unwrap();
+        assert_eq!(snapshot["result"], 47, "{input}");
+        assert_eq!(snapshot["script"], script, "{input}");
+    }
+}

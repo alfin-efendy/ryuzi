@@ -2,7 +2,7 @@
 //! within its Agent call, or in the background on its own worker.
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::messaging::{Listed, Status};
+use super::messaging::{Inbox, Listed, Status};
 
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
@@ -28,6 +28,8 @@ use crate::domain::worktree;
 
 mod nesting;
 pub use nesting::Limits;
+mod progress;
+pub use progress::{summarize, Clock, Label, Summaries, Watch, Watched};
 
 /// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
 /// give property types and enums but only lengths for prose.
@@ -452,7 +454,14 @@ pub struct Runner {
     /// The background sub-agents launched, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
+    /// The agent ID each recipient of a message named when it was first sent to.
+    pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
+    /// A worker's sub-agent ID and the inbox it takes messages from.
+    pub(super) mail: Option<(String, Inbox)>,
+    /// The sub-agent's commands that a message moved to the background and whose ends it still
+    /// waits for.
+    pub(super) forwarded: Vec<String>,
     /// A worker follows the Session's policy, but works in its own checkout.
     pub(super) worktree_root: Option<PathBuf>,
     /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
@@ -463,6 +472,9 @@ pub struct Runner {
     /// running, and whether the background sub-agent these Actions run waited for its own.
     limits: Limits,
     running: nesting::Running,
+    /// The progress summaries of the background sub-agents, when print mode has them on
+    /// ([`Actions::set_progress_summaries`]).
+    summaries: Option<Summaries>,
     /// Background ancestors of this worker, even across print mode's hand-over.
     ancestors: Vec<(String, Cancel)>,
     parked: bool,
@@ -511,6 +523,12 @@ impl Runner {
         self.active
             .retain(|a| !a.ancestors.iter().any(|(parent, _)| parent == id));
         Some(stopped.task.clone())
+    }
+
+    /// The handle that stops the running sub-agent `id`, once it was started.
+    pub(super) fn cancel_of(&self, id: &str) -> Option<&Cancel> {
+        let active = self.active.iter().find(|a| a.task.task.id == id)?;
+        active.cancel.as_ref()
     }
 
     /// Removes the active sub-agent `id`, giving its listing the state `status`.
@@ -606,6 +624,8 @@ impl<E: Effects> Actions<E> {
         let mut worker = Self::new(Default::default(), self.places(), effects());
         worker.judgement = queued.child.judgement.clone();
         worker.agents = self.agents.for_worker();
+        let inbox = queued.child.inbox.clone();
+        worker.agents.mail = Some((queued.child.turn.id.clone(), inbox));
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
         worker.session.clone_from(&self.session);
@@ -620,8 +640,12 @@ impl<E: Effects> Actions<E> {
             .agents
             .ancestors
             .push((queued.child.turn.id.clone(), cancel.clone()));
+        let mut task = queued.task(None, Vec::new());
+        if let Some(launched) = &mut task.launched {
+            launched.summaries = worker.agents.summaries();
+        }
         self.agents.active.push(Active {
-            task: queued.task(None, Vec::new()),
+            task,
             ancestors: self.agents.ancestors.clone(),
             cancel: Some(cancel.clone()),
         });
@@ -676,6 +700,7 @@ impl<E: Effects> Actions<E> {
     ) -> Option<Notification> {
         let mut denials = Vec::new();
         let mut progress = Vec::new();
+        let summaries = self.agents.summaries();
         run_launched(
             self,
             &mut |request| match request {
@@ -687,17 +712,23 @@ impl<E: Effects> Actions<E> {
             before,
             &mut |step, _| {
                 if let Step::Progress(step) = step {
-                    progress.push(step.clone());
+                    match &summaries {
+                        Some(on) => on.tell(step.clone()),
+                        None => progress.push(step.clone()),
+                    }
                 }
             },
             ask,
             record,
         );
+        if let Some((_, inbox)) = &self.agents.mail {
+            inbox.close();
+        }
         // TaskStop may already have taken up the end of a command the worker started.
         // run_launched appends the agent's own notification last, unless it was stopped.
         let mut end = self.taken.pop_back_if(|end| end.ended.launched.is_some())?;
         if let Some(launched) = &mut end.ended.launched {
-            launched.progress = progress;
+            launched.progress = summaries.map_or(progress, |on| on.finish());
             launched.denials = denials;
             // What its own calls launched; its own end is counted where it is taken up.
             let mut stats = std::mem::take(&mut self.agents.stats);
@@ -740,6 +771,8 @@ struct Child {
     place: nesting::Place,
     /// Whether it runs in a worktree made for it ([`isolate`]).
     isolated: bool,
+    /// Where messages sent to it wait for its next tool round.
+    inbox: Inbox,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -762,6 +795,8 @@ pub struct Launched {
     /// Once it ended on a thread of its own: the tool uses its replies asked for, in order, as
     /// print mode's task_progress records tell them ([`Progress`]).
     pub progress: Vec<Progress>,
+    /// The running Task's current progress summary when enabled.
+    pub summaries: Option<Summaries>,
     /// Once it ended on a thread of its own: the calls it was denied.
     pub denials: Vec<ToolUse>,
     /// Once it ended on a thread of its own: the usage of every reply it got.
@@ -774,6 +809,8 @@ pub struct Launched {
     pub parent: Option<String>,
     /// Once it ended on a thread of its own: what its own calls launched, and how those ended.
     pub stats: Stats,
+    /// The messages that wait for its next tool round.
+    pub inbox: Inbox,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -789,7 +826,9 @@ pub struct Final {
 /// A sub-agent's tool use as print mode's task_progress record tells it
 /// (fixtures/background/task-records-print.json): the sub-agent's task and the Agent call that
 /// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
-/// uses so far, this one included, the milliseconds since its call started it, and the call.
+/// uses so far, this one included, the milliseconds since its call started it, and the call. Or
+/// a background sub-agent's progress summary, its label in place of the call, the tokens of its
+/// last reply then and its tool uses so far ([`Progress::summary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
     pub task: String,
@@ -798,7 +837,26 @@ pub struct Progress {
     pub tokens: u64,
     pub tool_uses: usize,
     pub duration_ms: u64,
-    pub tool: ToolUse,
+    pub tool: Option<ToolUse>,
+    pub summary: Option<String>,
+}
+
+impl Progress {
+    /// The progress summary `label` of the background sub-agent `task`, launched by the Agent
+    /// call `call` of type `kind` at `started` (fixtures/background/agent-progress-print.json,
+    /// enabled, taskProgress[1]).
+    pub fn summary(task: &str, call: &str, kind: &str, started: Instant, label: Label) -> Self {
+        Progress {
+            task: task.to_owned(),
+            call: call.to_owned(),
+            kind: kind.to_owned(),
+            tokens: label.tokens,
+            tool_uses: label.tool_uses,
+            duration_ms: label.at.saturating_duration_since(started).as_millis() as u64,
+            tool: None,
+            summary: Some(label.text),
+        }
+    }
 }
 
 /// A foreground sub-agent as print mode tags the records of its conversation
@@ -869,12 +927,14 @@ impl Child {
                 prompt: self.prompt.clone(),
                 end,
                 progress: Vec::new(),
+                summaries: None,
                 denials: Vec::new(),
                 usage: Usage::default(),
                 model: self.turn.model().map(str::to_owned),
                 depth: self.place.depth,
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
+                inbox: self.inbox.clone(),
             }),
             owner: None,
             mcp: None,
@@ -1158,6 +1218,12 @@ impl<E: Effects> Actions<E> {
     /// Takes the limits on sub-agents up ([`Limits::from_env`]).
     pub fn set_subagent_limits(&mut self, limits: Limits) {
         self.agents.limits = limits;
+    }
+
+    /// Takes the progress summaries up ([`Summaries::from_env`]). Print mode does, as only a run
+    /// that is not interactive switches them on (chunk-sk23fbq3.js, `pvr`).
+    pub fn set_progress_summaries(&mut self, summaries: Option<Summaries>) {
+        self.agents.summaries = summaries;
     }
 }
 
@@ -1590,6 +1656,7 @@ fn prepare<E: Effects>(
         fork: None,
         place,
         isolated,
+        inbox: Default::default(),
     })
 }
 
@@ -1685,7 +1752,13 @@ impl<E: Effects> Actions<E> {
         }
         Template {
             places: self.places(),
-            runner: self.agents.for_worker(),
+            // The progress summaries are the Agent tool's background sub-agents' alone: the
+            // comparator's workflow engine does not run its agents on the runner that
+            // summarizes (chunk-4zpg8dzx.js, `GMe`).
+            runner: Runner {
+                summaries: None,
+                ..self.agents.for_worker()
+            },
             live: self.agents.live.clone().unwrap_or_else(|| self.judgement()),
             judgement: child,
             context: Arc::new(context),
@@ -1740,6 +1813,7 @@ impl Template {
             fork: None,
             place: nesting::Place::workflow(),
             isolated: false,
+            inbox: Default::default(),
         };
         let queued = Queued {
             child,
@@ -1798,6 +1872,7 @@ fn fork_child<E: Effects>(
         fork: Some((messages, tools)),
         place,
         isolated: false,
+        inbox: Default::default(),
     }
 }
 
@@ -2206,7 +2281,8 @@ fn drive<E: Effects>(
                         tokens: tokens(&reply.usage),
                         tool_uses: uses,
                         duration_ms: child.started.elapsed().as_millis() as u64,
-                        tool: tool.clone(),
+                        tool: Some(tool.clone()),
+                        summary: None,
                     };
                     (observe.borrow_mut())(Step::Progress(&progress), Meta::Ordinary);
                 }
@@ -2389,7 +2465,13 @@ pub(super) fn run_with_questions<E: Effects>(
         });
     if background {
         let description = call.text("description").unwrap_or_default();
-        let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
+        let listed = Listed::launched(
+            call,
+            &child.turn.id,
+            &child.kind,
+            child.started,
+            child.inbox.clone(),
+        );
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
                 let now = Instant::now();

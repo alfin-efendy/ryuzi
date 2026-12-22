@@ -149,6 +149,11 @@ impl Conversation {
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
+                let titles = if self.generate_titles && invocation.is_none() {
+                    TitleRequests::start(&outgoing, submission.request)
+                } else {
+                    None
+                };
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()
@@ -178,6 +183,7 @@ impl Conversation {
                     hooks,
                     now,
                 );
+                running.titles = titles;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -1065,6 +1071,8 @@ pub(super) fn start(
         log: log.clone(),
     });
     Running {
+        titles: None,
+        generated_title: None,
         stopping: None,
         delivered: false,
         before_command: None,

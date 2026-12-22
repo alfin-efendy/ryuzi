@@ -32,7 +32,7 @@
 //! [`reply_block`]: super::highlight::reply::reply_block
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use ratatui::style::Style;
 use regex::Regex;
@@ -58,8 +58,9 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
 
 /// A reply cell containing code, a language name, struck text or highlighted code in its style,
 /// or a cell of an Edit result in its style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
+    Link(Arc<str>),
     Code,
     Language,
     Struck,
@@ -168,6 +169,20 @@ pub fn marked_with(
     struck: bool,
     highlighting: Code,
 ) -> (Vec<String>, Vec<Vec<Marked>>) {
+    let (rows, marks, _) = layout(text, width, prose, struck, highlighting);
+    (rows, marks)
+}
+
+/// Continuation row and spaces dropped at the wrap, for copying a selection.
+pub(super) type Wraps = Vec<(usize, usize)>;
+
+pub(super) fn layout(
+    text: &str,
+    width: usize,
+    prose: usize,
+    struck: bool,
+    highlighting: Code,
+) -> (Vec<String>, Vec<Vec<Marked>>, Wraps) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
@@ -231,7 +246,7 @@ pub fn marked_with(
     for (row, run) in reply.marks {
         marks[row].push(run);
     }
-    (reply.rows, marks)
+    (reply.rows, marks, reply.wraps)
 }
 
 /// What a reply drew last, which decides the blank row before what follows.
@@ -246,6 +261,7 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    wraps: Wraps,
     /// The column prose wraps in.
     width: usize,
     /// The column code wraps in.
@@ -274,7 +290,7 @@ impl Reply {
 
     /// Adds `text` with its marks and `ends` line ends to the prose.
     fn marked(&mut self, text: &[(char, Option<Mark>)], ends: usize) {
-        for &(c, mark) in text {
+        for (c, mark) in text.iter().cloned() {
             self.prose.push(c);
             self.prose_marks.push(mark);
         }
@@ -323,8 +339,12 @@ impl Reply {
             };
             let line: Chars = line.chars().zip(marks.by_ref()).collect();
             marks.next();
-            for (row, runs) in wrapped_marked(&line, width) {
+            for (index, (row, runs, spaces)) in wrapped_marked(line, width).into_iter().enumerate()
+            {
                 let at = self.rows.len();
+                if index > 0 {
+                    self.wraps.push((at, spaces));
+                }
                 self.marks.extend(runs.into_iter().map(|run| (at, run)));
                 self.rows.push(row);
             }
@@ -340,10 +360,13 @@ impl Reply {
         let offset = prefix.width();
         for (line, wraps) in lines {
             let rows = match wraps {
-                true => wrapped_marked(&line, self.width.saturating_sub(offset)),
-                false => vec![(line.iter().map(|&(c, _)| c).collect(), Vec::new())],
+                true => wrapped_marked(line, self.width.saturating_sub(offset)),
+                false => {
+                    let (row, runs) = marked_row(line);
+                    vec![(row, runs, 0)]
+                }
             };
-            for (row, runs) in rows {
+            for (row, runs, _) in rows {
                 let at = self.rows.len();
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
@@ -401,21 +424,19 @@ fn indent(line: &str) -> usize {
 /// the next multiple of eight cells from the line's first column before the line is wrapped
 /// (reply-wrap-and-markdown.json, leading). The space a row ends with is not drawn. An empty line
 /// keeps one row.
-fn wrapped(line: &str, width: usize) -> Vec<String> {
-    let line: Chars = line.chars().map(|c| (c, None)).collect();
-    wrapped_marked(&line, width)
+fn wrapped(line: Chars, width: usize) -> Vec<Chars> {
+    wrapped_spaced(line, width)
         .into_iter()
         .map(|(row, _)| row)
         .collect()
 }
 
-/// As [`wrapped`], with the marked cells of each row. A row holds the line's characters in
-/// order, less the spaces wrapping leaves out, so each of its characters takes the mark of the
-/// line's next character that is the same.
-fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, Vec<Marked>)> {
+/// As [`wrapped`], with the spaces wrapping left out before each row, which a selection's copy
+/// puts back at a soft wrap (screen-selection-120x40.json, reply-soft).
+fn wrapped_spaced(line: Chars, width: usize) -> Vec<(Chars, usize)> {
     let mut expanded: Chars = Vec::new();
     let mut text = String::new();
-    for &(c, mark) in line {
+    for (c, mark) in line {
         if c == '\t' {
             let spaces = 8 - wrap::cells(&text) % 8;
             expanded.extend(vec![(' ', mark); spaces]);
@@ -425,38 +446,56 @@ fn wrapped_marked(line: &[(char, Option<Mark>)], width: usize) -> Vec<(String, V
             text.push(c);
         }
     }
-    let mut source = expanded.iter();
+    let mut source = expanded.into_iter();
     wrap::hard(&text, width)
         .into_iter()
         .map(|row| {
-            let row = row.trim_end_matches(' ').to_owned();
-            let mut runs: Vec<Marked> = Vec::new();
-            let mut column = 0;
-            for grapheme in row.graphemes(true) {
-                let marks: Vec<Option<Mark>> = grapheme
-                    .chars()
-                    .map(|c| loop {
-                        match source.next() {
-                            Some(&(next, mark)) if next == c => break mark,
-                            Some(_) => {}
-                            None => break None,
-                        }
-                    })
-                    .collect();
-                let mark = marks.first().copied().flatten();
-                let cells = wrap::cells(grapheme);
-                match (mark, runs.last_mut()) {
-                    (Some(mark), Some(run)) if run.2 == mark && run.1 == column => {
-                        run.1 += cells;
-                    }
-                    (Some(mark), _) => runs.push((column, column + cells, mark)),
-                    (None, _) => {}
-                }
-                column += cells;
-            }
-            (row, runs)
+            let row = row.trim_end_matches(' ');
+            let spaces = if row.starts_with(' ') {
+                0
+            } else {
+                source.clone().take_while(|(c, _)| *c == ' ').count()
+            };
+            let row = row
+                .chars()
+                .map(|c| source.find(|(next, _)| *next == c).unwrap_or((c, None)))
+                .collect();
+            (row, spaces)
         })
         .collect()
+}
+
+fn wrapped_marked(line: Chars, width: usize) -> Vec<(String, Vec<Marked>, usize)> {
+    wrapped_spaced(line, width)
+        .into_iter()
+        .map(|(row, spaces)| {
+            let (row, runs) = marked_row(row);
+            (row, runs, spaces)
+        })
+        .collect()
+}
+
+fn marked_row(line: Chars) -> (String, Vec<Marked>) {
+    let row = line.iter().map(|c| c.0).collect::<String>();
+    let mut source = line.into_iter();
+    let mut runs: Vec<Marked> = Vec::new();
+    let mut column = 0;
+    for grapheme in row.graphemes(true) {
+        let mark = source.next().and_then(|(_, mark)| mark);
+        for _ in grapheme.chars().skip(1) {
+            source.next();
+        }
+        let cells = wrap::cells(grapheme);
+        match (mark, runs.last_mut()) {
+            (Some(mark), Some(run)) if run.2 == mark && run.1 == column => {
+                run.1 += cells;
+            }
+            (Some(mark), _) => runs.push((column, column + cells, mark)),
+            (None, _) => {}
+        }
+        column += cells;
+    }
+    (row, runs)
 }
 
 /// Whether `line` starts indented code: four spaces, or a tab after up to three.
@@ -654,15 +693,23 @@ fn list(
             let row = format!("{}{marker}", " ".repeat(list.column));
             rows.push((unmarked(&row), false));
         } else {
-            for (index, row) in wrapped(&inline(text), width.saturating_sub(hanging))
+            let mut text = inline_marked(text, false);
+            for (_, mark) in &mut text {
+                if !matches!(mark, Some(Mark::Link(_))) {
+                    *mark = None;
+                }
+            }
+            for (index, row) in wrapped(text, width.saturating_sub(hanging))
                 .into_iter()
                 .enumerate()
             {
-                let row = match index {
-                    0 => format!("{}{marker} {row}", " ".repeat(list.column)),
-                    _ => format!("{}{row}", " ".repeat(hanging)),
+                let prefix = match index {
+                    0 => format!("{}{marker} ", " ".repeat(list.column)),
+                    _ => " ".repeat(hanging),
                 };
-                rows.push((unmarked(&row), false));
+                let mut line = unmarked(&prefix);
+                line.extend(row);
+                rows.push((line, false));
             }
             next += 1;
         }
@@ -1091,6 +1138,24 @@ fn inline_marked(text: &str, struck: bool) -> Chars {
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
+        if matches!(c, 'h' | 'H')
+            && (at == 0 || !chars[at - 1].is_alphanumeric())
+            && chars
+                .get(at + 1)
+                .is_some_and(|c| c.eq_ignore_ascii_case(&'t'))
+        {
+            let word: String = chars[at..]
+                .iter()
+                .copied()
+                .take_while(|c| !c.is_whitespace() && !matches!(c, '<' | '>' | '`' | '"'))
+                .collect();
+            if let Some(url) = web_url(&word) {
+                let mark = link_mark(url);
+                out.extend(url.chars().map(|c| (c, mark.clone())));
+                at += url.chars().count();
+                continue;
+            }
+        }
         match c {
             '\\' if chars
                 .get(at + 1)
@@ -1101,7 +1166,12 @@ fn inline_marked(text: &str, struck: bool) -> Chars {
             }
             '`' => match closing(&chars, at + 1, &['`']) {
                 Some(end) => {
-                    out.extend(chars[at + 1..end].iter().map(|&c| (c, Some(Mark::Code))));
+                    let code: String = chars[at + 1..end].iter().collect();
+                    let mark = web_url(&code)
+                        .filter(|url| *url == code)
+                        .and_then(link_mark)
+                        .unwrap_or(Mark::Code);
+                    out.extend(code.chars().map(|c| (c, Some(mark.clone()))));
                     at = end + 1;
                 }
                 None => {
@@ -1118,8 +1188,13 @@ fn inline_marked(text: &str, struck: bool) -> Chars {
                 at = end;
             }
             '[' => match link(&chars, at) {
-                Some((label, _, end)) => {
-                    out.extend(inline_marked(&label, struck));
+                Some((label, target, end)) => {
+                    let mark = link_mark(&target);
+                    out.extend(
+                        inline_marked(&label, struck)
+                            .into_iter()
+                            .map(|(c, style)| (c, mark.clone().or(style))),
+                    );
                     at = end;
                 }
                 None => {
@@ -1186,6 +1261,36 @@ fn inline_marked(text: &str, struck: bool) -> Chars {
 /// Where `marker` next occurs in `chars` from `from`.
 fn closing(chars: &[char], from: usize, marker: &[char]) -> Option<usize> {
     (from..chars.len()).find(|&at| chars[at..].starts_with(marker))
+}
+
+// OSC strings must never carry a terminator supplied by the reply.
+fn link_mark(target: &str) -> Option<Mark> {
+    (!target.is_empty() && !target.contains(char::is_control))
+        .then(|| Mark::Link(Arc::from(target)))
+}
+
+fn web_url(word: &str) -> Option<&str> {
+    let (scheme, _) = word.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let url = trim_url(word);
+    url::Url::parse(url).ok().map(|_| url)
+}
+
+pub(super) fn trim_url(mut word: &str) -> &str {
+    while let Some(last) = word.chars().next_back() {
+        let unmatched = [(')', '('), (']', '['), ('}', '{')]
+            .iter()
+            .any(|&(close, open)| {
+                last == close && word.matches(close).count() > word.matches(open).count()
+            });
+        if !unmatched && !".,;:!?".contains(last) {
+            break;
+        }
+        word = &word[..word.len() - 1];
+    }
+    word
 }
 
 /// A link `[label](target)` starting at `at`: its label, its target and the index after it.

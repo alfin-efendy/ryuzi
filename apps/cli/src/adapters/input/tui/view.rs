@@ -3,6 +3,8 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+mod results;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -20,7 +22,7 @@ use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
 use super::result_clicks::{blank, Hover, Target};
-use super::selection::{self, Cell};
+use super::selection;
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
@@ -784,11 +786,16 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    FileError {
+        rows: Vec<String>,
+        path: String,
+        error: String,
+    },
     FileChange {
         rows: Vec<String>,
         path: String,
-        /// All numbered lines when a new file's preview was cut short.
-        written: Option<Vec<String>>,
+        /// All numbered lines or diff rows when the preview was cut short.
+        full: Option<Vec<String>>,
         added: usize,
         removed: usize,
     },
@@ -946,12 +953,17 @@ impl Entry {
                 }
                 rows
             }
-            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
-                rows.iter()
-                    .flat_map(|row| expand_result_row(row.as_str(), width))
-                    .collect()
+            Entry::FileChange {
+                rows, path, full, ..
+            } => results::file_rows(rows, path, full.as_deref(), width, verbose, classic),
+            Entry::FileError { rows, path, error } if verbose => {
+                results::error_rows(rows, path, error, width)
             }
+            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => rows
+                .iter()
+                .flat_map(|row| expand_result_row(row.as_str(), width))
+                .collect(),
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -1065,13 +1077,17 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
-        Entry::Submitted { line, .. } => {
+        Entry::Submitted { line, .. } | Entry::Shell { line, .. } => {
             let echo = line
                 .split('\n')
                 .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
                 .sum::<usize>()
                 .min(count);
-            roles[..echo].fill(Role::Submitted);
+            roles[..echo].fill(if matches!(entry, Entry::Shell { .. }) {
+                Role::ShellInput
+            } else {
+                Role::Submitted
+            });
             roles[echo..].fill(Role::Result);
         }
         Entry::SuccessfulCall(_) | Entry::FileChange { .. } => {
@@ -1115,7 +1131,10 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileChange { rows, .. } => {
+            Entry::Rows(rows)
+            | Entry::SuccessfulCall(rows)
+            | Entry::FileError { rows, .. }
+            | Entry::FileChange { rows, .. } => {
                 Entry::Rows(rows.iter().map(|row| redact(row)).collect())
             }
             Entry::Agent { row, result, .. } => Entry::Answered {
@@ -1311,12 +1330,19 @@ pub(super) fn classic_reply_rows(
             let diagram_label = matches!(text, std::borrow::Cow::Owned(_))
                 && runs
                     .iter()
-                    .any(|&(_, _, mark)| mark == markdown::Mark::Language)
+                    .any(|(_, _, mark)| *mark == markdown::Mark::Language)
                 && matches!(
                     row.strip_prefix("● ").unwrap_or(&row).trim(),
                     "mermaid" | "mermaid · flowchart" | "mermaid · sequence diagram"
                 );
-            theme::paint(&mut buf, area, &[role], &[runs], colours, None);
+            theme::paint(
+                &mut buf,
+                area,
+                &[role],
+                std::slice::from_ref(&runs),
+                colours,
+                None,
+            );
             // In classic, only the first Mermaid label dims its spaces (pair and twice).
             // Count the earlier label even when its fence stays source.
             if diagram_label {
@@ -1329,24 +1355,25 @@ pub(super) fn classic_reply_rows(
                 }
                 seen_diagram = true;
             }
-            styled_row(&row, &buf)
+            styled_row(&row, &buf, 0, 0, &runs)
         })
         .collect()
 }
 
-/// `text`, the first row of `buf`, with each grapheme in the style of its first cell there, a
+/// `text`, starting at `column` on row `y` of `buf`, with each grapheme in the style of its first cell there, a
 /// change of style written as a reset and the new style's SGR, and a reset at the end.
-fn styled_row(text: &str, buf: &Buffer) -> String {
+fn styled_row(text: &str, buf: &Buffer, y: u16, column: usize, runs: &[Marked]) -> String {
     let mut out = String::new();
     let mut current = Style::default();
-    let mut used = 0;
+    let mut used = column;
+    let mut end = None;
     for grapheme in text.graphemes(true) {
         let shown = |colour: Color| (colour != Color::Reset).then_some(colour);
         let style = u16::try_from(used)
             .ok()
             .filter(|&x| x < buf.area.width)
             .map_or(Style::default(), |x| {
-                let cell = &buf[(x, 0)];
+                let cell = &buf[(x, y)];
                 Style {
                     fg: shown(cell.fg),
                     bg: shown(cell.bg),
@@ -1359,8 +1386,18 @@ fn styled_row(text: &str, buf: &Buffer) -> String {
             out.push_str(&full_sgr(style));
             current = style;
         }
+        if let Some((_, to, markdown::Mark::Link(url))) =
+            runs.iter().find(|(from, _, _)| *from == used)
+        {
+            out.push_str(&format!("\x1b]8;;{url}\x1b\\"));
+            end = Some(*to);
+        }
         out.push_str(grapheme);
         used += wrap::cells(grapheme);
+        if end == Some(used) {
+            out.push_str("\x1b]8;;\x1b\\");
+            end = None;
+        }
     }
     if current != Style::default() {
         out.push_str("\x1b[0m");
@@ -1475,9 +1512,8 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
-    /// The first and last cells of the transcript's text selected with the mouse, drawn in
-    /// inverse video.
-    pub(super) selection: Option<(Cell, Cell)>,
+    /// The selected screen cells, drawn in inverse video.
+    pub(super) selection: Option<selection::Highlight>,
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
@@ -1552,7 +1588,11 @@ impl Frame<'_> {
                 };
                 *role = Role::Calls;
                 if last != Some(entry) {
-                    let rows = self.transcript[entry].rows(width);
+                    let rows = self.transcript[entry].transcript_rows(
+                        width,
+                        self.detailed || self.verbose || self.opened_by_click(entry),
+                        false,
+                    );
                     if let Some(at) = cache[used..].iter().position(|edit| {
                         edit.rows == rows
                             && edit.colours == self.colours
@@ -1582,7 +1622,11 @@ impl Frame<'_> {
                 }
                 let runs = &cache[used - 1].marks[offset];
                 if !runs.is_empty() {
-                    *role = Role::Edit(marks.len());
+                    *role = if self.opened_by_click(entry) {
+                        Role::OpenedEdit(marks.len())
+                    } else {
+                        Role::Edit(marks.len())
+                    };
                     marks.to_mut().push(runs.clone());
                 }
             }
@@ -1751,8 +1795,16 @@ impl Frame<'_> {
                     Role::HoveredGroup
                 }
                 Role::Group(i) if self.hover.left == Some(i) => Role::LeftGroup,
-                Role::Write(i) if self.hover.target == Some(Target::Result(i)) => {
-                    Role::HoveredWrite
+                Role::Opened(i) if matches!(self.transcript[i], Entry::FileChange { .. }) => {
+                    Role::OpenedFile
+                }
+                Role::Failed(Some(i), false) if self.hover.target == Some(Target::Result(i)) => {
+                    Role::HoveredFailure
+                }
+                Role::ShellMore(i) | Role::FoldedResult(i)
+                    if self.hover.target == Some(Target::Result(i)) =>
+                {
+                    Role::HoveredResult
                 }
                 role => role,
             };
@@ -1914,6 +1966,7 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Above {
     pub(super) rows: Vec<String>,
+    wraps: markdown::Wraps,
     /// The rows of submitted lines.
     prompts: Vec<usize>,
     /// Each transcript entry's exclusive end.
@@ -2029,38 +2082,21 @@ impl Frame<'_> {
             self.detailed,
             width,
         ));
+        let mut wraps = Vec::new();
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
         let mut agent_label = None;
+        let latest_shell = self
+            .transcript
+            .iter()
+            .rposition(|e| matches!(e, Entry::Shell { .. }));
         let mut entries = self.transcript.iter().enumerate().peekable();
         let mut hidden = 0;
         while let Some((index, entry)) = entries.next() {
             let rendered;
             let entry = match entry {
-                Entry::FileChange {
-                    rows,
-                    path,
-                    written,
-                    ..
-                } if self.detailed || self.opened_by_click(index) => {
-                    let mut rows = rows.clone();
-                    if let Some((verb, _)) = rows[0].split_once('(') {
-                        rows[0] = format!("{verb}({path})");
-                    }
-                    if let Some((prefix, _)) = rows[1].split_once(" to ") {
-                        rows[1] = format!("{prefix} to {path}");
-                    }
-                    if self.opened_by_click(index) {
-                        if let Some(lines) = written {
-                            rows.truncate(2);
-                            rows.extend_from_slice(lines);
-                        }
-                    }
-                    rendered = Entry::SuccessfulCall(rows);
-                    &rendered
-                }
-                Entry::FileChange { added, removed, .. } if self.focus => {
+                Entry::FileChange { added, removed, .. } if self.focus && !self.detailed => {
                     let (mut plus, mut minus) = (*added, *removed);
                     let mut files = 1;
                     while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
@@ -2099,6 +2135,14 @@ impl Frame<'_> {
                 Entry::ToolError(_) | Entry::Refusal(_) | Entry::Pasted(_)
             ) {
                 above.push(agent_label.take().unwrap_or_default());
+            }
+            // A result row under an expanded Agent call goes above the blank line that ends
+            // the call's rows (fixtures/background/send-message-delivery-120x40.json, expanded).
+            let under_agent = agent_label.is_some()
+                && matches!(entry, Entry::Refusal(_))
+                && above.last().is_some_and(String::is_empty);
+            if under_agent {
+                above.pop();
             }
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
@@ -2143,8 +2187,12 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks) =
-                        markdown::marked_with(text, width, prose, self.colours.struck, code);
+                    let (rows, mut row_marks, soft) =
+                        markdown::layout(text, width, prose, self.colours.struck, code);
+                    wraps.extend(
+                        soft.into_iter()
+                            .map(|(row, spaces)| (above.len() + row, spaces)),
+                    );
                     if revealed.is_some() {
                         for (row, runs) in rows.iter().zip(&mut row_marks) {
                             runs.extend(
@@ -2175,51 +2223,87 @@ impl Frame<'_> {
                 }
                 _ => {
                     let opened = self.opened_by_click(index);
+                    let verbose = self.detailed || self.verbose || opened;
+                    let preview = if !verbose && latest_shell.is_some_and(|last| index < last) {
+                        results::shell_preview(entry, width)
+                    } else {
+                        None
+                    };
+                    let entry = preview.as_ref().unwrap_or(entry);
+                    let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let verbose = self.detailed || self.verbose || opened;
                         let mut rows = entry.transcript_rows(width, verbose, false);
+                        if opened && file {
+                            rows.insert(1, String::new());
+                        }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         rows.extend(opened.then(String::new));
                         let entry_roles = entry_roles(entry, rows.len(), width);
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
-                    if opened {
-                        // Include the blank rows immediately above and below the calls.
-                        if above.last().is_some_and(String::is_empty) {
-                            *roles.last_mut().unwrap() = Role::Opened(index);
-                        }
-                        roles.resize(above.len() + rows.len(), Role::Opened(index));
-                    } else if matches!(
-                        entry,
-                        Entry::FileChange {
-                            written: Some(_),
-                            ..
-                        }
-                    ) && !self.focus
+                    let foldable =
+                        !verbose && (preview.is_some() || results::expandable(entry, width));
+                    if opened
+                        && !matches!(entry, Entry::Shell { .. })
+                        && above.last().is_some_and(String::is_empty)
                     {
-                        roles.push(Role::SuccessfulCall);
-                        roles.resize(above.len() + rows.len(), Role::Write(index));
-                    } else if matches!(entry, Entry::Group(_)) && !self.detailed && !self.verbose {
-                        roles.resize(above.len() + rows.len(), Role::Group(index));
-                    } else {
-                        roles.extend(entry_roles);
+                        *roles.last_mut().unwrap() = Role::Opened(index);
                     }
-                    if matches!(
-                        entry,
-                        Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
-                    ) {
+                    let start = roles.len();
+                    roles.extend(entry_roles);
+                    let current = &mut roles[start..];
+                    if opened || foldable {
+                        // A shell command stays outside its output. A file title belongs to
+                        // the opened box but is inert while the preview is folded.
+                        let target = if opened {
+                            Role::Opened(index)
+                        } else {
+                            Role::FoldedResult(index)
+                        };
+                        for role in current.iter_mut().skip(usize::from(file && !opened)) {
+                            if *role != Role::ShellInput {
+                                *role = target;
+                            }
+                        }
+                        if preview.is_some() {
+                            *current.last_mut().unwrap() = Role::ShellMore(index);
+                        }
+                    } else if matches!(entry, Entry::Group(_)) && !verbose {
+                        current.fill(Role::Group(index));
+                    }
+                    if matches!(entry, Entry::FileError { .. })
+                        || matches!(entry, Entry::Group(members) if verbose && members.iter().any(|m| m.failed))
+                    {
+                        results::mark_errors(
+                            &rows,
+                            current,
+                            entry,
+                            opened.then_some(index),
+                            foldable.then_some(index),
+                        );
+                    }
+                    if !foldable
+                        && matches!(
+                            entry,
+                            Entry::SuccessfulCall(_) | Entry::Rows(_) | Entry::FileChange { .. }
+                        )
+                    {
                         if let Some(header) = rows
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
                         {
-                            for offset in header + 1..rows.len() {
-                                roles[above.len() + offset] = Role::CallResult(index, offset);
+                            let gap = usize::from(opened && file);
+                            for offset in header + 1..rows.len() - gap {
+                                roles[above.len() + offset] = Role::CallResult(index, offset - gap);
                             }
                         }
                     }
                     above.extend(rows);
                 }
+            }
+            if under_agent {
+                above.push(String::new());
             }
             if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
@@ -2243,6 +2327,7 @@ impl Frame<'_> {
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
         Above {
+            wraps,
             rows: above,
             prompts,
             entry_ends,
@@ -2323,8 +2408,13 @@ impl Frame<'_> {
     ) {
         let width = usize::from(area.width);
         if let Some(range) = self.selection {
-            for (row, from, to) in selection::runs(range, above, width) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < shown) else {
+            let limit = if range.fixed {
+                usize::from(area.height)
+            } else {
+                shown
+            };
+            for (row, from, to) in range.runs(above, width, skipped + shown) {
+                let Some(y) = row.checked_sub(skipped).filter(|&y| y < limit) else {
                     continue;
                 };
                 for x in from..to.min(width) {
@@ -2349,9 +2439,12 @@ impl Frame<'_> {
         // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
         // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
         if let Some(panel) = &self.panel {
-            let room = height.saturating_sub(fitted(panel.clone(), height).0.len());
+            let room = height.saturating_sub(panel.len());
             let above = self.above(width);
-            let skipped = above.rows.len().saturating_sub(room);
+            let mut skipped = above.rows.len().saturating_sub(room);
+            if self.scroll_test.is_some() {
+                skipped = skipped.saturating_sub(self.scroll);
+            }
             return Some((above, skipped, room));
         }
         let room = if self.detailed {
@@ -2361,7 +2454,69 @@ impl Frame<'_> {
         };
         let above = self.above(width);
         let skipped = self.scroll_start(above.rows.len().saturating_sub(room));
-        Some((above, skipped, room))
+        let shown = if let Some(menu) = &self.menu {
+            room.saturating_sub(menu.fullscreen(width).len())
+        } else {
+            room
+        };
+        Some((above, skipped, shown))
+    }
+
+    /// Read the composer's or panel's actual cells, including its rules,
+    /// cursor text and status line. Only copying or selecting a word needs
+    /// this buffer. Ordinary drag reports reuse the transcript layout.
+    fn fixed_rows(
+        &self,
+        above: &Above,
+        (width, height): (usize, usize),
+        top: usize,
+    ) -> Vec<String> {
+        let area = Rect::new(0, 0, width as u16, height as u16);
+        let mut buf = Buffer::empty(area);
+        self.draw(area, &mut buf, above);
+        (top..height)
+            .map(|y| {
+                let mut line = String::new();
+                let mut x = 0;
+                while x < width {
+                    let symbol = buf[(x as u16, y as u16)].symbol();
+                    line.push_str(symbol);
+                    x += wrap::cells(symbol).max(1);
+                }
+                line
+            })
+            .collect()
+    }
+
+    pub(super) fn word_row(
+        &self,
+        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+        row: usize,
+    ) -> (String, usize) {
+        if row >= *shown {
+            let rows = self.fixed_rows(above, screen, row);
+            return (rows.into_iter().next().unwrap_or_default(), 0);
+        }
+        let at = skipped + row;
+        above.rows.get(at).map_or_else(Default::default, |text| {
+            (text.clone(), selection::row_gutter(&above.rows, at))
+        })
+    }
+
+    pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
+        let Some(selection) = self.selection else {
+            return String::new();
+        };
+        let Some((above, skipped, shown)) = self.transcript_view(screen.0, screen.1) else {
+            return String::new();
+        };
+        let (bottom, below) = if selection.fixed {
+            (skipped + shown, self.fixed_rows(&above, screen, shown))
+        } else {
+            (above.rows.len(), Vec::new())
+        };
+        selection.text(&above.rows, screen.0, bottom, &above.wraps, &below)
     }
 
     /// The draft's row and the cell column in its text that the screen cell (`row`, `column`)
@@ -2380,6 +2535,51 @@ impl Frame<'_> {
         let (shown, skipped, _) = self.shown_draft(width, height);
         let local = row.checked_sub(top).filter(|&local| local < shown)?;
         Some((skipped + local, column.checked_sub(2)?))
+    }
+
+    /// Ratatui's diff has no hyperlink attribute. Repaint just the linked cells,
+    /// preserving selection styles and skipping text covered by a prompt or menu.
+    pub(super) fn reply_links(&self, buf: &Buffer) -> String {
+        let width = usize::from(buf.area.width);
+        let mut out = String::new();
+        let Some((above, skip, room)) = self.transcript_view(width, usize::from(buf.area.height))
+        else {
+            return out;
+        };
+        for (y, runs) in above.marks.iter().skip(skip).take(room).enumerate() {
+            for run @ (from, to, mark) in runs {
+                if !matches!(mark, markdown::Mark::Link(_)) || *to > width {
+                    continue;
+                }
+                let row = &above.rows[skip + y];
+                let mut x = 0;
+                let mut label = String::new();
+                for g in row.graphemes(true) {
+                    if x >= *to {
+                        break;
+                    }
+                    if x >= *from {
+                        if buf[(x as u16, y as u16)].symbol() != g {
+                            label.clear();
+                            break;
+                        }
+                        label.push_str(g);
+                    }
+                    x += wrap::cells(g);
+                }
+                if !label.is_empty() && !label.contains(char::is_control) && x == *to {
+                    out.push_str(&format!("\x1b[{};{}H", y + 1, from + 1));
+                    out.push_str(&styled_row(
+                        &label,
+                        buf,
+                        y as u16,
+                        *from,
+                        std::slice::from_ref(run),
+                    ));
+                }
+            }
+        }
+        out
     }
 
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
@@ -2416,34 +2616,81 @@ impl Frame<'_> {
         Some((column, format!(" {hint} ")))
     }
 
+    pub(super) fn reply_link(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<String> {
+        if !mouse.ctrl_or_alt || mouse.action != super::keys::MouseAction::Release {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        let above = &view.0;
+        if jump || !matches!(above.roles.get(row)?, Role::Reply(_) | Role::Prose(_)) {
+            return None;
+        }
+        super::reply_links::at(&above.rows[row], &above.marks[row], mouse.column)
+    }
+
     /// A release and a motion hit the same visible cells. The painted background
     /// of an opened box fills its otherwise blank cells (chunk-jejvrp4j.js, Do and br).
     pub(super) fn target(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        width: usize,
+        height: usize,
+        mouse: super::keys::Mouse,
+    ) -> Option<Target> {
+        if self.detailed {
+            return None;
+        }
+        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
+        if jump {
+            return Some(Target::Jump);
+        }
+        let above = &view.0;
+        let role = *above.roles.get(row)?;
+        let index = match role {
+            Role::CallResult(i, _) if self.opened_by_click(i) => i,
+            Role::Failed(Some(i), _) => i,
+            Role::Group(i) | Role::Opened(i) | Role::FoldedResult(i) | Role::ShellMore(i) => i,
+            _ => return None,
+        };
+        let painted = self.opened_by_click(index) && self.colours.panel_palette().is_some();
+        (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
+    }
+
+    fn pointer_row(
         &self,
         (above, skipped, room): &(Rc<Above>, usize, usize),
         width: usize,
         height: usize,
         mouse: super::keys::Mouse,
-    ) -> Option<Target> {
-        if self.detailed || self.panel.is_some() || mouse.column >= width {
+    ) -> Option<(usize, bool)> {
+        if self.panel.is_some() || mouse.column >= width {
             return None;
         }
         let (skipped, room) = (*skipped, *room);
-        let end = if let Some(menu) = &self.menu {
-            let (top, _) = self.room(width, height)?;
-            room.min(top.saturating_sub(menu.fullscreen(width).len() + 2))
-        } else {
-            room
-        };
+        let end = room;
         if mouse.row >= end {
             return None;
         }
-        let bottom = above.rows.len().saturating_sub(room);
+        let full_room = if self.menu.is_some() {
+            self.room(width, height)?.1
+        } else {
+            room
+        };
+        let bottom = above.rows.len().saturating_sub(full_room);
         let row = skipped + mouse.row;
+        if self.detailed {
+            return Some((row, false));
+        }
         if skipped < bottom && mouse.row + 1 == end {
             if let Some((start, hint)) = self.jump_pill(width) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
-                    return Some(Target::Jump);
+                    return Some((row, true));
                 }
             }
         }
@@ -2453,13 +2700,7 @@ impl Frame<'_> {
         {
             return None;
         }
-        let role = *above.roles.get(row)?;
-        let index = match role {
-            Role::Group(i) | Role::Opened(i) | Role::Write(i) => i,
-            _ => return None,
-        };
-        let painted = matches!(role, Role::Opened(_)) && self.colours.panel_palette().is_some();
-        (painted || !blank(&above.rows[row], mouse.column)).then_some(Target::Result(index))
+        Some((row, false))
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
@@ -3309,7 +3550,7 @@ pub(super) mod tests {
                 format!("      1 +{new}"),
             ],
             path: format!("D:\\ws\\{path}"),
-            written: None,
+            full: None,
             added: 1,
             removed: 1,
         };
@@ -4474,6 +4715,40 @@ pub(super) mod tests {
         );
         assert_eq!(row(17), "  suggestion and the arguments both run long");
         assert_eq!(row(18), "");
+    }
+
+    /// A send's row goes right under an expanded Agent call, above the blank row that ends it
+    /// (fixtures/background/send-message-delivery-120x40.json, expanded), and takes no other
+    /// call's row when one stands between them.
+    #[test]
+    fn a_result_row_under_an_expanded_agent_call_takes_no_other_row() {
+        let agent = Entry::Agent {
+            managed: false,
+            row: "● Agent(Worker)".into(),
+            result: None,
+            prompt: "Look.".into(),
+            label: "label".into(),
+        };
+        let between = Entry::ToolError(vec!["Error: InputValidationError: bad".into()]);
+        for entries in [vec![], vec![between]] {
+            let mut transcript = vec![agent.clone()];
+            transcript.extend(entries.iter().cloned());
+            transcript.push(Entry::Refusal("Message queued.".into()));
+            let frame = Frame {
+                detailed: true,
+                transcript: &transcript,
+                ..Default::default()
+            };
+            let rows = classic_frame(120, 100, &frame);
+            let at = |text: &str| rows.iter().position(|row| row.contains(text)).unwrap();
+            let (prompt, queued) = (at("Look."), at("Message queued."));
+            if entries.is_empty() {
+                assert_eq!(queued, prompt + 1, "{rows:#?}");
+                assert_eq!(rows[queued + 1].trim(), "", "{rows:#?}");
+            } else {
+                assert!(at("InputValidationError") < queued, "{rows:#?}");
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,2626 @@
+{
+  "case": "screen-selection-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "89cc24cd-c738-4e79-944c-aaf649d32278",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "Stock cells, driver/capture.py, driver/menu.py, driver/bounds.py and driver/span.py. Fresh trusted workspace, theme auto, NO_COLOR, fullscreen, loopback mock. Each case is run 1. Panel order /model /help /status /config. Dialogs follow the reply and Ask me. then Make a folder. Both dismissed with Escape. Menu types /help without submitting it, closes it, then types the draft. Bounds visits /model /help /status in order, then sends Say hello. Spans opens /config after the draft.",
+    "SGR 1006 raw input is one based. Inverse runs [row, first column, exclusive end] are zero based and include existing cursors and active tabs. Double and triple clicks are consecutive press/release pairs in one write. Shift is a single modified click after a drag, repeated before Shift when Ctrl+C cleared the first drag.",
+    "Writes are stdin from the powershell.exe stand-in grouped by gesture. True writes on release (two writes in a triple click, which can arrive out of order). False writes on Ctrl+C after the snapshot, except shift and repeat which have no copy key. Completion text and notices in a cross-screen copy are literal samples.",
+    "Draft starts with Alpha bravo charlie. Wrapped input is 38 copies of ab and a space then lastword, followed by Ctrl+J and lastline. The spans reply uses that same wrapped input then a newline and Second line here."
+  ],
+  "reply": "First line here.\nSecond line here.",
+  "question": {
+    "questions": [
+      {
+        "question": "Which color?",
+        "header": "Color",
+        "options": [
+          {
+            "label": "Red",
+            "description": "Red option"
+          },
+          {
+            "label": "Blue",
+            "description": "Blue option"
+          }
+        ],
+        "multiSelect": false
+      },
+      {
+        "question": "Which size?",
+        "header": "Size",
+        "options": [
+          {
+            "label": "Small",
+            "description": "Small option"
+          },
+          {
+            "label": "Large",
+            "description": "Large option"
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "permission": {
+    "command": "mkdir made",
+    "description": "Make a folder"
+  },
+  "cases": {
+    "finalpanels1": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "model-drag": {
+          "raw": "\u001b[<0;3;28M\u001b[<32;14;28M\u001b[<0;14;28m",
+          "inverse": [
+            [
+              27,
+              2,
+              14
+            ]
+          ],
+          "writes": [
+            "Select model"
+          ]
+        },
+        "model-shift": {
+          "raw": "\u001b[<4;5;28M\u001b[<4;5;28m",
+          "inverse": [],
+          "writes": []
+        },
+        "model-double": {
+          "raw": "\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m",
+          "inverse": [
+            [
+              27,
+              2,
+              8
+            ]
+          ],
+          "writes": [
+            "Select"
+          ]
+        },
+        "model-triple": {
+          "raw": "\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m",
+          "inverse": [
+            [
+              27,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Select",
+            "  Select model"
+          ]
+        },
+        "help-drag": {
+          "raw": "\u001b[<0;9;26M\u001b[<32;26;26M\u001b[<0;26;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              26
+            ]
+          ],
+          "writes": [
+            "General   Commands"
+          ]
+        },
+        "help-shift": {
+          "raw": "\u001b[<4;11;26M\u001b[<4;11;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ]
+          ],
+          "writes": []
+        },
+        "help-double": {
+          "raw": "\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ]
+          ],
+          "writes": [
+            "General"
+          ]
+        },
+        "help-triple": {
+          "raw": "\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m",
+          "inverse": [
+            [
+              25,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "General",
+            "  Help  General   Commands   Custom commands"
+          ]
+        },
+        "help-body": {
+          "raw": "\u001b[<0;3;30M\u001b[<32;11;31M\u001b[<0;11;31m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ],
+            [
+              29,
+              2,
+              118
+            ],
+            [
+              30,
+              2,
+              11
+            ]
+          ],
+          "writes": [
+            "Shortcuts\n! for she"
+          ]
+        },
+        "status-drag": {
+          "raw": "\u001b[<0;13;4M\u001b[<32;27;4M\u001b[<0;27;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              27
+            ]
+          ],
+          "writes": [
+            "Status   Config"
+          ]
+        },
+        "status-shift": {
+          "raw": "\u001b[<4;15;4M\u001b[<4;15;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ]
+          ],
+          "writes": []
+        },
+        "status-double": {
+          "raw": "\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ]
+          ],
+          "writes": [
+            "Status"
+          ]
+        },
+        "status-triple": {
+          "raw": "\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m",
+          "inverse": [
+            [
+              3,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Status",
+            "  Settings  Status   Config   Usage   Stats"
+          ]
+        },
+        "status-body": {
+          "raw": "\u001b[<0;3;6M\u001b[<32;10;6M\u001b[<0;10;6m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ],
+            [
+              5,
+              2,
+              10
+            ]
+          ],
+          "writes": [
+            "Version:"
+          ]
+        },
+        "config-drag": {
+          "raw": "\u001b[<0;5;31M\u001b[<32;18;31M\u001b[<0;18;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              5,
+              4,
+              5
+            ],
+            [
+              30,
+              4,
+              18
+            ]
+          ],
+          "writes": [
+            "Copy on select"
+          ]
+        },
+        "config-shift": {
+          "raw": "\u001b[<4;7;31M\u001b[<4;7;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ]
+          ],
+          "writes": []
+        },
+        "config-double": {
+          "raw": "\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              30,
+              4,
+              8
+            ]
+          ],
+          "writes": [
+            "Copy"
+          ]
+        },
+        "config-triple": {
+          "raw": "\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              30,
+              2,
+              118
+            ]
+          ],
+          "writes": [
+            "Copy",
+            "❯ Copy on select                              on"
+          ]
+        }
+      }
+    },
+    "finalpanels0": {
+      "copyOnSelect": false,
+      "env": {},
+      "steps": {
+        "model-drag": {
+          "raw": "\u001b[<0;3;28M\u001b[<32;14;28M\u001b[<0;14;28m",
+          "inverse": [
+            [
+              27,
+              2,
+              14
+            ]
+          ],
+          "writes": [
+            "Select model"
+          ]
+        },
+        "model-repeat": {
+          "raw": "\u001b[<0;3;28M\u001b[<32;14;28M\u001b[<0;14;28m",
+          "inverse": [
+            [
+              27,
+              2,
+              14
+            ]
+          ],
+          "writes": []
+        },
+        "model-shift": {
+          "raw": "\u001b[<4;5;28M\u001b[<4;5;28m",
+          "inverse": [],
+          "writes": []
+        },
+        "model-double": {
+          "raw": "\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m",
+          "inverse": [
+            [
+              27,
+              2,
+              8
+            ]
+          ],
+          "writes": [
+            "Select"
+          ]
+        },
+        "model-triple": {
+          "raw": "\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m\u001b[<0;4;28M\u001b[<0;4;28m",
+          "inverse": [
+            [
+              27,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "  Select model"
+          ]
+        },
+        "help-drag": {
+          "raw": "\u001b[<0;9;26M\u001b[<32;26;26M\u001b[<0;26;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              26
+            ]
+          ],
+          "writes": [
+            "General   Commands"
+          ]
+        },
+        "help-repeat": {
+          "raw": "\u001b[<0;9;26M\u001b[<32;26;26M\u001b[<0;26;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              26
+            ]
+          ],
+          "writes": []
+        },
+        "help-shift": {
+          "raw": "\u001b[<4;11;26M\u001b[<4;11;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ]
+          ],
+          "writes": []
+        },
+        "help-double": {
+          "raw": "\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ]
+          ],
+          "writes": [
+            "General"
+          ]
+        },
+        "help-triple": {
+          "raw": "\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m\u001b[<0;10;26M\u001b[<0;10;26m",
+          "inverse": [
+            [
+              25,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "  Help  General   Commands   Custom commands"
+          ]
+        },
+        "help-body": {
+          "raw": "\u001b[<0;3;30M\u001b[<32;11;31M\u001b[<0;11;31m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ],
+            [
+              29,
+              2,
+              118
+            ],
+            [
+              30,
+              2,
+              11
+            ]
+          ],
+          "writes": [
+            "Shortcuts\n! for she"
+          ]
+        },
+        "status-drag": {
+          "raw": "\u001b[<0;13;4M\u001b[<32;27;4M\u001b[<0;27;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              27
+            ]
+          ],
+          "writes": [
+            "Status   Config"
+          ]
+        },
+        "status-repeat": {
+          "raw": "\u001b[<0;13;4M\u001b[<32;27;4M\u001b[<0;27;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              27
+            ]
+          ],
+          "writes": []
+        },
+        "status-shift": {
+          "raw": "\u001b[<4;15;4M\u001b[<4;15;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ]
+          ],
+          "writes": []
+        },
+        "status-double": {
+          "raw": "\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ]
+          ],
+          "writes": [
+            "Status"
+          ]
+        },
+        "status-triple": {
+          "raw": "\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m\u001b[<0;14;4M\u001b[<0;14;4m",
+          "inverse": [
+            [
+              3,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "  Settings  Status   Config   Usage   Stats"
+          ]
+        },
+        "status-body": {
+          "raw": "\u001b[<0;3;6M\u001b[<32;10;6M\u001b[<0;10;6m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ],
+            [
+              5,
+              2,
+              10
+            ]
+          ],
+          "writes": [
+            "Version:"
+          ]
+        },
+        "config-drag": {
+          "raw": "\u001b[<0;5;31M\u001b[<32;18;31M\u001b[<0;18;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              5,
+              4,
+              5
+            ],
+            [
+              30,
+              4,
+              18
+            ]
+          ],
+          "writes": [
+            "Copy on select"
+          ]
+        },
+        "config-repeat": {
+          "raw": "\u001b[<0;5;31M\u001b[<32;18;31M\u001b[<0;18;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              5,
+              4,
+              5
+            ],
+            [
+              30,
+              4,
+              18
+            ]
+          ],
+          "writes": []
+        },
+        "config-shift": {
+          "raw": "\u001b[<4;7;31M\u001b[<4;7;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ]
+          ],
+          "writes": []
+        },
+        "config-double": {
+          "raw": "\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              30,
+              4,
+              8
+            ]
+          ],
+          "writes": [
+            "Copy"
+          ]
+        },
+        "config-triple": {
+          "raw": "\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m\u001b[<0;6;31M\u001b[<0;6;31m",
+          "inverse": [
+            [
+              3,
+              20,
+              28
+            ],
+            [
+              30,
+              2,
+              118
+            ]
+          ],
+          "writes": [
+            "❯ Copy on select                              off"
+          ]
+        }
+      }
+    },
+    "finaldialogs1": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "question-drag": {
+          "raw": "\u001b[<0;1;30M\u001b[<32;12;30M\u001b[<0;12;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              12
+            ]
+          ],
+          "writes": [
+            "Which color?"
+          ]
+        },
+        "question-shift": {
+          "raw": "\u001b[<4;3;30M\u001b[<4;3;30m",
+          "inverse": [],
+          "writes": []
+        },
+        "question-double": {
+          "raw": "\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              5
+            ]
+          ],
+          "writes": [
+            "Which"
+          ]
+        },
+        "question-triple": {
+          "raw": "\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Which",
+            "Which color?"
+          ]
+        },
+        "question-tabs": {
+          "raw": "\u001b[<0;6;28M\u001b[<32;18;28M\u001b[<0;18;28m",
+          "inverse": [
+            [
+              27,
+              5,
+              18
+            ]
+          ],
+          "writes": [
+            "Color  ☐ Size"
+          ]
+        },
+        "question-above": {
+          "raw": "\u001b[<0;3;9M\u001b[<32;7;9M\u001b[<0;7;9m",
+          "inverse": [
+            [
+              8,
+              2,
+              7
+            ]
+          ],
+          "writes": [
+            "First"
+          ]
+        },
+        "permission-drag": {
+          "raw": "\u001b[<0;2;33M\u001b[<32;12;33M\u001b[<0;12;33m",
+          "inverse": [
+            [
+              32,
+              1,
+              12
+            ]
+          ],
+          "writes": [
+            "Do you want"
+          ]
+        },
+        "permission-shift": {
+          "raw": "\u001b[<4;4;33M\u001b[<4;4;33m",
+          "inverse": [],
+          "writes": []
+        },
+        "permission-double": {
+          "raw": "\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m",
+          "inverse": [
+            [
+              32,
+              1,
+              3
+            ]
+          ],
+          "writes": [
+            "Do"
+          ]
+        },
+        "permission-triple": {
+          "raw": "\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m",
+          "inverse": [
+            [
+              32,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Do",
+            " Do you want to proceed?"
+          ]
+        },
+        "permission-body": {
+          "raw": "\u001b[<0;2;26M\u001b[<32;14;27M\u001b[<0;14;27m",
+          "inverse": [
+            [
+              25,
+              1,
+              120
+            ],
+            [
+              26,
+              0,
+              14
+            ]
+          ],
+          "writes": [
+            "Bash command\n Make a folder"
+          ]
+        }
+      }
+    },
+    "finaldialogs0": {
+      "copyOnSelect": false,
+      "env": {},
+      "steps": {
+        "question-drag": {
+          "raw": "\u001b[<0;1;30M\u001b[<32;12;30M\u001b[<0;12;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              12
+            ]
+          ],
+          "writes": [
+            "Which color?"
+          ]
+        },
+        "question-repeat": {
+          "raw": "\u001b[<0;1;30M\u001b[<32;12;30M\u001b[<0;12;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              12
+            ]
+          ],
+          "writes": []
+        },
+        "question-shift": {
+          "raw": "\u001b[<4;3;30M\u001b[<4;3;30m",
+          "inverse": [],
+          "writes": []
+        },
+        "question-double": {
+          "raw": "\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              5
+            ]
+          ],
+          "writes": [
+            "Which"
+          ]
+        },
+        "question-triple": {
+          "raw": "\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m\u001b[<0;2;30M\u001b[<0;2;30m",
+          "inverse": [
+            [
+              29,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Which color?"
+          ]
+        },
+        "question-tabs": {
+          "raw": "\u001b[<0;6;28M\u001b[<32;18;28M\u001b[<0;18;28m",
+          "inverse": [
+            [
+              27,
+              5,
+              18
+            ]
+          ],
+          "writes": [
+            "Color  ☐ Size"
+          ]
+        },
+        "question-above": {
+          "raw": "\u001b[<0;3;9M\u001b[<32;7;9M\u001b[<0;7;9m",
+          "inverse": [
+            [
+              8,
+              2,
+              7
+            ]
+          ],
+          "writes": [
+            "First"
+          ]
+        },
+        "permission-drag": {
+          "raw": "\u001b[<0;2;33M\u001b[<32;12;33M\u001b[<0;12;33m",
+          "inverse": [
+            [
+              32,
+              1,
+              12
+            ]
+          ],
+          "writes": [
+            "Do you want"
+          ]
+        },
+        "permission-repeat": {
+          "raw": "\u001b[<0;2;33M\u001b[<32;12;33M\u001b[<0;12;33m",
+          "inverse": [
+            [
+              32,
+              1,
+              12
+            ]
+          ],
+          "writes": []
+        },
+        "permission-shift": {
+          "raw": "\u001b[<4;4;33M\u001b[<4;4;33m",
+          "inverse": [],
+          "writes": []
+        },
+        "permission-double": {
+          "raw": "\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m",
+          "inverse": [
+            [
+              32,
+              1,
+              3
+            ]
+          ],
+          "writes": [
+            "Do"
+          ]
+        },
+        "permission-triple": {
+          "raw": "\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m\u001b[<0;3;33M\u001b[<0;3;33m",
+          "inverse": [
+            [
+              32,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            " Do you want to proceed?"
+          ]
+        },
+        "permission-body": {
+          "raw": "\u001b[<0;2;26M\u001b[<32;14;27M\u001b[<0;14;27m",
+          "inverse": [
+            [
+              25,
+              1,
+              120
+            ],
+            [
+              26,
+              0,
+              14
+            ]
+          ],
+          "writes": [
+            "Bash command\n Make a folder"
+          ]
+        }
+      }
+    },
+    "spans1": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "reply-soft": {
+          "raw": "\u001b[<0;111;9M\u001b[<32;10;10M\u001b[<0;10;10m",
+          "inverse": [
+            [
+              8,
+              110,
+              120
+            ],
+            [
+              9,
+              2,
+              10
+            ],
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "writes": [
+            "ab ab lastword"
+          ]
+        },
+        "reply-cross": {
+          "raw": "\u001b[<0;1;9M\u001b[<32;13;11M\u001b[<0;13;11m",
+          "inverse": [
+            [
+              8,
+              2,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              13
+            ],
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "writes": [
+            "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab lastword\nSecond line"
+          ]
+        },
+        "draft-up": {
+          "raw": "\u001b[<0;13;38M\u001b[<32;10;11M\u001b[<0;10;11m",
+          "inverse": [
+            [
+              10,
+              9,
+              120
+            ],
+            [
+              11,
+              0,
+              120
+            ],
+            [
+              12,
+              2,
+              120
+            ],
+            [
+              13,
+              0,
+              120
+            ],
+            [
+              14,
+              0,
+              120
+            ],
+            [
+              15,
+              0,
+              120
+            ],
+            [
+              16,
+              0,
+              120
+            ],
+            [
+              17,
+              0,
+              120
+            ],
+            [
+              18,
+              0,
+              120
+            ],
+            [
+              19,
+              0,
+              120
+            ],
+            [
+              20,
+              0,
+              120
+            ],
+            [
+              21,
+              0,
+              120
+            ],
+            [
+              22,
+              0,
+              120
+            ],
+            [
+              23,
+              0,
+              120
+            ],
+            [
+              24,
+              0,
+              120
+            ],
+            [
+              25,
+              0,
+              120
+            ],
+            [
+              26,
+              0,
+              120
+            ],
+            [
+              27,
+              0,
+              120
+            ],
+            [
+              28,
+              0,
+              120
+            ],
+            [
+              29,
+              0,
+              120
+            ],
+            [
+              30,
+              0,
+              120
+            ],
+            [
+              31,
+              0,
+              120
+            ],
+            [
+              32,
+              0,
+              120
+            ],
+            [
+              33,
+              0,
+              120
+            ],
+            [
+              34,
+              0,
+              120
+            ],
+            [
+              35,
+              0,
+              120
+            ],
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              0,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "line here.\n\nBaked for 0s · done 3:14 AM\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n                                                                                                    ◐ medium · /effort\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+          ]
+        },
+        "draft-move": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<32;11;38M\u001b[<0;11;38m",
+          "inverse": [
+            [
+              37,
+              2,
+              13
+            ]
+          ],
+          "writes": [
+            "Alpha bravo"
+          ]
+        },
+        "config-tabs": {
+          "raw": "\u001b[<0;13;4M\u001b[<32;27;4M\u001b[<0;27;4m",
+          "inverse": [
+            [
+              3,
+              12,
+              28
+            ],
+            [
+              5,
+              4,
+              5
+            ]
+          ],
+          "writes": [
+            "Status   Config"
+          ]
+        }
+      }
+    },
+    "spans0": {
+      "copyOnSelect": false,
+      "env": {},
+      "steps": {
+        "reply-soft": {
+          "raw": "\u001b[<0;111;9M\u001b[<32;10;10M\u001b[<0;10;10m",
+          "inverse": [
+            [
+              8,
+              110,
+              120
+            ],
+            [
+              9,
+              2,
+              10
+            ],
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "writes": [
+            "ab ab lastword"
+          ]
+        },
+        "reply-cross": {
+          "raw": "\u001b[<0;1;9M\u001b[<32;13;11M\u001b[<0;13;11m",
+          "inverse": [
+            [
+              8,
+              2,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              13
+            ],
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "writes": [
+            "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab lastword\nSecond line"
+          ]
+        },
+        "draft-up": {
+          "raw": "\u001b[<0;13;38M\u001b[<32;10;11M\u001b[<0;10;11m",
+          "inverse": [
+            [
+              10,
+              9,
+              120
+            ],
+            [
+              11,
+              0,
+              120
+            ],
+            [
+              12,
+              2,
+              120
+            ],
+            [
+              13,
+              0,
+              120
+            ],
+            [
+              14,
+              0,
+              120
+            ],
+            [
+              15,
+              0,
+              120
+            ],
+            [
+              16,
+              0,
+              120
+            ],
+            [
+              17,
+              0,
+              120
+            ],
+            [
+              18,
+              0,
+              120
+            ],
+            [
+              19,
+              0,
+              120
+            ],
+            [
+              20,
+              0,
+              120
+            ],
+            [
+              21,
+              0,
+              120
+            ],
+            [
+              22,
+              0,
+              120
+            ],
+            [
+              23,
+              0,
+              120
+            ],
+            [
+              24,
+              0,
+              120
+            ],
+            [
+              25,
+              0,
+              120
+            ],
+            [
+              26,
+              0,
+              120
+            ],
+            [
+              27,
+              0,
+              120
+            ],
+            [
+              28,
+              0,
+              120
+            ],
+            [
+              29,
+              0,
+              120
+            ],
+            [
+              30,
+              0,
+              120
+            ],
+            [
+              31,
+              0,
+              120
+            ],
+            [
+              32,
+              0,
+              120
+            ],
+            [
+              33,
+              0,
+              120
+            ],
+            [
+              34,
+              0,
+              120
+            ],
+            [
+              35,
+              0,
+              120
+            ],
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              0,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "line here.\n\nCrunched for 0s · done 3:15 AM\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n                                                                                                    ◐ medium · /effort\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+          ]
+        },
+        "draft-move": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<32;11;38M\u001b[<0;11;38m",
+          "inverse": [
+            [
+              37,
+              2,
+              13
+            ]
+          ],
+          "writes": [
+            "Alpha bravo"
+          ]
+        },
+        "config-tabs": {
+          "raw": "\u001b[<0;13;4M\u001b[<32;27;4M\u001b[<0;27;4m",
+          "inverse": [
+            [
+              3,
+              12,
+              28
+            ],
+            [
+              5,
+              4,
+              5
+            ]
+          ],
+          "writes": [
+            "Status   Config"
+          ]
+        }
+      }
+    },
+    "finaldraft1": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "draft-drag": {
+          "raw": "\u001b[<0;5;38M\u001b[<32;13;38M\u001b[<0;13;38m",
+          "inverse": [
+            [
+              37,
+              4,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "pha bravo"
+          ]
+        },
+        "draft-shift": {
+          "raw": "\u001b[<4;7;38M\u001b[<4;7;38m",
+          "inverse": [
+            [
+              37,
+              6,
+              7
+            ]
+          ],
+          "writes": []
+        },
+        "draft-double": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m",
+          "inverse": [
+            [
+              37,
+              2,
+              7
+            ]
+          ],
+          "writes": [
+            "Alpha"
+          ]
+        },
+        "draft-triple": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m",
+          "inverse": [
+            [
+              37,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "Alpha",
+            "❯ Alpha bravo charlie"
+          ]
+        },
+        "draft-cross": {
+          "raw": "\u001b[<0;13;38M\u001b[<32;10;10M\u001b[<0;10;10m",
+          "inverse": [
+            [
+              9,
+              9,
+              120
+            ],
+            [
+              10,
+              0,
+              120
+            ],
+            [
+              11,
+              2,
+              120
+            ],
+            [
+              12,
+              0,
+              120
+            ],
+            [
+              13,
+              0,
+              120
+            ],
+            [
+              14,
+              0,
+              120
+            ],
+            [
+              15,
+              0,
+              120
+            ],
+            [
+              16,
+              0,
+              120
+            ],
+            [
+              17,
+              0,
+              120
+            ],
+            [
+              18,
+              0,
+              120
+            ],
+            [
+              19,
+              0,
+              120
+            ],
+            [
+              20,
+              0,
+              120
+            ],
+            [
+              21,
+              0,
+              120
+            ],
+            [
+              22,
+              0,
+              120
+            ],
+            [
+              23,
+              0,
+              120
+            ],
+            [
+              24,
+              0,
+              120
+            ],
+            [
+              25,
+              0,
+              120
+            ],
+            [
+              26,
+              0,
+              120
+            ],
+            [
+              27,
+              0,
+              120
+            ],
+            [
+              28,
+              0,
+              120
+            ],
+            [
+              29,
+              0,
+              120
+            ],
+            [
+              30,
+              0,
+              120
+            ],
+            [
+              31,
+              0,
+              120
+            ],
+            [
+              32,
+              0,
+              120
+            ],
+            [
+              33,
+              0,
+              120
+            ],
+            [
+              34,
+              0,
+              120
+            ],
+            [
+              35,
+              0,
+              120
+            ],
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              0,
+              13
+            ]
+          ],
+          "writes": [
+            "line here.\n\nCogitated for 0s · done 3:16 AM\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n                                                                                          copied 21 chars to clipboard\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+          ]
+        },
+        "rule-drag": {
+          "raw": "\u001b[<0;4;37M\u001b[<32;10;37M\u001b[<0;10;37m",
+          "inverse": [
+            [
+              36,
+              3,
+              10
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "───────"
+          ]
+        },
+        "rule-shift": {
+          "raw": "\u001b[<4;6;37M\u001b[<4;6;37m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": []
+        },
+        "rule-double": {
+          "raw": "\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m",
+          "inverse": [
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+          ]
+        },
+        "rule-triple": {
+          "raw": "\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m",
+          "inverse": [
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+          ]
+        },
+        "footer-drag": {
+          "raw": "\u001b[<0;5;40M\u001b[<32;15;40M\u001b[<0;15;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              4,
+              15
+            ]
+          ],
+          "writes": [
+            "manual mode"
+          ]
+        },
+        "footer-shift": {
+          "raw": "\u001b[<4;7;40M\u001b[<4;7;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": []
+        },
+        "footer-double": {
+          "raw": "\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              4,
+              10
+            ]
+          ],
+          "writes": [
+            "manual"
+          ]
+        },
+        "footer-triple": {
+          "raw": "\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "manual",
+            "  ⏸ manual mode on"
+          ]
+        },
+        "footer-across": {
+          "raw": "\u001b[<0;1;38M\u001b[<32;15;40M\u001b[<0;15;40m",
+          "inverse": [
+            [
+              37,
+              0,
+              120
+            ],
+            [
+              38,
+              0,
+              120
+            ],
+            [
+              39,
+              0,
+              15
+            ]
+          ],
+          "writes": [
+            "❯ Alpha bravo charlie\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏸ manual mode"
+          ]
+        },
+        "wrap-soft": {
+          "raw": "\u001b[<0;111;37M\u001b[<32;10;38M\u001b[<0;10;38m",
+          "inverse": [
+            [
+              36,
+              110,
+              120
+            ],
+            [
+              37,
+              0,
+              11
+            ]
+          ],
+          "writes": [
+            "ab ab\n  lastword"
+          ]
+        },
+        "wrap-hard": {
+          "raw": "\u001b[<0;3;37M\u001b[<32;10;38M\u001b[<0;10;38m",
+          "inverse": [
+            [
+              36,
+              2,
+              120
+            ],
+            [
+              37,
+              0,
+              11
+            ]
+          ],
+          "writes": [
+            "lastword\n  lastline"
+          ]
+        }
+      }
+    },
+    "finaldraft0": {
+      "copyOnSelect": false,
+      "env": {},
+      "steps": {
+        "draft-drag": {
+          "raw": "\u001b[<0;5;38M\u001b[<32;13;38M\u001b[<0;13;38m",
+          "inverse": [
+            [
+              37,
+              4,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "pha bravo"
+          ]
+        },
+        "draft-repeat": {
+          "raw": "\u001b[<0;5;38M\u001b[<32;13;38M\u001b[<0;13;38m",
+          "inverse": [
+            [
+              37,
+              4,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": []
+        },
+        "draft-shift": {
+          "raw": "\u001b[<4;7;38M\u001b[<4;7;38m",
+          "inverse": [
+            [
+              37,
+              6,
+              7
+            ]
+          ],
+          "writes": []
+        },
+        "draft-double": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m",
+          "inverse": [
+            [
+              37,
+              2,
+              7
+            ]
+          ],
+          "writes": [
+            "Alpha"
+          ]
+        },
+        "draft-triple": {
+          "raw": "\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m\u001b[<0;6;38M\u001b[<0;6;38m",
+          "inverse": [
+            [
+              37,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "❯ Alpha bravo charlie"
+          ]
+        },
+        "draft-cross": {
+          "raw": "\u001b[<0;13;38M\u001b[<32;10;10M\u001b[<0;10;10m",
+          "inverse": [
+            [
+              9,
+              9,
+              120
+            ],
+            [
+              10,
+              0,
+              120
+            ],
+            [
+              11,
+              2,
+              120
+            ],
+            [
+              12,
+              0,
+              120
+            ],
+            [
+              13,
+              0,
+              120
+            ],
+            [
+              14,
+              0,
+              120
+            ],
+            [
+              15,
+              0,
+              120
+            ],
+            [
+              16,
+              0,
+              120
+            ],
+            [
+              17,
+              0,
+              120
+            ],
+            [
+              18,
+              0,
+              120
+            ],
+            [
+              19,
+              0,
+              120
+            ],
+            [
+              20,
+              0,
+              120
+            ],
+            [
+              21,
+              0,
+              120
+            ],
+            [
+              22,
+              0,
+              120
+            ],
+            [
+              23,
+              0,
+              120
+            ],
+            [
+              24,
+              0,
+              120
+            ],
+            [
+              25,
+              0,
+              120
+            ],
+            [
+              26,
+              0,
+              120
+            ],
+            [
+              27,
+              0,
+              120
+            ],
+            [
+              28,
+              0,
+              120
+            ],
+            [
+              29,
+              0,
+              120
+            ],
+            [
+              30,
+              0,
+              120
+            ],
+            [
+              31,
+              0,
+              120
+            ],
+            [
+              32,
+              0,
+              120
+            ],
+            [
+              33,
+              0,
+              120
+            ],
+            [
+              34,
+              0,
+              120
+            ],
+            [
+              35,
+              0,
+              120
+            ],
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              0,
+              13
+            ]
+          ],
+          "writes": [
+            "line here.\n\nChurned for 0s · done 3:17 AM\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n                                                                                          copied 21 chars to clipboard\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+          ]
+        },
+        "rule-drag": {
+          "raw": "\u001b[<0;4;37M\u001b[<32;10;37M\u001b[<0;10;37m",
+          "inverse": [
+            [
+              36,
+              3,
+              10
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "───────"
+          ]
+        },
+        "rule-repeat": {
+          "raw": "\u001b[<0;4;37M\u001b[<32;10;37M\u001b[<0;10;37m",
+          "inverse": [
+            [
+              36,
+              3,
+              10
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": []
+        },
+        "rule-shift": {
+          "raw": "\u001b[<4;6;37M\u001b[<4;6;37m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": []
+        },
+        "rule-double": {
+          "raw": "\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m",
+          "inverse": [
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+          ]
+        },
+        "rule-triple": {
+          "raw": "\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m\u001b[<0;5;37M\u001b[<0;5;37m",
+          "inverse": [
+            [
+              36,
+              0,
+              120
+            ],
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": [
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+          ]
+        },
+        "footer-drag": {
+          "raw": "\u001b[<0;5;40M\u001b[<32;15;40M\u001b[<0;15;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              4,
+              15
+            ]
+          ],
+          "writes": [
+            "manual mode"
+          ]
+        },
+        "footer-repeat": {
+          "raw": "\u001b[<0;5;40M\u001b[<32;15;40M\u001b[<0;15;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              4,
+              15
+            ]
+          ],
+          "writes": []
+        },
+        "footer-shift": {
+          "raw": "\u001b[<4;7;40M\u001b[<4;7;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ]
+          ],
+          "writes": []
+        },
+        "footer-double": {
+          "raw": "\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              4,
+              10
+            ]
+          ],
+          "writes": [
+            "manual"
+          ]
+        },
+        "footer-triple": {
+          "raw": "\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m\u001b[<0;6;40M\u001b[<0;6;40m",
+          "inverse": [
+            [
+              37,
+              5,
+              6
+            ],
+            [
+              39,
+              0,
+              120
+            ]
+          ],
+          "writes": [
+            "  ⏸ manual mode on · ctrl+c to copy"
+          ]
+        },
+        "footer-across": {
+          "raw": "\u001b[<0;1;38M\u001b[<32;15;40M\u001b[<0;15;40m",
+          "inverse": [
+            [
+              37,
+              0,
+              120
+            ],
+            [
+              38,
+              0,
+              120
+            ],
+            [
+              39,
+              0,
+              15
+            ]
+          ],
+          "writes": [
+            "❯ Alpha bravo charlie\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏸ manual mode"
+          ]
+        },
+        "wrap-soft": {
+          "raw": "\u001b[<0;111;37M\u001b[<32;10;38M\u001b[<0;10;38m",
+          "inverse": [
+            [
+              36,
+              110,
+              120
+            ],
+            [
+              37,
+              0,
+              11
+            ]
+          ],
+          "writes": [
+            "ab ab\n  lastword"
+          ]
+        },
+        "wrap-hard": {
+          "raw": "\u001b[<0;3;37M\u001b[<32;10;38M\u001b[<0;10;38m",
+          "inverse": [
+            [
+              36,
+              2,
+              120
+            ],
+            [
+              37,
+              0,
+              11
+            ]
+          ],
+          "writes": [
+            "lastword\n  lastline"
+          ]
+        }
+      }
+    },
+    "bounds": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "model-r27": {
+          "raw": "\u001b[<0;4;28M\u001b[<32;6;29M\u001b[<0;6;29m",
+          "inverse": [
+            [
+              27,
+              3,
+              120
+            ],
+            [
+              28,
+              0,
+              6
+            ]
+          ],
+          "writes": [
+            "elect model\n  Your"
+          ]
+        },
+        "model-r30": {
+          "raw": "\u001b[<0;8;31M\u001b[<32;6;32M\u001b[<0;6;32m",
+          "inverse": [
+            [
+              30,
+              7,
+              120
+            ],
+            [
+              31,
+              0,
+              6
+            ]
+          ],
+          "writes": [
+            "Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok\n    2."
+          ]
+        },
+        "model-r39": {
+          "raw": "\u001b[<0;7;40M\u001b[<32;6;39M\u001b[<0;6;39m",
+          "inverse": [
+            [
+              38,
+              5,
+              120
+            ],
+            [
+              39,
+              0,
+              7
+            ]
+          ],
+          "writes": [
+            "\n  ↑/↓ t"
+          ]
+        },
+        "help-r29": {
+          "raw": "\u001b[<0;4;30M\u001b[<32;6;31M\u001b[<0;6;31m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ],
+            [
+              29,
+              3,
+              118
+            ],
+            [
+              30,
+              2,
+              6
+            ]
+          ],
+          "writes": [
+            "hortcuts\n! fo"
+          ]
+        },
+        "help-r39": {
+          "raw": "\u001b[<0;4;40M\u001b[<32;6;39M\u001b[<0;6;39m",
+          "inverse": [
+            [
+              25,
+              7,
+              16
+            ],
+            [
+              38,
+              5,
+              120
+            ],
+            [
+              39,
+              0,
+              4
+            ]
+          ],
+          "writes": [
+            "\n  ←/"
+          ]
+        },
+        "help-r25": {
+          "raw": "\u001b[<0;4;26M\u001b[<32;6;27M\u001b[<0;6;27m",
+          "inverse": [
+            [
+              25,
+              3,
+              120
+            ],
+            [
+              26,
+              0,
+              6
+            ]
+          ],
+          "writes": [
+            "elp  General   Commands   Custom commands\n"
+          ]
+        },
+        "status-r5": {
+          "raw": "\u001b[<0;4;6M\u001b[<32;6;7M\u001b[<0;6;7m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ],
+            [
+              5,
+              3,
+              118
+            ],
+            [
+              6,
+              2,
+              6
+            ]
+          ],
+          "writes": [
+            "ersion:                    2.1.337\nSess"
+          ]
+        },
+        "status-r28": {
+          "raw": "\u001b[<0;4;29M\u001b[<32;6;30M\u001b[<0;6;30m",
+          "inverse": [
+            [
+              3,
+              11,
+              19
+            ],
+            [
+              28,
+              3,
+              118
+            ],
+            [
+              29,
+              2,
+              6
+            ]
+          ],
+          "writes": [
+            "/→ to switch · Esc to close\n"
+          ]
+        },
+        "status-r3": {
+          "raw": "\u001b[<0;4;4M\u001b[<32;6;5M\u001b[<0;6;5m",
+          "inverse": [
+            [
+              3,
+              3,
+              120
+            ],
+            [
+              4,
+              0,
+              6
+            ]
+          ],
+          "writes": [
+            "ettings  Status   Config   Usage   Stats\n"
+          ]
+        },
+        "prompt-echo": {
+          "raw": "\u001b[<0;1;7M\u001b[<32;16;7M\u001b[<0;16;7m",
+          "inverse": [
+            [
+              6,
+              0,
+              16
+            ],
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "writes": [
+            "❯ /model"
+          ]
+        },
+        "draft-empty": {
+          "raw": "\u001b[<0;1;38M\u001b[<32;16;38M\u001b[<0;16;38m",
+          "inverse": [
+            [
+              37,
+              0,
+              16
+            ]
+          ],
+          "writes": [
+            "❯"
+          ]
+        }
+      }
+    },
+    "menu": {
+      "copyOnSelect": true,
+      "env": {},
+      "steps": {
+        "menu-item": {
+          "raw": "\u001b[<0;1;36M\u001b[<32;17;36M\u001b[<0;17;36m",
+          "inverse": [
+            [
+              35,
+              0,
+              17
+            ],
+            [
+              37,
+              7,
+              8
+            ]
+          ],
+          "writes": [
+            "    /team-onboard"
+          ]
+        },
+        "menu-body": {
+          "raw": "\u001b[<0;1;29M\u001b[<32;16;36M\u001b[<0;16;36m",
+          "inverse": [
+            [
+              28,
+              0,
+              120
+            ],
+            [
+              29,
+              0,
+              120
+            ],
+            [
+              30,
+              0,
+              120
+            ],
+            [
+              31,
+              0,
+              120
+            ],
+            [
+              32,
+              0,
+              120
+            ],
+            [
+              33,
+              0,
+              120
+            ],
+            [
+              34,
+              0,
+              120
+            ],
+            [
+              35,
+              0,
+              16
+            ],
+            [
+              37,
+              7,
+              8
+            ]
+          ],
+          "writes": [
+            "\n\n\n\n\n  ❯ /help                       Show help and available commands\n    /debug                      Turn on debug logging and investigate problems\n    /team-onboar"
+          ]
+        },
+        "draft-drag": {
+          "raw": "\u001b[<0;5;38M\u001b[<32;13;38M\u001b[<0;13;38m",
+          "inverse": [
+            [
+              37,
+              4,
+              13
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "pha bravo"
+          ]
+        },
+        "extend": {
+          "key": "Shift+Right",
+          "inverse": [
+            [
+              37,
+              4,
+              14
+            ],
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": []
+        },
+        "copy": {
+          "key": "Ctrl+C",
+          "inverse": [
+            [
+              37,
+              21,
+              22
+            ]
+          ],
+          "writes": [
+            "pha bravo"
+          ]
+        }
+      }
+    }
+  }
+}

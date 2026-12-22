@@ -396,7 +396,15 @@ impl Agents {
                     .find(|(row, _)| row.task.id == task.task.id)
                 {
                     Some((_, elapsed)) => format!("stopped · {}", duration(*elapsed)),
-                    None => duration(task.shell.started.elapsed()),
+                    None => {
+                        let elapsed = duration(task.shell.started.elapsed());
+                        // The messages that wait for its next tool round
+                        // (fixtures/background/send-message-delivery-120x40.json, t-send).
+                        match agent.inbox.waiting() {
+                            0 => elapsed,
+                            queued => format!("{elapsed} · {queued} queued"),
+                        }
+                    }
                 },
             };
             let left = format!("{} {icon} {kind}  {title}", pointer(index + 1));

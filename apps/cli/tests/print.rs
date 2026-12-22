@@ -32,9 +32,14 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/mcp_tasks.rs"]
 mod mcp_tasks;
+#[path = "print/messaging.rs"]
+mod messaging;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[cfg(windows)]
+#[path = "print/progress.rs"]
+mod progress;
 #[cfg(windows)]
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
@@ -53,9 +58,14 @@ mod switches;
 mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[path = "print/workflow_journal.rs"]
+mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_stagger.rs"]
+mod workflow_stagger;
 #[cfg(windows)]
 #[path = "print/workflow_stop.rs"]
 mod workflow_stop;

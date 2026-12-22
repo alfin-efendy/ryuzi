@@ -78,8 +78,18 @@ pub fn wait_for(label: &str, text: &str) -> Step {
 
 /// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
 pub fn wait_for_inverse(label: &str, row: usize, column: usize) -> Step {
+    inverse_with_quiet(label, row, column, QUIET_MS)
+}
+
+/// Observe the cursor through the multi-click window before sending another
+/// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
+pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {
+    inverse_with_quiet(label, row, column, 500)
+}
+
+fn inverse_with_quiet(label: &str, row: usize, column: usize, quiet: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitForInverse": [{row}, {column}], "timeoutMs": 20000, "required": true}}"#,
+        r#"{{"label": {}, "waitForInverse": [{row}, {column}], "quietMs": {quiet}, "timeoutMs": 20000, "required": true}}"#,
         quote(label)
     ))
 }
@@ -519,6 +529,24 @@ impl Probe {
         let probe = PROBES.fetch_add(1, Ordering::Relaxed);
         let root = base.join(format!("p{}-{probe}-{nonce}", process::id()));
         fs::create_dir_all(&root).unwrap();
+        Self::in_root(root)
+    }
+
+    /// For fixtures whose absolute paths must fit on one recorded row.
+    pub fn with_short_home() -> Probe {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let root = super::test_root().join(format!("s{}-{id}", process::id()));
+            match fs::create_dir(&root) {
+                Ok(()) => return Self::in_root(root),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create probe directory: {e}"),
+            }
+        }
+    }
+
+    fn in_root(root: PathBuf) -> Probe {
         let stand_in = TcpListener::bind("127.0.0.1:0").unwrap();
         stand_in.set_nonblocking(true).unwrap();
         let probe = Probe {

@@ -16,10 +16,13 @@ use std::ffi::OsString;
 use std::io;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     cli, debug, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
@@ -34,8 +37,8 @@ use crate::application::hooks::{Approval, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, structured_output, Actions, Background, Effects, Notification,
-    Report, ShellRun, Told,
+    self, agent, bash, messaging, monitor, structured_output, Actions, Background, Effects,
+    Notification, Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -46,6 +49,56 @@ use crate::domain::turn::{
     is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
 };
 use crate::domain::vcs;
+
+/// The message cells SendMessage's input shows its observers.
+const SENT_CONTENT: usize = 50;
+
+/// A call's input as the records show it. SendMessage's also says for its observers what it
+/// sends and to whom: the recipient, its kind, an agent ID, the main conversation or a name, and
+/// the message cut to [`SENT_CONTENT`] cells (send-message-delivery-print.json, streamInput;
+/// chunk-nkgzbsyw.js `backfillObservableInput`).
+fn observed_input(call: &ToolUse) -> Value {
+    let mut input = call.input.clone();
+    let to = call
+        .text("to")
+        .filter(|_| call.name == messaging::SEND.name);
+    let message = call.input.get("message").map_or(Some(""), Value::as_str);
+    let (Some(to), Some(message)) = (to, message) else {
+        return Value::Object(input);
+    };
+    let agent = |id: &str| {
+        let hex = |digits: &str| {
+            digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        };
+        (id.strip_prefix('a')).is_some_and(|digits| digits.len() == 16 && hex(digits))
+    };
+    let kind = match to {
+        messaging::MAIN => messaging::MAIN,
+        to if agent(to) => "agent",
+        _ => "name",
+    };
+    input.insert("type".to_owned(), "message".into());
+    input.insert("recipient".to_owned(), to.into());
+    input.insert("recipient_kind".to_owned(), kind.into());
+    input.insert("content".to_owned(), cut(message, SENT_CONTENT).into());
+    Value::Object(input)
+}
+
+/// `text`, or its start and an ellipsis in `cells` when it takes more.
+fn cut(text: &str, cells: usize) -> String {
+    if text.width() <= cells {
+        return text.to_owned();
+    }
+    let mut left = cells - 1;
+    let start = text.graphemes(true).take_while(|g| {
+        let fits = g.width() <= left;
+        left = left.saturating_sub(g.width());
+        fits
+    });
+    format!("{}\u{2026}", start.collect::<String>())
+}
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, the results written or held so far with their
@@ -67,7 +120,7 @@ pub struct Records {
     since: Vec<(ModelRef, Usage)>,
     held: Vec<HeldResult>,
     holds: bool,
-    runs: RefCell<Vec<(String, String)>>,
+    runs: Arc<Mutex<Vec<(String, String)>>>,
     began: RefCell<Vec<Background>>,
     ended: RefCell<Vec<String>>,
     answering: RefCell<String>,
@@ -114,7 +167,7 @@ impl Records {
             since: Vec::new(),
             held: Vec::new(),
             holds: false,
-            runs: RefCell::default(),
+            runs: Arc::default(),
             began: RefCell::default(),
             ended: RefCell::default(),
             answering: RefCell::default(),
@@ -162,6 +215,13 @@ impl Records {
     /// empty lists, its own state and ADR 0020's zero values
     /// (a clearance record).
     pub fn init<E: Effects>(&mut self, actions: &Actions<E>, key_source: &str) {
+        if let Some(on) = actions.agents.summaries() {
+            let (session, runs) = (self.session.clone(), self.runs.clone());
+            on.observe(move |progress| {
+                let run = Self::task_run(&runs, &progress.task);
+                Self::write_progress(&session, &run, progress);
+            });
+        }
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
         let mut tools: Vec<String> = actions
@@ -694,17 +754,33 @@ impl Records {
     }
 
     /// Writes a sub-agent's task_progress record for the tool use `progress` tells
-    /// (fixtures/background/task-records-print.json, task_progress).
+    /// (fixtures/background/task-records-print.json, task_progress), or for its progress summary:
+    /// the label as the description and the summary, and no last tool
+    /// (fixtures/background/agent-progress-print.json, enabled, taskProgress[1]).
     fn progress(&self, progress: &agent::Progress) {
+        Self::write_progress(&self.session, &self.run_id(&progress.task), progress);
+    }
+
+    fn write_progress(session: &str, run: &str, progress: &agent::Progress) {
         let mut record = json!({"type":"system","subtype":"task_progress",
-            "task_id":progress.task,"run_id":self.run_id(&progress.task)});
+            "task_id":progress.task,"run_id":run});
         record["tool_use_id"] = json!(progress.call);
-        record["description"] = json!(activity(&progress.tool));
+        let description = match (&progress.summary, &progress.tool) {
+            (Some(summary), _) => summary.clone(),
+            (None, Some(tool)) => activity(tool),
+            (None, None) => String::new(),
+        };
+        record["description"] = json!(description);
         record["subagent_type"] = json!(progress.kind);
         record["usage"] = json!({"total_tokens":progress.tokens,
             "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
-        record["last_tool_name"] = json!(progress.tool.name);
-        system(record, &self.session);
+        if let Some(tool) = &progress.tool {
+            record["last_tool_name"] = json!(tool.name);
+        }
+        if let Some(summary) = &progress.summary {
+            record["summary"] = json!(summary);
+        }
+        system(record, session);
     }
 
     /// Writes a task's change and its notification, as [`Records::task_ended`] tells them; a
@@ -853,7 +929,11 @@ impl Records {
 
     /// The run ID the task records of background command `task` give it, the same in each.
     fn run_id(&self, task: &str) -> String {
-        let mut runs = self.runs.borrow_mut();
+        Self::task_run(&self.runs, task)
+    }
+
+    fn task_run(runs: &Mutex<Vec<(String, String)>>, task: &str) -> String {
+        let mut runs = runs.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, run)) = runs.iter().find(|(known, _)| known == task) {
             return run.clone();
         }
@@ -968,6 +1048,12 @@ impl Records {
                     // (fixtures/background/failed-subagent-request.json, comparatorPrint).
                     None if result.content.starts_with(agent::TERMINATED) => {
                         string(&format!("Error: {}", result.content))
+                    }
+                    // A queued send's is its answer with the flag: print mode says nothing was
+                    // moved, so every queued send has it (send-message-delivery-print.json).
+                    None if call.name == messaging::SEND.name => {
+                        messaging::queued_record(&result.content, false)
+                            .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // A stop's result is its object, as the journal keeps it.
                     None if call.name == bash::STOP.name => {
@@ -1363,7 +1449,7 @@ impl Records {
                     ("type", string("tool_use")),
                     ("id", string(&call.id)),
                     ("name", string(&call.name)),
-                    ("input", Value::Object(call.input.clone()).to_string()),
+                    ("input", observed_input(call).to_string()),
                 ]),
                 vec![],
             ),
@@ -2749,6 +2835,46 @@ mod tests {
                 )
             )
         );
+    }
+
+    /// SendMessage's input gains, for the records' observers, what it sends and to whom
+    /// (send-message-delivery-print.json, streamInput: p-byid's recipient_kind `agent`, p-send's
+    /// `name` and p-long's content cut to 50 cells); any other input is as the Model gave it.
+    #[test]
+    fn a_sent_messages_input_says_its_recipient_and_a_cut_of_it() {
+        let call = |name: &str, input: Value| ToolUse {
+            id: "t".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let shown = |to: &str, message: &str| {
+            let sent = json!({"to": to, "message": message});
+            let shown = observed_input(&call("SendMessage", sent));
+            (
+                shown["type"].as_str().map(str::to_owned),
+                shown["recipient"].as_str().map(str::to_owned),
+                shown["recipient_kind"].as_str().map(str::to_owned),
+                shown["content"].as_str().map(str::to_owned),
+            )
+        };
+        let of = |to: &str, kind: &str, content: &str| {
+            let text = |text: &str| Some(text.to_owned());
+            (text("message"), text(to), text(kind), text(content))
+        };
+        let id = "a727560d17dca8f04";
+        assert_eq!(shown(id, "Go."), of(id, "agent", "Go."));
+        assert_eq!(shown("alpha", "Go."), of("alpha", "name", "Go."));
+        assert_eq!(shown("main", "Go."), of("main", "main", "Go."));
+        let long = "x".repeat(51);
+        let cut = format!("{}…", "x".repeat(49));
+        assert_eq!(shown("alpha", &long), of("alpha", "name", &cut));
+        assert_eq!(shown("alpha", &long[1..]), of("alpha", "name", &long[1..]));
+        // A wide character takes two cells.
+        let wide = "界".repeat(26);
+        let cut = format!("{}…", "界".repeat(24));
+        assert_eq!(shown("alpha", &wide), of("alpha", "name", &cut));
+        let other = json!({"to": "alpha", "message": "Go."});
+        assert_eq!(observed_input(&call("Read", other.clone())), other);
     }
 
     #[test]

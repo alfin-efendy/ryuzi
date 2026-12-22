@@ -80,6 +80,8 @@ pub(super) struct Started {
 pub(super) enum Start {
     Asked,
     Moved,
+    /// A message sent to the sub-agent whose command it is moved it.
+    Forwarded,
     Monitor(f64, monitor::Shared),
     /// Print mode moved a command that reached this timeout, after it printed this.
     TimedOut(Duration, String),
@@ -148,6 +150,7 @@ impl<E: Effects> Actions<E> {
         self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
         self.taken.clear();
@@ -183,6 +186,19 @@ impl<E: Effects> Actions<E> {
     /// the script can catch.
     pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
         self.workflow_agents = Some((spawner, limit));
+    }
+
+    /// How long a workflow's agent waits at most for the first reply to a sibling of the same
+    /// prompt prefix, in place of 5000 ms ([`workflow::stagger::hold`]). Set before the first
+    /// run.
+    pub fn hold_workflow_agents_for(&mut self, hold: std::time::Duration) {
+        self.workflows.warmth = std::sync::Arc::new(workflow::stagger::Warmth::new(hold));
+    }
+
+    /// Keeps the records of each workflow run that has agents with `keeping`, in the Session's
+    /// folder ([`workflow::records`]).
+    pub fn keep_workflow_records(&mut self, keeping: workflow::records::Keeping) {
+        self.workflow_records = Some(keeping);
     }
 
     pub fn shell_count(&self) -> usize {
@@ -696,16 +712,29 @@ impl<E: Effects> Actions<E> {
             return refused("The workflow was not checked before its launch".to_owned());
         };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
-        let folder = self
-            .tool_results
-            .as_ref()
-            .and_then(|results| results.parent());
-        let folder = folder.map(Path::to_path_buf);
+        // A Session that is not saved keeps a run's records all the same, without its agents'
+        // conversations (workflow-journal-print.json, no-persist).
+        let results = self.tool_results.as_deref();
+        let results = results.or(self.session.as_ref().map(|(_, results)| results.as_path()));
+        let folder = results.and_then(Path::parent).map(Path::to_path_buf);
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
-            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall());
+            agents.warm_with(self.workflows.warmth.clone());
+            agents
         });
+        if let (Some(agents), Some(keeping), Some(folder), Some(session)) =
+            (&agents, &self.workflow_records, &folder, &session)
+        {
+            let place = workflow::records::Place {
+                folder: folder.clone(),
+                session: session.clone(),
+                cwd: cwd.clone(),
+                persisted: self.tool_results.is_some(),
+            };
+            agents.keep_records(keeping.clone(), place);
+        }
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects

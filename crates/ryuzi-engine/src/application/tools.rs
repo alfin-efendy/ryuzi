@@ -156,6 +156,8 @@ pub struct Actions<E: Effects> {
     /// many of a run's agents run at once, when the client set one
     /// ([`Actions::start_workflow_agents_with`]).
     workflow_agents: Option<(workflow::agents::Spawner, usize)>,
+    /// What a run's records are kept with ([`Actions::keep_workflow_records`]).
+    workflow_records: Option<workflow::records::Keeping>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -3499,7 +3501,7 @@ mod tests {
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
-        during_bash: Option<Box<dyn FnOnce()>>,
+        pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
