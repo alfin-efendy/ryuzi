@@ -2013,6 +2013,19 @@ mod tests {
         limit!(unknown, "custom-model", 32000);
         limit!(unknown_version, "claude-opus-5-6", 32000);
 
+        /// A Model ID newer than the table keeps its family's 1M window for automatic compaction,
+        /// and the 32000 output the comparator sends for it (stock fix-compact-window,
+        /// sonnet56-ladder: `max_tokens` 32000, `[claude-code:unrecognized_model]`).
+        #[test]
+        fn a_newer_model_of_a_family_keeps_its_window() {
+            let client = Anthropic::new(|_| None);
+            for model in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+                let limits = client.compaction_limits(model, &Credential::api_key("public"), None);
+                assert_eq!(limits.context_window, Some(1_000_000), "{model}");
+                assert_eq!(limits.max_output_tokens, Some(32000), "{model}");
+            }
+        }
+
         #[test]
         fn catalog_takes_precedence() {
             let client = Anthropic::new(|_| None);

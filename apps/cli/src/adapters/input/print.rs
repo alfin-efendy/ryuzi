@@ -131,12 +131,13 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
     }
 }
 
-/// How a sub-agent's chosen Model is resolved: as `--model` is, against the run's Providers
-/// (ADR 0036). Its requests stay with the Provider of the run's Model `model`; a Model of another
+/// How a sub-agent's chosen Model is resolved: a Model family as the comparator does, on the
+/// Provider of the run's Model `model` ([`Chat::subagent_resolver`]), any other as `--model` is,
+/// against the run's Providers (ADR 0036). Its requests stay with that Provider; a Model of another
 /// Provider would need consent, which print mode cannot give (ADR 0010). The shell resolves its
-/// sub-agents' Models the same way, against the Provider of each Turn's Model.
+/// sub-agents' Models the same way, against each Turn's Model.
 pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
-    let resolve = chat.resolver();
+    let resolve = chat.subagent_resolver(model);
     let provider = model.provider.clone();
     let names = chat.providers();
     Arc::new(move |selected| match resolve(selected) {
