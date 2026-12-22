@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/02
 type: story
 title: "A background sub-agent launches, notifies and respects the limits"
-status: ready-for-agent
+status: done
 blocked_by: [01, 39]
 covers: [R3, R6, R23]
 areas: [agent-background]

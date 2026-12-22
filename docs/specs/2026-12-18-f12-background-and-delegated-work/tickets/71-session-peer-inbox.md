@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/71
 type: story
 title: "Register a Session inbox for local peers"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R20]
 areas: [session-peer-inbox]

@@ -21,7 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, S
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
 };
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
@@ -73,6 +73,9 @@ pub struct Local {
     /// Only for print runs without Session persistence. Separate from background tasks,
     /// since the Session's folder can already contain another run's files.
     transient: Option<Transient>,
+    /// The Session whose background the running [`Effects::bash_moving`] command moves to at
+    /// its timeout.
+    move_at_timeout: Option<String>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -101,11 +104,29 @@ type Ended = (String, i32);
 /// `kept`: the stop that comes later reports the keeper's.
 struct Running {
     id: String,
+    worktree_lock: Option<Arc<AgentLock>>,
     job: Arc<job::Job>,
     settled: Arc<AtomicBool>,
     kept: Arc<AtomicBool>,
     thread: JoinHandle<()>,
     sink: Sink,
+}
+
+/// A command's job is ended before its Running entry is dropped, on completion, stop and
+/// teardown alike. The last occupant releases the agent lock without removing the checkout.
+struct AgentLock(worktree::Session);
+
+impl Drop for AgentLock {
+    fn drop(&mut self) {
+        if let Err(error) = super::git::worktree::unlock(&self.0) {
+            // The Agent has already returned its result.
+            let _ = writeln!(
+                io::stderr(),
+                "Could not unlock {}: {error}",
+                self.0.path.display()
+            );
+        }
+    }
 }
 
 impl Local {
@@ -153,6 +174,7 @@ impl Local {
             ended,
             output: background::Owner::default(),
             transient: None,
+            move_at_timeout: None,
         }
     }
 
@@ -256,6 +278,7 @@ impl Local {
         });
         self.tasks.push(Running {
             id: task.id.clone(),
+            worktree_lock: None,
             job,
             settled,
             kept: Arc::default(),
@@ -840,11 +863,42 @@ fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
     None
 }
 
+/// Keep the directory handle until settlement. The OS cannot reuse its identity in the
+/// meantime. Never follow a replacement junction or link when comparing the two entries.
+fn checkout_directory(path: &Path) -> Option<fs::File> {
+    let mut options = plan_options();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        options.custom_flags(0x0200_0000 | 0x0020_0000);
+    }
+    let file = options.read(true).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    (meta.is_dir() && !redirected(&meta)).then_some(file)
+}
+
+fn same_directory(original: &fs::File, current: &fs::File) -> bool {
+    #[cfg(windows)]
+    {
+        transient::identity(original)
+            .is_some_and(|id| id.1 != [0; 16] && transient::identity(current) == Some(id))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |file: &fs::File| file.metadata().map(|meta| (meta.dev(), meta.ino())).ok();
+        id(original).is_some_and(|old| id(current) == Some(old))
+    }
+    #[cfg(not(any(windows, unix)))]
+    false
+}
+
 fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
     !is_link && path == plain
 }
 
-fn canonical_path(path: &Path) -> Option<PathBuf> {
+pub(super) fn canonical_path(path: &Path) -> Option<PathBuf> {
     let resolved = fs::canonicalize(path).ok()?;
     let text = resolved.to_str()?;
     #[cfg(windows)]
@@ -860,6 +914,18 @@ fn canonical_path(path: &Path) -> Option<PathBuf> {
 impl Effects for Local {
     fn shell_home(&self) -> Option<&str> {
         self.shell_home.as_deref()
+    }
+
+    /// Workflow scripts run in QuickJS (ADR 0088).
+    fn workflow_runner(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        Some(std::sync::Arc::new(super::workflow::QuickJs::default()))
+    }
+
+    /// The workflow files of the profile and the projects (ticket 45).
+    fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
+        super::workflows::discover(cwd, print).found
     }
 
     fn make_worktree(
@@ -879,6 +945,20 @@ impl Effects for Local {
         super::git::worktree::unlock(session)
     }
 
+    fn defer_worktree_unlock(
+        &mut self,
+        session: &worktree::Session,
+        commands: &[&str],
+    ) -> Result<(), String> {
+        let lock = Arc::new(AgentLock(session.clone()));
+        for task in &mut self.tasks {
+            if commands.contains(&task.id.as_str()) {
+                task.worktree_lock = Some(lock.clone());
+            }
+        }
+        Ok(())
+    }
+
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
         super::git::worktree::changes(path, base)
     }
@@ -889,6 +969,30 @@ impl Effects for Local {
         discard: bool,
     ) -> Result<(), worktree::RemovalError> {
         super::git::worktree::remove(session, discard)
+    }
+
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<agent::Checkout, worktree::Unmade> {
+        let settings = super::settings::worktree_settings(working);
+        let made =
+            super::git::worktree::make_for_agent(working, name, &settings, std::process::id())?;
+        let directory = checkout_directory(&made.path);
+        Ok(agent::Checkout {
+            session: made.entered(working.to_path_buf()),
+            verify: Box::new(move |session| {
+                directory
+                    .zip(checkout_directory(&session.path))
+                    .is_some_and(|(old, current)| same_directory(&old, &current))
+                    && super::git::worktree::still_registered(session)
+            }),
+        })
+    }
+
+    fn git_status(&self, dir: &Path) -> Option<crate::domain::context::GitStatus> {
+        super::git::status(dir)
     }
 
     fn discard_outputs_on_exit(&mut self) {
@@ -952,6 +1056,22 @@ impl Effects for Local {
                 break (None, true, false);
             }
             if started.elapsed() >= shell.timeout {
+                // A command moved at its timeout keeps running in the background with what it
+                // printed so far at the start of its task file; a failed move ends it as before.
+                if let Some(session) = self.move_at_timeout.take() {
+                    if let Ok((task, out)) = self.task_output(shell, &session) {
+                        if let Some(out) = self.write_prefix(&task, out, &output) {
+                            let limit = bash::background_timeout(None);
+                            self.track(&task, job, child, out, chunks, Some(limit));
+                            return Ok(ShellRun {
+                                moved: Some(task),
+                                output: String::from_utf8_lossy(&output).into_owned(),
+                                timed_out: true,
+                                ..ShellRun::default()
+                            });
+                        }
+                    }
+                }
                 job.end();
                 let _ = child.kill();
                 let _ = child.wait();
@@ -1037,6 +1157,20 @@ impl Effects for Local {
             interrupted,
             timed_out,
         })
+    }
+
+    /// Runs `command` as [`Effects::bash`] does, until its timeout moves it to the background of
+    /// Session `session` (fixtures/background/bg-switch-auto-print.json).
+    fn bash_moving(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        cancel: &Cancel,
+        session: &str,
+    ) -> Result<ShellRun, String> {
+        self.move_at_timeout = Some(session.to_owned());
+        let run = self.bash(shell, cancel);
+        self.move_at_timeout = None;
+        run
     }
 
     /// Starts `command` through `bash -c` (see [`spawn`]) in a job of its own, its output written
@@ -1830,6 +1964,48 @@ mod tests {
         assert!(closed.load(Ordering::Acquire), "the thread kept its output");
         assert!(!task.file.exists());
         drop(held);
+    }
+
+    /// The timeout transfers the live Bash process and its pipe. Release it only after the
+    /// move, then check the file from the first byte through the single exit marker.
+    #[cfg(windows)]
+    #[test]
+    fn a_timeout_moves_one_command_with_all_its_output() {
+        let scratch = Scratch::new("task-move");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: "echo $$ >> runs; echo before-$$; \
+                      until test -f continue; do (( SECONDS < 30 )) || exit 1; sleep 0.1; done; \
+                      echo after-$$",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(2),
+            interactive: None,
+        };
+        let run = local
+            .bash_moving(&shell, &Cancel::default(), "session")
+            .unwrap();
+        let task = run.moved.unwrap();
+        assert!(run.timed_out);
+        assert_eq!(
+            bash::background_timeout(None),
+            Duration::from_millis(600_000)
+        );
+        let starts = scratch.0.join("runs");
+        let pid = fs::read_to_string(&starts).unwrap();
+        assert_eq!(pid.lines().count(), 1);
+        assert_eq!(run.output, format!("before-{pid}"));
+        assert_eq!(fs::read_to_string(&task.file).unwrap(), run.output);
+        fs::write(scratch.0.join("continue"), "").unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id, 0))
+        );
+        assert_eq!(fs::read_to_string(starts).unwrap(), pid);
+        assert_eq!(
+            fs::read_to_string(task.file).unwrap(),
+            format!("before-{pid}after-{pid}\n[exited with code 0]\n")
+        );
+        assert_eq!(local.ended_task(None), None);
     }
 
     /// Print mode's background limit stops the command and sends its end, and the file ends

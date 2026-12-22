@@ -1,0 +1,1205 @@
+//! A Session's inbox for local peers (f12-background-and-delegated-work R20): the named pipe it
+//! serves, the key it publishes beside its registration so that the profile's other Sessions can
+//! authenticate, the messages and idle requests it admits, the idle notices it owes, and the
+//! sending end that reaches another Session's inbox. The decisions are the domain's
+//! (`domain::peer`); this module does the pipes, files and threads.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::io::{self, ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::super::{history, process};
+use super::pipe::{self, Connection, Listener};
+use crate::domain::peer::{
+    self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Watch,
+};
+
+/// How long a peer's inbox may take to accept a connection (chunk-cappy2yf.js `Ae`).
+const SEND_WAIT: Duration = Duration::from_secs(5);
+/// How long an exiting Session spends on the notices it owes (chunk-nve6b5rm.js `Ce`).
+const EXIT_WAIT: Duration = Duration::from_secs(3);
+/// The most connections an inbox serves at once.
+const CONNECTIONS: usize = 64;
+/// Bound the work of one writer, including blank and malformed lines after authentication.
+const LINES_PER_CONNECTION: usize = 64;
+/// The largest key file read (chunk-48dbct1s.js `Td`).
+const KEY_LIMIT: u64 = 4096;
+
+/// The fault a test asks the inbox for, in builds made for tests only.
+fn fault(name: &str) -> bool {
+    super::fault(name)
+}
+
+/// The machine's process domain: the platform as Node names it and the DNS host name
+/// (chunk-6nn9fxhd.js `lz`; bg-launch-piped.json `expected.profile.session`).
+pub fn pid_domain() -> String {
+    let platform = match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        other => other,
+    };
+    format!("{platform}:{}", process::host_name())
+}
+
+/// A Session's inbox: its pipe, served on threads of its own until it is dropped, and the key
+/// file that advertises it to the profile.
+pub struct Inbox {
+    shared: Arc<Shared>,
+    key: PathBuf,
+    accepting: Option<JoinHandle<()>>,
+    notifying: Option<JoinHandle<()>>,
+}
+
+struct Shared {
+    path: String,
+    sessions: PathBuf,
+    peer: String,
+    child: String,
+    state: Mutex<State>,
+    changed: Condvar,
+    /// One deadline for the whole exit, including sends already in progress.
+    shutdown: OnceLock<Instant>,
+}
+
+#[derive(Default)]
+struct State {
+    session: String,
+    busy: Option<bool>,
+    watch: Watch,
+    outstanding: Outstanding,
+    deliveries: VecDeque<Delivery>,
+    notices: Vec<IdleNotice>,
+    owed: Vec<Owed>,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Inbox {
+    /// Binds this Session's inbox in the current profile: the pipe `explicit` names, or a fresh
+    /// default pipe. An explicit pipe that cannot be served is refused in the reference's words;
+    /// a default one that cannot be bound or keyed leaves the Session without an inbox.
+    pub fn bind(explicit: Option<&str>) -> Result<Option<Inbox>, String> {
+        let sessions = super::super::profile::data_dir().map(|root| root.join("sessions"));
+        match sessions {
+            Some(sessions) => Inbox::bind_in(&sessions, explicit),
+            None => Ok(None),
+        }
+    }
+
+    /// [`Inbox::bind`] with its key published in the folder `sessions`.
+    pub fn bind_in(sessions: &Path, explicit: Option<&str>) -> Result<Option<Inbox>, String> {
+        let path = match explicit {
+            Some(path) => {
+                peer::explicit(path)?;
+                // A pipe someone serves is live (chunk-nve6b5rm.js `Oe`); one whose every
+                // instance is busy is not, and binding it fails below.
+                if Connection::connect(path, Instant::now()).is_ok() {
+                    return Err(peer::live(path));
+                }
+                path.to_owned()
+            }
+            None => match random_hex(16) {
+                Ok(hex) => peer::default_path(&hex),
+                Err(_) => return Ok(None),
+            },
+        };
+        let listener = match Listener::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) if explicit.is_some() => {
+                return Err(peer::unbound(&path, &bind_cause(&error)))
+            }
+            Err(_) => return Ok(None),
+        };
+        let tokens = random_hex(16).and_then(|peer| Ok((peer, random_hex(16)?)));
+        let Ok((peer_token, child_token)) = tokens else {
+            return Ok(None);
+        };
+        // An inbox no other Session can authenticate to is closed, not advertised
+        // (chunk-nve6b5rm.js `unadvertised`).
+        let key = match publish(sessions, &path, &peer_token) {
+            Ok(key) => key,
+            Err(error) => {
+                drop(listener);
+                return match explicit {
+                    Some(path) => Err(peer::unpublished(path, &code_of(&error))),
+                    None => Ok(None),
+                };
+            }
+        };
+        let shared = Arc::new(Shared {
+            path,
+            sessions: sessions.to_path_buf(),
+            peer: peer_token,
+            child: child_token,
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            shutdown: OnceLock::new(),
+        });
+        let accepting = thread::spawn({
+            let shared = Arc::clone(&shared);
+            move || accept(listener, &shared)
+        });
+        let notifying = thread::spawn({
+            let shared = Arc::clone(&shared);
+            move || notify(&shared)
+        });
+        Ok(Some(Inbox {
+            shared,
+            key,
+            accepting: Some(accepting),
+            notifying: Some(notifying),
+        }))
+    }
+
+    /// The pipe this inbox serves, which the Session's registration advertises.
+    pub fn path(&self) -> &str {
+        &self.shared.path
+    }
+
+    /// Follows the Session `session` and whether it is `busy`: an idle transition answers the
+    /// requesters waiting for it, after a short settling time.
+    pub fn update(&self, busy: bool, session: &str) {
+        let mut state = self.shared.state();
+        if state.session != session {
+            state.session = session.to_owned();
+        }
+        if state.busy == Some(busy) {
+            return;
+        }
+        state.busy = Some(busy);
+        state.watch.update(busy, process::now_ms());
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// The messages peers sent that this inbox admitted, oldest first.
+    pub fn take_deliveries(&self) -> Vec<Delivery> {
+        self.shared.state().deliveries.drain(..).collect()
+    }
+
+    /// The idle notices that answered this Session's own requests, in the order they came.
+    pub fn take_notices(&self) -> Vec<IdleNotice> {
+        std::mem::take(&mut self.shared.state().notices)
+    }
+
+    /// Records this Session's request `msg_id` to be told when the Session `label` at the pipe
+    /// `target` is next idle; that Session's one notice for it is then admitted.
+    pub fn expect_idle(&self, msg_id: &str, label: &str, target: &str) -> Result<(), &'static str> {
+        let mut state = self.shared.state();
+        if state.notices.len() + state.outstanding.pending() >= peer::QUEUED {
+            return Err("cap");
+        }
+        let result = state
+            .outstanding
+            .expect(msg_id, label, target, process::now_ms());
+        drop(state);
+        self.shared.changed.notify_all();
+        result
+    }
+
+    /// The token this Session keeps for its own children, which only they may present.
+    #[cfg(test)]
+    fn child_token(&self) -> &str {
+        &self.shared.child
+    }
+}
+
+impl Drop for Inbox {
+    /// Answers the requests still waiting, then closes the pipe and removes the key
+    /// (chunk-nve6b5rm.js `U`).
+    fn drop(&mut self) {
+        // Change the predicate under the notifier's lock so it cannot miss this wakeup.
+        let state = self.shared.state();
+        let _ = self.shared.shutdown.set(Instant::now() + EXIT_WAIT);
+        drop(state);
+        self.shared.changed.notify_all();
+        // The waiting instance takes this connection, so the listener sees the stop. It stays
+        // open until the listener has ended, so the listener finds it connected.
+        let waking =
+            Connection::connect(&self.shared.path, Instant::now() + Duration::from_secs(1));
+        for worker in [self.accepting.take(), self.notifying.take()]
+            .into_iter()
+            .flatten()
+        {
+            let _ = worker.join();
+        }
+        drop(waking);
+        let _ = fs::remove_file(&self.key);
+    }
+}
+
+/// The reference's code for a failure to bind an explicit pipe: libuv reports a name another
+/// process holds as `EADDRINUSE`, which the reference's listener turns into an error without a
+/// code, and an invalid name as `EACCES` (chunk-nve6b5rm.js `xe` and `Ie`).
+fn bind_cause(error: &io::Error) -> String {
+    match error.raw_os_error() {
+        Some(5) => "Error: listen EADDRINUSE on the requested socket path".into(),
+        Some(3 | 123) => "EACCES".into(),
+        _ => format!("Error: {error}"),
+    }
+}
+
+/// The code of a failed file operation as Node names it.
+fn code_of(error: &io::Error) -> String {
+    match error.kind() {
+        ErrorKind::PermissionDenied => "EACCES".into(),
+        ErrorKind::NotFound => "ENOENT".into(),
+        ErrorKind::AlreadyExists => "EEXIST".into(),
+        _ => format!("Error: {error}"),
+    }
+}
+
+fn random_hex(bytes: usize) -> io::Result<String> {
+    super::random_hex(bytes)
+}
+
+/// The key file's name for the process `pid` and the pipe `path`: the id and the SHA-256 of the
+/// pipe's one spelling (chunk-48dbct1s.js `GPi` and `qk`).
+fn key_name(pid: u32, path: &str) -> Option<String> {
+    let canonical = peer::canonical(path)?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, canonical.as_bytes());
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("{pid}.{hex}.key"))
+}
+
+/// The process id a key file's name gives, for `<pid>.<64 hex>.key` and, with `staged`, for
+/// its staged copies `<pid>.<64 hex>.key.tmp.<hex>` (chunk-48dbct1s.js `wi` and `eB`).
+fn key_owner(name: &str, staged: bool) -> Option<u32> {
+    let (pid, rest) = name.split_once('.')?;
+    let pid = pid
+        .chars()
+        .all(|c| c.is_ascii_digit())
+        .then(|| pid.parse().ok())??;
+    let (hash, rest) = rest.split_at_checked(64)?;
+    if !hash.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+        return None;
+    }
+    match rest {
+        ".key" => Some(pid),
+        _ if staged => {
+            let hex = rest.strip_prefix(".key.tmp.")?;
+            (!hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit())).then_some(pid)
+        }
+        _ => None,
+    }
+}
+
+/// Publishes the key of this process's inbox at `path` in `sessions`: the peer token, this
+/// process's start and its process domain, readable by this user only (chunk-48dbct1s.js
+/// `NJd`). The files an ended process of this machine left there are removed first
+/// (chunk-48dbct1s.js `rB`).
+fn publish(sessions: &Path, path: &str, token: &str) -> io::Result<PathBuf> {
+    if fault("inbox-key") {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let pid = std::process::id();
+    let name = key_name(pid, path).ok_or(ErrorKind::InvalidInput)?;
+    fs::create_dir_all(sessions)?;
+    let domain = pid_domain();
+    reap(sessions, &domain);
+    let target = sessions.join(&name);
+    let _ = fs::remove_file(&target);
+    let mut record = json!({"peerToken": token, "pidDomain": domain});
+    if let Some(started) = process::started(pid) {
+        record["procStart"] = started.to_string().into();
+    }
+    let stage = sessions.join(format!("{name}.tmp.{}", random_hex(4)?));
+    let written = (|| {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+        const WRITE_DAC: u32 = 0x0004_0000;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+            .create_new(true)
+            .open(&stage)?;
+        super::private::protect_lock(&file)?;
+        file.write_all(record.to_string().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&stage, &target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&stage);
+    }
+    written.map(|()| target)
+}
+
+/// Removes the key files of ended processes of this machine from `sessions`.
+fn reap(sessions: &Path, domain: &str) {
+    for entry in fs::read_dir(sessions).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|name| key_owner(name, true)) else {
+            continue;
+        };
+        if !process::gone(pid) {
+            continue;
+        }
+        let record = super::read_record(&entry.path(), KEY_LIMIT);
+        let other = (record.as_ref())
+            .and_then(|record| record["pidDomain"].as_str())
+            .is_some_and(|other| other != domain);
+        if !other {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Why no message can be sent to an inbox (chunk-48dbct1s.js `FJd`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unvouched {
+    NoKey,
+    DeadOwner,
+    Unusable,
+}
+
+impl Unvouched {
+    fn kind(self) -> &'static str {
+        match self {
+            Unvouched::NoKey => "no-key",
+            Unvouched::DeadOwner => "dead-owner",
+            Unvouched::Unusable => "unusable",
+        }
+    }
+}
+
+/// The peer token and the process of the inbox at `path`, from the one key in `sessions` whose
+/// process still runs with the start the key records (chunk-48dbct1s.js `FJd` with a live owner
+/// required, as on Windows).
+fn vouched(sessions: &Path, path: &str) -> Result<(String, u32), Unvouched> {
+    let suffix = key_name(0, path)
+        .and_then(|name| name.strip_prefix('0').map(str::to_owned))
+        .ok_or(Unvouched::NoKey)?;
+    let keys: Vec<(PathBuf, u32)> = fs::read_dir(sessions)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let pid = key_owner(&name, false).filter(|_| name.ends_with(&suffix))?;
+            Some((entry.path(), pid))
+        })
+        .collect();
+    if keys.is_empty() {
+        return Err(Unvouched::NoKey);
+    }
+    let domain = pid_domain();
+    let read = |file: &Path| {
+        let record = super::read_record(file, KEY_LIMIT)?;
+        if !super::local_record(&record, &domain) {
+            return None;
+        }
+        let token = record["peerToken"]
+            .as_str()
+            .filter(|token| peer::is_token(token))?;
+        let started = super::recorded_start(&record).ok()?;
+        Some((token.to_owned(), started))
+    };
+    // Rank each key: 2 for a live owner whose start matches, 1 for one whose start is unknown,
+    // 0 for an ended or replaced one.
+    let mut best: Option<(u8, String, u32)> = None;
+    for (file, pid) in keys {
+        let Some((token, started)) = read(&file) else {
+            continue;
+        };
+        let rank = match (process::gone(pid), started, process::started(pid)) {
+            (true, _, _) => 0,
+            (false, Some(recorded), Some(now)) if recorded == now => 2,
+            (false, Some(_), Some(_)) => 0,
+            (false, _, _) => 1,
+        };
+        if best.as_ref().is_none_or(|(kept, _, _)| rank > *kept) {
+            best = Some((rank, token, pid));
+        }
+    }
+    match best {
+        None => Err(Unvouched::Unusable),
+        Some((0, _, _)) => Err(Unvouched::DeadOwner),
+        Some((_, token, pid)) => Ok((token, pid)),
+    }
+}
+
+/// Sends `frame` to the inbox at `path`, authenticated with the key its Session published in
+/// `sessions`, before `deadline` (chunk-cappy2yf.js `Ae`). An inbox no live key vouches for,
+/// or one served by another process than the key's, is refused.
+pub fn send(sessions: &Path, path: &str, frame: &Value) -> Result<(), String> {
+    send_before(
+        sessions,
+        path,
+        frame,
+        Instant::now() + SEND_WAIT,
+        &OnceLock::new(),
+    )
+}
+
+fn send_before(
+    sessions: &Path,
+    path: &str,
+    frame: &Value,
+    deadline: Instant,
+    shutdown: &OnceLock<Instant>,
+) -> Result<(), String> {
+    let waiting = || {
+        let now = Instant::now();
+        now < deadline && shutdown.get().is_none_or(|end| now < *end)
+    };
+    if !peer::local(path) {
+        return Err(format!(
+            "Refusing to connect: not a usable local IPC path (remote/UNC host, or a pipe name \
+             with extra segments or a trailing dot/space): {path}"
+        ));
+    }
+    let (token, owner) = vouched(sessions, path).map_err(|unvouched| {
+        format!(
+            "No running session has registered an inbox at {path} (ENOINBOX: {}) — refusing to \
+             send to an unvouched pipe",
+            unvouched.kind()
+        )
+    })?;
+    let text = format!("{}{frame}\n", peer::auth_line(&token));
+    if text.len() > peer::LONGEST {
+        return Err("cross-session message exceeds the line cap".into());
+    }
+    let connection = Connection::connect_while(path, waiting).map_err(|error| error.to_string())?;
+    if connection.server().ok() != Some(owner) {
+        return Err("Refusing to send: connected endpoint is not the expected process".into());
+    }
+    connection
+        .write_while(text.as_bytes(), waiting)
+        .map_err(|error| error.to_string())
+}
+
+/// Sends the notice `owed` from the inbox of `shared` before `deadline`.
+fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), String> {
+    let frame = owed.frame(&shared.path, &history::new_session_id());
+    send_before(
+        &shared.sessions,
+        &owed.reply,
+        &frame,
+        deadline,
+        &shared.shutdown,
+    )
+}
+
+/// Hands each connection to a thread of its own until the inbox stops.
+fn accept(mut listener: Listener, shared: &Arc<Shared>) {
+    let mut readers: Vec<JoinHandle<()>> = Vec::new();
+    // A sender writes and closes at once (chunk-cappy2yf.js `Ae`): its lines are read also
+    // when it is gone before its connection is reached.
+    while let Ok(connection) = listener.accept_written() {
+        if shared.shutdown.get().is_some() {
+            break;
+        }
+        readers.retain(|reader| !reader.is_finished());
+        if readers.len() >= CONNECTIONS {
+            continue;
+        }
+        let shared = Arc::clone(shared);
+        if let Ok(reader) = thread::Builder::new().spawn(move || serve(connection, &shared)) {
+            readers.push(reader);
+        }
+    }
+    drop(listener);
+    for reader in readers {
+        let _ = reader.join();
+    }
+}
+
+/// The lines of one connection, read as they come.
+struct Lines {
+    file: fs::File,
+    buffer: Vec<u8>,
+    ended: bool,
+}
+
+impl Lines {
+    /// The next line, by `deadline`; `None` once the connection ended, the
+    /// line grew too long or the inbox stopped. A last line without its line feed counts.
+    fn next(&mut self, deadline: Instant, shutdown: &OnceLock<Instant>) -> Option<String> {
+        let mut chunk = [0; 4096];
+        let mut scanned = 0;
+        while shutdown.get().is_none() && Instant::now() < deadline {
+            if let Some(offset) = self.buffer[scanned..]
+                .iter()
+                .position(|&byte| byte == b'\n')
+            {
+                let end = scanned + offset;
+                if end > peer::LONGEST {
+                    return None;
+                }
+                let line: Vec<u8> = self.buffer.drain(..=end).collect();
+                return Some(String::from_utf8_lossy(&line[..end]).into_owned());
+            }
+            if self.buffer.len() > peer::LONGEST {
+                return None;
+            }
+            if self.ended {
+                return (!self.buffer.is_empty()).then(|| {
+                    String::from_utf8_lossy(&std::mem::take(&mut self.buffer)).into_owned()
+                });
+            }
+            scanned = self.buffer.len();
+            let until = deadline.min(Instant::now() + Duration::from_millis(100));
+            match pipe::read_before(&mut self.file, &mut chunk, until) {
+                Ok(read) => self.buffer.extend_from_slice(&chunk[..read]),
+                Err(error) if error.kind() == ErrorKind::TimedOut => continue,
+                Err(_) => self.ended = true,
+            }
+        }
+        None
+    }
+}
+
+/// One connection: its first line must authenticate it with one of the Session's tokens
+/// (chunk-nve6b5rm.js `Pe`, the platform requiring it on Windows); its later lines are frames.
+fn serve(connection: Connection, shared: &Shared) {
+    let mut lines = Lines {
+        file: connection.into_file(),
+        buffer: Vec::new(),
+        ended: false,
+    };
+    // Keep the first-line deadline as an absolute bound on this connection as well.
+    let deadline = Instant::now() + Duration::from_millis(peer::FIRST_LINE_MS);
+    let Some(line) = lines.next(deadline, &shared.shutdown) else {
+        return;
+    };
+    let identity = serde_json::from_str::<Value>(&line)
+        .ok()
+        .filter(peer::is_auth)
+        .and_then(|frame| {
+            let token = frame["token"].as_str()?;
+            peer::identify(token, &shared.peer, &shared.child)
+        });
+    let Some(identity) = identity else {
+        return;
+    };
+    for _ in 0..LINES_PER_CONNECTION {
+        let Some(line) = lines.next(deadline, &shared.shutdown) else {
+            break;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        // A line that is no JSON is passed over; a request line of another protocol ends the
+        // connection (chunk-nve6b5rm.js `Pe`).
+        let Ok(frame) = serde_json::from_str::<Value>(&line) else {
+            if line.trim_end().ends_with(" HTTP/1.1") || line.trim_end().ends_with(" HTTP/1.0") {
+                return;
+            }
+            continue;
+        };
+        if !peer::is_auth(&frame) {
+            handle(shared, &frame, identity);
+        }
+    }
+}
+
+/// Admits the frame `frame` of a connection that proved `identity` (chunk-nve6b5rm.js `se`).
+fn handle(shared: &Shared, frame: &Value, identity: Identity) {
+    let now = process::now_ms();
+    let mut state = shared.state();
+    if shared.shutdown.get().is_some() {
+        return;
+    }
+    let session = state.session.clone();
+    match (frame["type"].as_str(), frame["action"].as_str()) {
+        (Some("user"), _) => {
+            if let Ok(delivery) = peer::delivery(frame, &session, identity) {
+                if state.deliveries.len() < peer::QUEUED {
+                    state.deliveries.push_back(delivery);
+                }
+            }
+        }
+        (Some("control"), Some("notify_when_idle")) => {
+            if let Ok(request) = peer::idle_request(frame, &session, &shared.path) {
+                if state.watch.subscribe(&request, now) == Subscribed::Full
+                    && state.owed.len() < peer::TABLE
+                {
+                    state.owed.push(Watch::unavailable(&request));
+                }
+            }
+        }
+        (Some("control"), Some("peer_idle_notice")) => {
+            if let Ok(reply) = peer::idle_reply(frame, &session) {
+                if let Some(notice) = state.outstanding.admit(&reply, now) {
+                    state.notices.push(notice);
+                }
+            }
+        }
+        _ => {}
+    }
+    drop(state);
+    shared.changed.notify_all();
+}
+
+/// Sends the notices this Session owes as they fall due, and expires its own requests, until
+/// the inbox stops.
+fn notify(shared: &Shared) {
+    loop {
+        let (owed, exiting) = {
+            let mut state = shared.state();
+            loop {
+                let now = process::now_ms();
+                if shared.shutdown.get().is_some() {
+                    let mut owed = state.watch.exit(now);
+                    owed.append(&mut state.owed);
+                    break (owed, true);
+                }
+                let mut owed = std::mem::take(&mut state.owed);
+                owed.extend(state.watch.fire(now));
+                let expired = state.outstanding.expired(now);
+                state.notices.extend(expired);
+                if !owed.is_empty() {
+                    break (owed, false);
+                }
+                let next = [state.watch.due(), state.outstanding.due()]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                let wait = next.map_or(Duration::from_secs(3600), |due| {
+                    Duration::from_millis(due.saturating_sub(now).max(1))
+                });
+                state = (shared.changed.wait_timeout(state, wait))
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+        };
+        for owed in &owed {
+            if shared
+                .shutdown
+                .get()
+                .is_some_and(|end| Instant::now() >= *end)
+            {
+                return;
+            }
+            let _ = deliver(shared, owed, Instant::now() + SEND_WAIT);
+        }
+        if exiting {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    const ID: &str = "0b7e1c6a-3f2d-4e8a-9c1b-2d3e4f5a6b7c";
+
+    fn wait_until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(found) = check() {
+                return found;
+            }
+            assert!(Instant::now() < deadline, "no {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn token_of(sessions: &Path, inbox: &Inbox) -> String {
+        let name = key_name(std::process::id(), inbox.path()).unwrap();
+        let record = super::super::read_record(&sessions.join(name), KEY_LIMIT).unwrap();
+        record["peerToken"].as_str().unwrap().to_owned()
+    }
+
+    fn write_line(path: &str, text: &str) {
+        let connection = Connection::connect(path, Instant::now() + SEND_WAIT).unwrap();
+        let mut file = connection.into_file();
+        file.write_all(text.as_bytes()).unwrap();
+    }
+
+    fn reader_closed(file: &mut fs::File, limit: Duration) {
+        let result = pipe::read_before(file, &mut [0], Instant::now() + limit);
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn a_full_inbox_refuses_an_extra_reader_without_blocking_a_turn() {
+        let scratch = Scratch::new("inbox-full");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let open = || {
+            Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file()
+        };
+        let mut clients = Vec::new();
+        for _ in 0..64 {
+            let mut file = open();
+            file.write_all(peer::auth_line(inbox.child_token()).as_bytes())
+                .unwrap();
+            file.sync_all().unwrap();
+            clients.push(file);
+        }
+        let mut extra = open();
+        inbox.update(true, "turn");
+        inbox.update(false, "turn");
+        reader_closed(&mut extra, SEND_WAIT);
+        drop(inbox);
+        for client in &mut clients {
+            reader_closed(client, SEND_WAIT);
+        }
+    }
+
+    #[test]
+    fn an_inbox_line_is_bounded_even_when_the_last_chunk_contains_its_newline() {
+        let scratch = Scratch::new("inbox-length");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let auth = peer::auth_line(inbox.child_token());
+        let prefix = r#"{"type":"user","message":{"content":"x"}}"#;
+        for extra in [0, 1] {
+            let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file();
+            let size = peer::LONGEST + extra;
+            let line = format!("{auth}{prefix}{}\n", " ".repeat(size - prefix.len()));
+            client.write_all(line.as_bytes()).unwrap();
+            if extra == 0 {
+                assert_eq!(
+                    wait_until("exact limit", || inbox.take_deliveries().pop()).content,
+                    "x"
+                );
+            } else {
+                reader_closed(&mut client, SEND_WAIT);
+                assert!(inbox.take_deliveries().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_frames_do_not_deliver_or_prevent_the_next_complete_message() {
+        let scratch = Scratch::new("inbox-frames");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let auth = peer::auth_line(inbox.child_token());
+        let good = json!({"type":"user","message":{"content":"kept"}});
+        let bad = [
+            json!(null),
+            json!(7),
+            json!([]),
+            json!({}),
+            json!({"type": false}),
+            json!({"type":"user"}),
+            json!({"type":"user","message":"no"}),
+            json!({"type":"user","message":{"content":123}}),
+            json!({"type":"control","action":"notify_when_idle","from":null}),
+            json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":1}),
+        ];
+        for frame in &bad {
+            let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file();
+            writeln!(client, "{frame}\n{auth}{good}").unwrap();
+            reader_closed(&mut client, SEND_WAIT);
+            assert!(inbox.take_deliveries().is_empty());
+        }
+        let mut text = auth.clone();
+        for frame in bad {
+            text.push_str(&format!("{frame}\n"));
+        }
+        write_line(
+            inbox.path(),
+            &format!("{auth}{{\"type\":\"user\",\"message\":"),
+        );
+        write_line(inbox.path(), &format!("{text}{{\n{good}"));
+        let received = wait_until("the last complete line", || {
+            let deliveries = inbox.take_deliveries();
+            (!deliveries.is_empty()).then_some(deliveries)
+        });
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].content, "kept");
+        assert_eq!(received[0].identity, Identity::Child);
+    }
+
+    #[test]
+    fn a_connection_has_a_line_budget_and_keeps_the_first_fifty_deliveries() {
+        let scratch = Scratch::new("inbox-count");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+            .unwrap()
+            .into_file();
+        let mut text = peer::auth_line(inbox.child_token());
+        for i in 0..51 {
+            let frame = json!({"type":"user","message":{"content":i.to_string()}});
+            text.push_str(&format!("{frame}\n"));
+        }
+        text.push_str(&"\n".repeat(13));
+        client.write_all(text.as_bytes()).unwrap();
+        reader_closed(&mut client, SEND_WAIT);
+        let received = inbox.take_deliveries();
+        assert_eq!(received.len(), 50);
+        for (i, message) in received.iter().enumerate() {
+            assert_eq!(message.content, i.to_string());
+        }
+        assert!(inbox.take_deliveries().is_empty());
+    }
+
+    #[test]
+    fn silent_and_authenticated_partial_writers_both_time_out() {
+        let scratch = Scratch::new("inbox-silent");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let open = || {
+            Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+                .unwrap()
+                .into_file()
+        };
+        let mut silent = open();
+        let mut partial = open();
+        write!(partial, "{}{{", peer::auth_line(inbox.child_token())).unwrap();
+        reader_closed(
+            &mut silent,
+            Duration::from_millis(peer::FIRST_LINE_MS) + SEND_WAIT,
+        );
+        reader_closed(&mut partial, SEND_WAIT);
+        assert!(inbox.take_deliveries().is_empty());
+    }
+
+    #[test]
+    fn shutdown_joins_every_reader_even_with_an_open_writer() {
+        let scratch = Scratch::new("inbox-readers");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let shared = Arc::downgrade(&inbox.shared);
+        let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
+            .unwrap()
+            .into_file();
+        let frame = json!({"type":"user","message":{"content":"ready"}});
+        writeln!(client, "{}{frame}", peer::auth_line(inbox.child_token())).unwrap();
+        wait_until("a live reader", || inbox.take_deliveries().pop());
+        drop(inbox);
+        assert!(shared.upgrade().is_none(), "reader still owns the inbox");
+        reader_closed(&mut client, SEND_WAIT);
+    }
+
+    #[test]
+    fn a_peer_that_does_not_read_cannot_block_a_send_past_its_deadline() {
+        use std::sync::mpsc;
+        let scratch = Scratch::new("inbox-slow");
+        let path = peer::default_path(&random_hex(16).unwrap());
+        let listener = Listener::bind(&path).unwrap();
+        publish(&scratch.0, &path, &random_hex(16).unwrap()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let frame = json!({"type":"user","message":{"content":"x".repeat(128*1024)}});
+                let result = send_before(
+                    &scratch.0,
+                    &path,
+                    &frame,
+                    Instant::now() + Duration::from_secs(1),
+                    &OnceLock::new(),
+                );
+                let _ = tx.send(result);
+            });
+            let result = rx.recv_timeout(SEND_WAIT);
+            drop(listener);
+            assert_eq!(
+                result.expect("send never timed out"),
+                Err(io::Error::from(ErrorKind::TimedOut).to_string())
+            );
+        });
+    }
+
+    #[test]
+    fn a_message_larger_than_the_pipe_buffer_arrives_whole() {
+        let scratch = Scratch::new("inbox-large");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let text = "a".repeat(128 * 1024);
+        let frame = json!({"type":"user","message":{"content": text}});
+        send(&scratch.0, inbox.path(), &frame).unwrap();
+        let delivery = wait_until("the full message", || inbox.take_deliveries().pop());
+        assert!(delivery.content == text);
+    }
+
+    #[test]
+    fn pending_notices_reserve_space_before_accepting_another_request() {
+        let scratch = Scratch::new("inbox-notices");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let notice =
+            json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":"idle"});
+        for i in 0..peer::QUEUED {
+            inbox.expect_idle(ID, &i.to_string(), &target).unwrap();
+            handle(&inbox.shared, &notice, Identity::Peer);
+        }
+        assert_eq!(inbox.expect_idle(ID, "extra", &target), Err("cap"));
+        let notices = inbox.take_notices();
+        assert_eq!(notices.len(), peer::QUEUED);
+        assert_eq!(notices[0].label, "0");
+        assert_eq!(inbox.expect_idle(ID, "next", &target), Ok(()));
+    }
+
+    #[test]
+    fn a_busy_reply_pipe_cannot_accumulate_unbounded_refusals_or_hold_shutdown() {
+        let scratch = Scratch::new("inbox-owed");
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let _listener = Listener::bind(&target).unwrap();
+        let _busy = Connection::connect(&target, Instant::now() + SEND_WAIT).unwrap();
+        publish(&scratch.0, &target, &random_hex(16).unwrap()).unwrap();
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        inbox.update(true, "busy");
+        let request = json!({"type":"control","action":"notify_when_idle","from":peer::address(&target),"msg_id":ID});
+        for _ in 0..5 {
+            handle(&inbox.shared, &request, Identity::Peer);
+        }
+        wait_until("the notifier to take a refusal", || {
+            inbox.shared.state().owed.is_empty().then_some(())
+        });
+        for _ in 0..peer::TABLE + 1 {
+            handle(&inbox.shared, &request, Identity::Peer);
+        }
+        let count = inbox.shared.state().owed.len();
+        let start = Instant::now();
+        drop(inbox);
+        assert!(
+            start.elapsed() < EXIT_WAIT + Duration::from_secs(1) && count <= peer::TABLE,
+            "queued {count} refusals, shutdown took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_key_with_a_malformed_or_recycled_process_start_is_unusable() {
+        let scratch = Scratch::new("inbox-stale");
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let path = publish(&scratch.0, &target, &random_hex(16).unwrap()).unwrap();
+        let mut record = super::super::read_record(&path, KEY_LIMIT).unwrap();
+        for (key, value) in [
+            ("procStartFt", json!("1")),
+            ("procStart", json!("oops")),
+            ("procStart", json!([])),
+        ] {
+            let mut other = record.clone();
+            other[key] = value;
+            fs::write(&path, other.to_string()).unwrap();
+            assert!(
+                vouched(&scratch.0, &target).is_err(),
+                "invalid {key} counted as live"
+            );
+        }
+        record["pidDomain"] = json!("win32:another-host");
+        fs::write(&path, record.to_string()).unwrap();
+        assert!(vouched(&scratch.0, &target).is_err());
+    }
+
+    /// AC4 at the inbox's seam: two inboxes of one profile, each vouched for by its key, route
+    /// a message with its sender's address and identity, and the receiver's one idle notice
+    /// for the requester's own request, which is admitted once.
+    #[test]
+    fn a_message_and_its_one_idle_reply_pass_between_two_inboxes() {
+        let scratch = Scratch::new("inbox-routing");
+        let sessions = scratch.0.join("sessions");
+        let asker = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        let asked = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        asker.update(false, "asker");
+        asked.update(true, "asked");
+        let message = json!({"type": "user", "message": {"role": "user", "content": "hello"},
+            "from": peer::address(asker.path()), "msg_id": ID});
+        send(&sessions, asked.path(), &message).unwrap();
+        let delivered = wait_until("the delivery", || asked.take_deliveries().pop());
+        assert_eq!(delivered.content, "hello");
+        assert_eq!(delivered.from, peer::address(asker.path()));
+        assert_eq!(delivered.identity, Identity::Peer);
+        let request = json!({"type": "control", "action": "notify_when_idle",
+            "from": peer::address(asker.path()), "msg_id": ID});
+        asker.expect_idle(ID, "worker", asked.path()).unwrap();
+        send(&sessions, asked.path(), &request).unwrap();
+        wait_until("the subscription", || {
+            asked.shared.state().watch.has_subscribers().then_some(())
+        });
+        assert_eq!(asked.shared.state().watch.due(), None);
+        assert!(asker.take_notices().is_empty(), "told while busy");
+        asked.update(false, "asked");
+        let notice = wait_until("the idle notice", || asker.take_notices().pop());
+        assert_eq!((notice.kind, notice.label.as_str()), ("idle", "worker"));
+        assert!(notice.finished_at.is_some());
+        asked.update(true, "asked");
+        asked.update(false, "asked");
+        assert!(!asked.shared.state().watch.has_subscribers());
+        assert_eq!(asked.shared.state().watch.due(), None);
+        assert!(asker.take_notices().is_empty(), "told twice");
+    }
+
+    /// Writers that close their side as soon as they have written, as the reference's sender
+    /// does (chunk-cappy2yf.js `Ae`), many at once: none of their messages is lost, also when a
+    /// writer is gone before the inbox reaches its connection.
+    #[test]
+    fn writers_that_close_at_once_lose_no_message() {
+        let scratch = Scratch::new("inbox-burst");
+        let sessions = scratch.0.join("sessions");
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        inbox.update(false, "s");
+        let message = json!({"type": "user", "message": {"content": "x"}});
+        let line = format!("{}{message}\n", peer::auth_line(inbox.child_token()));
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| (0..6).for_each(|_| write_line(inbox.path(), &line)));
+            }
+        });
+        let mut delivered = 0;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while delivered < 48 && Instant::now() < deadline {
+            delivered += inbox.take_deliveries().len();
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(delivered, 48);
+    }
+
+    /// AC3: the child's token proves the child, the peer's the peer; only the peer's is
+    /// published, and the key file is the user's alone.
+    #[test]
+    fn the_child_token_is_kept_and_the_key_is_private() {
+        let scratch = Scratch::new("inbox-child");
+        let sessions = scratch.0.join("sessions");
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        inbox.update(false, "s");
+        let name = key_name(std::process::id(), inbox.path()).unwrap();
+        let key = fs::File::open(sessions.join(&name)).unwrap();
+        super::super::private::check_private(&key);
+        drop(key);
+        let text = fs::read_to_string(sessions.join(&name)).unwrap();
+        assert!(!text.contains(inbox.child_token()));
+        assert!(text.contains(&token_of(&sessions, &inbox)));
+        let message = json!({"type": "user", "message": {"content": "from a child"}});
+        write_line(
+            inbox.path(),
+            &format!("{}{message}\n", peer::auth_line(inbox.child_token())),
+        );
+        let delivered = wait_until("the child's message", || inbox.take_deliveries().pop());
+        assert_eq!(delivered.identity, Identity::Child);
+        assert_eq!(delivered.from, "unknown");
+        drop(inbox);
+        assert!(!sessions.join(&name).exists(), "the key is left");
+    }
+
+    /// AC3: no message goes to an inbox without a key in this profile, nor to one whose key
+    /// names an ended process or the same id started at another time.
+    #[test]
+    fn only_a_live_key_vouches_for_an_inbox() {
+        let scratch = Scratch::new("inbox-vouch");
+        let sessions = scratch.0.join("sessions");
+        let other = scratch.0.join("other");
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        let frame = json!({"type": "user", "message": {"content": "x"}});
+        let refused = send(&other, inbox.path(), &frame).unwrap_err();
+        assert_eq!(
+            refused,
+            format!(
+                "No running session has registered an inbox at {} (ENOINBOX: no-key) — refusing to send to an unvouched pipe",
+                inbox.path()
+            )
+        );
+        let name = key_name(std::process::id(), inbox.path()).unwrap();
+        let token = token_of(&sessions, &inbox);
+        let mut ended = std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/d", "/c", "exit"])
+            .spawn()
+            .unwrap();
+        let gone = ended.id();
+        ended.wait().unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let stale =
+            other.join(name.replacen(&std::process::id().to_string(), &gone.to_string(), 1));
+        fs::write(&stale, json!({"peerToken": token}).to_string()).unwrap();
+        assert!(send(&other, inbox.path(), &frame)
+            .unwrap_err()
+            .contains("(ENOINBOX: dead-owner)"));
+        fs::remove_file(&stale).unwrap();
+        let replaced = other.join(&name);
+        fs::write(
+            &replaced,
+            json!({"peerToken": token, "procStart": "1"}).to_string(),
+        )
+        .unwrap();
+        assert!(send(&other, inbox.path(), &frame)
+            .unwrap_err()
+            .contains("(ENOINBOX: dead-owner)"));
+        fs::write(&replaced, json!({"peerToken": "x"}).to_string()).unwrap();
+        assert!(send(&other, inbox.path(), &frame)
+            .unwrap_err()
+            .contains("(ENOINBOX: unusable)"));
+        assert!(inbox.take_deliveries().is_empty());
+        assert!(send(&sessions, r"\\server\pipe\x", &frame)
+            .unwrap_err()
+            .starts_with("Refusing to connect"));
+    }
+
+    /// chunk-48dbct1s.js `rB`: publishing removes the keys and staged keys of ended processes of
+    /// this machine, and keeps those of running processes and of another machine.
+    #[test]
+    fn publishing_removes_only_ended_processes_keys() {
+        let scratch = Scratch::new("inbox-reap");
+        let sessions = scratch.0.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let mut ended = std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/d", "/c", "exit"])
+            .spawn()
+            .unwrap();
+        let gone = ended.id();
+        ended.wait().unwrap();
+        let hash = "a".repeat(64);
+        let domain = pid_domain();
+        let files = [
+            (
+                format!("{gone}.{hash}.key"),
+                json!({"pidDomain": domain}),
+                false,
+            ),
+            (format!("{gone}.{hash}.key.tmp.ab12"), json!({}), false),
+            (
+                format!("{gone}.{}.key", "b".repeat(64)),
+                json!({"pidDomain": "linux:x"}),
+                true,
+            ),
+            (
+                format!("{}.{hash}.key", std::process::id()),
+                json!({}),
+                true,
+            ),
+            (format!("{gone}.json"), json!({}), true),
+        ];
+        for (name, record, _) in &files {
+            fs::write(sessions.join(name), record.to_string()).unwrap();
+        }
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        for (name, _, kept) in &files {
+            assert_eq!(sessions.join(name).exists(), *kept, "{name}");
+        }
+        drop(inbox);
+    }
+
+    /// chunk-nve6b5rm.js `Ie`: an explicit pipe another process serves is refused and kept; a
+    /// key that cannot be published closes an explicit pipe with the reference's words.
+    #[test]
+    fn a_served_explicit_pipe_is_refused_and_kept() {
+        let scratch = Scratch::new("inbox-explicit");
+        let sessions = scratch.0.join("sessions");
+        let name = format!(r"\\.\pipe\ryuzi-test-{}", history::new_session_id());
+        let first = Inbox::bind_in(&sessions, Some(&name)).unwrap().unwrap();
+        assert_eq!(first.path(), name);
+        assert_eq!(
+            Inbox::bind_in(&sessions, Some(&name)).err(),
+            Some(peer::live(&name))
+        );
+        first.update(false, "s");
+        let message = json!({"type": "user", "message": {"content": "still here"}});
+        send(&sessions, &name, &message).unwrap();
+        let kept = wait_until("the first inbox's delivery", || {
+            first.take_deliveries().pop()
+        });
+        assert_eq!(kept.content, "still here");
+        assert_eq!(
+            Inbox::bind_in(&sessions, Some(r"C:\x")).err(),
+            peer::explicit(r"C:\x").err()
+        );
+    }
+}

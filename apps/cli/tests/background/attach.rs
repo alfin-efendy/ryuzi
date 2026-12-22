@@ -1,0 +1,1371 @@
+//! Attaching a Client to a background Session (ticket f12-background-and-delegated-work/18), at
+//! seams AS2 (the Client on the inbox Windows pseudo console, driven through
+//! `tools/conpty-capture`), AS4 and AS5 (the profile, the service, its workers and two Clients at
+//! once), against tests/fixtures/background/attach-120x40.json,
+//! attach-failed-and-draft-120x40.json, attach-two-observers-120x40.json and the name lookup of
+//! logs-piped.json, with Ryuzi's name (ADR 0001, ADR 0003) and the permission mode Ryuzi starts in
+//! (ADR 0025: manual mode, no `← for agents` until the agent view is delivered).
+//!
+//! The Session's own screen is Ryuzi's shell, compared elsewhere; here the rows show that the
+//! attached Client draws that screen at its own size, passes keys through and leaves the Session
+//! running. The label request that names a Session is ticket 21's, so a name is seeded into the
+//! job, and the rule above the composer carries no name.
+//!
+//! Every launch shares one temporary profile and Workspace with the background launch, as the
+//! recordings' runs do; each test ends the service and workers its profile records.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::*;
+use common::json::Json;
+use common::shell::{
+    self, close_console, keys, post, quick, row, sleep, terminate, text, wait_exit, Capture, Step,
+    PRODUCT, VERSION,
+};
+
+const ATTACH: &str = include_str!("../../../../tests/fixtures/background/attach-120x40.json");
+const DRAFT: &str =
+    include_str!("../../../../tests/fixtures/background/attach-failed-and-draft-120x40.json");
+const OBSERVERS: &str =
+    include_str!("../../../../tests/fixtures/background/attach-two-observers-120x40.json");
+const LOGS: &str = include_str!("../../../../tests/fixtures/background/logs-piped.json");
+
+const SIZE: (usize, usize) = (120, 40);
+/// The footer of a manual-mode Session (ADR 0025) in place of the recording's auto-mode row: idle
+/// with an empty composer, with a draft, and while a Turn runs.
+const IDLE_FOOTER: &str = "  ⏸ manual mode on · ? for shortcuts";
+const DRAFT_FOOTER: &str = "  ⏸ manual mode on";
+const BUSY_FOOTER: &str = "  ⏸ manual mode on · esc to interrupt";
+/// The Session's terminal modes the Client writes again before an input that comes more than
+/// 5000 ms after its previous one (attach-120x40.json `modeResend.rule`).
+const RESEND: &str = "\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1004h\x1b[?2004h\x1b[?2031h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+
+/// A temporary profile and Workspace seeded as the recordings seed theirs, a mock Provider, and
+/// the processes the profile records, ended when the test leaves.
+struct Bench {
+    owned: Owned,
+    mock: MockProvider,
+    workspace: PathBuf,
+    term: shell::Probe,
+}
+
+impl Bench {
+    fn new(mock: &[&str]) -> Bench {
+        let mock: Vec<String> = mock.iter().map(|arg| (*arg).to_owned()).collect();
+        Bench::with(|_, _| mock)
+    }
+
+    /// A bench whose mock takes the options `mock` gives for the Workspace and the mock's own
+    /// folder, where it may write its scripts.
+    fn with(mock: impl FnOnce(&Path, &Path) -> Vec<String>) -> Bench {
+        let term = shell::Probe::new();
+        let workspace = term.dir("ws");
+        term.seed_profile(&[&workspace]);
+        let folder = term.dir("mock");
+        let args = mock(&workspace, &folder);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&folder, &args);
+        Bench {
+            owned: Owned {
+                profile: term.profile.clone(),
+                recorded: Vec::new(),
+                readers: Vec::new(),
+            },
+            mock,
+            workspace,
+            term,
+        }
+    }
+
+    /// The Provider at the mock, and the Model the recordings' Turns name.
+    fn extra(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("ANTHROPIC_MODEL", MAIN_MODEL.to_owned()),
+        ]
+    }
+
+    /// Runs Ryuzi in the Workspace with stdin a closed pipe and both streams piped.
+    fn piped(&self, args: &[&str]) -> std::process::Output {
+        self.term
+            .run_piped_with(args, &self.workspace, &self.extra())
+    }
+
+    /// Runs Ryuzi in the Workspace on a pseudo console of 120x40.
+    fn launch(&self, args: &[&str], steps: &[Step]) -> Capture {
+        self.term
+            .launch_with(args, &self.workspace, SIZE, steps, &self.extra())
+    }
+
+    /// `--bg <prompt>`: the short id of the acknowledged Session.
+    fn bg(&mut self, prompt: &str) -> String {
+        let run = self.piped(&["--bg", prompt]);
+        self.owned.record();
+        let stdout = String::from_utf8(run.stdout).unwrap();
+        assert_eq!(
+            run.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        short_of(&stdout)
+    }
+
+    fn idle() -> (Bench, String) {
+        let mut bench = Bench::new(&["--target-model", MAIN_MODEL, "--reply", "READY_FOR_ATTACH"]);
+        let short = bench.bg("ATTACH_TEST");
+        bench.status(&short, "idle");
+        wait_for(Duration::from_secs(20), "idle reply", || {
+            text_of(&bench.console(&short))
+                .contains("READY_FOR_ATTACH")
+                .then_some(())
+        });
+        (bench, short)
+    }
+
+    fn read(&self, path: &str) -> Value {
+        let text = fs::read_to_string(self.term.profile.join(path)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn job(&self, short: &str) -> Value {
+        self.read(&format!("jobs/{short}/state.json"))
+    }
+
+    /// The registration of the Session of the job `short`, once its process wrote it.
+    fn session(&self, short: &str) -> Option<Value> {
+        let entries = fs::read_dir(self.term.profile.join("sessions")).ok()?;
+        entries
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+            .find(|record| record["jobId"] == short)
+    }
+
+    /// Waits for the Session of `short` to register with `status`.
+    fn status(&mut self, short: &str, status: &str) -> Value {
+        let record = wait_for(Duration::from_secs(60), status, || {
+            self.session(short)
+                .filter(|record| record["status"] == status)
+        });
+        self.owned.record();
+        record
+    }
+
+    /// The journal of the Session `session` and its path, once written.
+    fn journal(&self, session: &str) -> Option<(PathBuf, String)> {
+        let projects = fs::read_dir(self.term.profile.join("projects")).ok()?;
+        projects
+            .flatten()
+            .map(|project| project.path().join(format!("{session}.jsonl")))
+            .find_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text)))
+    }
+
+    /// The owner the journal's lock names: its process id.
+    fn journal_owner(&self, session: &str) -> Option<u64> {
+        let (path, _) = self.journal(session)?;
+        let lock = path.with_file_name(format!("{session}.lock"));
+        let owner: Value = serde_json::from_str(&fs::read_to_string(lock).ok()?).ok()?;
+        owner["pid"].as_u64()
+    }
+
+    /// `agents --json`, parsed.
+    fn agents(&self) -> Vec<Value> {
+        let run = self.piped(&["agents", "--json"]);
+        assert_eq!(run.status.code(), Some(0));
+        serde_json::from_slice(&run.stdout).unwrap()
+    }
+
+    /// Sends `request` with the control key on the profile's control pipe and returns the answer.
+    fn control(&self, mut request: Value) -> Value {
+        let key =
+            |name: &str| fs::read_to_string(self.term.profile.join("daemon").join(name)).unwrap();
+        let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
+        request["proto"] = 1.into();
+        request["auth"] = key("control.key").trim().into();
+        let mut pipe = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&name)
+            .unwrap();
+        writeln!(pipe, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(&pipe).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// The text of the Session `short`'s console as its service kept it.
+    fn console(&self, short: &str) -> String {
+        let answer = self.control(json!({"op": "terminal", "short": short}));
+        assert_eq!(answer["ok"], true, "{answer}");
+        answer["output"].as_str().unwrap().to_owned()
+    }
+
+    /// Writes `name` into the job of `short`, as the label request of ticket 21 will.
+    fn seed_name(&self, short: &str, name: &str) {
+        let path = self.term.profile.join(format!("jobs/{short}/state.json"));
+        let mut job = self.job(short);
+        job["name"] = name.into();
+        fs::write(path, serde_json::to_string_pretty(&job).unwrap()).unwrap();
+    }
+
+    fn tick(&self, label: &str, n: usize) -> Step {
+        quick(post(
+            label,
+            &format!("{}/__mock/tick?n={n}", self.mock.base_url()),
+        ))
+    }
+}
+
+/// A recorded text.
+fn s(value: &Value) -> &str {
+    value
+        .as_str()
+        .unwrap_or_else(|| panic!("not text: {value}"))
+}
+
+/// A recorded whole number.
+fn n(value: &Value) -> i64 {
+    value
+        .as_i64()
+        .unwrap_or_else(|| panic!("not a number: {value}"))
+}
+
+fn utf8(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn rule() -> String {
+    "─".repeat(SIZE.0)
+}
+
+/// Whether `text` is a spinner row: a glyph of the spinner, a word and an ellipsis.
+fn spinner(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some('·' | '✢' | '*' | '✶' | '✻' | '✽'))
+        && chars.next() == Some(' ')
+        && text.contains('…')
+}
+
+/// Compares `rows` with the screen: `{spinner}` stands for a spinner row and `{done}` for the
+/// completion row ('✻ <word> for <n>s · done <clock>'), whose word and times are the run's own.
+fn assert_rows(screen: &Json, rows: &[(usize, String)], context: &str) {
+    for (index, expected) in rows {
+        let shown = row(screen, *index);
+        match expected.as_str() {
+            "{spinner}" => assert!(spinner(&shown), "{context}: row {index} {shown:?}"),
+            "{done}" => assert!(
+                shown.starts_with("✻ ") && shown.contains(" for ") && shown.contains(" · done "),
+                "{context}: row {index} {shown:?}"
+            ),
+            text => assert_eq!(shown, text, "{context}: row {index}"),
+        }
+    }
+}
+
+/// The rows of a screen, for a failure message.
+fn rows_of(screen: &Json) -> String {
+    (0..SIZE.1)
+        .map(|index| format!("{index:2} {}", row(screen, index)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn composer(draft: &str) -> String {
+    format!("❯\u{a0}{draft}")
+}
+
+/// The header's first row: Ryuzi's logo with its name and version.
+fn header() -> (usize, String) {
+    (1, format!("{} {PRODUCT} v{VERSION}", shell::LOGO[0]))
+}
+
+/// The modes after the Client gave the terminal back (attach-120x40.json `launches[0].steps[5]`):
+/// the main buffer, and everything the Session had set reset but focus reporting, with the cursor
+/// shown.
+fn assert_given_back(screen: &Json, context: &str) {
+    let modes = &screen["modes"];
+    assert_eq!(screen["buffer"].str(), "main", "{context}");
+    assert!(!modes["alternateScreen"].bool(), "{context}");
+    assert!(!modes["bracketedPaste"].bool(), "{context}: paste");
+    assert!(modes["focusReporting"].bool(), "{context}: focus");
+    assert_eq!(modes["kittyKeyboardStack"], Json::parse("[]"), "{context}");
+    assert_eq!(modes["modifyOtherKeys"], Json::parse("[4]"), "{context}");
+    assert_eq!(modes["mouse"], Json::parse("[]"), "{context}: mouse");
+    assert_eq!(
+        modes["otherDecModes"]["2031"],
+        Json::Bool(false),
+        "{context}"
+    );
+    assert!(modes["cursorVisible"].bool(), "{context}: cursor");
+}
+
+/// Both kinds of disconnect must release the terminal even when there is no more input.
+fn end_while_attached(service: bool) {
+    let (bench, short) = Bench::idle();
+    let mut ended = false;
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &bench.workspace,
+        SIZE,
+        &[
+            shell::wait_for("attached", "READY_FOR_ATTACH"),
+            wait_exit("gone"),
+        ],
+        &bench.extra(),
+        |record| {
+            if !ended && record["label"].str() == "attached" {
+                ended = true;
+                if service {
+                    let lock = bench.read("daemon.lock");
+                    let pid = (number(&lock["pid"]) as u32, number(&lock["procStartFt"]));
+                    assert!(bench.owned.recorded.contains(&pid));
+                    assert!(processes::end(pid.0, pid.1));
+                } else {
+                    assert!(bench.piped(&["stop", &short]).status.success());
+                }
+            }
+        },
+    );
+    assert!(ended);
+    shell::assert_shell_modes(capture.screen("attached"), true, "before disconnect");
+    let gone = capture.screen("gone");
+    assert_given_back(gone, "disconnected");
+    // chunk-06334fgv.js: disconnected, no worker left, with no recorded crash detail.
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(gone, 0), format!("Session {short} has exited."));
+    bench.owned.end();
+}
+
+#[test]
+fn the_session_ending_gives_the_terminal_back() {
+    end_while_attached(false);
+}
+
+#[test]
+fn losing_the_service_gives_the_terminal_back() {
+    end_while_attached(true);
+}
+
+/// Once attached, Ctrl+C goes to the shell. Two presses there exit the Session.
+#[test]
+fn ctrl_c_exiting_the_shell_gives_the_terminal_back() {
+    check_console("ctrl-c");
+}
+
+/// The parent stays on the same private pseudo console so it can read the actual Windows
+/// modes after the Client exits. A console Ctrl+C event differs from the raw key above.
+fn check_console(case: &str) {
+    if let Ok(short) = std::env::var("ATTACH_TEST_CHILD") {
+        check_child_console(&short);
+        return;
+    }
+    let (bench, short) = Bench::idle();
+    let program = std::env::current_exe().unwrap();
+    let test = thread::current();
+    let mut extra = bench.extra();
+    extra.push(("ATTACH_TEST_CHILD", short.clone()));
+    extra.push(("RYUZI_TEST_DAEMON_FAULT", case.into()));
+    let mut steps = Vec::new();
+    if matches!(case, "detach" | "ctrl-c") {
+        steps.push(shell::wait_for("attached", "READY_FOR_ATTACH"));
+    }
+    if case == "detach" {
+        steps.push(shell::raw("leave", "BEFORE\x1aAFTER\r"));
+    }
+    if case == "ctrl-c" {
+        steps.extend(shell::exit_by_ctrl_c_twice());
+    } else {
+        steps.push(wait_exit("exit"));
+    }
+    let capture = bench.term.launch_program(
+        program.to_str().unwrap(),
+        &["--exact", test.name().unwrap(), "--nocapture"],
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &extra,
+    );
+    let returned = capture.screen("exit");
+    assert_eq!(capture.exit_code(), 0, "{case}\n{}", rows_of(returned));
+    assert!(
+        rows_of(returned).contains("console modes restored"),
+        "{case}\n{}",
+        rows_of(returned)
+    );
+    assert_given_back(returned, case);
+    assert_eq!(capture.raw_count(b"\x1b[?1049l"), 1, "{case}");
+    if case == "ctrl-c" {
+        shell::assert_shell_modes(capture.screen("attached"), true, "before Ctrl+C");
+        assert!(rows_of(returned).contains(&format!("Session {short} has exited.")));
+    }
+    if case == "detach" {
+        let again = bench.launch(
+            &["attach", &short],
+            &[
+                shell::wait_for("draft", "BEFORE"),
+                keys("leave", &["Ctrl+Z"]),
+                wait_exit("exit"),
+            ],
+        );
+        assert_eq!(row(again.screen("draft"), 37), composer("BEFORE"));
+    }
+    bench.owned.end();
+}
+
+#[test]
+fn console_modes_after_detach() {
+    check_console("detach");
+}
+
+#[test]
+fn console_modes_after_interrupt() {
+    check_console("interrupt");
+}
+
+#[test]
+fn console_modes_after_panic() {
+    check_console("attach-panic");
+}
+
+fn check_child_console(short: &str) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(stream: u32) -> *mut c_void;
+        fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+        fn GetConsoleProcessList(ids: *mut u32, count: u32) -> u32;
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    extern "system" fn interrupt(event: u32) -> i32 {
+        i32::from(event == 0)
+    }
+    let modes = || {
+        [(-10i32) as u32, (-11i32) as u32].map(|stream| {
+            let mut mode = 0;
+            // SAFETY: the process owns its standard handles and the mode is writable.
+            assert_ne!(
+                unsafe { GetConsoleMode(GetStdHandle(stream), &mut mode) },
+                0
+            );
+            mode
+        })
+    };
+    let before = modes();
+    let case = std::env::var("RYUZI_TEST_DAEMON_FAULT").unwrap();
+    if case == "interrupt" {
+        // SAFETY: clear an inherited ignore-Ctrl+C flag in the isolated parent before spawning.
+        assert_ne!(unsafe { SetConsoleCtrlHandler(None, 0) }, 0);
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ryuzi"))
+        .args(["attach", short])
+        .spawn()
+        .unwrap();
+    if case == "interrupt" {
+        wait_for(Duration::from_secs(10), "raw console", || {
+            (modes()[0] != before[0]).then_some(())
+        });
+        let mut ids = [0; 2];
+        // SAFETY: signal only this disposable console with exactly this parent and its child.
+        unsafe {
+            assert_eq!(GetConsoleProcessList(ids.as_mut_ptr(), 2), 2);
+            assert!(ids.contains(&std::process::id()) && ids.contains(&child.id()));
+            assert_ne!(SetConsoleCtrlHandler(Some(interrupt), 1), 0);
+            assert_ne!(GenerateConsoleCtrlEvent(0, 0), 0);
+        }
+    }
+    let code = child.wait().unwrap().code();
+    assert_eq!(modes(), before, "Windows modes after {case}");
+    assert_eq!(code, Some(if case == "attach-panic" { 101 } else { 0 }));
+    if case == "detach" {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        assert_eq!(line.trim_end(), "AFTER");
+    }
+    println!("console modes restored");
+}
+
+#[test]
+fn wake_refuses_a_job_for_another_session() {
+    invalid_wake(|_, short, job| {
+        let other = if short == "11111111" {
+            "22222222"
+        } else {
+            "11111111"
+        };
+        job["sessionId"] = format!("{other}-1111-4111-8111-111111111111").into();
+        job["resumeSessionId"] = job["sessionId"].clone();
+    });
+}
+
+#[test]
+fn wake_refuses_a_different_session_with_the_same_short_id() {
+    invalid_wake(|_, short, job| {
+        job["sessionId"] = format!("{short}-1111-4222-8333-c12c12c00001").into();
+        assert_ne!(job["sessionId"], job["resumeSessionId"]);
+    });
+}
+
+#[test]
+fn wake_refuses_an_untrusted_workspace() {
+    invalid_wake(|bench, _, job| job["cwd"] = json!(bench.term.dir("untrusted")));
+}
+
+fn invalid_wake(change: impl FnOnce(&Bench, &str, &mut Value)) {
+    let (bench, short) = Bench::idle();
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let mut job = bench.job(&short);
+    change(&bench, &short, &mut job);
+    fs::write(
+        bench.term.profile.join(format!("jobs/{short}/state.json")),
+        job.to_string(),
+    )
+    .unwrap();
+    let answer = bench.control(json!({"op":"wake","short":short,"cols":120,"rows":40}));
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert_eq!(answer["code"], "EPROTO");
+    assert_eq!(bench.job(&short), job);
+    bench.owned.end();
+}
+
+#[test]
+fn a_failed_wake_leaves_the_stopped_job_intact() {
+    let (bench, short) = Bench::idle();
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let job = bench.job(&short);
+    let pid = bench
+        .term
+        .profile
+        .join(format!("daemon/pty-pids/{short}.pid"));
+    fs::create_dir(pid).unwrap();
+    let answer = bench.control(json!({"op":"wake","short":short,"cols":120,"rows":40}));
+    assert_eq!(answer["code"], "EREGISTER", "{answer}");
+    assert_eq!(bench.job(&short), job);
+    assert!(bench.session(&short).is_none());
+    bench.owned.end();
+}
+
+/// Pause A before its first resize. After B takes over, neither A's size nor its queued
+/// keys may reach the Session. B's keys must arrive once.
+#[test]
+fn a_replaced_client_cannot_overwrite_its_successors_size_or_draft() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    registered(&probe, &short);
+    owned.record();
+    let original = settled_output(&probe, &short);
+    let hold = probe.profile.join("hold-attach-1");
+    fs::write(&hold, "").unwrap();
+    let attach = |cols| {
+        let (answer, pipe) =
+            probe.control_open(json!({"op":"attach","short":short,"cols":cols,"rows":40}));
+        assert_eq!(answer["ok"], true, "{answer}");
+        pipe
+    };
+    let mut a = attach(150);
+    let mut b = attach(120);
+    wait_for(Duration::from_secs(20), "B's screen", || {
+        let now = probe.screen_output(&short);
+        (longest_rule(&text_of(&now[original.len()..])) == 120).then_some(())
+    });
+    a.write_all(b"i\x03\0\0\0OLD").unwrap();
+    fs::remove_file(hold).unwrap();
+    wait_for(Duration::from_secs(20), "A past the resize", || {
+        let log = fs::read_to_string(probe.profile.join("daemon.log")).ok()?;
+        log.contains("attached (client 1)").then_some(())
+    });
+    b.write_all(b"i\x03\0\0\0NEW").unwrap();
+    wait_for(Duration::from_secs(20), "B's draft", || {
+        text_of(&probe.screen_output(&short))
+            .contains("NEW")
+            .then_some(())
+    });
+    let output = text_of(&settled_output(&probe, &short)[original.len()..]);
+    assert!(!output.contains("OLD"));
+    assert_eq!(longest_rule(&output), 120);
+    assert_eq!(output.matches("NEW").count(), 1);
+    drop((a, b));
+    owned.end();
+}
+
+/// The bytes the Client writes when it detaches, then the console host's repaint of the empty
+/// main screen (attach-120x40.json `launches[0].steps[5].output`), after the modes block when
+/// `resent` says so (either when it is `None`). A repaint of the Session's screen that began just
+/// before the key may come inside them, before the cursor is shown, and is not compared; nor is
+/// the console host's move of the cursor there.
+fn assert_detach_bytes(output: &[u8], resent: Option<bool>, context: &str) {
+    let output = utf8(output);
+    let rest = match (resent, output.strip_prefix(RESEND)) {
+        (Some(true) | None, Some(rest)) => rest,
+        (Some(false) | None, None) => output.as_str(),
+        (Some(true), None) => panic!("{context}: no modes block first: {output:?}"),
+        (Some(false), Some(_)) => panic!("{context}: a modes block: {output:?}"),
+    };
+    let off =
+        "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2031l\x1b[?2004l\x1b[<u";
+    let rest = rest
+        .strip_prefix(off)
+        .unwrap_or_else(|| panic!("{context}: the modes are not turned off first: {rest:?}"));
+    let shown = "\x1b[?25h\x1b[?1049l\x1b[>4m";
+    let at = rest
+        .find(shown)
+        .unwrap_or_else(|| panic!("{context}: the alternate buffer is not left: {rest:?}"));
+    let clear = format!(
+        "\x1b[?25l\x1b[H{}\x1b[K\x1b[H\x1b[?25h",
+        "\x1b[K\r\n".repeat(39)
+    );
+    let after = &rest[at + shown.len()..];
+    assert!(
+        after.starts_with(&clear),
+        "{context}: the main screen is not cleared: {after:?}"
+    );
+    // Only the console host's own resets may follow, once the console closes.
+    let left = &after[clear.len()..];
+    assert!(
+        left.is_empty() || left == "\x1b[?9001l\x1b[?1004l",
+        "{context}: more output after the detach: {left:?}"
+    );
+}
+
+/// Whether the Client must have written the modes block before the input of step `label`, by the
+/// gap since its previous input `before` (or its first output): `None` within half a second of
+/// the 5000 ms bound, which the recordings do not settle.
+fn resend_expected(capture: &Capture, label: &str, before: i64) -> Option<bool> {
+    let at = *capture.input_times(label).first().unwrap();
+    let gap = at - before;
+    match gap {
+        gap if gap > 5_500 => Some(true),
+        gap if gap < 4_500 => Some(false),
+        _ => None,
+    }
+}
+
+/// Checks that the output right after the input of step `label` starts with the modes block, or
+/// does not, as `expected` says.
+fn assert_resend(capture: &Capture, label: &str, expected: Option<bool>) {
+    let output = utf8(capture.output_after(label));
+    match expected {
+        Some(true) => assert!(
+            output.starts_with(RESEND),
+            "{label}: no modes block before the input: {:?}",
+            &output[..output.len().min(200)]
+        ),
+        Some(false) => assert!(!output.starts_with(RESEND), "{label}: a modes block"),
+        None => {}
+    }
+}
+
+/// attach-120x40.json `launches[0..2]`: attached during a held Turn, the Session's own screen in
+/// the alternate buffer at the Client's 120x40 with its modes, the next prompt a Turn of the same
+/// Session, Ctrl+Z giving the terminal back with exit 0 and the Session running; a later Turn
+/// finishing after its Client's console closed; and a stopped Session woken by attach with its
+/// conversation, a new process and no request (`modeResend`, `footer` with ADR 0025's mode).
+#[test]
+fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
+    let fixture = recorded(ATTACH);
+    let mut bench = Bench::new(&[
+        "--manual-ticks",
+        "--target-model",
+        MAIN_MODEL,
+        "--reply",
+        "ok",
+        "--respond",
+        "reply:Hello from the mock.",
+        "--respond",
+        "reply:Second reply from the mock.",
+        "--respond",
+        "reply:Third reply from the mock.",
+    ]);
+    let short = bench.bg("Say hello.");
+    let busy = bench.status(&short, "busy");
+    let session = busy["sessionId"].as_str().unwrap().to_owned();
+
+    // Launch 1: attach while the first Turn is held, then a second Turn typed into it.
+    let steps = [
+        shell::wait_for("attached", "Say hello."),
+        sleep("held", 1500),
+        bench.tick("release-1", 9),
+        shell::wait_for("replied", "Hello from the mock."),
+        sleep("idle", 1500),
+        text("second", "Second prompt."),
+        quick(keys("enter", &["Enter"])),
+        sleep("sent", 2500),
+        bench.tick("release-2", 10),
+        shell::wait_for("replied-2", "Second reply from the mock."),
+        sleep("idle-2", 1500),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let capture = bench.launch(&["attach", &short], &steps);
+    let launch = &fixture["launches"][0]["steps"];
+    assert_eq!(capture.exit_code(), n(&launch[5]["exitCode"]));
+    let held = capture.screen("held");
+    assert_eq!(held["buffer"].str(), "alternate", "{}", rows_of(held));
+    shell::assert_shell_modes(held, true, "held");
+    assert!(
+        held["title"].str().ends_with(PRODUCT),
+        "{:?}",
+        held["title"].str()
+    );
+    assert!(
+        (33..=34).any(|index| spinner(&row(held, index))),
+        "held\n{}",
+        rows_of(held)
+    );
+    assert_rows(
+        held,
+        &[
+            header(),
+            (6, "❯ Say hello.".into()),
+            (36, rule()),
+            (37, composer("")),
+            (38, rule()),
+            (39, BUSY_FOOTER.into()),
+        ],
+        &format!("held\n{}", rows_of(held)),
+    );
+    let idle = capture.screen("idle");
+    assert_rows(
+        idle,
+        &[
+            (8, "● Hello from the mock.".into()),
+            (10, "{done}".into()),
+            (36, rule()),
+            (37, composer("")),
+            (39, IDLE_FOOTER.into()),
+        ],
+        &format!("idle\n{}", rows_of(idle)),
+    );
+    let typed = capture.screen("second");
+    assert_rows(
+        typed,
+        &[(37, composer("Second prompt.")), (39, DRAFT_FOOTER.into())],
+        &format!("second\n{}", rows_of(typed)),
+    );
+    let sent = capture.screen("sent");
+    assert_rows(
+        sent,
+        &[
+            (12, "❯ Second prompt.".into()),
+            (37, composer("")),
+            (39, BUSY_FOOTER.into()),
+        ],
+        &format!("sent\n{}", rows_of(sent)),
+    );
+    assert!(
+        (33..=34).any(|index| spinner(&row(sent, index))),
+        "sent\n{}",
+        rows_of(sent)
+    );
+    let idle = capture.screen("idle-2");
+    assert_rows(
+        idle,
+        &[
+            (14, "● Second reply from the mock.".into()),
+            (16, "{done}".into()),
+            (39, IDLE_FOOTER.into()),
+        ],
+        &format!("idle-2\n{}", rows_of(idle)),
+    );
+    let detached = capture.screen("detached");
+    assert_given_back(detached, "detached");
+    for index in 0..SIZE.1 {
+        assert_eq!(row(detached, index), "", "detached: row {index}");
+    }
+    // modeResend: the block before an input more than 5 s after the previous one, or after the
+    // Client's start for its first input; none before the Enter that follows the text at once.
+    let first_output = capture.output_times()[0];
+    let text_at = *capture.input_times("second").first().unwrap();
+    let enter_at = *capture.input_times("enter").first().unwrap();
+    assert_resend(
+        &capture,
+        "second",
+        resend_expected(&capture, "second", first_output),
+    );
+    assert_resend(
+        &capture,
+        "enter",
+        resend_expected(&capture, "enter", text_at),
+    );
+    let resent = resend_expected(&capture, "detach", enter_at);
+    assert_detach_bytes(capture.output_after("detach"), resent, "detach");
+
+    // The typed prompt was a Turn of the background Session, and it still runs.
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(last_user_text(&requests[1]), "Second prompt.");
+    let idle = bench.status(&short, "idle");
+    assert_eq!(idle["pid"], busy["pid"], "the Session's process changed");
+    let listed = bench.agents();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["id"], short.as_str());
+    assert_eq!(listed[0]["pid"], busy["pid"]);
+    assert_eq!(listed[0]["status"], "idle");
+    assert_eq!(listed[0]["state"], "working");
+    assert_eq!(bench.journal_owner(&session), busy["pid"].as_u64());
+
+    // Launch 2: attach again, start a third Turn, and close the console while it is held. The
+    // pause makes the first input come more than 5 s after the Client set up, so the modes block
+    // must come first (modeResend.rule).
+    let steps = [
+        shell::wait_for("attached", "Second reply from the mock."),
+        sleep("pause", 6000),
+        text("third", "Third prompt."),
+        quick(keys("enter", &["Enter"])),
+        sleep("sent", 3000),
+        close_console("closed"),
+        wait_exit("gone"),
+    ];
+    let capture = bench.launch(&["attach", &short], &steps);
+    let launch = &fixture["launches"][1]["steps"];
+    assert_eq!(
+        capture.exit_code(),
+        3_221_225_786,
+        "{}",
+        launch[2]["exitCode"]
+    );
+    let attached = capture.screen("attached");
+    shell::assert_shell_modes(attached, true, "attached again");
+    assert_rows(
+        attached,
+        &[
+            (6, "❯ Say hello.".into()),
+            (8, "● Hello from the mock.".into()),
+            (10, "{done}".into()),
+            (12, "❯ Second prompt.".into()),
+            (14, "● Second reply from the mock.".into()),
+            (16, "{done}".into()),
+            (36, rule()),
+            (37, composer("")),
+            (39, IDLE_FOOTER.into()),
+        ],
+        &format!("attached again\n{}", rows_of(attached)),
+    );
+    let sent = capture.screen("sent");
+    assert_rows(
+        sent,
+        &[(18, "❯ Third prompt.".into()), (39, BUSY_FOOTER.into())],
+        &format!("third\n{}", rows_of(sent)),
+    );
+    assert_resend(&capture, "third", Some(true));
+    // The Turn runs on with no Client attached, and finishes once its reply is released.
+    wait_for(Duration::from_secs(20), "the third request", || {
+        (main_requests(&bench.mock).len() == 3).then_some(())
+    });
+    let still = bench.status(&short, "busy");
+    assert_eq!(still["pid"], busy["pid"]);
+    let listed = bench.agents();
+    assert_eq!(
+        (listed[0]["status"].as_str(), listed[0]["state"].as_str()),
+        (Some("busy"), Some("working"))
+    );
+    bench.mock.tick(10);
+    bench.status(&short, "idle");
+    let screen = wait_for(Duration::from_secs(20), "the third reply drawn", || {
+        let text = text_of(&bench.console(&short));
+        text.contains("Third reply from the mock.").then_some(text)
+    });
+    // The Session's terminal kept the attached size: every rule drawn since the second attach's
+    // repaint spans 120 columns.
+    let tail = &screen[screen.rfind("Second reply from the mock.").unwrap()..];
+    assert_eq!(longest_rule(tail), SIZE.0, "{tail:?}");
+
+    // Launch 3: once stopped, attach wakes the Session with its conversation and no request.
+    let run = bench.piped(&["stop", &short]);
+    assert_eq!(utf8(&run.stdout), format!("stopped {short}\n"));
+    let (before, _) = bench.journal(&session).unwrap();
+    let history = fs::read_to_string(&before).unwrap();
+    let requests = main_requests(&bench.mock).len();
+    let steps = [
+        shell::wait_for("woken", "Third reply from the mock."),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let capture = bench.launch(&["attach", &short], &steps);
+    bench.owned.record();
+    let launch = &fixture["launches"][2]["steps"];
+    assert_eq!(capture.exit_code(), n(&launch[1]["exitCode"]));
+    let woken = capture.screen("woken");
+    assert_eq!(woken["buffer"].str(), "alternate");
+    let shown = rows_of(woken);
+    for line in [
+        "❯ Say hello.",
+        "● Hello from the mock.",
+        "❯ Second prompt.",
+        "● Second reply from the mock.",
+        "❯ Third prompt.",
+        "● Third reply from the mock.",
+    ] {
+        assert!(shown.contains(line), "{line} in\n{shown}");
+    }
+    assert_rows(
+        woken,
+        &[(36, rule()), (37, composer(""))],
+        &format!("woken\n{shown}"),
+    );
+    let detached = capture.screen("detached");
+    assert_given_back(detached, "woken, detached");
+    let waking = s(&launch[1]["rows"]["0"]).replace("{short}", &short);
+    assert_eq!(row(detached, 0), waking);
+    let woke = bench.status(&short, "idle");
+    assert_ne!(
+        woke["pid"], busy["pid"],
+        "the Session was not started again"
+    );
+    assert_eq!(woke["sessionId"], session.as_str());
+    let listed = bench.agents();
+    assert_eq!(listed[0]["pid"], woke["pid"]);
+    assert_eq!(
+        (listed[0]["status"].as_str(), listed[0]["state"].as_str()),
+        (Some("idle"), Some("working"))
+    );
+    let (_, after) = bench.journal(&session).unwrap();
+    assert!(after.starts_with(&history), "the journal's history changed");
+    assert_eq!(bench.journal_owner(&session), woke["pid"].as_u64());
+    assert_eq!(main_requests(&bench.mock).len(), requests, "the wake asked");
+    bench.owned.record();
+    let Bench { owned, .. } = bench;
+    owned.end();
+}
+
+/// AC1's name lookup (chunk-06334fgv.js `Fe` and `WLo`, logs-piped.json `expected.byName`,
+/// `wordOfThePrompt` and `twoWords`): a name the Session does not have yet matches nothing, a word
+/// of its task text lists it, and a word of its name, seeded as ticket 21's label request will
+/// write it, opens it with the Session's id and name on stderr before the alternate buffer.
+#[test]
+fn attach_finds_a_session_by_a_word_of_its_name() {
+    let logs = recorded(LOGS);
+    let by_name = &logs["expected"]["byName"];
+    let mut bench = Bench::new(&[
+        "--target-model",
+        MAIN_MODEL,
+        "--reply",
+        "ok",
+        "--respond",
+        "reply:Hello from the mock.",
+    ]);
+    let short = bench.bg("Say hello.");
+    bench.status(&short, "idle");
+    let ryuzi_text = |value: &Value| ryuzi(value).replace("{short}", &short);
+    let refused = |args: &[&str], stderr: String| {
+        let run = bench.piped(args);
+        assert_eq!(utf8(&run.stderr), stderr, "{args:?}");
+        assert_eq!(
+            (run.status.code(), utf8(&run.stdout)),
+            (Some(1), String::new())
+        );
+    };
+    let mut greeting = by_name["argv"].clone();
+    greeting[0] = "attach".into();
+    let greeting: Vec<&str> = words(&greeting);
+    refused(&greeting, ryuzi_text(&by_name["duringTurn"]["stderrUtf8"]));
+    let word = &logs["expected"]["wordOfThePrompt"];
+    refused(
+        &["attach", "hello"],
+        ryuzi_text(&word["beforeLabel"]["stderrUtf8"]),
+    );
+    refused(
+        &["attach", "probe", "greeting"],
+        ryuzi_text(&logs["expected"]["twoWords"]["stderrUtf8"]),
+    );
+
+    bench.seed_name(&short, "c12 probe greeting");
+    refused(
+        &["attach", "hello"],
+        ryuzi_text(&word["afterLabel"]["stderrUtf8"]),
+    );
+    let steps = [
+        shell::wait_for("attached", "Hello from the mock."),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let capture = bench.launch(&greeting, &steps);
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(capture.screen("attached")["buffer"].str(), "alternate");
+    let detached = capture.screen("detached");
+    let line = ryuzi_text(&by_name["afterTurn"]["stderrUtf8"]);
+    assert_eq!(row(detached, 0), line.trim_end());
+    assert_eq!(row(detached, 1), "");
+    let Bench { owned, .. } = bench;
+    owned.end();
+}
+
+/// AC2 at AS4 against attach-120x40.json `negativePaths[0]` and `[1]`: an id no job has, and no
+/// id at all, refuse with the recorded words and exit 1 before anything starts.
+#[test]
+fn attach_refuses_an_unknown_id_and_a_missing_one() {
+    let fixture = recorded(ATTACH);
+    let probe = Probe::new();
+    let mock = probe.mock();
+    for case in &fixture["negativePaths"].as_array().unwrap()[..2] {
+        let run = probe.bg(&words(&case["argv"]), &mock);
+        assert_eq!(run.stderr, ryuzi(&case["stderrUtf8"]), "{}", case["argv"]);
+        assert_eq!(run.stdout, case["stdoutUtf8"].as_str().unwrap());
+        assert_eq!(
+            run.status.code(),
+            case["exitCode"].as_i64().map(|c| c as i32)
+        );
+    }
+    assert!(!probe.exists("daemon.lock"), "a service was started");
+    assert!(mock.finish().is_empty());
+}
+
+/// The request count and the journal's size, line count and time at a checkpoint
+/// (attach-failed-and-draft-120x40.json `expected.checkpoints`).
+fn checkpoint(bench: &Bench, session: &str) -> (usize, u64, usize, std::time::SystemTime) {
+    let (path, text) = bench.journal(session).unwrap();
+    let meta = fs::metadata(path).unwrap();
+    let requests = bench.mock.log();
+    let requests = requests
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .count();
+    (
+        requests,
+        meta.len(),
+        text.lines().count(),
+        meta.modified().unwrap(),
+    )
+}
+
+/// AC3 against attach-failed-and-draft-120x40.json `launches[0].steps` and
+/// `expected.checkpoints`: a missing id fails on a console and piped; a draft typed into the
+/// attached Session survives Ctrl+Z and a second Client, and no request, journal record or file
+/// write follows at any of the five checkpoints.
+#[test]
+fn a_draft_survives_a_detach_and_a_reattach_without_a_request() {
+    let fixture = recorded(DRAFT);
+    let attach = recorded(ATTACH);
+    let steps = &fixture["launches"][0]["steps"];
+    let mut bench = Bench::new(&[
+        "--target-model",
+        MAIN_MODEL,
+        "--reply",
+        "ok",
+        "--respond",
+        "reply:ATTACH_IDLE",
+    ]);
+    let short = bench.bg("ATTACH_CONTROL");
+    let idle = bench.status(&short, "idle");
+    let session = idle["sessionId"].as_str().unwrap().to_owned();
+    wait_for(Duration::from_secs(20), "the reply in the journal", || {
+        let (_, text) = bench.journal(&session)?;
+        text.contains("ATTACH_IDLE").then_some(())
+    });
+    thread::sleep(Duration::from_secs(1));
+    let mut checkpoints = vec![checkpoint(&bench, &session)];
+
+    let missing = words(&steps[0]["argv"]);
+    let message = ryuzi(&attach["negativePaths"][0]["stderrUtf8"]).replace("abc12345", missing[1]);
+    let capture = bench.launch(&missing, &[wait_exit("missing")]);
+    assert_eq!(capture.exit_code(), n(&steps[0]["exit"]["code"]));
+    assert_eq!(row(capture.screen("missing"), 0), message.trim_end());
+    checkpoints.push(checkpoint(&bench, &session));
+    let run = bench.piped(&missing);
+    assert_eq!(utf8(&run.stderr), message);
+    // The recorded length, less one for the shorter command name (ADR 0003).
+    assert_eq!(run.stderr.len() as i64, n(&steps[1]["stderrLen"]) - 1);
+    assert_eq!((run.status.code(), run.stdout.len()), (Some(1), 0));
+    checkpoints.push(checkpoint(&bench, &session));
+
+    let first = [
+        shell::wait_for("real-attached", "ATTACH_IDLE"),
+        sleep("settled", 1000),
+        text("draft", "ATTACH_DRAFT"),
+        sleep("before-detach", 1000),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("after-detach"),
+    ];
+    let capture = bench.launch(&["attach", &short], &first);
+    assert_eq!(capture.exit_code(), 0);
+    let attached = capture.screen("settled");
+    let expected: Vec<(usize, String)> = (steps[2]["rows"].as_object().unwrap().iter())
+        .map(|(index, text)| (index.parse().unwrap(), s(text).to_owned()))
+        .map(|(index, text)| match text.starts_with("✻ ") {
+            true => (index, "{done}".to_owned()),
+            false => (index, text),
+        })
+        .collect();
+    assert_rows(
+        attached,
+        &expected,
+        &format!("attached\n{}", rows_of(attached)),
+    );
+    let drafted = capture.screen("before-detach");
+    assert_rows(
+        drafted,
+        &[(37, composer("ATTACH_DRAFT")), (39, DRAFT_FOOTER.into())],
+        &format!("draft\n{}", rows_of(drafted)),
+    );
+    assert_eq!(capture.screen("after-detach")["buffer"].str(), "main");
+    checkpoints.push(checkpoint(&bench, &session));
+    thread::sleep(Duration::from_secs(1));
+
+    let second = [
+        shell::wait_for("reattached", "ATTACH_DRAFT"),
+        sleep("reattached-draft", 1500),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("after-exit"),
+    ];
+    let capture = bench.launch(&["attach", &short], &second);
+    assert_eq!(capture.exit_code(), 0);
+    let again = capture.screen("reattached-draft");
+    // Row 35, the effort notice of the Session's first ten seconds, is timed and not compared.
+    for index in (0..SIZE.1).filter(|index| *index != 35) {
+        assert_eq!(
+            row(again, index),
+            row(drafted, index),
+            "reattached: row {index}\n{}",
+            rows_of(again)
+        );
+    }
+    assert_eq!(capture.screen("after-exit")["buffer"].str(), "main");
+    checkpoints.push(checkpoint(&bench, &session));
+
+    assert!(
+        checkpoints.iter().all(|point| *point == checkpoints[0]),
+        "{checkpoints:?}"
+    );
+    let logged = bench.mock.log();
+    assert!(logged
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .all(|record| !record["bodyUtf8"].str().contains("ATTACH_DRAFT")));
+    assert_eq!(fs::read_dir(&bench.workspace).unwrap().count(), 0);
+    let Bench { owned, .. } = bench;
+    owned.end();
+}
+
+/// AC4 at AS5 against attach-two-observers-120x40.json (both launches), `expected.requests`
+/// and `expected.files`: while Client A shows the Session's pending Write question, Client B
+/// attaches and A gives the terminal back with the recorded notice and exit 0; B ends and B2 finds
+/// the same question, Escape rejects the write once, and the next Turn carries the rejection. The
+/// file is never written, and the journal's lock names only the Session's process throughout.
+#[test]
+fn a_second_client_takes_over_and_the_pending_question_survives() {
+    let fixture = recorded(OBSERVERS);
+    let run = &fixture["launches"][1];
+    let write = run["provider"]["scripts"][0]["toolUse"].clone();
+    let mut bench = Bench::with(|workspace, folder| {
+        let input = json!({
+            "file_path": format!("{}/owned.txt", workspace.to_string_lossy().replace('\\', "/")),
+            "content": write["input"]["content"],
+        });
+        let script = common::mock::tool_use_script(
+            "msg_ow-write",
+            s(&write["id"]),
+            s(&write["name"]),
+            &input.to_string(),
+        );
+        let writes = folder.join("write.sse");
+        fs::write(&writes, script).unwrap();
+        let done = folder.join("done.sse");
+        fs::write(
+            &done,
+            common::mock::text_script("msg_attach_done", "ATTACH_DONE"),
+        )
+        .unwrap();
+        [
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "ok",
+            "--queue-events",
+            writes.to_str().unwrap(),
+            "--queue-events",
+            done.to_str().unwrap(),
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    });
+    let file = bench.workspace.join("owned.txt");
+    let short = bench.bg("ATTACH_SEED");
+    let question = "Do you want to create owned.txt?";
+    wait_for(Duration::from_secs(60), "the Write question", || {
+        text_of(&bench.console(&short))
+            .contains(question)
+            .then_some(())
+    });
+    let session = bench.session(&short).expect("the Session's registration");
+    bench.owned.record();
+    let session_pid = session["pid"].as_u64().unwrap();
+    let session_id = s(&session["sessionId"]).to_owned();
+    let exists = &fixture["expected"]["files"]["ownedTxt"]["exists"];
+    assert_eq!(exists["afterBg"], file.exists());
+
+    let steps = &run["steps"];
+    let first = &fixture["launches"][0]["steps"];
+    // The recording's dialog sits one row higher than in an interactive shell because the
+    // Session's name is drawn under it; the label request that names a Session is ticket 21's, so
+    // Ryuzi's dialog keeps the interactive rows (plan-mode-questions-120x40.json "start-write").
+    // The pending call's bullet blinks.
+    let template = recorded(include_str!(
+        "../../../../tests/fixtures/authorization/plan-mode-questions-120x40.json"
+    ));
+    let question_rows = |screen: &Json, step: &Value| {
+        let context = s(&step["label"]);
+        let context = format!("{context}\n{}", rows_of(screen));
+        assert_eq!(screen["buffer"].str(), s(&step["buffer"]), "{context}");
+        let call = row(screen, 8);
+        assert!(
+            ["● Write(owned.txt)", "  Write(owned.txt)"].contains(&call.as_str()),
+            "{context}"
+        );
+        for index in 26..40 {
+            let key = (index - 1).to_string();
+            let expected = step["rows"][&key]
+                .as_str()
+                .or_else(|| template["questions"]["start-write"][index.to_string()].as_str())
+                .unwrap_or_default()
+                .replace("{ruleFullWidth}", &rule())
+                .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+            assert_eq!(row(screen, index), expected, "row {index}\n{context}");
+        }
+        assert_eq!(row(screen, 6), s(&step["rows"]["6"]), "{context}");
+    };
+    // The journal's owner is sampled while the Clients come and go, until the scope ends, also
+    // when a launch fails.
+    struct Sampling<'a>(&'a AtomicBool);
+    impl Drop for Sampling<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Relaxed);
+        }
+    }
+    let sampling = AtomicBool::new(true);
+    let (a, b1, b2, owners) = thread::scope(|scope| {
+        let (bench, short) = (&bench, short.as_str());
+        let stop = Sampling(&sampling);
+        let sampler = scope.spawn(|| {
+            let mut owners = Vec::new();
+            while sampling.load(Ordering::Relaxed) {
+                if let Some(owner) = bench.journal_owner(&session_id) {
+                    if !owners.contains(&owner) {
+                        owners.push(owner);
+                    }
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            owners
+        });
+        let (waiting, joined) = mpsc::channel();
+        let a = scope.spawn(move || {
+            let steps = [
+                shell::wait_for("a-waiting", question),
+                sleep("a-settled", 1000),
+                shell::wait_for_within("a-after-join", s(&steps[1]["rows"]["0"]), 20_000),
+                wait_exit("a-wait-exit"),
+            ];
+            let mut sent = false;
+            bench.term.launch_observed(
+                &["attach", short],
+                &bench.workspace,
+                SIZE,
+                &steps,
+                &bench.extra(),
+                |record| {
+                    if record["label"].str() == "a-settled" && !sent {
+                        sent = true;
+                        let _ = waiting.send(());
+                    }
+                },
+            )
+        });
+        joined
+            .recv_timeout(Duration::from_secs(90))
+            .expect("A showed the question");
+        let b1 = bench.launch(
+            &["attach", short],
+            &[
+                shell::wait_for("b-joining", question),
+                sleep("b-joined", 1000),
+                sleep("b-joining-2", 2000),
+                terminate("b-ended"),
+            ],
+        );
+        let a = a.join().unwrap();
+        assert_eq!(exists["afterB1Close"], file.exists());
+        thread::sleep(Duration::from_secs(1));
+        let b2 = bench.launch(
+            &["attach", short],
+            &[
+                shell::wait_for("b-replay", question),
+                sleep("b-replayed", 1000),
+                keys("b-deny-esc", &["Escape"]),
+                sleep("b-denied", 2000),
+                text("b-after", "ATTACH_AFTER"),
+                keys("b-enter", &["Enter"]),
+                shell::wait_for("b-after-turn", "ATTACH_DONE"),
+                sleep("b-done", 1500),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("after-exit"),
+            ],
+        );
+        drop(stop);
+        (a, b1, b2, sampler.join().unwrap())
+    });
+
+    // A: the question, then the handoff notice on the main screen and exit 0.
+    let waiting = a.screen("a-settled");
+    let joined = a.screen("a-after-join");
+    for recorded in [first, steps] {
+        question_rows(waiting, &recorded[0]);
+        assert_eq!(joined["buffer"].str(), s(&recorded[1]["buffer"]));
+        assert_eq!(row(joined, 0), s(&recorded[1]["rows"]["0"]));
+        assert_eq!(a.exit_code(), n(&recorded[2]["exit"]["code"]));
+        question_rows(b1.screen("b-joined"), &recorded[3]);
+    }
+    assert_given_back(joined, "a-after-join");
+    // B1 found the same question; B2 after it, and Escape rejected the write.
+    question_rows(b1.screen("b-joining-2"), &first[4]);
+    question_rows(b2.screen("b-replayed"), &steps[4]);
+    let denied = b2.screen("b-denied");
+    assert_rows(
+        denied,
+        &[
+            (9, s(&steps[5]["rows"]["9"]).to_owned()),
+            (10, s(&steps[5]["rows"]["10"]).to_owned()),
+            (39, IDLE_FOOTER.into()),
+        ],
+        &format!("b-deny-esc\n{}", rows_of(denied)),
+    );
+    let after = b2.screen("b-done");
+    assert_rows(
+        after,
+        &[
+            (12, "❯ ATTACH_AFTER".into()),
+            (14, "● ATTACH_DONE".into()),
+            (16, "{done}".into()),
+        ],
+        &format!("b-after-turn\n{}", rows_of(after)),
+    );
+    assert_eq!(b2.exit_code(), 0);
+    assert_eq!(b2.screen("after-exit")["buffer"].str(), "main");
+    assert_eq!(owners, [session_pid], "the journal's writers");
+
+    // The second main request carries the rejection, then the next prompt.
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    let expected = &fixture["expected"]["requests"][3]["messages"][3]["blocks"][0];
+    let messages = requests[1]["messages"].as_array().unwrap();
+    let results: Vec<&Value> = (messages.iter())
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .filter(|block| block["type"] == "tool_result")
+        .collect();
+    assert_eq!(results.len(), 1, "the write was answered more than once");
+    let rejection = results[0];
+    assert_eq!(rejection["tool_use_id"], s(&expected["tool_use_id"]));
+    assert_eq!(rejection["is_error"], expected["is_error"]);
+    let content = match &rejection["content"] {
+        Value::String(text) => text.clone(),
+        content => s(&content[0]["text"]).to_owned(),
+    };
+    assert!(content.starts_with(s(&expected["content"])), "{content}");
+    assert_eq!(last_user_text(&requests[1]), "ATTACH_AFTER");
+    assert_eq!(exists["afterDenyAndTurn"], file.exists());
+    assert_eq!(fs::read_dir(&bench.workspace).unwrap().count(), 0);
+    let Bench { owned, .. } = bench;
+    owned.end();
+}

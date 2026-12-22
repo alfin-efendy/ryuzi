@@ -9,6 +9,7 @@ use crate::application::chat::{Catalog, Request};
 use crate::application::driver::launcher::{
     Asked, ChildRequest, Completion, Launcher, Outcome, Transcript,
 };
+use crate::application::tools::messaging::Status;
 use crate::application::tools::RecordDetail;
 use crate::domain::permission::{Kind, Source};
 use crate::domain::turn::Timeline;
@@ -46,10 +47,241 @@ fn interrupting_print_mode_ends_the_main_and_child_requests() {
     held_print_request(Stop::Interrupt);
 }
 
+#[test]
+fn stopping_a_print_agent_stops_its_adopted_descendants() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let outer = provider.conversation("Outer.");
+    let inner = provider.conversation("Inner.");
+    let _leaf = provider.conversation("Leaf.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
+    main.send((vec![agent("outer", "Outer", "Outer.")], Usage::default()))
+        .unwrap();
+    main.send((vec![text("Done.")], Usage::default())).unwrap();
+    for (sender, name) in [(&outer, "Inner"), (&inner, "Leaf")] {
+        let launch = call(
+            name,
+            "Agent",
+            serde_json::json!({
+                "description": name, "prompt": format!("{name}."), "run_in_background": true
+            }),
+        );
+        sender.send((vec![launch], Usage::default())).unwrap();
+    }
+    let (_, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "Launch.",
+        actions.clone(),
+        Options::default(),
+    );
+    result.unwrap();
+    let held = ["Outer.", "Inner.", "Leaf."]
+        .map(|name| provider.conversations.lock().unwrap()[name].clone());
+    until(|| {
+        provider.sent("Outer.") == 2
+            && provider.sent("Inner.") == 2
+            && held.iter().all(|gate| gate.try_lock().is_err())
+    });
+    {
+        let mut actions = actions.lock().unwrap();
+        assert!(actions.notification().is_none());
+        let tasks: Vec<_> = actions.agents.active().cloned().collect();
+        assert_eq!(tasks.len(), 3);
+        for (i, task) in tasks.iter().enumerate() {
+            let launched = task.launched.as_ref().unwrap();
+            assert_eq!(launched.depth, i + 1);
+            assert_eq!(
+                launched.parent.as_ref(),
+                i.checked_sub(1).map(|p| &tasks[p].task.id)
+            );
+        }
+        actions.agents.stop(&tasks[0].task.id).unwrap();
+        assert!(
+            !actions.running(),
+            "descendants of a stopped agent are still active"
+        );
+    }
+    until(|| held.iter().all(|gate| gate.try_lock().is_ok()));
+    drop(handle);
+    let mut actions = actions.lock().unwrap();
+    assert!(actions.notification().is_none());
+    assert!(!actions.running());
+}
+
+#[test]
+fn closing_the_shell_joins_its_held_sub_agent() {
+    let provider = Arc::new(Loopback::default());
+    let _held = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((_, done, _), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let gate = provider.conversations.lock().unwrap()["Say C."].clone();
+    until(|| gate.try_lock().is_err());
+    drop(handle);
+    assert!(gate.try_lock().is_ok(), "request still pending at shutdown");
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    assert!(!actions.lock().unwrap().running());
+}
+
+#[test]
+fn closing_the_shell_joins_a_worker_while_the_main_turn_holds_actions() {
+    let provider = Arc::new(Loopback::default());
+    let _held = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let ((_, done, _), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let gate = provider.conversations.lock().unwrap()["Say C."].clone();
+    until(|| gate.try_lock().is_err());
+
+    // A Turn keeps this lock even while waiting for a reply from the Provider.
+    let turn = actions.lock().unwrap();
+    let (closed, closing) = mpsc::channel();
+    let exit = thread::spawn(move || {
+        drop(handle);
+        closed.send(()).unwrap();
+    });
+    let joined = closing.recv_timeout(WAIT);
+    drop(turn);
+    exit.join().unwrap();
+    joined.expect("shell shutdown waited for the main Turn to release Actions");
+    assert!(gate.try_lock().is_ok());
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    let mut actions = actions.lock().unwrap();
+    assert!(actions.notification().is_none());
+    assert!(!actions.running());
+}
+
+#[test]
+fn closing_the_shell_joins_the_other_worker_before_propagating_a_panic() {
+    let first = Arc::new(Loopback::default());
+    let second = Arc::new(Loopback::default());
+    let replies = first.conversation("Say C.");
+    let _held = second.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    handle.actions = Some(actions.clone());
+    actions
+        .lock()
+        .unwrap()
+        .set_subagent_limits(tools::agent::Limits {
+            concurrent: 2,
+            ..Default::default()
+        });
+    let ((_, failed, _), _) = launch_one(&first, &mut handle, &actions, &ran);
+    let ((_, done, _), _) = launch_one(&second, &mut handle, &actions, &ran);
+    let gate = second.conversations.lock().unwrap()["Say C."].clone();
+    until(|| first.sent("Say C.") == 1 && gate.try_lock().is_err());
+
+    // Disconnect the first Provider's reply channel. Its worker unwinds while
+    // the other worker still holds its request and its place.
+    drop(replies);
+    assert_eq!(
+        failed.recv_timeout(WAIT).unwrap_err(),
+        RecvTimeoutError::Disconnected
+    );
+    {
+        let mut actions = actions.lock().unwrap();
+        actions.queue_subtask("Reuse", &[], "model").unwrap();
+        assert!(actions.queue_subtask("Third", &[], "model").is_err());
+    }
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(handle)));
+    assert!(closed.is_err());
+    assert!(
+        !actions.lock().unwrap().running(),
+        "shutdown left tasks active"
+    );
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    assert!(gate.try_lock().is_ok());
+    let mut actions = actions.lock().unwrap();
+    actions.queue_subtask("First", &[], "model").unwrap();
+    actions.queue_subtask("Second", &[], "model").unwrap();
+    assert!(actions.queue_subtask("Third", &[], "model").is_err());
+}
+
+/// The outer agent's Agent tool runs a foreground sub-agent. Hold its request until
+/// another, later background request has actually stalled.
+#[test]
+fn the_watchdog_defers_while_a_foreground_agent_tool_runs() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let outer = provider.conversation("Outer.");
+    let inner = provider.conversation("Inner.");
+    let _held = provider.conversation("Held.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    actions
+        .lock()
+        .unwrap()
+        .set_subagent_limits(tools::agent::Limits {
+            stall: Some(Duration::from_millis(500)),
+            ..Default::default()
+        });
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
+    main.send((vec![agent("outer", "Outer", "Outer.")], Usage::default()))
+        .unwrap();
+    outer
+        .send((vec![agent("inner", "Inner", "Inner.")], Usage::default()))
+        .unwrap();
+    let submitted = handle.submit(turn(
+        &mut chat,
+        "Launch.",
+        Some((actions.clone(), None)),
+        &Kept::default(),
+    ));
+    until(|| provider.sent("Inner.") == 1);
+    main.send((vec![agent("held", "Held", "Held.")], Usage::default()))
+        .unwrap();
+    main.send((vec![text("Done.")], Usage::default())).unwrap();
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    result.unwrap();
+    let mut notices = Vec::new();
+    until(|| {
+        notices.extend(actions.lock().unwrap().notification_batch());
+        notices
+            .iter()
+            .any(|n| n.ended.call == "held" && n.summary.contains("Agent stalled"))
+    });
+    let gate = provider.conversations.lock().unwrap()["Inner."].clone();
+    assert!(
+        gate.try_lock().is_err(),
+        "the foreground tool was interrupted"
+    );
+    inner
+        .send((vec![text("Inner done.")], Usage::default()))
+        .unwrap();
+    outer
+        .send((vec![text("Outer done.")], Usage::default()))
+        .unwrap();
+    until(|| {
+        notices.extend(actions.lock().unwrap().notification_batch());
+        notices.len() == 2
+    });
+    assert!(notices[1].notice.contains("<result>Outer done.</result>"));
+    assert_eq!(counted(&actions), (2, 2, 1));
+}
+
+#[test]
+fn interrupting_print_mode_releases_the_isolated_workers_lock_once() {
+    held_print_request(Stop::IsolatedInterrupt);
+}
+
 enum Stop {
     Exit,
     Task,
     Interrupt,
+    IsolatedInterrupt,
 }
 
 fn held_print_request(stop: Stop) {
@@ -58,12 +290,23 @@ fn held_print_request(stop: Stop) {
     let _held = provider.conversation("Say A.");
     let mut chat = signed_in_to(provider.clone());
     let mut handle = Handle::new(environment());
-    let ran = Ran::default();
+    let isolated = matches!(stop, Stop::IsolatedInterrupt);
+    let interrupted = matches!(stop, Stop::Interrupt | Stop::IsolatedInterrupt);
+    let ran = Ran {
+        3: isolated,
+        ..Ran::default()
+    };
+    let log = ran.0.clone();
     let actions = print_actions(&ran);
     handle.actions = Some(actions.clone());
     handle.start_agents_at_launch(move || ran.clone(), || {});
-    main.send((vec![agent("a", "A", "Say A.")], Usage::default()))
-        .unwrap();
+    let mut launch = agent("a", "A", "Say A.");
+    if let Content::ToolUse(call) = &mut launch {
+        if isolated {
+            call.input.insert("isolation".into(), "worktree".into());
+        }
+    }
+    main.send((vec![launch], Usage::default())).unwrap();
     let interrupt = Interrupt::default();
     let mut launch = turn(
         &mut chat,
@@ -75,13 +318,13 @@ fn held_print_request(stop: Stop) {
     let submitted = handle.submit(launch);
     let waiting = provider.conversations.lock().unwrap()["Say A."].clone();
     until(|| provider.sent("Launch.") == 2 && waiting.try_lock().is_err());
-    if matches!(stop, Stop::Interrupt) {
+    if interrupted {
         interrupt.set();
     } else {
         main.send((vec![text("Done.")], Usage::default())).unwrap();
     }
     let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
-    if matches!(stop, Stop::Interrupt) {
+    if interrupted {
         assert!(matches!(result, Err(TurnError::Interrupted)));
     } else {
         result.unwrap();
@@ -126,7 +369,21 @@ fn held_print_request(stop: Stop) {
         waiting.try_lock().is_ok(),
         "request still pending at shutdown"
     );
+    assert!(
+        !actions.lock().unwrap().running(),
+        "task still active at shutdown"
+    );
     assert!(actions.lock().unwrap().notification().is_none());
+    assert_eq!(
+        actions.lock().unwrap().listed_agents()[0].status,
+        Status::Killed
+    );
+    if isolated {
+        let log = log.lock().unwrap();
+        let name = log[0].strip_prefix("locked ").unwrap();
+        assert!(name.starts_with("agent-"));
+        assert_eq!(&log[1..], &[format!("unlocked {name}")]);
+    }
 }
 
 /// A conversation's replies, as the test hands them over.
@@ -272,17 +529,18 @@ fn launching(ran: &Ran) -> SharedActions<Ran> {
 
 /// Runs a Turn of `prompt` on `chat` with the shell's `actions` through `handle` to its end,
 /// answering every question with yes: the `Outgoing` it hands on to the sub-agents it queued.
-fn queue(
-    handle: &mut Handle<Ran>,
+fn queue<E: Effects + Send + 'static>(
+    handle: &mut Handle<E>,
     chat: &mut Chat,
     prompt: &str,
-    actions: &SharedActions<Ran>,
+    actions: &SharedActions<E>,
 ) -> Arc<Outgoing> {
-    let submitted = handle.submit(turn(
+    let journal = Arc::new(Mutex::new(Recorder::new(Box::new(Kept::default()))));
+    let submitted = handle.submit(turn_of(
         chat,
         prompt,
         Some((actions.clone(), None)),
-        &Kept::default(),
+        Some(journal),
     ));
     loop {
         match submitted.events.recv_timeout(WAIT).expect("an event") {
@@ -305,10 +563,10 @@ type Launched = (String, Receiver<Completion>, Cancel);
 
 /// Launches every sub-agent `actions` hold queued with `launcher`, each on Effects that share
 /// `ran`'s commands, asking on `ask`.
-fn launch_all(
-    launcher: &Launcher<Ran>,
-    actions: &SharedActions<Ran>,
-    ran: &Ran,
+fn launch_all<E: Effects + Clone + Send + 'static>(
+    launcher: &Launcher<E>,
+    actions: &SharedActions<E>,
+    ran: &E,
     ask: &Sender<Asked>,
 ) -> Vec<Launched> {
     let mut launched = Vec::new();
@@ -434,6 +692,9 @@ fn two_held_sub_agents_run_across_a_main_request_and_each_ends_once() {
 
     let mut actions = actions.lock().unwrap();
     assert_eq!(actions.agents.active().count(), 0);
+    let listed = actions.listed_agents();
+    assert_eq!(listed[0].status, Status::Killed);
+    assert_eq!(listed[1].status, Status::Completed);
     let told = actions.notification_batch();
     let ids: Vec<&str> = told.iter().map(|n| n.ended.task.id.as_str()).collect();
     assert_eq!(ids, [b_id.as_str()]);
@@ -639,11 +900,13 @@ fn a_reported_reply_is_charged_once_on_failure_or_session_exit() {
         let mut actions = actions.lock().unwrap();
         assert_eq!(actions.agents.active().count(), 0);
         if leaving {
+            assert!(actions.listed_agents().is_empty());
             assert_eq!(end.outcome, Outcome::Stopped);
             assert_eq!(stats, (1, 0, 0));
             assert!(actions.notification_batch().is_empty());
             assert!(ran.0.lock().unwrap().is_empty());
         } else {
+            assert_eq!(actions.listed_agents()[0].status, Status::Failed);
             assert_eq!(
                 end.outcome,
                 Outcome::Failed("Error: Reached max turns (1)".into())
@@ -723,4 +986,90 @@ fn a_sub_agent_whose_transcript_cannot_open_fails_with_its_reason() {
     let told = actions.lock().unwrap().notification_batch();
     let summaries: Vec<&str> = told.iter().map(|n| n.summary.as_str()).collect();
     assert_eq!(summaries, ["Agent \"C\" failed: The disk is full."]);
+}
+
+/// Interrupting a shell Turn stops the watch that Turn started, while a background sub-agent an
+/// earlier Turn launched still runs on the launcher; the sub-agent runs on and ends once (ADR
+/// 0092, f12-background-and-delegated-work/12). A shell Turn's own sub-agents start at its end,
+/// so an interrupted Turn launches none.
+#[test]
+fn interrupting_a_shell_turn_stops_its_monitor_beside_a_running_sub_agent() {
+    let provider = Arc::new(Loopback::default());
+    let first = provider.conversation("Launch one.");
+    let a = provider.conversation("Say A.");
+    let watch = provider.conversation("Watch.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let tasks = Tasks::default();
+    let actions = bash_actions(tasks.clone(), false);
+    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
+    first
+        .send((vec![agent("call-a", "A", "Say A.")], Usage::default()))
+        .unwrap();
+    first
+        .send((vec![text("Launched.")], Usage::default()))
+        .unwrap();
+    let outgoing = queue(&mut handle, &mut chat, "Launch one.", &actions);
+    let launcher = handle.launcher(&actions, outgoing);
+    let (ask, _asked) = mpsc::channel();
+    let launched = launch_all(&launcher, &actions, &tasks, &ask);
+    let [(id, done, _)] = &launched[..] else {
+        panic!("one sub-agent launched: {}", launched.len());
+    };
+    let held = provider.conversations.lock().unwrap()["Say A."].clone();
+    until(|| provider.sent("Say A.") == 1 && held.try_lock().is_err());
+    assert_eq!(provider.sent("Watch."), 0);
+
+    let input =
+        serde_json::json!({"command": "sleep 120", "description": "w", "timeout_ms": 180000});
+    watch
+        .send((vec![call("m1", "Monitor", input)], Usage::default()))
+        .unwrap();
+    let turn = turn_of(&mut chat, "Watch.", Some((actions.clone(), None)), None);
+    let submitted = handle.submit(turn);
+    let waiting = provider.conversations.lock().unwrap()["Watch."].clone();
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while !(provider.sent("Watch.") == 2 && waiting.try_lock().is_err()) {
+        assert!(Instant::now() < deadline, "no second request: {seen:?}");
+        if let Ok(event) = submitted.events.recv_timeout(Duration::from_millis(5)) {
+            seen.push(name(&event));
+            match event {
+                Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+                Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+                Event::End { result, .. } => panic!("ended early: {result:?} {seen:?}"),
+                _ => {}
+            }
+        }
+    }
+    // The Turn holds the Session's Actions until it ends; the watch has started by now.
+    assert!(seen.contains(&"Answered(m1)".to_owned()), "{seen:?}");
+    assert!(tasks.stopped.lock().unwrap().is_empty());
+    // As the shell's Esc does.
+    handle.interrupt();
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    assert!(matches!(result, Err(TurnError::Interrupted)), "{result:?}");
+    {
+        let actions = actions.lock().unwrap();
+        assert!(
+            actions.monitor_ids().is_empty(),
+            "the watch outlived the interruption"
+        );
+        assert_eq!(*tasks.stopped.lock().unwrap(), ["b1"]);
+        let running: Vec<String> = (actions.agents.active())
+            .map(|task| task.task.id.clone())
+            .collect();
+        assert_eq!(running, std::slice::from_ref(id));
+    }
+
+    a.send((vec![text("A.")], Usage::default())).unwrap();
+    let completion = done.recv_timeout(WAIT).expect("a completion");
+    assert!(
+        matches!(completion.outcome, Outcome::Completed(_)),
+        "{completion:?}"
+    );
+    let told = actions.lock().unwrap().notification_batch();
+    let summaries: Vec<&str> = told.iter().map(|n| n.summary.as_str()).collect();
+    assert_eq!(summaries, ["Agent \"A\" finished"]);
+    assert!(!actions.lock().unwrap().running());
 }

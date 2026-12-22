@@ -3017,8 +3017,17 @@ fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() 
     assert_eq!(saved.len(), 2);
     let history = probe.history();
     let id = history[1]["sessionId"].str();
+    // The cancelled picker's inbox leaves the profile's sessions/ folder, empty, as launch 1 of
+    // the recording adds 'sessions/ (empty)'; the earlier shells removed it at exit. Only the
+    // empty folder is ignored: a file left in it still differs.
+    let sessions = format!("{}/sessions", probe.profile.display());
+    let compared = |ws: &Path| {
+        let mut entries = files(&probe, ws);
+        entries.retain(|(path, bytes)| !(path == &sessions && bytes.is_none()));
+        entries
+    };
     let cancel = |ws: &Path, mut steps: Vec<Step>| {
-        let before = files(&probe, ws);
+        let before = compared(ws);
         steps.extend([keys("close", &["Esc"]), wait_exit("exit")]);
         let capture = probe.launch_with(&args, ws, SIZE, &steps, &env);
         assert_eq!(capture.exit_code(), 1);
@@ -3030,7 +3039,7 @@ fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() 
         assert_screen(after, &[], "cancel");
         assert_eq!(after["cursor"]["row"].integer(), 0);
         assert_eq!(after["cursor"]["col"].integer(), 0);
-        assert!(files(&probe, ws) == before);
+        assert!(compared(ws) == before);
         capture
     };
     let list = || wait_for("list", "Resume session");

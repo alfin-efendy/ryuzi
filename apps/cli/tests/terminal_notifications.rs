@@ -726,3 +726,89 @@ fn a_quiet_hours_window_draws_nothing() {
         &[&[Part::Turns("a", 1, 2, 5_000)]],
     );
 }
+
+/// The rows of `screen` between the composer's lower rule and the footer row, trailing spaces
+/// cut: where a startup warning shows (fixtures/background/workflow-untrusted-120x40.json).
+fn under_composer(screen: &Json) -> Vec<String> {
+    let rows: Vec<String> = (screen["rows"].array().iter())
+        .map(|row| row.str().trim_end().to_owned())
+        .collect();
+    let rule = rows
+        .iter()
+        .rposition(|row| row.starts_with(&"─".repeat(20)))
+        .expect("the composer's lower rule");
+    let footer = rows
+        .iter()
+        .rposition(|row| !row.is_empty())
+        .expect("the footer row");
+    rows[rule + 1..footer].to_vec()
+}
+
+/// workflow-untrusted-120x40.json, t-untrusted-folders: two folders above the trusted
+/// Workspace, outside any repository, each hold a workflow and neither is trusted. A launch names
+/// the nearer one and counts the other under the composer, with the recorded rows once the run
+/// folder's path has the recorded length (74 characters) and `claude` reads `ryuzi` (ADR 0003);
+/// the global state file counts the launches that showed it, and a launch after the third shows
+/// nothing there. The recording's repository layout (t-untrusted-warning) asks Ryuzi's trust
+/// question first, as Ryuzi trusts a Workspace in a repository by the root's record only.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn untrusted_workflow_folders_are_named_under_the_composer_three_times() {
+    let fixture = common::fixture("background/workflow-untrusted-120x40.json");
+    let spec = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["case"].str() == "t-untrusted-folders")
+        .expect("the case");
+    let probe = Probe::new();
+    let run = probe.dir_of_length(74);
+    let workspace = run.join("ws");
+    let case = run.parent().unwrap().to_path_buf();
+    for file in spec["files"].array() {
+        let recorded = file["path"].str().replace(".claude", ".ryuzi");
+        let path = match recorded.split_once('\\') {
+            Some(("{ws}", rest)) => workspace.join(rest),
+            Some(("{run}", rest)) => run.join(rest),
+            Some(("{case}", rest)) => case.join(rest),
+            _ => panic!("no folder for {recorded}"),
+        };
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file["text"].str()).unwrap();
+    }
+    probe.seed_profile(&[&workspace]);
+    // Two launches showed the warning before this one.
+    probe.edit_global_state(|members| {
+        let seen = Json::parse(r#"{"workflow-folders-never-trusted": 2}"#);
+        members.push(("seenNotifications".to_owned(), seen));
+    });
+    let shown = |launch: usize| {
+        let recorded = &spec["launches"][launch - 1]["snapshots"]["start"];
+        let rows = under_composer(recorded);
+        let folder = run.to_string_lossy().into_owned();
+        (rows.iter())
+            .map(|row| {
+                row.replace("{run}", &folder)
+                    .replace("run claude in", "run ryuzi in")
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = [shown(3), shown(4)];
+    assert_eq!(expected[0].len(), 3, "the recording's third launch warned");
+    assert!(
+        expected[1].is_empty(),
+        "the recording's fourth launch did not"
+    );
+    for (launch, expected) in expected.iter().enumerate() {
+        let steps = [
+            vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))],
+            common::shell::exit_by_ctrl_c_twice().to_vec(),
+        ]
+        .concat();
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), 0);
+        let ours = under_composer(capture.screen("start"));
+        assert_eq!(&ours, expected, "launch {}", launch + 3);
+        let seen = &probe.global_state()["seenNotifications"]["workflow-folders-never-trusted"];
+        assert_eq!(seen.to_text(), "3", "launch {}", launch + 3);
+    }
+}

@@ -533,11 +533,13 @@ impl Catalog {
     /// Resolve only contributed names. Keep disabled files distinguishable from missing ones
     /// so the tool can tell the Model when the user must invoke a command.
     pub fn model_prompt(&self, name: &str) -> Result<&Command, SkillError> {
-        let command = self
-            .all
-            .iter()
-            .find(|c| c.name == name && c.file.is_some())
-            .ok_or(SkillError::Unknown)?;
+        let command = self.all.iter().find(|c| c.name == name && c.file.is_some());
+        // The bundled /batch is the user's alone (fixtures/background/batch-command-print.json,
+        // batch-skill).
+        if command.is_none() && name == super::batch::NAME {
+            return Err(SkillError::Disabled);
+        }
+        let command = command.ok_or(SkillError::Unknown)?;
         if command
             .file
             .as_ref()
@@ -935,6 +937,15 @@ mod tests {
         assert_eq!(catalog.model_prompt("bulk-00"), Err(SkillError::Disabled));
         assert_eq!(catalog.skill_listing(), expected);
         assert!(Catalog::default().skill_listing().is_empty());
+        // The bundled /batch is the user's alone, and no skill listing names it.
+        assert_eq!(
+            Catalog::default().model_prompt("batch"),
+            Err(SkillError::Disabled)
+        );
+        assert_eq!(
+            Catalog::default().model_prompt("batches"),
+            Err(SkillError::Unknown)
+        );
     }
 
     #[test]

@@ -202,6 +202,7 @@ pub(super) fn session<P: Profile>(
     let mut chat = launch.chat;
     let mut key = launch.key;
     let hosted = launch.hosted;
+    let inbox = launch.inbox;
     let home = profile::home_dir();
     // A background Session submits its prompt as soon as its shell opens.
     let mut initial_prompt = hosted.as_ref().and_then(|hosted| hosted.prompt.clone());
@@ -568,6 +569,7 @@ pub(super) fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.hosted = hosted.is_some();
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
@@ -637,11 +639,14 @@ pub(super) fn session<P: Profile>(
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }
-    let registration = hosted.and_then(|hosted| {
-        let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
-        let busy = initial_prompt.is_some();
-        daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy)
-    });
+    let busy = initial_prompt.is_some();
+    let registration = match hosted {
+        Some(hosted) => {
+            let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
+        }
+        None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
+    };
     let mut shell = Shell {
         first_composer: true,
         announcement_layout: None,
@@ -680,6 +685,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         expanded: Default::default(),
         draft_press: None,
+        workflow_warning: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

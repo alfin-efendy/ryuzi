@@ -18,6 +18,8 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod mcp_task;
+pub mod messaging;
 pub mod monitor;
 mod permission_check;
 use permission_check::{
@@ -50,11 +52,12 @@ use shell_control::{Start, Started};
 mod specs;
 pub mod structured_output;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
-use specs::{DECLINED, DONT_ASK_GUIDANCE};
+use specs::{BASH_FOREGROUND, DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod workflow;
 pub mod worktree;
 
 use std::io;
@@ -96,6 +99,9 @@ pub(super) type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 /// commands still running.
 pub struct Actions<E: Effects> {
     pub agents: agent::Runner,
+    /// The calls to tool servers that print mode moved to the background, and the delay after
+    /// which it moves one. Fields drop in order: those calls end before their servers.
+    mcp_tasks: mcp_task::McpTasks,
     mcp: Option<Box<dyn mcp::Mcp>>,
     #[cfg(any(test, feature = "testing"))]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
@@ -115,6 +121,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
+    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
+    /// the script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
@@ -140,6 +149,12 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// The Session's workflow runs.
+    workflows: workflow::Runs,
+    /// What starts the agents of a workflow run on the Session's shared child runner, and how
+    /// many of a run's agents run at once, when the client set one
+    /// ([`Actions::start_workflow_agents_with`]).
+    workflow_agents: Option<(workflow::agents::Spawner, usize)>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -153,6 +168,30 @@ pub struct Arrived {
     pub id: String,
     pub end: Option<Notification>,
     pub then: Box<dyn FnOnce() + Send>,
+    /// A sub-agent's background sub-agent that these Actions take over as running in its place
+    /// ([`Actions::hand_over_agent`]), with no end yet.
+    adopted: Option<agent::Active>,
+}
+
+impl Arrived {
+    /// Sub-agent `id`'s end, `None` when it was stopped, and what follows once it is taken up.
+    pub fn ended(id: String, end: Option<Notification>, then: Box<dyn FnOnce() + Send>) -> Self {
+        Arrived {
+            id,
+            end,
+            then,
+            adopted: None,
+        }
+    }
+
+    fn adopting(active: agent::Active) -> Self {
+        Arrived {
+            id: active.task.task.id.clone(),
+            end: None,
+            then: Box::new(|| {}),
+            adopted: Some(active),
+        }
+    }
 }
 
 /// Whether the tool `name` runs a command in the shell, and is offered only where one is.
@@ -168,6 +207,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -1418,6 +1458,19 @@ mod tests {
         assert_eq!(stats.completed, 0);
     }
 
+    /// Checking recipients holds the Session's Actions. Taking up a command end here would
+    /// also join its thread under that lock (Effects::ended_task).
+    #[test]
+    fn listing_sub_agents_leaves_command_ends_to_the_task_loop() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        actions.effects.ended.push_back("b1".into());
+        assert!(actions.listed_agents().is_empty());
+        assert_eq!(actions.shell_count(), 1);
+        assert_eq!(actions.ended_now().len(), 1);
+    }
+
     /// The end of a sub-agent launched in the background that arrived from its own thread is
     /// taken up between the main conversation's steps as a command's end is: told once
     /// ([`Actions::ended_now`]) and carried by the running Turn's next request
@@ -1461,12 +1514,12 @@ mod tests {
         drop(worker);
         let arrival = actions.arrival();
         arrival
-            .send(Arrived {
-                id: id.clone(),
-                end,
-                then: Box::new(|| {}),
-            })
+            .send(Arrived::ended(id.clone(), end, Box::new(|| {})))
             .unwrap();
+        assert_eq!(
+            actions.listed_agents()[0].status,
+            messaging::Status::Completed
+        );
         let told = actions.ended_now();
         let [told] = told.as_slice() else {
             panic!("{told:?}");
@@ -1476,7 +1529,7 @@ mod tests {
             ("a1", "Agent \"Look\" finished")
         );
         assert_eq!(actions.ended_now(), []);
-        let within = actions.ended_within_turn();
+        let within = actions.ended_within_turn(&[]);
         assert_eq!(within.len(), 1);
         assert!(within[0].notice.contains("<result>Found.</result>"));
         assert!(!actions.awaits_agent_turn() && !actions.running());
@@ -2643,9 +2696,11 @@ mod tests {
                     "ExitWorktree",
                     "Glob",
                     "Grep",
+                    "ListAgents",
                     "Monitor",
                     "NotebookEdit",
                     "Read",
+                    "SendMessage",
                     "TaskStop",
                     "WebFetch",
                     "WebSearch",
@@ -3005,6 +3060,7 @@ mod tests {
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
+                "SendMessage",
                 "TaskStop",
                 "WebFetch"
             ]
@@ -3049,6 +3105,7 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
@@ -3417,6 +3474,11 @@ mod tests {
     /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     pub(super) struct Memory {
+        pub(super) workflows: bool,
+        /// The custom workflows a Workflow call's name can run, and those there are once they were
+        /// read, when somebody edits them then.
+        pub(super) named: std::cell::RefCell<crate::application::workflow::lookup::Found>,
+        pub(super) edited: std::cell::Cell<Option<crate::application::workflow::lookup::Found>>,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3439,6 +3501,42 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+            let file = folder.join("output.txt");
+            self.files.insert(file.clone(), output.into());
+            Ok(file)
+        }
+
+        fn save_mcp_png(
+            &mut self,
+            folder: &Path,
+            server: &str,
+            data: &[u8],
+        ) -> io::Result<PathBuf> {
+            let file = folder.join(format!("{server}.png"));
+            self.files.insert(file.clone(), data.to_vec());
+            Ok(file)
+        }
+
+        fn workflow_runner(
+            &self,
+        ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+            self.workflows
+                .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
+        fn workflows(
+            &self,
+            _cwd: &Path,
+            _print: bool,
+        ) -> crate::application::workflow::lookup::Found {
+            let read = self.named.borrow().clone();
+            if let Some(edited) = self.edited.take() {
+                *self.named.borrow_mut() = edited;
+            }
+            read
+        }
+
         fn has_shell(&self) -> bool {
             !self.no_shell
         }
@@ -4496,8 +4594,19 @@ mod tests {
         assert!(matches!(report, Report::Ran { shell: None, .. }));
         assert_eq!(result.outcome, Outcome::Ran(None), "no is_error member");
         let started = Instant::now() - Duration::from_millis(ago);
+        let entrypoint = actions.judged().entrypoint;
         let held = actions.tasks.last_mut().unwrap();
-        assert_eq!(result.content, monitor::started(&held.task.id, 10_000.0));
+        match entrypoint {
+            Entrypoint::Print => {
+                assert_eq!(result.content, monitor::started(&held.task.id, 10_000.0))
+            }
+            Entrypoint::Shell => {
+                assert!(result
+                    .content
+                    .starts_with(&format!("Monitor started (task {}, ", held.task.id)));
+                assert!(result.content.contains("10s") && result.content.contains("TaskStop"));
+            }
+        }
         held.shell.started = started;
         held.watch = Some(Arc::new(Mutex::new(monitor::Watch::new(started, timeout))));
         held.task.id.clone()
@@ -4539,8 +4648,9 @@ mod tests {
     /// Monitor is a deferred tool of print mode's main conversation
     /// (fixtures/background/bg-monitor-print.json: the queue's first call loads it). A deny rule
     /// for the whole Monitor tool takes it away as any tool, and so does one for the whole Bash
-    /// tool, with the text of a tool that is not among those available; the interactive shell and
-    /// a sub-agent do not have it.
+    /// tool, with the text of a tool that is not among those available; a sub-agent does not have
+    /// it. The interactive shell's main conversation has it too
+    /// ([`monitor_is_a_deferred_tool_of_the_shells_main_conversation`]).
     #[test]
     fn monitor_is_a_deferred_tool_of_print_modes_main_conversation() {
         use crate::domain::permission::Kind;
@@ -4583,16 +4693,58 @@ mod tests {
         }
 
         let mut memory = Memory::default();
-        let mut shell = Actions::new(Policy::default(), places(), &mut memory)
-            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        assert!(!has(shell.listed()));
-        assert_eq!(shell.check(&watch), no_such(""));
-        let mut memory = Memory::default();
         let mut child = Actions::new(Policy::default(), places(), &mut memory);
         child.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
         assert!(!has(child.listed()));
         assert_eq!(child.check(&watch), no_such(""));
         child.judged().agents = agent::Scope::Child(vec!["Bash", "Monitor"]);
+        assert!(!actions_offer_monitor(&child));
+    }
+
+    /// The interactive shell's main conversation has Monitor as print mode's has it (ADR 0092;
+    /// fixtures/background/bg-monitor-tty-120x40.json: the queue's first call loads it):
+    /// deferred, decided as its command, and once loaded offered with the shell's schema. A deny
+    /// rule for the whole Bash tool takes it away with print mode's text, and a sub-agent of the
+    /// shell has none.
+    #[test]
+    fn monitor_is_a_deferred_tool_of_the_shells_main_conversation() {
+        use crate::domain::permission::Kind;
+        let watch = monitor("m1", "echo READONLY");
+        let shell = |memory| {
+            Actions::new(Policy::default(), places(), memory)
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell)
+        };
+        let offered = |actions: &Actions<&mut Memory>| {
+            (actions.offered().into_iter()).find(|tool| tool.name == "Monitor")
+        };
+        let mut memory = Memory::default();
+        let mut actions = shell(&mut memory);
+        assert_eq!(offered(&actions), None, "not before a search loads it");
+        assert!(actions.available("Monitor"));
+        assert_eq!(actions.check(&watch), Check::Run(Grant::Workspace));
+        actions.judged().discovery.loaded.insert("Monitor");
+        assert_eq!(offered(&actions), Some(monitor::SHELL));
+
+        let mut memory = Memory::default();
+        let mut denied = shell(&mut memory);
+        let rule = Rule::parse("Bash").unwrap();
+        denied.judged().policy.add(Kind::Deny, rule, Source::Local);
+        assert!(!denied.available("Monitor"));
+        let text = "<tool_use_error>Error: No such tool available: Monitor. Monitor is not among \
+                    the tools available here. Continue with the tools you have.</tool_use_error>";
+        assert_eq!(
+            denied.check(&watch),
+            Check::Refuse(ToolResult::not_run("m1", text), Report::Refused)
+        );
+
+        let mut memory = Memory::default();
+        let mut child = shell(&mut memory);
+        child.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
+        let text = "<tool_use_error>Error: No such tool available: Monitor</tool_use_error>";
+        assert_eq!(
+            child.check(&watch),
+            Check::Refuse(ToolResult::not_run("m1", text), Report::Refused)
+        );
         assert!(!actions_offer_monitor(&child));
     }
 
@@ -4973,14 +5125,14 @@ mod tests {
         );
         wrote(&mut actions, &task, &[(0, "M1\n")], None);
         assert_eq!(actions.ended_now(), []);
-        let within = actions.ended_within_turn();
+        let within = actions.ended_within_turn(&[]);
         let [event] = within.as_slice() else {
             panic!("{within:?}");
         };
         assert_eq!(event.told, Told::Event);
         assert!(event.notice.contains("<event>M1</event>"));
         assert!(actions.running());
-        assert_eq!(actions.ended_within_turn(), []);
+        assert_eq!(actions.ended_within_turn(&[]), []);
 
         // Its stop at the timeout is told as an end, once.
         let held = actions.tasks.last_mut().unwrap();
@@ -4992,7 +5144,7 @@ mod tests {
             [Told::Expired]
         );
         assert_eq!(actions.ended_now(), []);
-        assert_eq!(actions.ended_within_turn().len(), 1);
+        assert_eq!(actions.ended_within_turn(&[]).len(), 1);
     }
 
     /// TaskStop ends a monitor as it ends a background command
@@ -5377,6 +5529,7 @@ mod tests {
         actions.agent_owner = Some(agent::Owner {
             id: "child".into(),
             foreground: true,
+            depth: 1,
         });
         start_background(&mut actions, 1);
         let from_agent = task_stop(r#"{"task_id":"b1"}"#);

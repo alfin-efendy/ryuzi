@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/26
 type: story
 title: "A sub-agent runs in a temporary worktree"
-status: ready-for-agent
+status: done
 blocked_by: [01, 22, 25]
 covers: [R61, R78]
 areas: [agent-worktree]

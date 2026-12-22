@@ -49,10 +49,15 @@ fn main() -> ExitCode {
     // A background Session's own process is its shell, with its prompt and its job (ADR 0089).
     // The job's variable is for this process only, not for the processes it starts.
     let (invocation, hosted) = match invocation {
-        Ok(Invocation::Hosted { session_id, prompt }) => {
+        Ok(Invocation::Hosted {
+            session_id,
+            prompt,
+            resume,
+            options,
+        }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id);
+            let shell = cli::background::shell(session_id, resume, options);
             (Ok(shell), Some(tui::Hosted { job, prompt }))
         }
         invocation => (invocation, None),
@@ -76,6 +81,23 @@ fn main() -> ExitCode {
         Ok(launched) => launched,
         Err(code) => return code,
     };
+    // A background Session's job names the worktree its process made and works in
+    // (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
+    if let (Some(hosted), Some(launched), Ok(Invocation::Interactive { reopen, .. })) =
+        (&hosted, &launched, &invocation)
+    {
+        if let (Some(branch), Reopen::Named(session_id)) = (&launched.branch, reopen) {
+            let path = &launched.path;
+            let job = &hosted.job;
+            if let Err(error) =
+                adapters::output::daemon::record_worktree(job, session_id, path, branch)
+            {
+                cli::report(format!(
+                    "warning: could not record the worktree for job {job}: {error}"
+                ));
+            }
+        }
+    }
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
@@ -109,6 +131,7 @@ fn main() -> ExitCode {
             prefill,
             worktree: _,
             agents,
+            messaging,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -220,6 +243,15 @@ fn main() -> ExitCode {
                     option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
+                // The inbox for local peers is bound before the console opens; an explicit pipe
+                // it cannot serve ends the launch (chunk-byewpw7x.js, the setup's inbox start).
+                let inbox = match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
+                    Ok(inbox) => inbox,
+                    Err(message) => {
+                        tui::name_console();
+                        return cli::refuse(&message, 1);
+                    }
+                };
                 let launched = tui::Launched {
                     slash_commands,
                     chat,
@@ -238,6 +270,7 @@ fn main() -> ExitCode {
                     screen_reader: cli::screen_reader(&args),
                     agents,
                     hosted,
+                    inbox,
                 };
                 tui::run(opening, launched)
             }
@@ -458,12 +491,27 @@ fn main() -> ExitCode {
             {
                 return cli::refuse(selection::FALLBACK_ROUTE, 1);
             }
-            (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            {
+                let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
+                actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                (assembled.chat).offer(&actions);
+            }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
             // own (ADR 0091).
             (assembled.turns).start_agents_at_launch(
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
+            );
+            // A workflow's agents start on the same runner, at most a limit of a run's agents
+            // at once (F12 R66).
+            let processors = std::thread::available_parallelism().map_or(1, usize::from);
+            let limit = application::tools::workflow::agents::limit(
+                processors,
+                env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
+            );
+            (assembled.turns).start_workflow_agents(
+                || Local::new(|name| env::var(name).ok(), true),
+                limit,
             );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.
@@ -654,12 +702,17 @@ fn main() -> ExitCode {
             let (report, status) = cli::doctor::report();
             cli::answer_with(&report, status)
         }
-        Ok(Invocation::Background { prompt, session_id }) => {
-            cli::background::launch(prompt, session_id)
-        }
+        Ok(Invocation::Background {
+            prompt,
+            session_id,
+            options,
+        }) => cli::background::launch(prompt, session_id, options),
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
+        Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
+        Ok(Invocation::Stop { words }) => cli::background::stop(&words),
+        Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,
