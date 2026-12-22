@@ -484,6 +484,17 @@ fn main() -> ExitCode {
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
             );
+            // A workflow's agents start on the same runner, at most a limit of a run's agents
+            // at once (F12 R66).
+            let processors = std::thread::available_parallelism().map_or(1, usize::from);
+            let limit = application::tools::workflow::agents::limit(
+                processors,
+                env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
+            );
+            (assembled.turns).start_workflow_agents(
+                || Local::new(|name| env::var(name).ok(), true),
+                limit,
+            );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.
             let mut assembled = Some(assembled);
