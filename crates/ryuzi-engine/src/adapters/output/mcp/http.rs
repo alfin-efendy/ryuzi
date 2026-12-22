@@ -402,6 +402,7 @@ pub(super) fn connect(
             info,
             transport: Transport::Http(Box::new(protocol)),
             relisted: None,
+            apart: Default::default(),
         },
         tools,
     ))

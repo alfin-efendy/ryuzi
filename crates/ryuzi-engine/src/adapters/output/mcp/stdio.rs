@@ -864,7 +864,7 @@ mod tests {
     /// only: `flood` sends 10,000 notifications once the listing after the first has reached it,
     /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
     /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
-    /// output, when the second call arrives.
+    /// output, when the second call arrives. `unanswering` never answers a call.
     fn list_changed_peer(mode: &str) {
         let mut log = fs::File::create("requests").unwrap();
         let note = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
@@ -911,6 +911,7 @@ mod tests {
                         .collect();
                     vec![answer(json!({ "tools": tools }))]
                 }
+                "tools/call" if mode == "unanswering" => continue,
                 "tools/call" => {
                     calls += 1;
                     if mode == "closing" && calls == 2 {
@@ -1065,6 +1066,125 @@ mod tests {
                 "eof"
             ]
         );
+    }
+
+    /// A client whose one server `probe` is the list-changed peer in `mode`.
+    fn probe_client(mode: &str, scratch: &Scratch) -> crate::adapters::output::mcp::Client {
+        let probe = server(&format!("list-changed:{mode}"));
+        crate::adapters::output::mcp::Client::start(
+            Default::default(),
+            vec![("probe".into(), probe)],
+            vec![],
+            &scratch.0,
+            "cli",
+            &mut Vec::new(),
+        )
+    }
+
+    fn echo_call(id: &str) -> crate::domain::action::ToolUse {
+        crate::domain::action::ToolUse {
+            id: id.into(),
+            name: "mcp__probe__echo".into(),
+            input: [("text".into(), json!("one"))].into_iter().collect(),
+        }
+    }
+
+    /// Makes the call `id` apart and gives what it answered within five seconds.
+    fn answer_apart(
+        client: &mut crate::adapters::output::mcp::Client,
+        id: &str,
+    ) -> Result<crate::application::tools::mcp::CallResult, String> {
+        use crate::application::tools::mcp::Mcp;
+        let cancel = crate::application::tools::Cancel::default();
+        let answer = client.start_call("probe", "echo", &echo_call(id), &cancel);
+        let limit = Duration::from_secs(5);
+        answer.unwrap().recv_timeout(limit).expect("an answer")
+    }
+
+    /// A call that runs apart keeps the server's bookkeeping as any other call does: a server
+    /// that closed its output is started again by the next call
+    /// (fixtures/protocols/mcp-client-faults-print.json, the call after `exit`).
+    #[test]
+    fn a_call_apart_restarts_a_server_that_closed_its_output() {
+        let scratch = Scratch::new("mcp-apart-closing");
+        let mut client = probe_client("closing", &scratch);
+        assert!(answer_apart(&mut client, "t1").is_ok());
+        assert!(answer_apart(&mut client, "t2").is_err());
+        let third = answer_apart(&mut client, "t3").map(|reply| reply.content);
+        assert_eq!(third, Ok(vec![json!({"type":"text","text":"ECHO:one"})]));
+    }
+
+    /// The tools a server listed again are taken up by the next call that runs apart, and told
+    /// after its answer
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
+    #[test]
+    fn a_call_apart_takes_up_a_list_change() {
+        use crate::application::tools::mcp::Mcp;
+        let scratch = Scratch::new("mcp-apart-list");
+        let mut client = probe_client("declared", &scratch);
+        answer_apart(&mut client, "t1").unwrap();
+        assert!(client.take_added().is_empty());
+        wait_for_peer(|| relisted(&client.peers["probe"]).is_some());
+        answer_apart(&mut client, "t2").unwrap();
+        assert_eq!(client.take_added(), ["mcp__probe__late"]);
+        assert_eq!(client.servers()[0].tools.len(), 2);
+    }
+
+    /// While one call holds the pipe, a call that waits for it is given up as soon as it is
+    /// cancelled, and the server never gets it.
+    #[test]
+    fn a_call_apart_that_waits_for_the_pipe_is_given_up_at_its_cancel() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-apart-pipe");
+        let mut client = probe_client("unanswering", &scratch);
+        let (first, second) = (Cancel::default(), Cancel::default());
+        let mut start = |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel);
+        let held = start("t1", &first).unwrap();
+        wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
+        let waiting = start("t2", &second).unwrap();
+        second.cancel();
+        let limit = Duration::from_secs(5);
+        let given_up = waiting.recv_timeout(limit).expect("the cancel is seen");
+        assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
+        assert!(held.try_recv().is_err(), "the first call goes on");
+        first.cancel();
+        assert!(held.recv_timeout(limit).unwrap().is_err());
+        wait_for_peer(|| methods(&scratch).contains(&"notifications/cancelled".into()));
+        assert_eq!(
+            methods(&scratch)[4..],
+            ["tools/call", "notifications/cancelled"]
+        );
+    }
+
+    /// While a call that runs apart holds the pipe, any other call that waits for it (a
+    /// sub-agent's in print mode) is given up at its cancel too, and the server never gets it.
+    #[test]
+    fn a_call_that_waits_for_a_call_aparts_pipe_is_given_up_at_its_cancel() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-apart-other");
+        let mut client = probe_client("unanswering", &scratch);
+        let (first, second) = (Cancel::default(), Cancel::default());
+        let held = client.start_call("probe", "echo", &echo_call("t1"), &first);
+        wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
+        let (send, answer) = std::sync::mpsc::channel();
+        let cancel = second.clone();
+        let waiting = thread::spawn(move || {
+            let reply = client.call_with_cancel("probe", "echo", &echo_call("t2"), &cancel);
+            let _ = send.send(reply.map(|reply| reply.content));
+            client
+        });
+        let early = answer.recv_timeout(Duration::from_millis(200));
+        assert!(early.is_err(), "it waits for the pipe");
+        second.cancel();
+        let given_up = answer.recv_timeout(Duration::from_secs(5));
+        let given_up = given_up.expect("the cancel is seen");
+        assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
+        assert!(held.unwrap().try_recv().is_err(), "the first call goes on");
+        first.cancel();
+        drop(waiting.join().unwrap());
+        let calls = methods(&scratch);
+        let calls = calls.iter().filter(|method| *method == "tools/call");
+        assert_eq!(calls.count(), 1);
     }
 
     #[test]

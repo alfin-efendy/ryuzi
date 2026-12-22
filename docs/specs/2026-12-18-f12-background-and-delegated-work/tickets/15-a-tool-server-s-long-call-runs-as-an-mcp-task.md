@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/15
 type: story
 title: "Move a long MCP call into the background in print mode"
-status: ready-for-agent
+status: done
 blocked_by: [13]
 covers: [R36]
 areas: [background-mcp-tasks]

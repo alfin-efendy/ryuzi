@@ -779,7 +779,11 @@ impl<E: Effects> Actions<E> {
                 Err(None) => return invalid(),
             };
             self.take_up_ends();
-            if self.stoppable(id).is_none() && !self.agents.active().any(|a| a.task.id == id) {
+            if self.stoppable(id).is_none()
+                && !self.agents.active().any(|a| a.task.id == id)
+                && !self.mcp_stoppable(id)
+                && !self.stoppable_run(id)
+            {
                 return refused(bash::no_task(id));
             }
         }
@@ -805,7 +809,10 @@ impl<E: Effects> Actions<E> {
             let Some(runner) = self.effects.workflow_runner() else {
                 return invalid();
             };
-            if let Err(text) = workflow::validate(&input, runner.as_ref()) {
+            let print = judged.entrypoint == Entrypoint::Print;
+            let found = self.effects.workflows(&self.cwd(), print);
+            let catalog = workflow::catalog(found, runner.as_ref());
+            if let Err(text) = workflow::validate(&input, runner.as_ref(), &catalog) {
                 return refused(text);
             }
             if one_call {
@@ -815,7 +822,10 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
-            return match judged.policy.decide(Call::Workflow, &judged.places) {
+            self.reviewed = Some((call.id.clone(), catalog));
+            let call_name = workflow::rule_name(&input);
+            return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
+            {
                 Decision::Allow(grant) => Check::Run(grant),
                 Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
                 Decision::Deny(denial) => denied(denial),
@@ -1441,6 +1451,8 @@ pub(super) fn denial_text(tool: &str, denial: &Denial) -> String {
             "{DANGEROUS_REMOVAL}'{}'\n\n{DANGEROUS_REMOVAL_PROSE}",
             path.display()
         ),
+        // fixtures/background/workflow-names-print.json, p-name-deny: the whole text, unmarked.
+        Denial::WorkflowRule(name) => format!("Workflow {name} blocked by permission rules"),
     }
 }
 
