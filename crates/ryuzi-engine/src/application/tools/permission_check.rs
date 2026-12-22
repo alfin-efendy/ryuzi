@@ -1010,10 +1010,7 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
-                // The Cron tools' own check lets every call run; its records name the
-                // configuration (fixtures/background/cron-print.json, permission), which the
-                // Workspace grant stands for.
-                (name, ..) if cron::is_tool(name) => Decision::Allow(Grant::Workspace),
+                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
                 (name, ..)
                     if judged
                         .structured_spec()

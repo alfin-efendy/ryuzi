@@ -1,0 +1,240 @@
+//! The Cron tools' jobs in the shell (F12 R73): when a due job runs, and when it waits. The jobs
+//! are put into the Session with the time they are due, so that no test waits for a minute.
+use super::*;
+use crate::application::tools::cron::Job;
+
+const PROMPT: &str = "Say the fire word.";
+
+/// A one-shot job of the Session due at `next`, in milliseconds since the Unix epoch.
+fn job(prompt: &str, next: f64) -> Job {
+    Job {
+        id: "0123abcd".into(),
+        cron: "7 * * * *".into(),
+        prompt: prompt.into(),
+        created_at: 0,
+        recurring: false,
+        durable: false,
+        last_fired_at: None,
+        next: Some(next),
+    }
+}
+
+fn plant(record: &ToolRecord, job: Job) {
+    crate::application::tools::judged(&record.judgement).plant_job(job);
+}
+
+fn rows_with<'a>(shell: &'a Shell<'_>, text: &str) -> Vec<&'a Entry> {
+    let rows = shell.transcript.iter();
+    rows.filter(|entry| matches!(entry, Entry::Row(row) if row.contains(text)))
+        .collect()
+}
+
+/// A job that comes due while a summary is being written waits for its end, and then runs once.
+#[test]
+fn a_due_job_waits_for_a_compaction() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let answer = || (0..3).for_each(|_| release.send(()).unwrap());
+    for prompt in ["One.", "Two."] {
+        answer();
+        shell.prompt(prompt);
+    }
+    shell.enter("/compact");
+    assert!(shell.conversation.busy() && !shell.conversation.turn_running());
+    plant(&record, job(PROMPT, 0.0));
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.turn_running());
+    assert!(rows_with(&shell, "Running scheduled task").is_empty());
+    answer();
+    answer();
+    shell.wait(|shell| record.provider.requests().len() == 4 && !shell.conversation.busy());
+    assert_eq!(rows_with(&shell, "Running scheduled task").len(), 1);
+    let requests = record.provider.requests();
+    assert_eq!(requests[3].messages.last(), Some(&user(PROMPT)));
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy());
+}
+
+/// A job whose prompt cannot be sent says why under its row.
+#[test]
+fn a_due_job_that_cannot_be_sent_says_why() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(vec![text("One.")]).shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("One.");
+    shell.enter("/logout");
+    plant(&record, job(PROMPT, 0.0));
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+    let last = shell.transcript.len() - 2;
+    assert!(
+        matches!(&shell.transcript[last], Entry::Row(row) if row.starts_with("∷ Running")),
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(
+        shell.transcript[last + 1],
+        Entry::Notice("No model selected · Run /model to choose one".into())
+    );
+}
+
+/// The shell looks at the clock again within a second while a job waits, as the comparator does
+/// (chunk-9rh1ezv6.js, `tn=1000`): one long wait would stand still while the machine sleeps, and
+/// would not follow a changed clock.
+#[test]
+fn a_waiting_job_is_looked_at_every_second() {
+    let mut boot = Boot::default();
+    let (shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let now = Instant::now();
+    assert_eq!(shell.conversation.deadline(now), None);
+    let hours_ahead = crate::adapters::output::process::now_ms() as f64 + 8.0 * 3_600_000.0;
+    plant(&record, job(PROMPT, hours_ahead));
+    let until = shell.conversation.deadline(now).unwrap();
+    assert!(until <= now + Duration::from_secs(1), "{:?}", until - now);
+}
+
+/// A job's prompt that crosses the window is sent after an automatic compaction, as a typed one
+/// is, so that a job which runs for days does not fill the context. The prompt is not echoed.
+#[test]
+fn a_due_job_compacts_a_full_conversation_first() {
+    let scratch = Scratch::new("scheduled-auto-compact");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut provider = anthropic().replying(&[
+        "One.",
+        "Two.",
+        "Three.",
+        "<summary>Short.</summary>",
+        "Fired.",
+    ]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        vec![],
+        true,
+    );
+    for prompt in ["First.", "Second.", "Third."] {
+        shell.prompt(prompt);
+    }
+    let fired = "This prompt crosses the window.";
+    plant(&record, job(fired, 0.0));
+    shell.tick(Instant::now());
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+    assert_eq!(requests[4].messages.last(), Some(&user(fired)));
+    assert_eq!(rows_with(&shell, "Running scheduled task").len(), 1);
+    assert!(!shell
+        .transcript
+        .iter()
+        .any(|entry| matches!(entry, Entry::Submitted { line, .. } if line == fired)));
+}
+
+/// A Cron call that ran and failed shows its error under its title, not the rows of a job; one
+/// that cancelled a job shows its row (chunk-d6s07s7y.js `iC`).
+#[test]
+fn a_cron_call_shows_what_it_did_or_why_it_failed() {
+    let mut boot = Boot::default();
+    let call = |id: &str, name: &str, input: serde_json::Value| {
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        vec![Content::ToolUse(ToolUse {
+            id: id.into(),
+            name: name.into(),
+            input,
+        })]
+    };
+    let search = serde_json::json!({"query": "select:CronCreate,CronDelete"});
+    let durable = serde_json::json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+    let cancel = serde_json::json!({"id": "0123abcd"});
+    let places = read_places();
+    let file = places.working[0]
+        .join(".ryuzi")
+        .join("scheduled_tasks.json");
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic()
+            .turns(vec![
+                call("s", "ToolSearch", search),
+                call("c", "CronCreate", durable),
+                call("d", "CronDelete", cancel),
+                text("Done."),
+            ])
+            .shared(),
+        Policy::default(),
+        None,
+        places,
+        vec![(file, b"{ broken".to_vec())],
+        true,
+    );
+    let hours_ahead = crate::adapters::output::process::now_ms() as f64 + 8.0 * 3_600_000.0;
+    plant(&record, job(PROMPT, hours_ahead));
+    shell.prompt("Schedule it.");
+    let failed = shell.transcript.iter().find_map(|entry| match entry {
+        Entry::Answered { row, result } => Some((row.as_str(), result[0].as_str())),
+        _ => None,
+    });
+    let (row, error) = failed.unwrap_or_else(|| panic!("{:?}", shell.transcript));
+    assert_eq!(row, "● CronCreate(17 8 * * *: Daily.)");
+    assert!(
+        error.starts_with("Error: Could not read .ryuzi/scheduled_tasks.json"),
+        "{error}"
+    );
+    let cancelled = Entry::SuccessfulCall(vec![
+        "● CronDelete(0123abcd)".into(),
+        "  ⎿ \u{a0}Cancelled 0123abcd".into(),
+    ]);
+    assert!(
+        shell.transcript.contains(&cancelled),
+        "{:?}",
+        shell.transcript
+    );
+}

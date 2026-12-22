@@ -3455,13 +3455,15 @@ mod tests {
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         unreadable: Option<PathBuf>,
+        /// The files a write to fails.
+        pub(super) unwritable: Vec<PathBuf>,
         during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
         pub(super) folders: Vec<PathBuf>,
         pub(super) commands: Vec<String>,
-        links: Vec<(PathBuf, PathBuf)>,
+        pub(super) links: Vec<(PathBuf, PathBuf)>,
         missing: Vec<PathBuf>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
@@ -3561,6 +3563,9 @@ mod tests {
         }
 
         fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+            if self.unwritable.iter().any(|file| file == path) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             self.files.insert(path.to_path_buf(), content.to_owned());
             Ok(())
         }

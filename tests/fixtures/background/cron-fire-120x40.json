@@ -22,7 +22,7 @@
   "exit": "with the recurring job left, the second Ctrl+C opens 'Background work is running' with 'scheduled task · every minute · Say the tick word.' and three choices; the harness ended the run there."
  },
  "normalizations": [
-  "Rows are zero-based; trailing spaces are dropped. {rule120} is 120 box drawing dashes; {clock} masks a local time 'h:mm AM' and {fireTime} a run time 'Mon D h:mmam'; {id1} is the job id. Completion verbs and the timed '← for agents' hint are observations only."
+  "Rows are zero-based; trailing spaces are dropped. {rule120} is 120 box drawing dashes; {clock} masks a local time 'h:mm AM' and {fireTime} a run time 'Mon D h:mmam'; {id1} is the job id and {sessionId} the Session's. Completion verbs and the timed '← for agents' hint are observations only."
  ],
  "coverage": "Covered: one one-shot job and one recurring job of a minute's period, each fired while the shell was idle. Not covered: a job due while a Turn runs, two jobs due at once, durable jobs in the shell, the exit dialog's choices, and the 30-day expiry.",
  "cases": [
@@ -300,7 +300,7 @@
       },
       "rows": {
        "1": "Resume this session with:",
-       "2": "claude --resume c44a11ba-5c35-4721-b941-0cd0cd0b310d"
+       "2": "claude --resume {sessionId}"
       }
      },
      {

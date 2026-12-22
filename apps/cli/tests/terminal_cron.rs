@@ -198,7 +198,11 @@ fn model_requests(mock: MockProvider) -> Vec<Value> {
 
 /// The local time `at` (milliseconds since the Unix epoch) as the shell's rows show a next run.
 fn clock(at: i64) -> String {
-    cron::clock_at(at as f64, &process::local_offset_ms)
+    cron::clock_at(
+        at as f64,
+        process::now_ms() as i64,
+        &process::local_offset_ms,
+    )
 }
 
 /// The local time `at` as the fired row shows it.
@@ -232,6 +236,8 @@ fn a_one_shot_job_runs_its_prompt_at_its_minute() {
     steps.push(wait_for_within("fired", "FIRE-WORD-REPLY", wait));
     steps.extend(list("LISTED-AFTER-FIRE"));
     steps.extend(exit_by_ctrl_c_twice());
+    // As the row of the creation shows it, which is before any midnight the wait crosses.
+    let clocks = [clock(at)];
     let capture = shell.run(&steps);
     let recorded_cron = {
         let steps = case["observed"]["steps"].array();
@@ -241,7 +247,6 @@ fn a_one_shot_job_runs_its_prompt_at_its_minute() {
         inner.split_once(':').unwrap().0.to_owned()
     };
     let id = job_id(capture.screen("schedule"));
-    let clocks = [clock(at)];
     let fires = [fire_time(at)];
     for label in ["fired", "list"] {
         let expected = rows(

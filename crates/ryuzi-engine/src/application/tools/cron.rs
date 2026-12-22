@@ -11,9 +11,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
+use super::search::switch;
 use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use crate::domain::cron::{self, Zone};
+use crate::domain::permission::{same_path, Ask, Decision, Denial, Kind, Mode, Policy};
 
 pub const CREATE: ToolSpec = ToolSpec {
     name: "CronCreate",
@@ -26,11 +30,12 @@ pub const CREATE: ToolSpec = ToolSpec {
                   user the next run the result gives rather than the minute you wrote. When the \
                   request is approximate, prefer a minute other than :00 and :30. The job lives \
                   in this session alone unless durable is true, which also saves it in \
-                  .ryuzi/scheduled_tasks.json so that it survives a restart; use that only when \
-                  the user asks for it to last. To follow output as it happens, use Monitor \
-                  instead. The result gives the job's ID, which CronDelete takes to delete it; \
-                  CronList gives the list of jobs.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"cron":{"description":"Five fields in local time, minute hour day-of-month month day-of-week: \"*/10 * * * *\" runs every 10 minutes, \"45 16 3 4 *\" on April 3 at 4:45 PM","type":"string"},"prompt":{"description":"What to run as a turn each time the job is due","type":"string"},"recurring":{"description":"true, the default: run at every match until deleted, for 30 days at most. false: run once at the next match, then remove the job","type":"boolean"},"durable":{"description":"true: also save the job in .ryuzi/scheduled_tasks.json, where it survives a restart; the result says Session-only when it could not be saved. false, the default: keep it in this session alone","type":"boolean"}},"required":["cron","prompt"],"additionalProperties":false}"#,
+                  .ryuzi/scheduled_tasks.json, where it survives a restart: a later session \
+                  lists it and can delete it, but only the session that made it runs it. Use \
+                  that only when the user asks for the job to be kept, and say so. To follow \
+                  output as it happens, use Monitor instead. The result gives the job's ID, \
+                  which CronDelete takes to delete it; CronList gives the list of jobs.",
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"cron":{"description":"Five fields in local time, minute hour day-of-month month day-of-week: \"*/10 * * * *\" runs every 10 minutes, \"45 16 3 4 *\" on April 3 at 4:45 PM","type":"string"},"prompt":{"description":"What to run as a turn each time the job is due","type":"string"},"recurring":{"description":"true, the default: run at every match until deleted, for 30 days at most. false: run once at the next match, then remove the job","type":"boolean"},"durable":{"description":"true: also save the job in .ryuzi/scheduled_tasks.json, where it survives a restart; the call fails when it cannot be saved. false, the default: keep it in this session alone","type":"boolean"}},"required":["cron","prompt"],"additionalProperties":false}"#,
 };
 
 pub const DELETE: ToolSpec = ToolSpec {
@@ -43,8 +48,8 @@ pub const DELETE: ToolSpec = ToolSpec {
 pub const LIST: ToolSpec = ToolSpec {
     name: "CronList",
     description: "Lists the jobs CronCreate scheduled, those saved in .ryuzi/scheduled_tasks.json \
-                  and those of this session alone, each with its ID, schedule, next run and \
-                  prompt.",
+                  and those of this session alone, each with its ID, schedule, prompt and, when \
+                  this session runs it, next run.",
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}"#,
 };
 
@@ -52,6 +57,40 @@ pub const LIST: ToolSpec = ToolSpec {
 pub fn is_tool(name: &str) -> bool {
     matches!(name, "CronCreate" | "CronDelete" | "CronList")
 }
+
+/// The decision for a Cron call whose check let it through: a rule that asks before the tool runs
+/// asks, else it runs, by the mode that lets everything run, by an allow rule, or by the tools'
+/// own check. That one's records name the configuration (fixtures/background/cron-print.json,
+/// permission), which the Workspace grant stands for.
+pub(super) fn decision(policy: &Policy, name: &str) -> Decision {
+    let rule = |kind| {
+        let mut rules = policy.rules(kind).iter();
+        rules
+            .find(|(rule, _)| rule.covers(name, None, kind))
+            .map(|(_, source)| *source)
+    };
+    if rule(Kind::Ask).is_some() {
+        return match policy.mode {
+            Mode::DontAsk => Decision::Deny(Denial::DontAsk),
+            _ => Decision::Ask(Ask::Rule),
+        };
+    }
+    Decision::Allow(match rule(Kind::Allow) {
+        _ if policy.mode == Mode::BypassPermissions => Grant::Mode,
+        Some(source) => Grant::Rule(source),
+        None => Grant::Workspace,
+    })
+}
+
+/// Whether the switch `key` is given and is neither a boolean nor "true" or "false"
+/// (chunk-w5hzhzjk.js `q0`).
+fn bad_switch(input: &Map<String, Value>, key: &str) -> bool {
+    input.contains_key(key) && switch(input, key).is_none()
+}
+
+/// How long a due job waits before a file that could not be read is read again: as long as the
+/// comparator's scheduler waits between two looks (chunk-9rh1ezv6.js `tn`).
+const LOOK_AGAIN_MS: i64 = 1_000;
 
 /// Where a durable job is kept, under the workspace (ADR 0005).
 const FILE: [&str; 2] = [".ryuzi", "scheduled_tasks.json"];
@@ -66,7 +105,8 @@ pub struct Job {
     pub recurring: bool,
     pub durable: bool,
     pub last_fired_at: Option<i64>,
-    /// When it runs next, worked out when it was made and each time it ran.
+    /// When it runs next in this Session, worked out when it was made and each time it ran;
+    /// none for a job of the file that another Session made.
     pub next: Option<f64>,
 }
 
@@ -109,6 +149,14 @@ impl Store {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
+impl super::Judgement {
+    /// Puts `job` among the Session's jobs, for a test of when it runs.
+    pub fn plant_job(&self, job: Job) {
+        self.cron.jobs().push(job);
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 fn now() -> i64 {
     SystemTime::now()
@@ -130,25 +178,25 @@ fn number(at: f64) -> Value {
     }
 }
 
-/// `prompt`'s first line, cut to `room` characters with an ellipsis (chunk-sgwgm3b0.js `zi`).
+/// `prompt`'s first line in at most `room` cells, with an ellipsis where something of the prompt
+/// is left out (chunk-sgwgm3b0.js `zi` and `Ft`).
 fn cut(prompt: &str, room: usize) -> String {
     let (line, more) = match prompt.split_once('\n') {
         Some((line, _)) => (line, true),
         None => (prompt, false),
     };
-    let count = line.chars().count();
-    if more && count < room {
-        return format!("{line}…");
+    if line.width() + usize::from(more) <= room {
+        return format!("{line}{}", if more { "…" } else { "" });
     }
-    if count <= room {
-        return line.to_owned();
+    let mut kept = String::new();
+    for cluster in line.graphemes(true) {
+        if kept.width() + cluster.width() + 1 > room {
+            break;
+        }
+        kept.push_str(cluster);
     }
-    let mut cut = line
-        .chars()
-        .take(room.saturating_sub(1))
-        .collect::<String>();
-    cut.push('…');
-    cut
+    kept.push('…');
+    kept
 }
 
 /// The functional text of each refusal, as the recording quotes it.
@@ -171,70 +219,82 @@ fn unknown(id: &str) -> String {
     format!("No scheduled job with id '{id}'")
 }
 
-/// The durable file's tasks in the order the comparator reads them back, or `None` when it
-/// holds no list of tasks (chunk-y73b3xje.js `$ts`). A missing or empty file holds none.
-fn read_tasks(bytes: Option<Vec<u8>>) -> Option<Vec<Map<String, Value>>> {
-    let Some(bytes) = bytes else {
-        return Some(Vec::new());
-    };
-    let text = String::from_utf8(bytes).ok()?;
+/// Why nothing was done with a durable file that holds no list of tasks (chunk-y73b3xje.js `zci`,
+/// in Ryuzi's words).
+const UNREADABLE: &str = "Could not read .ryuzi/scheduled_tasks.json as a list of tasks, so it \
+                          was left as it is. Repair or remove the file, then repeat the call.";
+
+fn unsaved(error: &std::io::Error) -> String {
+    format!("Could not save .ryuzi/scheduled_tasks.json, so nothing was changed: {error}")
+}
+
+/// What the durable file holds: its tasks, and the entries that are none, which are kept after
+/// the tasks when the file is written.
+#[derive(Debug, Default, PartialEq)]
+struct Saved {
+    tasks: Vec<Map<String, Value>>,
+    others: Vec<Value>,
+}
+
+/// What a durable file's bytes hold, or `None` when they hold no list of tasks
+/// (chunk-y73b3xje.js `$ts`). A missing or empty file holds nothing.
+fn read_tasks(bytes: Option<Vec<u8>>) -> Option<Saved> {
+    let text = String::from_utf8(bytes.unwrap_or_default()).ok()?;
     if text.trim().is_empty() {
-        return Some(Vec::new());
+        return Some(Saved::default());
     }
     let value: Value = serde_json::from_str(&text).ok()?;
-    let tasks = value.get("tasks")?.as_array()?;
-    let mut read = Vec::new();
-    for task in tasks {
-        let Some(task) = task.as_object() else {
-            continue;
-        };
-        let string = |key: &str| task.get(key).and_then(Value::as_str);
-        let (Some(_), Some(cron), Some(_), Some(_)) = (
-            string("id"),
-            string("cron"),
-            string("prompt"),
-            task.get("createdAt").filter(|at| at.is_number()),
-        ) else {
-            continue;
-        };
-        if cron::parse(cron).is_none() {
-            continue;
+    let mut saved = Saved::default();
+    for entry in value.get("tasks")?.as_array()? {
+        match read_task(entry) {
+            Some(task) => saved.tasks.push(task),
+            None => saved.others.push(entry.clone()),
         }
-        let mut kept = Map::new();
-        for key in ["id", "cron", "prompt", "createdAt"] {
-            kept.insert(key.into(), task[key].clone());
-        }
-        if let Some(at) = task.get("lastFiredAt").filter(|at| at.is_number()) {
-            kept.insert("lastFiredAt".into(), at.clone());
-        }
-        for key in ["recurring", "permanent"] {
-            if task.get(key).and_then(Value::as_bool) == Some(true) {
-                kept.insert(key.into(), json!(true));
-            }
-        }
-        for key in [
-            "createdBySessionId",
-            "createdByPid",
-            "createdByProcStart",
-            "createdInProject",
-            "createdUnderSignIn",
-            "plugin",
-            "maxAgeMs",
-        ] {
-            if let Some(value) = task.get(key) {
-                let keep = match key {
-                    "createdByPid" | "maxAgeMs" => value.is_number(),
-                    "createdUnderSignIn" => true,
-                    _ => value.is_string(),
-                };
-                if keep {
-                    kept.insert(key.into(), value.clone());
-                }
-            }
-        }
-        read.push(kept);
     }
-    Some(read)
+    Some(saved)
+}
+
+/// The task an entry of the durable file holds, its members in the order the comparator reads
+/// them back.
+fn read_task(entry: &Value) -> Option<Map<String, Value>> {
+    let task = entry.as_object()?;
+    let string = |key: &str| task.get(key).and_then(Value::as_str);
+    string("id").and(string("prompt"))?;
+    cron::parse(string("cron")?)?;
+    task.get("createdAt").filter(|at| at.is_number())?;
+    let mut kept = Map::new();
+    for key in ["id", "cron", "prompt", "createdAt"] {
+        kept.insert(key.into(), task[key].clone());
+    }
+    if let Some(at) = task.get("lastFiredAt").filter(|at| at.is_number()) {
+        kept.insert("lastFiredAt".into(), at.clone());
+    }
+    for key in ["recurring", "permanent"] {
+        if task.get(key).and_then(Value::as_bool) == Some(true) {
+            kept.insert(key.into(), json!(true));
+        }
+    }
+    for key in [
+        "createdBySessionId",
+        "createdByPid",
+        "createdByProcStart",
+        "createdInProject",
+        "createdUnderSignIn",
+        "plugin",
+        "maxAgeMs",
+    ] {
+        if let Some(value) = task.get(key) {
+            let keep = match key {
+                "createdByPid" | "maxAgeMs" => value.is_number(),
+                "createdUnderSignIn" => true,
+                _ => value.is_string(),
+            };
+            if keep {
+                kept.insert(key.into(), value.clone());
+            }
+        }
+    }
+    Some(kept)
 }
 
 /// A durable task as a [`Job`].
@@ -260,10 +320,10 @@ impl<E: Effects> Actions<E> {
         Some(FILE.iter().fold(root, |path, part| path.join(part)))
     }
 
-    /// The durable file's tasks; `None` when it cannot be read as a list of tasks.
-    fn durable_tasks(&mut self) -> Option<Vec<Map<String, Value>>> {
+    /// What the durable file holds; `None` when it cannot be read as a list of tasks.
+    fn saved(&mut self) -> Option<Saved> {
         let Some(path) = self.tasks_file() else {
-            return Some(Vec::new());
+            return Some(Saved::default());
         };
         let bytes = match self.effects.read(&path) {
             Ok(bytes) => Some(bytes),
@@ -273,24 +333,46 @@ impl<E: Effects> Actions<E> {
         read_tasks(bytes)
     }
 
-    fn save_tasks(&mut self, tasks: Vec<Map<String, Value>>) -> std::io::Result<()> {
+    fn save(&mut self, saved: Saved) -> std::io::Result<()> {
         let path = self.tasks_file().ok_or(std::io::ErrorKind::NotFound)?;
-        let tasks = tasks.into_iter().map(Value::Object).collect::<Vec<_>>();
+        if self.linked(&path) {
+            return Err(std::io::Error::other("its path goes through a link"));
+        }
+        let tasks = saved.tasks.into_iter().map(Value::Object);
+        let tasks = tasks.chain(saved.others).collect::<Vec<_>>();
         let mut text = serde_json::to_string_pretty(&json!({ "tasks": tasks }))?;
         text.push('\n');
         self.effects.write(&path, text.as_bytes())
     }
 
-    /// Every job the tools see: the durable file's, then this Session's own.
+    /// Whether a link stands in the place of the durable file `path` or of its folder.
+    fn linked(&self, path: &Path) -> bool {
+        let real = |path: &Path| {
+            let resolved = self.effects.resolved(path);
+            resolved.unwrap_or_else(|| path.to_path_buf())
+        };
+        let (Some(folder), Some(root)) = (path.parent(), path.ancestors().nth(FILE.len())) else {
+            return true;
+        };
+        let plain = match self.effects.exists(folder) {
+            true => same_path(&real(folder), &real(root).join(FILE[0])),
+            false => self.effects.missing_or_regular_file(folder),
+        };
+        !plain || !self.effects.missing_or_regular_file(path)
+    }
+
+    /// Every job the tools see: the durable file's, then this Session's own. A job of the file
+    /// has its next run when this Session made it.
     fn all_jobs(&mut self) -> Vec<Job> {
-        let mut jobs = self
-            .durable_tasks()
-            .unwrap_or_default()
-            .iter()
-            .map(job_of)
-            .collect::<Vec<_>>();
+        let saved = self.saved().unwrap_or_default();
         let store = self.judged().cron.clone();
-        jobs.extend(store.jobs().iter().filter(|job| !job.durable).cloned());
+        let own = store.jobs();
+        let mut jobs = saved.tasks.iter().map(job_of).collect::<Vec<_>>();
+        for job in &mut jobs {
+            let made_here = own.iter().find(|own| own.durable && own.id == job.id);
+            job.next = made_here.and_then(|own| own.next);
+        }
+        jobs.extend(own.iter().filter(|job| !job.durable).cloned());
         jobs
     }
 
@@ -307,10 +389,8 @@ impl<E: Effects> Actions<E> {
                 let (Some(expression), Some(_)) = (call.text("cron"), call.text("prompt")) else {
                     return Err(None);
                 };
-                let flags = ["recurring", "durable"];
-                if flags
-                    .iter()
-                    .any(|key| input.get(*key).is_some_and(|value| !value.is_boolean()))
+                if bad_switch(input, "recurring")
+                    || bad_switch(input, "durable")
                     || input.keys().any(|key| {
                         !["cron", "prompt", "recurring", "durable"].contains(&key.as_str())
                     })
@@ -334,10 +414,13 @@ impl<E: Effects> Actions<E> {
                 let Some(id) = call.text("id").filter(|_| input.len() == 1) else {
                     return Err(None);
                 };
-                match self.all_jobs().iter().any(|job| job.id == id) {
-                    true => Ok(()),
-                    false => Err(Some(unknown(id))),
+                if self.all_jobs().iter().any(|job| job.id == id) {
+                    return Ok(());
                 }
+                Err(Some(match self.saved() {
+                    Some(_) => unknown(id),
+                    None => UNREADABLE.into(),
+                }))
             }
             _ => match input.is_empty() {
                 true => Ok(()),
@@ -349,37 +432,47 @@ impl<E: Effects> Actions<E> {
     /// Runs a Cron call that its check let through, under `grant`: its result, and the record
     /// print mode's stream and the shell take from it.
     pub(super) fn run_cron(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
-        let (text, record) = match call.name.as_str() {
+        let done = match call.name.as_str() {
             "CronCreate" => self.create(call),
             "CronDelete" => {
-                let id = call.text("id").unwrap_or_default().to_owned();
-                self.delete(&id);
-                (format!("Cancelled job {id}."), json!({ "id": id }))
+                let id = call.text("id").unwrap_or_default();
+                self.delete(id)
+                    .map(|()| (format!("Cancelled job {id}."), json!({ "id": id })))
             }
-            _ => self.list(),
+            _ => Ok(self.list()),
+        };
+        let (text, record, failed) = match done {
+            Ok((text, record)) => (text, record, None),
+            Err(text) => {
+                let record = json!(format!("Error: {text}"));
+                (text, record, Some(true))
+            }
         };
         (
-            ToolResult::ran(&call.id, text, None),
+            ToolResult::ran(&call.id, text, failed),
             Report::Worktree { grant, record },
         )
     }
 
-    fn create(&mut self, call: &ToolUse) -> (String, Value) {
+    /// Makes the job `call` asks for: its result's text and record, or why it was not made.
+    fn create(&mut self, call: &ToolUse) -> Result<(String, Value), String> {
         let expression = call.text("cron").unwrap_or_default().to_owned();
         let prompt = call.text("prompt").unwrap_or_default().to_owned();
-        let recurring = call.input.get("recurring").and_then(Value::as_bool) != Some(false);
-        let wanted = call.input.get("durable").and_then(Value::as_bool) == Some(true);
+        let recurring = switch(&call.input, "recurring") != Some(false);
+        let durable = switch(&call.input, "durable") == Some(true);
         let mut job = Job {
             id: new_id(),
             cron: expression,
             prompt,
             created_at: now(),
             recurring,
-            durable: false,
+            durable,
             last_fired_at: None,
             next: None,
         };
-        job.durable = wanted && self.persist(&job);
+        if durable {
+            self.persist(&job)?;
+        }
         let human = cron::human(&job.cron);
         let next = job.runs_at(&self.zone());
         job.next = next;
@@ -387,7 +480,10 @@ impl<E: Effects> Actions<E> {
             .map(|at| format!(" Next run: {}.", cron::shown(at, &self.zone())))
             .unwrap_or_default();
         let scope = match job.durable {
-            true => "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart.",
+            true => {
+                "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart; only this \
+                 session runs it."
+            }
             false => "Session-only: nothing is written to disk, and the job ends when Ryuzi exits.",
         };
         let id = job.id.clone();
@@ -416,14 +512,12 @@ impl<E: Effects> Actions<E> {
         }
         let store = self.judged().cron.clone();
         store.jobs().push(job);
-        (text, record)
+        Ok((text, record))
     }
 
-    /// Adds `job` to the durable file; whether it was saved.
-    fn persist(&mut self, job: &Job) -> bool {
-        let Some(mut tasks) = self.durable_tasks() else {
-            return false;
-        };
+    /// Adds `job` to the durable file, or says why it could not.
+    fn persist(&mut self, job: &Job) -> Result<(), String> {
+        let mut saved = self.saved().ok_or(UNREADABLE)?;
         let mut task = Map::new();
         task.insert("id".into(), json!(job.id));
         task.insert("cron".into(), json!(job.cron));
@@ -450,23 +544,25 @@ impl<E: Effects> Actions<E> {
         );
         // Ryuzi signs in to no organization: the comparator's value without one.
         task.insert("createdUnderSignIn".into(), json!("none"));
-        tasks.push(task);
-        self.save_tasks(tasks).is_ok()
+        saved.tasks.push(task);
+        self.save(saved).map_err(|error| unsaved(&error))
     }
 
-    fn delete(&mut self, id: &str) {
+    /// Cancels the job `id`, or says why it could not. A job kept in the file is taken out of it
+    /// first, so that one that could not be taken out still runs.
+    fn delete(&mut self, id: &str) -> Result<(), String> {
         let store = self.judged().cron.clone();
-        store.jobs().retain(|job| job.id != id);
-        if let Some(tasks) = self.durable_tasks() {
-            let before = tasks.len();
-            let left = tasks
-                .into_iter()
-                .filter(|task| task["id"] != id)
-                .collect::<Vec<_>>();
-            if left.len() != before {
-                let _ = self.save_tasks(left);
+        let session_only = store.jobs().iter().any(|job| job.id == id && !job.durable);
+        if !session_only {
+            let mut saved = self.saved().ok_or(UNREADABLE)?;
+            let before = saved.tasks.len();
+            saved.tasks.retain(|task| task["id"] != id);
+            if saved.tasks.len() != before {
+                self.save(saved).map_err(|error| unsaved(&error))?;
             }
         }
+        store.jobs().retain(|job| job.id != id);
+        Ok(())
     }
 
     fn list(&mut self) -> (String, Value) {
@@ -476,7 +572,7 @@ impl<E: Effects> Actions<E> {
         let mut listed = Vec::new();
         for job in &jobs {
             let human = cron::human(&job.cron);
-            let next = job.runs_at(&self.zone()).map(|at| at.max(now));
+            let next = job.next.map(|at| at.max(now));
             let kind = match job.recurring {
                 true => " (recurring)",
                 false => " (one-shot)",
@@ -527,7 +623,8 @@ impl<E: Effects> Actions<E> {
     /// The next job whose time has come at `now` (milliseconds since the Unix epoch), taken up:
     /// a one-shot job is removed, a recurring one runs again from now, and one past its 30 days
     /// runs this last time and is removed. Only the jobs this Session made run here; a durable
-    /// one gone from its file is dropped instead.
+    /// one gone from its file is dropped instead, and one whose file cannot be read is looked at
+    /// again in a second.
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
         let store = self.judged().cron.clone();
         let due = {
@@ -538,27 +635,28 @@ impl<E: Effects> Actions<E> {
         };
         let last = !due.recurring || now >= due.created_at + cron::MAX_AGE_MS;
         if due.durable {
-            let tasks = self.durable_tasks().unwrap_or_default();
-            if !tasks.iter().any(|task| task["id"] == due.id.as_str()) {
-                store.jobs().retain(|job| job.id != due.id);
+            let id = due.id.as_str();
+            let Some(mut saved) = self.saved() else {
+                if let Some(job) = store.jobs().iter_mut().find(|job| job.id == id) {
+                    job.next = Some((now + LOOK_AGAIN_MS) as f64);
+                }
                 return None;
-            }
-            let tasks = match last {
-                true => tasks
-                    .into_iter()
-                    .filter(|task| task["id"] != due.id.as_str())
-                    .collect(),
-                false => tasks
-                    .into_iter()
-                    .map(|mut task| {
-                        if task["id"] == due.id.as_str() {
-                            task.insert("lastFiredAt".into(), json!(now));
-                        }
-                        task
-                    })
-                    .collect(),
             };
-            let _ = self.save_tasks(tasks);
+            let Some(at) = saved.tasks.iter().position(|task| task["id"] == id) else {
+                store.jobs().retain(|job| job.id != id);
+                return None;
+            };
+            match last {
+                true => {
+                    saved.tasks.remove(at);
+                }
+                false => {
+                    saved.tasks[at].insert("lastFiredAt".into(), json!(now));
+                }
+            }
+            // The run does not wait for the write: a one-shot job a failed write leaves in the
+            // file does not run here again (chunk-9rh1ezv6.js logs the failure and goes on).
+            let _ = self.save(saved);
         }
         match last {
             true => store.jobs().retain(|job| job.id != due.id),
@@ -581,10 +679,11 @@ impl<E: Effects> Actions<E> {
 
 /// The rows the shell shows under a Cron call that ran, from its record: CronCreate's
 /// `Scheduled {id} ({schedule}, next run 5:25 AM)`, CronList's `No scheduled jobs` or a line per
-/// job (fixtures/background/cron-fire-120x40.json, schedule and list), CronDelete's result text
-/// (not measured). `zone` gives the local offset.
-pub fn shown_rows(name: &str, record: &Value, text: &str, zone: Zone<'_>) -> Vec<String> {
-    let clock = |at: &Value| at.as_f64().map(|at| cron::clock_at(at, zone));
+/// job (fixtures/background/cron-fire-120x40.json, schedule and list), CronDelete's
+/// `Cancelled {id}` (chunk-d6s07s7y.js `iC`, not measured). `now` is the time in milliseconds
+/// since the Unix epoch, and `zone` gives the local offset.
+pub fn shown_rows(name: &str, record: &Value, now: i64, zone: Zone<'_>) -> Vec<String> {
+    let clock = |at: &Value| at.as_f64().map(|at| cron::clock_at(at, now, zone));
     match name {
         "CronCreate" => {
             let next = clock(&record["nextFireAt"])
@@ -618,12 +717,15 @@ pub fn shown_rows(name: &str, record: &Value, text: &str, zone: Zone<'_>) -> Vec
                         "{} {}{kind}{scope}{next}: {}",
                         job["id"].as_str().unwrap_or_default(),
                         job["humanSchedule"].as_str().unwrap_or_default(),
-                        cut(job["prompt"].as_str().unwrap_or_default(), 80)
+                        cut(job["prompt"].as_str().unwrap_or_default(), 60)
                     )
                 })
                 .collect()
         }
-        _ => vec![text.to_owned()],
+        _ => vec![format!(
+            "Cancelled {}",
+            record["id"].as_str().unwrap_or_default()
+        )],
     }
 }
 
@@ -650,8 +752,9 @@ pub fn call_title(call: &ToolUse) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{call, places, Memory};
-    use super::super::{Check, Policy};
+    use super::super::Check;
     use super::*;
+    use crate::domain::action::Outcome;
 
     /// The call checked, then run: its result's text and record, or the text it was refused
     /// with.
@@ -764,6 +867,32 @@ mod tests {
         );
     }
 
+    /// A recurring job runs until it is 30 days old: the run after that is its last, and it leaves
+    /// the Session (chunk-9rh1ezv6.js `an`).
+    #[test]
+    fn a_recurring_job_ends_after_thirty_days() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.judged().plant_job(Job {
+            id: "0123abcd".into(),
+            cron: "* * * * *".into(),
+            prompt: "Again.".into(),
+            created_at: 0,
+            recurring: true,
+            durable: false,
+            last_fired_at: None,
+            next: Some(60_000.0),
+        });
+        for at in [60_000, cron::MAX_AGE_MS - 1] {
+            assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Again.");
+            assert!(actions.next_scheduled().unwrap() > at as f64);
+        }
+        let last = cron::MAX_AGE_MS + 60_000;
+        assert_eq!(actions.due_scheduled(last).unwrap().prompt, "Again.");
+        assert_eq!(actions.next_scheduled(), None);
+        assert_eq!(actions.due_scheduled(last + 120_000), None);
+    }
+
     /// A durable job is also kept in the workspace's .ryuzi/scheduled_tasks.json, a job without
     /// durable is not, and a delete takes it out of the file.
     #[test]
@@ -815,8 +944,8 @@ mod tests {
     #[test]
     fn durable_tasks_are_read_in_the_recorded_order() {
         let file = br#"{"tasks":[{"maxAgeMs":2592000000,"createdUnderSignIn":"none","id":"9065d2e0","cron":"17 8 * * *","prompt":"Daily check.","createdAt":1797891618415,"recurring":true,"createdBySessionId":"s","createdByPid":1,"createdByProcStart":"2","createdInProject":"w"},{"id":"bad","cron":"* *","prompt":"x","createdAt":1}]}"#;
-        let tasks = read_tasks(Some(file.to_vec())).unwrap();
-        assert_eq!(tasks.len(), 1);
+        let Saved { tasks, others } = read_tasks(Some(file.to_vec())).unwrap();
+        assert_eq!((tasks.len(), others.len()), (1, 1));
         assert_eq!(
             tasks[0].keys().collect::<Vec<_>>(),
             [
@@ -833,8 +962,271 @@ mod tests {
                 "maxAgeMs"
             ]
         );
-        assert_eq!(read_tasks(None), Some(Vec::new()));
-        assert_eq!(read_tasks(Some(b"  ".to_vec())), Some(Vec::new()));
+        assert_eq!(read_tasks(None), Some(Saved::default()));
+        assert_eq!(read_tasks(Some(b"  ".to_vec())), Some(Saved::default()));
         assert_eq!(read_tasks(Some(b"[1]".to_vec())), None);
+    }
+
+    /// chunk-w5hzhzjk.js `q0`: a switch may come as the strings "true" and "false".
+    #[test]
+    fn a_switch_written_as_a_string_is_read() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let input = json!({"cron": "7 * * * *", "prompt": "x", "recurring": "false",
+            "durable": "true"});
+        let (_, record) = ran(&mut actions, &create(1, input)).unwrap();
+        assert_eq!(record["recurring"], json!(false));
+        assert_eq!(record["durable"], json!(true));
+        for value in [json!("no"), json!(1), json!(null)] {
+            let input = json!({"cron": "7 * * * *", "prompt": "x", "recurring": value});
+            let refused = ran(&mut actions, &create(2, input)).unwrap_err();
+            assert!(refused.contains("InputValidationError"), "{refused}");
+        }
+    }
+
+    /// A rule that asks before a Cron tool runs asks, also in the mode that lets everything run,
+    /// and refuses where nobody is asked; so does a PreToolUse hook's ask, which stands as such a
+    /// rule. Without one the call runs, by the mode, the rule or the tool's own check.
+    #[test]
+    fn a_rule_that_asks_is_asked_before_a_cron_tool_runs() {
+        use crate::domain::permission::{Rule, Source};
+        let input = json!({"cron": "7 * * * *", "prompt": "x"});
+        let checked = |mode, rules: &[Kind]| {
+            let mut policy = Policy::default();
+            policy.mode = mode;
+            for kind in rules {
+                let rule = Rule {
+                    tool: "CronCreate".into(),
+                    content: None,
+                };
+                policy.add(*kind, rule, Source::Project);
+            }
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(policy, places(), &mut memory);
+            actions.check(&create(1, input.clone()))
+        };
+        for mode in [Mode::Default, Mode::BypassPermissions] {
+            match checked(mode, &[Kind::Ask, Kind::Allow]) {
+                Check::Ask(question) => assert_eq!(question.ask, Ask::Rule),
+                other => panic!("not asked in {mode:?}: {other:?}"),
+            }
+        }
+        assert!(matches!(
+            checked(Mode::DontAsk, &[Kind::Ask]),
+            Check::ModeDenied(_)
+        ));
+        for (mode, rules, expected) in [
+            (Mode::Default, &[][..], Grant::Workspace),
+            (Mode::DontAsk, &[], Grant::Workspace),
+            (Mode::Default, &[Kind::Allow], Grant::Rule(Source::Project)),
+            (Mode::BypassPermissions, &[], Grant::Mode),
+        ] {
+            match checked(mode, rules) {
+                Check::Run(grant) => assert_eq!(grant, expected, "{mode:?}"),
+                other => panic!("{mode:?}: {other:?}"),
+            }
+        }
+    }
+
+    fn file() -> PathBuf {
+        places().working[0]
+            .join(".ryuzi")
+            .join("scheduled_tasks.json")
+    }
+
+    /// The call checked, then run where its check let it: the text of the error it ended with.
+    fn failed(actions: &mut Actions<&mut Memory>, call: &ToolUse) -> String {
+        let Check::Run(grant) = actions.check(call) else {
+            panic!("refused");
+        };
+        let (result, report) = actions.run_cron(call, grant);
+        assert_eq!(
+            result.outcome,
+            Outcome::Ran(Some(true)),
+            "{}",
+            result.content
+        );
+        let record = json!(format!("Error: {}", result.content));
+        assert_eq!(report, Report::Worktree { grant, record });
+        result.content
+    }
+
+    /// chunk-y73b3xje.js `NAd` and `Fan`: a file that holds no list of tasks is never written
+    /// over. A durable creation and a delete of an ID only the file could hold fail and name it;
+    /// a job of the Session alone is still made and deleted.
+    #[test]
+    fn a_file_that_cannot_be_read_is_left_alone() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.effects.write(&file(), b"{ broken").unwrap();
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let text = failed(&mut actions, &create(1, durable));
+        assert!(
+            text.contains(".ryuzi/scheduled_tasks.json") && text.contains("Could not read"),
+            "{text}"
+        );
+        let unknown = ran(&mut actions, &delete("deadbeef")).unwrap_err();
+        assert!(unknown.contains("Could not read"), "{unknown}");
+        let session = create(2, json!({"cron": "19 * * * *", "prompt": "Here."}));
+        let (_, made) = ran(&mut actions, &session).unwrap();
+        ran(&mut actions, &delete(made["id"].as_str().unwrap())).unwrap();
+        let (text, _) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(text, "No scheduled jobs.");
+        assert_eq!(actions.effects.read(&file()).unwrap(), b"{ broken");
+    }
+
+    /// A durable job whose file cannot be read at its time waits for one that can be, and runs
+    /// then; one whose task is gone from the file is dropped.
+    #[test]
+    fn a_due_job_waits_for_a_file_that_cannot_be_read() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
+        let saved = actions.effects.read(&file()).unwrap();
+        let at = made["nextFireAt"].as_f64().unwrap().ceil() as i64;
+        actions.effects.write(&file(), b"{ broken").unwrap();
+        assert_eq!(actions.due_scheduled(at), None);
+        actions.effects.write(&file(), &saved).unwrap();
+        assert_eq!(actions.next_scheduled(), Some((at + 1_000) as f64));
+        assert_eq!(actions.due_scheduled(at + 1_000).unwrap().prompt, "Daily.");
+        let none = json!({"tasks": []}).to_string();
+        actions.effects.write(&file(), none.as_bytes()).unwrap();
+        assert_eq!(actions.due_scheduled(at + 3 * 86_400_000), None);
+        assert_eq!(actions.next_scheduled(), None);
+    }
+
+    /// chunk-y73b3xje.js `$ts` and `Bts`: an entry of the file that cannot be read as a task is
+    /// kept, after the others, when the file is written.
+    #[test]
+    fn an_entry_that_is_no_task_stays_in_the_file() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let odd = json!({"id": "11111111", "cron": "61 * * * *", "prompt": "x", "createdAt": 1});
+        let bytes = json!({"tasks": [odd, "note"]}).to_string();
+        actions.effects.write(&file(), bytes.as_bytes()).unwrap();
+        let saved = |actions: &mut Actions<&mut Memory>| {
+            let bytes = actions.effects.read(&file()).unwrap();
+            serde_json::from_slice::<Value>(&bytes).unwrap()["tasks"].clone()
+        };
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
+        let tasks = saved(&mut actions);
+        assert_eq!(tasks[0]["id"], made["id"]);
+        assert_eq!(tasks.as_array().unwrap()[1..], [odd.clone(), json!("note")]);
+        ran(&mut actions, &delete(made["id"].as_str().unwrap())).unwrap();
+        assert_eq!(saved(&mut actions), json!([odd, "note"]));
+    }
+
+    /// A file that cannot be written: the creation and the delete say so, and nothing changes.
+    #[test]
+    fn a_file_that_cannot_be_written_fails_the_call() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable.clone())).unwrap();
+        actions.effects.unwritable.push(file());
+        let cancel = delete(made["id"].as_str().unwrap());
+        for call in [&create(2, durable), &cancel] {
+            let text = failed(&mut actions, call);
+            assert!(text.contains(".ryuzi/scheduled_tasks.json"), "{text}");
+        }
+        let (_, listed) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(listed["jobs"].as_array().unwrap().len(), 1);
+        assert!(actions.next_scheduled().is_some());
+        actions.effects.unwritable.clear();
+        ran(&mut actions, &cancel).unwrap();
+        assert_eq!(actions.next_scheduled(), None);
+    }
+
+    /// A link in the place of the file or of its folder is not written through, since no question
+    /// is asked before a durable job is saved (chunk-y73b3xje.js `Bts`, chunk-h8q3eefp.js `zbr`).
+    #[test]
+    fn a_link_is_not_written_through() {
+        let folder = file().parent().unwrap().to_path_buf();
+        for link in [folder.clone(), file()] {
+            let mut memory = Memory::default();
+            memory.folders.push(folder.clone());
+            memory
+                .links
+                .push((link.clone(), PathBuf::from(r"D:\elsewhere\place")));
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+            let text = failed(&mut actions, &create(1, durable));
+            assert!(text.contains("goes through a link"), "{text}");
+            assert!(actions.effects.read(&file()).is_err(), "{}", link.display());
+            assert_eq!(actions.next_scheduled(), None);
+        }
+    }
+
+    /// A job another Session saved is listed without a next run, since this Session does not run
+    /// it (chunk-ct7s4x2p.js gives none for a job that will not run here), and can be deleted.
+    #[test]
+    fn a_job_of_another_session_is_listed_without_a_next_run() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
+        let id = made["id"].as_str().unwrap().to_owned();
+        let saved = actions.effects.read(&file()).unwrap();
+        let mut later = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut later);
+        actions.effects.write(&file(), &saved).unwrap();
+        let (text, record) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(
+            text,
+            format!("{id} \u{2014} Every day at 8:17 AM (recurring): Daily.")
+        );
+        assert_eq!(record["jobs"][0].get("nextFireAt"), None);
+        ran(&mut actions, &delete(&id)).unwrap();
+        let (text, _) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(text, "No scheduled jobs.");
+    }
+
+    /// chunk-sgwgm3b0.js `zi` and `Ft`: the room is counted in cells, and a prompt of more lines
+    /// ends with an ellipsis also where its first line fills the room.
+    #[test]
+    fn a_prompt_is_cut_by_its_cells() {
+        let wide = |count: usize| "\u{754c}".repeat(count);
+        assert_eq!(cut(&wide(41), 80), format!("{}…", wide(39)));
+        assert_eq!(cut(&wide(40), 80), wide(40));
+        let line = |count: usize| "x".repeat(count);
+        assert_eq!(
+            cut(&format!("{}\nmore", line(80)), 80),
+            format!("{}…", line(79))
+        );
+        assert_eq!(
+            cut(&format!("{}\nmore", line(79)), 80),
+            format!("{}…", line(79))
+        );
+    }
+
+    /// The shell's rows for a job on another day, a long prompt and a delete
+    /// (chunk-d6s07s7y.js `nC`, `aC` and `iC`).
+    #[test]
+    fn the_shells_rows_follow_the_source() {
+        let zone: Zone<'_> = &|_| 7 * 3_600_000;
+        let now = 1_797_891_572_714; // Tuesday 2026-12-22 05:19 local
+        let tomorrow = 1_797_904_020_000_i64 + 86_400_000; // Wednesday 08:47 local
+        let made = json!({"id": "9065d2e0", "humanSchedule": "Every day at 8:17 AM",
+            "nextFireAt": tomorrow});
+        assert_eq!(
+            shown_rows("CronCreate", &made, now, zone),
+            ["Scheduled 9065d2e0 (Every day at 8:17 AM, next run Wednesday, Dec 23, 8:47 AM)"]
+        );
+        let listed = json!({"jobs": [{"id": "9065d2e0", "humanSchedule": "Every minute",
+            "prompt": "x".repeat(61), "recurring": true, "durable": false,
+            "nextFireAt": now + 60_000}]});
+        assert_eq!(
+            shown_rows("CronList", &listed, now, zone),
+            [format!(
+                "9065d2e0 Every minute (recurring) [session-only], next run 5:21 AM: {}…",
+                "x".repeat(59)
+            )]
+        );
+        assert_eq!(
+            shown_rows("CronDelete", &json!({"id": "9065d2e0"}), now, zone),
+            ["Cancelled 9065d2e0"]
+        );
     }
 }

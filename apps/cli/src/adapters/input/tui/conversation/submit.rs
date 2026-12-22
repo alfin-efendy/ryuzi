@@ -83,24 +83,30 @@ impl Conversation {
             self.chat
                 .automatic_compaction(&settings, &submission.request, &mentioned.attached)
         {
-            let path = self.journal.as_ref().and_then(transcript_path);
-            self.start_operation(line, "Compacting conversation…".into(), move |stop| {
-                let (summary, _) = compaction
-                    .run(path.as_deref(), &stop, None)
-                    .map_err(|error| failure::reason(&error).into_owned())?;
-                summary.map(OperationResult::Automatic).ok_or_else(|| {
-                    "No usable summary returned. The conversation is unchanged.".into()
-                })
-            });
-            self.operation.as_mut().unwrap().automatic = Some(Box::new(AutomaticSubmission {
+            let waiting = Waiting::Prompt(Box::new(AutomaticSubmission {
                 submission,
                 invocation,
                 mentioned,
                 now,
             }));
+            self.compact_before(compaction, line, waiting);
             return;
         }
         self.submit_prepared(submission, invocation, mentioned, now, transcript);
+    }
+
+    /// Starts the automatic `compaction` that goes before `waiting`, whose line is `line`.
+    fn compact_before(&mut self, compaction: PromptCompaction, line: String, waiting: Waiting) {
+        let path = self.journal.as_ref().and_then(transcript_path);
+        self.start_operation(line, "Compacting conversation…".into(), move |stop| {
+            let (summary, _) = compaction
+                .run(path.as_deref(), &stop, None)
+                .map_err(|error| failure::reason(&error).into_owned())?;
+            summary
+                .map(OperationResult::Automatic)
+                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+        });
+        self.operation.as_mut().unwrap().automatic = Some(waiting);
     }
 
     pub(super) fn submit_prepared(
@@ -335,12 +341,13 @@ impl Conversation {
         true
     }
 
-    /// Runs the prompt of a Cron job whose time came while no Turn runs and no dialog is open:
+    /// Runs the prompt of a Cron job whose time came while nothing runs and no dialog is open:
     /// a row with when it ran, then the prompt sent as the user's text, which the transcript does
     /// not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running scheduled task
-    /// (Dec 22 5:25am)'; requests, the last message).
+    /// (Dec 22 5:25am)'; requests, the last message). A conversation that fills its window is
+    /// compacted first, as before a typed prompt.
     pub(super) fn fire_scheduled(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        if !matches!(self.panel, None | Some(Panel::Background(_))) {
+        if self.busy() || !matches!(self.panel, None | Some(Panel::Background(_))) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -355,24 +362,54 @@ impl Conversation {
         let Some(fired) = fired else {
             return false;
         };
-        let hooks = self.turn_hooks();
         self.panel = None;
-        let when = crate::domain::cron::shown(fired.at as f64, &process::local_offset_ms);
-        let at = transcript.len();
+        let when = crate::domain::cron::fire_time(fired.at, &process::local_offset_ms);
+        let row = transcript.len();
         transcript.push(Entry::Row(format!("∷ Running scheduled task ({when})")));
         self.placeholder = None;
-        let recorded = Message::User(fired.prompt.clone());
-        let Ok(outgoing) = self
-            .chat
-            .submit_message(recorded.clone(), &Mentioned::default())
-        else {
+        let settings = crate::adapters::output::settings::auto_compact(
+            self.places.as_ref().and_then(Places::root),
+        );
+        let message = Message::User(fired.prompt.clone());
+        if let Some(compaction) = self.chat.automatic_compaction(&settings, &message, &[]) {
+            let prompt = fired.prompt;
+            self.compact_before(compaction, String::new(), Waiting::Job { prompt, row });
             return true;
+        }
+        self.send_scheduled(fired.prompt, row, now, transcript);
+        true
+    }
+
+    /// Sends the `prompt` of a Cron job that runs, whose row is the transcript's entry `row`, or
+    /// says under it why it cannot be sent.
+    pub(super) fn send_scheduled(
+        &mut self,
+        prompt: String,
+        row: usize,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let hooks = self.turn_hooks();
+        let recorded = Message::User(prompt.clone());
+        let submitted = self
+            .chat
+            .submit_message(recorded.clone(), &Mentioned::default());
+        let outgoing = match (submitted, &self.launch_error) {
+            (Ok(outgoing), _) => outgoing,
+            (Err(Denied::NoModel), Some(error)) => {
+                transcript.push(Entry::Notice(error.clone()));
+                return;
+            }
+            (Err(denied), _) => {
+                transcript.push(Entry::Notice(selection::denied(&denied)));
+                return;
+            }
         };
         self.points.push(Point {
-            line: fired.prompt,
+            line: prompt,
             sent: now,
             history: Some(self.chat.history().len()),
-            transcript: at,
+            transcript: row,
             index: self.prompts,
         });
         self.prompts += 1;
@@ -389,11 +426,12 @@ impl Conversation {
         );
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
-        true
     }
 
     /// When the shell must look again for a job that comes due while it waits for input: at the
-    /// job's time, or soon while a Turn's thread holds the Actions.
+    /// job's time, within a second, or soon while a Turn's thread holds the Actions. The
+    /// comparator looks every second too (chunk-9rh1ezv6.js, `tn=1000`): a wait for the whole time
+    /// would not count the time the machine sleeps, nor follow a clock that is set.
     pub(super) fn scheduled_deadline(&self, now: Instant) -> Option<Instant> {
         let (actions, _) = self.actions.as_ref()?;
         let next = match actions.try_lock() {
@@ -402,7 +440,8 @@ impl Conversation {
             Err(TryLockError::WouldBlock) => return Some(now + POLL),
         }?;
         let wait = (next - process::now_ms() as f64).max(0.0);
-        Some(now + Duration::from_millis(wait.ceil() as u64).max(POLL))
+        let wait = Duration::from_millis(wait.ceil() as u64);
+        Some(now + wait.clamp(POLL, SCHEDULED_LOOK))
     }
 
     pub(super) fn drop_failed_point(&mut self) {
@@ -867,8 +906,17 @@ impl Conversation {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
             self.track_interrupted(op.worker);
-            if let Some(pending) = op.automatic {
-                return Some((pending.submission.draft, pending.invocation));
+            match op.automatic {
+                Some(Waiting::Prompt(pending)) => {
+                    return Some((pending.submission.draft, pending.invocation));
+                }
+                // The user typed no prompt to take back: the job's run ends as one whose Turn
+                // is interrupted does.
+                Some(Waiting::Job { .. }) => {
+                    transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+                    return None;
+                }
+                None => {}
             }
             let message = self.operation_failure(&op.line, "Operation cancelled.");
             transcript.push(Entry::Submitted {

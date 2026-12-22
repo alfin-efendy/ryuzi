@@ -57,7 +57,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, Source, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -125,6 +125,8 @@ const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// The longest wait between two looks at the clock while a Cron job waits for its time.
+const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How long the spinner says how long the thinking took once the next block starts, and how
 /// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
 /// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
@@ -283,7 +285,15 @@ struct Operation {
     status: String,
     interrupt: Interrupt,
     result: Receiver<Result<OperationResult, String>>,
-    automatic: Option<Box<AutomaticSubmission>>,
+    automatic: Option<Waiting>,
+}
+
+/// What an automatic compaction goes before.
+enum Waiting {
+    /// A prompt the user sent.
+    Prompt(Box<AutomaticSubmission>),
+    /// The prompt of a Cron job that came due, whose row is the transcript's entry `row`.
+    Job { prompt: String, row: usize },
 }
 
 struct AutomaticSubmission {
@@ -1430,13 +1440,18 @@ impl Conversation {
                     }
                 }
             }
-            self.submit_prepared(
-                pending.submission,
-                pending.invocation,
-                pending.mentioned,
-                pending.now,
-                transcript,
-            );
+            match pending {
+                Waiting::Prompt(pending) => self.submit_prepared(
+                    pending.submission,
+                    pending.invocation,
+                    pending.mentioned,
+                    pending.now,
+                    transcript,
+                ),
+                Waiting::Job { prompt, row } => {
+                    self.send_scheduled(prompt, row, op.started, transcript);
+                }
+            }
             return;
         }
         let result = match response {

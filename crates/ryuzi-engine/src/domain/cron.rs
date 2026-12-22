@@ -19,6 +19,7 @@ pub const MAX_AGE_MS: i64 = 2_592_000_000;
 pub const MAX_JOBS: usize = 50;
 
 const MINUTE: i64 = 60_000;
+const DAY: i64 = 86_400_000;
 const RANGES: [(u64, u64); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 6)];
 const MONTH_DAYS: [u64; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DAYS: [&str; 7] = [
@@ -143,12 +144,14 @@ impl Local {
         Local(PrimitiveDateTime::new(date.date(), date.time()))
     }
 
-    /// The UTC instant this local time names; a time a change of offset skips is read with the
-    /// offset before it.
+    /// The UTC instant this local time names. A time that a change of offset skips or repeats is
+    /// read with the offset before the change, as ECMAScript reads it. An offset is under a day,
+    /// so the offsets a day to either side of the time are the ones in force around it.
     fn instant(self, zone: Zone<'_>) -> i64 {
         let local = self.0.assume_utc().unix_timestamp() * 1_000;
-        let guess = local - zone(local);
-        local - zone(guess)
+        let (before, after) = (zone(local - DAY), zone(local + DAY));
+        let named_after = zone(local - before) != before && zone(local - after) == after;
+        local - if named_after { after } else { before }
     }
 
     fn day_of_week(self) -> u64 {
@@ -195,7 +198,7 @@ impl Schedule {
                 u64::from(local.0.hour()),
                 u64::from(local.0.minute()),
             );
-            // A local time that two instants name, or none.
+            // The second of the two instants that name a repeated local time.
             if local.instant(zone) != at {
                 if one_shot
                     && self.month.contains(&month)
@@ -372,19 +375,43 @@ pub fn runs_at(cron: &str, recurring: bool, from: i64, id: &str, zone: Zone<'_>)
     Some(at as f64 + (share(id) * 0.5 * period as f64).min(1_800_000.0))
 }
 
+/// The whole minute nearest to a run time (chunk-y73b3xje.js `KHn`).
+fn nearest_minute(at: f64) -> i64 {
+    (at / MINUTE as f64).round() as i64 * MINUTE
+}
+
 /// A run time as the shell's rows write it, to the nearest minute in local time: `5:25 AM`
-/// (fixtures/background/cron-fire-120x40.json, schedule and list).
-pub fn clock_at(at: f64, zone: Zone<'_>) -> String {
-    let minute = (at / MINUTE as f64).round() as i64 * MINUTE;
-    let local = Local::at(minute, zone).0;
-    clock(local.hour().into(), local.minute().into())
+/// (fixtures/background/cron-fire-120x40.json, schedule and list), and on another day than `now`
+/// with its day, `Wednesday, Dec 23, 9:43 AM` (chunk-mkqsfv3s.js `HXe`, not measured).
+pub fn clock_at(at: f64, now: i64, zone: Zone<'_>) -> String {
+    let local = Local::at(nearest_minute(at), zone);
+    let time = clock(local.0.hour().into(), local.0.minute().into());
+    if local.0.date() == Local::at(now, zone).0.date() {
+        return time;
+    }
+    format!(
+        "{}, {} {}, {time}",
+        DAYS[local.day_of_week() as usize],
+        MONTHS[usize::from(u8::from(local.0.month())) - 1],
+        local.0.day()
+    )
+}
+
+/// The time a job runs at, as the shell's row of that run writes it: the time on the clock
+/// (chunk-g2mfk55t.js, `uqe(new Date)`), not the nearest minute a next run is shown to.
+pub fn fire_time(at: i64, zone: Zone<'_>) -> String {
+    stamp(at, zone)
 }
 
 /// A run time as the tools' results write it, to the nearest minute in local time:
-/// `Dec 22 5:24am` (chunk-y73b3xje.js `KHn`, chunk-mp8kdwgt.js `uqe`).
+/// `Dec 22 5:24am` (chunk-y73b3xje.js `KHn`).
 pub fn shown(at: f64, zone: Zone<'_>) -> String {
-    let minute = (at / MINUTE as f64).round() as i64 * MINUTE;
-    let local = Local::at(minute, zone).0;
+    stamp(nearest_minute(at), zone)
+}
+
+/// An instant's local date and time: `Dec 22 5:24am` (chunk-mp8kdwgt.js `uqe`).
+fn stamp(at: i64, zone: Zone<'_>) -> String {
+    let local = Local::at(at, zone).0;
     let hour = u64::from(local.hour());
     let twelve = match hour % 12 {
         0 => 12,
@@ -534,6 +561,104 @@ mod tests {
         assert_eq!(
             next("30 4 * * *", before, false, zone),
             Some(1_774_751_400_000)
+        );
+    }
+
+    /// New York's offset around its changes of 2026: UTC-5, and UTC-4 from 2026-03-08 07:00 UTC
+    /// to 2026-11-01 06:00 UTC.
+    fn new_york(ms: i64) -> i64 {
+        match (1_772_953_200_000..1_793_512_800_000).contains(&ms) {
+            true => -4 * 3_600_000,
+            false => -5 * 3_600_000,
+        }
+    }
+
+    /// Berlin's offset around its autumn change of 2026: UTC+2, and UTC+1 from 2026-10-25 01:00
+    /// UTC.
+    fn berlin(ms: i64) -> i64 {
+        match ms < 1_792_890_000_000 {
+            true => 2 * 3_600_000,
+            false => 3_600_000,
+        }
+    }
+
+    /// The day the clocks go forward does not stop the search: a job after the skipped hour runs
+    /// that day, and one inside it waits for the next day.
+    #[test]
+    fn a_skipped_hour_is_passed_west_of_utc() {
+        let zone: Zone<'_> = &new_york;
+        let midnight = 1_772_947_800_000; // 2026-03-08 00:30 local
+        for one_shot in [false, true] {
+            // 04:30 local that day, 02:30 local on the 9th, and 09:00 local on the 8th from 10:00
+            // the day before.
+            for (cron, after, at) in [
+                ("30 4 * * *", midnight, 1_772_958_600_000),
+                ("30 2 * * *", midnight, 1_773_037_800_000),
+                ("0 9 * * *", 1_772_895_600_000, 1_772_974_800_000),
+            ] {
+                assert_eq!(next(cron, after, one_shot, zone), Some(at), "{cron}");
+            }
+        }
+    }
+
+    /// A repeated hour runs a daily job once, at the first of its two instants, on either side
+    /// of UTC.
+    #[test]
+    fn a_repeated_hour_runs_a_job_once() {
+        let cases: [(Zone<'_>, &str, i64, i64, i64); 2] = [
+            // 2026-11-01: from 00:00 EDT, 01:30 EDT, then 01:30 EST on the 2nd.
+            (
+                &new_york,
+                "30 1 * * *",
+                1_793_505_600_000,
+                1_793_511_000_000,
+                1_793_601_000_000,
+            ),
+            // 2026-10-25: from 01:00 CEST, 02:30 CEST, then 02:30 CET on the 26th.
+            (
+                &berlin,
+                "30 2 * * *",
+                1_792_882_800_000,
+                1_792_888_200_000,
+                1_792_978_200_000,
+            ),
+        ];
+        for (zone, cron, after, first, second) in cases {
+            assert_eq!(next(cron, after, false, zone), Some(first), "{cron}");
+            assert_eq!(next(cron, first, false, zone), Some(second), "{cron}");
+        }
+    }
+
+    /// The row of a job that runs gives the time on the clock, as the comparator's
+    /// `uqe(new Date)` does (chunk-g2mfk55t.js), and not the nearest minute, which a next run is
+    /// shown to.
+    #[test]
+    fn a_job_that_runs_shows_the_minute_it_runs_in() {
+        let zone: Zone<'_> = &bangkok;
+        let at = MADE + 285_000; // 05:24:17.714
+        assert_eq!(fire_time(at, zone), "Dec 22 5:24am");
+        let late = at + 30_000; // 05:24:47.714
+        assert_eq!(fire_time(late, zone), "Dec 22 5:24am");
+        assert_eq!(shown(late as f64, zone), "Dec 22 5:25am");
+    }
+
+    /// The shell's rows give a next run of today by its time alone, and any later one with its
+    /// day (chunk-mkqsfv3s.js `HXe`).
+    #[test]
+    fn a_next_run_on_another_day_names_the_day() {
+        let zone: Zone<'_> = &bangkok;
+        let at: i64 = 1_797_907_380_000; // Tuesday 2026-12-22 09:43 local
+        assert_eq!(clock_at(at as f64, MADE, zone), "9:43 AM");
+        let next_day = at + 86_400_000;
+        assert_eq!(
+            clock_at(next_day as f64, MADE, zone),
+            "Wednesday, Dec 23, 9:43 AM"
+        );
+        // Shown to the nearest minute, so 23:59:40 is the next day's midnight.
+        let midnight: i64 = 1_797_958_780_000;
+        assert_eq!(
+            clock_at(midnight as f64, MADE, zone),
+            "Wednesday, Dec 23, 12:00 AM"
         );
     }
 }

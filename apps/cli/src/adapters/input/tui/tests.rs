@@ -79,6 +79,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod scheduled;
 mod session_recordings;
 mod session_setup;
 mod shell_hooks;

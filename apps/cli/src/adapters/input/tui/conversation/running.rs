@@ -507,17 +507,35 @@ impl Running {
             return;
         }
         // A Cron call that ran shows its call and what it did at once: CronCreate's job and next
-        // run, CronList's jobs (fixtures/background/cron-fire-120x40.json, schedule and list).
+        // run, CronList's jobs (fixtures/background/cron-fire-120x40.json, schedule and list), or
+        // why it failed (not measured).
         if let (Some(title), Report::Worktree { record, .. }) = (&call.scheduling, report) {
-            let shown =
-                tools::cron::shown_rows(&call.tool, record, content, &process::local_offset_ms);
-            let mut rows = vec![format!("● {}", web_permission_text(title, false))];
-            for (index, row) in shown.iter().enumerate() {
-                let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
-                rows.push(format!("{lead}{}", web_permission_text(row, false)));
+            let title = format!("● {}", web_permission_text(title, false));
+            if let Some(error) = record.as_str() {
+                transcript.push(Entry::Answered {
+                    row: title,
+                    result: vec![error.to_owned()],
+                });
+            } else {
+                let now = process::now_ms() as i64;
+                let zone = &process::local_offset_ms;
+                let shown = tools::cron::shown_rows(&call.tool, record, now, zone);
+                let mut rows = vec![title];
+                for (index, row) in shown.iter().enumerate() {
+                    let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                    rows.push(format!("{lead}{}", web_permission_text(row, false)));
+                }
+                transcript.push(Entry::SuccessfulCall(rows));
             }
-            transcript.push(Entry::SuccessfulCall(rows));
             self.call = None;
+            // The words added to its Yes, where a rule asked, follow its rows as a prompt row, as
+            // under a search.
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+            }
             return;
         }
         // A monitor that started shows its call and its task with the timeout in force at once
