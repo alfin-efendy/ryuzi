@@ -4202,6 +4202,171 @@
    }
   },
   {
+   "case": "r-named-escape",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  Marker fifty-three",
+      "25": "  Phases:",
+      "26": "    1. step",
+      "27": "       · \"WF53-CHILD mark.\"",
+      "29": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "30": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "32": "  ❯ 1. Yes, run it",
+      "33": "    2. Yes, and don't ask again for marker53 in",
+      "34": "       {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Worked for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
    "case": "r-rich",
    "caseFile": "driver/f12_53_shell.py",
    "argv": [

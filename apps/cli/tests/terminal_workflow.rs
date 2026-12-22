@@ -504,27 +504,43 @@ fn two_runs_have_a_row_each_until_30_seconds_after_their_end() {
     }
 }
 
-/// r-inline-yes: without an allow rule the script is reviewed; nothing runs before Yes.
+/// r-inline-yes and r-named-yes: without an allow rule the script is reviewed; nothing runs
+/// before Yes, and a plain Yes saves no rule.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_review_runs_the_script_only_after_yes() {
-    let case = Case::new("r-inline-yes");
-    let mut steps = review();
-    steps.extend([
-        checkpoint(sleep("waiting", 1500)),
-        press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
-    ]);
-    let mut before = None;
-    let capture = case.launch(steps, |label| {
-        if label == "waiting" {
-            before = Some(case.requests().len());
+    for (name, description, result) in [
+        (
+            "r-inline-yes",
+            "Review me first",
+            r#"{"answer":"CHILD-ANSWER"}"#,
+        ),
+        ("r-named-yes", "Marker fifty-three", "\"CHILD-ANSWER\""),
+    ] {
+        let case = Case::new(name);
+        let mut steps = review();
+        steps.extend([
+            checkpoint(sleep("waiting", 1500)),
+            press("accept", "Enter"),
+            wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        ]);
+        let mut before = None;
+        let capture = case.launch(steps, |label| {
+            if label == "waiting" {
+                before = Some(case.requests().len());
+            }
+        });
+        assert_eq!(before, Some(1), "{name}: no request while the review is open");
+        // The named review's saved choice wraps with this run's folder, which
+        // `a_named_review_saves_the_rule_for_its_name` compares.
+        if name == "r-inline-yes" {
+            case.assert_dialog(&capture, "dialog");
         }
-    });
-    assert_eq!(before, Some(1), "no request while the review is open");
-    case.assert_dialog(&capture, "dialog");
-    case.assert_screen(&capture, "done");
-    assert_told(&case, "Review me first", r#"{"answer":"CHILD-ANSWER"}"#);
+        case.assert_screen(&capture, "done");
+        assert_told(&case, description, result);
+        let settings = fs::read_to_string(case.ws.join(".ryuzi/settings.local.json"));
+        assert!(settings.is_err(), "{name}: a plain Yes saves no rule");
+    }
 }
 
 /// r-inline, r-named and r-path: No and Esc refuse the call; no agent starts, and the next
@@ -542,6 +558,7 @@ fn a_refused_or_dismissed_review_starts_nothing() {
             ],
         ),
         ("r-inline-escape", vec![press("escape", "Escape")]),
+        ("r-named-escape", vec![press("escape", "Escape")]),
         (
             "r-named-no",
             vec![
@@ -873,7 +890,7 @@ fn a_workflow_agent_asks_under_the_sessions_mode() {
     let mut steps = submit("run", "Run it.").to_vec();
     steps.push(wait_for_within("done", "NOTIFIED-FIFTY-THREE", 30_000));
     let capture = case.launch(steps, |_| {});
-    case.assert_rows(&capture, "done", 4..34);
+    case.assert_screen(&capture, "done");
     let written = fs::read_to_string(case.ws.join("out53.txt")).unwrap();
     assert_eq!(written, "WRITTEN-53\n");
 
