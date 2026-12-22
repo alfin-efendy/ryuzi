@@ -395,7 +395,8 @@ impl Conversation {
     }
 
     /// Sends the `prompt` of a Cron job that runs, whose row is the transcript's entry `row`, or
-    /// says under it why it cannot be sent.
+    /// says under it why it cannot be sent. The Session's UserPromptSubmit and Stop hooks run as
+    /// for a typed prompt (chunk-nnhbb6n2.js `so`).
     pub(super) fn send_scheduled(
         &mut self,
         prompt: String,
@@ -419,6 +420,7 @@ impl Conversation {
                 return;
             }
         };
+        let draft = Draft::from(prompt.as_str());
         self.points.push(Point {
             line: prompt,
             sent: now,
@@ -432,12 +434,14 @@ impl Conversation {
             &mut self.turns,
             outgoing,
             self.fallback.as_ref(),
-            None,
+            Some(draft),
             (recorded, mode),
             Vec::new(),
             hooks,
             now,
         );
+        // The user typed no prompt to give back.
+        running.prompt = None;
         running.scheduled = true;
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);

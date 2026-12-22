@@ -98,6 +98,40 @@ fn a_due_job_waits_for_the_users_queued_prompt() {
     assert_eq!(requests[4].messages.last(), Some(&user(PROMPT)));
 }
 
+/// A queued prompt that an open detailed transcript holds back still goes before a due job.
+#[test]
+fn a_due_job_waits_for_a_prompt_the_detailed_view_holds() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let answer = || (0..3).for_each(|_| release.send(()).unwrap());
+    shell.enter("One.");
+    shell.enter("Queued.");
+    shell.key(Key::CtrlO);
+    answer();
+    shell.wait(|shell| !shell.conversation.busy());
+    plant(&record, job(PROMPT, 0.0));
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy(), "{:?}", shell.transcript);
+    shell.key(Key::CtrlO);
+    (0..2).for_each(|_| answer());
+    shell.wait(|shell| record.provider.requests().len() == 3 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let queued = format!("{:?}", requests[1].messages.last().unwrap());
+    assert!(queued.contains("Queued."), "{queued}");
+    assert_eq!(requests[2].messages.last(), Some(&user(PROMPT)));
+}
+
 /// A job that comes due while the skill the user named is still being read waits for that Turn:
 /// two prompts never start at once.
 #[test]
@@ -202,6 +236,102 @@ fn a_due_job_the_journal_cannot_record_says_why() {
         "{:?}",
         shell.transcript
     );
+}
+
+/// The Session with `hooks` of a settings file, which run in `scratch`.
+fn hooked<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    hooks: serde_json::Value,
+) -> (Shell<'a>, ToolRecord) {
+    use crate::adapters::output::hooks::Commands;
+    let turns = vec![text("Fired."), text("Next.")];
+    let (mut shell, record) = tool_shell(boot, turns, Policy::default(), None);
+    shell.conversation.hooks = Some(ToolHooks::new(
+        Commands::shell_from_settings(&serde_json::json!({ "hooks": hooks })),
+        scratch.0.clone(),
+        scratch.0.clone(),
+        &shell.session,
+    ));
+    (shell, record)
+}
+
+fn command(command: &str) -> serde_json::Value {
+    serde_json::json!([{"hooks": [{"type": "command", "command": command}]}])
+}
+
+/// A job's prompt goes through the UserPromptSubmit hooks, and its Turn through the Stop hooks, as
+/// a typed one does: the comparator leaves them out only for a prompt that says so, which a job's
+/// does not (chunk-nnhbb6n2.js `so`, `skipSubmissionHooks`; chunk-g2mfk55t.js).
+#[test]
+fn a_due_jobs_prompt_goes_through_the_hooks() {
+    let scratch = Scratch::new("scheduled-hooks");
+    let mut boot = Boot::default();
+    let log = command("cat >> events; echo >> events");
+    let hooks = serde_json::json!({"UserPromptSubmit": log, "Stop": log});
+    let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
+    plant(&record, job(PROMPT, 0.0));
+    shell.tick(Instant::now());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+    let events = std::fs::read_to_string(scratch.0.join("events")).unwrap_or_default();
+    let events = events.lines().filter(|line| !line.is_empty());
+    let events = events.map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap());
+    let events = events.collect::<Vec<_>>();
+    let names = events.iter().map(|event| &event["hook_event_name"]);
+    assert_eq!(names.collect::<Vec<_>>(), ["UserPromptSubmit", "Stop"]);
+    assert_eq!(events[0]["prompt"], PROMPT);
+}
+
+/// A job whose prompt a UserPromptSubmit hook blocks is not sent: its row is followed by why, and
+/// nothing comes to the composer. The next prompt the user types is sent.
+#[test]
+fn a_due_job_a_hook_blocks_says_why() {
+    let scratch = Scratch::new("scheduled-blocked");
+    let mut boot = Boot::default();
+    let once = "if ! test -e once; then touch once; echo REFUSED >&2; exit 2; fi";
+    let hooks = serde_json::json!({"UserPromptSubmit": command(once)});
+    let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
+    plant(&record, job(PROMPT, 0.0));
+    shell.tick(Instant::now());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    assert!(
+        matches!(&shell.transcript[..], [Entry::Row(fired), Entry::Notice(why)]
+            if fired.starts_with("∷ Running scheduled task") && why.contains("REFUSED")),
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(shell.composer.draft().text(), "");
+    shell.prompt("Typed.");
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// Esc while a hook still looks at a job's prompt ends that Turn alone: the prompt is not sent, and
+/// the next one the user types is.
+#[test]
+fn escape_while_a_hook_looks_at_a_jobs_prompt() {
+    let scratch = Scratch::new("scheduled-hook-escape");
+    let mut boot = Boot::default();
+    let once = "if ! test -e once; then touch once; sleep 2; echo REFUSED >&2; exit 2; fi";
+    let hooks = serde_json::json!({"UserPromptSubmit": command(once)});
+    let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
+    plant(&record, job(PROMPT, 0.0));
+    shell.tick(Instant::now());
+    shell.wait(|_| scratch.0.join("once").exists());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    assert!(
+        matches!(&shell.transcript[..], [Entry::Row(fired), Entry::Row(ended)]
+            if fired.starts_with("∷ Running scheduled task")
+                && ended.starts_with("∷ Interrupted")),
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(shell.composer.draft().text(), "");
+    shell.prompt("Typed.");
+    assert_eq!(record.provider.requests().len(), 1);
 }
 
 /// A job whose prompt cannot be sent says why under its row.

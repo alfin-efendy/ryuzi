@@ -95,6 +95,14 @@ const LOOK_AGAIN_MS: i64 = 1_000;
 /// Where a durable job is kept, under the workspace (ADR 0005).
 const FILE: [&str; 2] = [".ryuzi", "scheduled_tasks.json"];
 
+/// Held from the read of the durable file to its replacement: the main conversation and its
+/// sub-agents, each on a thread of its own, change it one after another.
+static FILE_CHANGE: Mutex<()> = Mutex::new(());
+
+fn file_change() -> MutexGuard<'static, ()> {
+    FILE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A job: what it runs, when, since when, and whether it is kept on disk too.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Job {
@@ -526,6 +534,7 @@ impl<E: Effects> Actions<E> {
 
     /// Adds `job` to the durable file, or says why it could not.
     fn persist(&mut self, job: &Job) -> Result<(), String> {
+        let _change = file_change();
         let mut saved = self.saved().ok_or(UNREADABLE)?;
         let mut task = Map::new();
         task.insert("id".into(), json!(job.id));
@@ -563,6 +572,7 @@ impl<E: Effects> Actions<E> {
         let store = self.judged().cron.clone();
         let session_only = store.jobs().iter().any(|job| job.id == id && !job.durable);
         if !session_only {
+            let _change = file_change();
             let mut saved = self.saved().ok_or(UNREADABLE)?;
             let before = saved.tasks.len();
             saved.tasks.retain(|task| task["id"] != id);
@@ -646,6 +656,7 @@ impl<E: Effects> Actions<E> {
         let last = |job: &Job| !job.recurring || now >= job.created_at + cron::MAX_AGE_MS;
         if due.durable {
             let id = due.id.as_str();
+            let _change = file_change();
             let Some(mut saved) = self.saved() else {
                 if let Some(job) = store.jobs().iter_mut().find(|job| job.id == id) {
                     job.next = Some((now + LOOK_AGAIN_MS) as f64);
@@ -1041,6 +1052,41 @@ mod tests {
         made(2, "Two.");
         assert_eq!(prompts(&folder.join(FILE[1])), ["One.", "Two."]);
         assert_eq!(prompts(&old), ["One."]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    /// The main conversation and its sub-agents run on threads of their own: durable jobs they make
+    /// at the same moment are all in the file, and no call fails.
+    #[test]
+    fn durable_jobs_made_at_the_same_moment_are_all_kept() {
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use crate::domain::permission::Places;
+        let scratch = Scratch::new("scheduled-together");
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let (root, start) = (&scratch.0, &start);
+                scope.spawn(move || {
+                    let places = Places {
+                        working: vec![root.clone()],
+                        home: None,
+                    };
+                    let (local, _) = Local::for_task_test(root);
+                    let mut actions = Actions::new(Policy::default(), places, local);
+                    start.wait();
+                    for n in 0..10 {
+                        let prompt = format!("Job {worker}.{n}.");
+                        let input =
+                            json!({"cron": "17 8 * * *", "prompt": prompt, "durable": true});
+                        let (result, _) = actions.run_cron(&create(n, input), Grant::Workspace);
+                        assert_eq!(result.outcome, Outcome::Ran(None), "{}", result.content);
+                    }
+                });
+            }
+        });
+        let folder = scratch.0.join(FILE[0]);
+        let saved = read_tasks(Some(std::fs::read(folder.join(FILE[1])).unwrap())).unwrap();
+        assert_eq!((saved.tasks.len(), saved.others.len()), (40, 0));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
 
