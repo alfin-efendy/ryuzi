@@ -1849,7 +1849,7 @@ impl Peer {
                     .ok_or_else(|| Error::Failed("MCP server disabled".into()))?;
                 let result = peer.call_until_cancel(name, arguments, tool_use_id, cancel);
                 self.relisted = peer.relisted.take();
-                return result;
+                result
             }
             Transport::Stdio { .. } => unreachable!("made over its pipe"),
             Transport::Http(protocol) => {
