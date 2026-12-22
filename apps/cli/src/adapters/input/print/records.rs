@@ -136,8 +136,8 @@ pub struct Records {
     /// written were denied.
     agent_denials: RefCell<Vec<ToolUse>>,
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
-    /// was counted.
-    agent_usage: RefCell<Vec<Usage>>,
+    /// was counted, with the Model ID it counts under, `None` for the main Model.
+    agent_usage: RefCell<Vec<(Option<String>, Usage)>>,
     /// What the records keep of each SendMessage call that ran its recipient within itself, by
     /// the call's ID ([`agent::Launched::handed_back`]).
     handed_back: RefCell<Vec<(String, Value)>>,
@@ -426,7 +426,6 @@ impl Records {
         // Also when the Turn fails.
         self.workflows_told_within(&run.actions());
         let launched = self.workflow_calls.take();
-        self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
@@ -469,7 +468,8 @@ impl Records {
                 End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => {
-                return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
+                self.count_agents(&run.model);
+                return Err(self.failed(error, started, (&mut run.actions(), prices), origin));
             }
             Err(TurnError::Interrupted) => {
                 if let Some(part) = aborted {
@@ -484,9 +484,11 @@ impl Records {
                         self.count(&run.model, &usage);
                     }
                 }
+                self.count_agents(&run.model);
                 return Err(self.interrupted(started, (&mut run.actions(), prices), origin));
             }
             Err(error) => {
+                self.count_agents(&run.model);
                 self.release(prices, &run.actions().agents.stats);
                 return Err(fail(error));
             }
@@ -511,7 +513,7 @@ impl Records {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
         }
-        // With the ends told just now.
+        // After the Turn's own Model, which answered first, and with the ends told just now.
         self.count_agents(model);
         for used in actions.take_observer_usage() {
             self.count(model, &used);
@@ -572,11 +574,14 @@ impl Records {
     }
 
     /// Adds the usage of the background sub-agents whose ends were told since to the run's
-    /// totals, under `model`: the run counts a sub-agent's replies once its end is told
+    /// totals, under `model` or, on its Provider, the Model a workflow's agent() call chose: the
+    /// run counts a sub-agent's replies once its end is told
     /// (fixtures/background/print-concurrency-print.json, in-turn-text: 36 input tokens).
     fn count_agents(&mut self, model: &ModelRef) {
-        for spent in self.agent_usage.take() {
-            self.count(model, &spent);
+        for (chosen, spent) in self.agent_usage.take() {
+            let mut model = model.clone();
+            model.id = chosen.unwrap_or(model.id);
+            self.count(&model, &spent);
         }
     }
 
@@ -665,7 +670,8 @@ impl Records {
                 self.progress(progress);
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
-            self.agent_usage.borrow_mut().push(launched.usage.clone());
+            let usage = (None, launched.usage.clone());
+            self.agent_usage.borrow_mut().push(usage);
             if let Some(record) = &launched.handed_back {
                 let kept = (notification.ended.call.clone(), record.clone());
                 self.handed_back.borrow_mut().push(kept);
@@ -703,10 +709,11 @@ impl Records {
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
     /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
-    /// counts the agent's request). The calls its agents were denied join the result still held
-    /// for the Turn that launched it (perm-ask: the first result's permission_denials; the
-    /// comparator's list is that Turn's too, chunk-nnhbb6n2.js `Ot`), or else the next result
-    /// written, the running Turn's for a run it launched itself.
+    /// counts the agent's request; workflow-model-print.json: under the Model it ran on). The
+    /// calls its agents were denied join the result still held for the Turn that launched it
+    /// (perm-ask: the first result's permission_denials; the comparator's list is that Turn's
+    /// too, chunk-nnhbb6n2.js `Ot`), or else the next result written, the running Turn's for a
+    /// run it launched itself.
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
@@ -720,7 +727,7 @@ impl Records {
         else {
             return;
         };
-        self.agent_usage.borrow_mut().push(run.usage());
+        self.agent_usage.borrow_mut().extend(run.usage_by_model());
         let denials = run.denials();
         if denials.is_empty() {
             return;

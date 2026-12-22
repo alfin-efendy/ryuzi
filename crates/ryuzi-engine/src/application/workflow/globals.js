@@ -31,7 +31,7 @@
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
   }
-  const { total, items: ITEMS, chain: CALLERS } = host.start();
+  const { total, items: ITEMS, chain: CALLERS, ignoresModel: IGNORES_MODEL } = host.start();
 
   // A value as log(), phase() and agent() take it (chunk-t2cfn2f4.js `I8t`).
   const text = (value) =>
@@ -145,7 +145,8 @@
 
   // The options of a call its key covers, written so that neither the order of an object's
   // members nor that of a tool list changes it (chunk-dy1shxyf.js `Ki` and `vs`): a tool list is
-  // sorted, names a tool once and counts as none when empty.
+  // sorted, names a tool once and counts as none when empty. A `model` the run ignores is not
+  // covered.
   const KEYED = [
     'agentType', 'bashCommandClamp', 'disallowedTools', 'effort', 'isolation', 'model', 'schema',
   ];
@@ -178,6 +179,7 @@
     if (options !== null && typeof options === 'object') {
       for (let index = 0; index < KEYED.length; index++) {
         const name = KEYED[index];
+        if (name === 'model' && IGNORES_MODEL) continue;
         let value = options[name];
         if ((name === 'disallowedTools' || name === 'bashCommandClamp') && isArray(value)) {
           value = once(value);

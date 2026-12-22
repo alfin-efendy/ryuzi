@@ -15,6 +15,7 @@ use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::cross_session::same_name;
 use crate::domain::session::{Entrypoint, Message};
+use crate::domain::turn::Usage;
 
 /// How often a sub-agent that waits for the ends of its own sub-agents looks whether it was
 /// stopped.
@@ -237,7 +238,26 @@ impl Stats {
                 None => self.by_type.push((name.clone(), *launches)),
             }
         }
-        self.usage = std::mem::take(&mut self.usage) + other.usage.clone();
+        self.spent(None, &other.usage);
+        for (model, usage) in &other.models {
+            self.spent(Some(model), usage);
+        }
+    }
+
+    /// Adds the `usage` of agents on the Model ID `model`, `None` for the main Model.
+    pub(in crate::application::tools) fn spent(&mut self, model: Option<&str>, usage: &Usage) {
+        let total = match model {
+            None => &mut self.usage,
+            Some(model) => {
+                let known = self.models.iter().position(|(known, _)| known == model);
+                let at = known.unwrap_or_else(|| {
+                    self.models.push((model.to_owned(), Usage::default()));
+                    self.models.len() - 1
+                });
+                &mut self.models[at].1
+            }
+        };
+        *total = std::mem::take(total) + usage.clone();
     }
 
     /// Counts a launch at `depth`.

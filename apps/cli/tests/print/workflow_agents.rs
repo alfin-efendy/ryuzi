@@ -330,6 +330,13 @@ impl Finished {
         self.requests.iter().filter(|r| r.agent()).collect()
     }
 
+    /// The Model each agent's request named, in order.
+    pub(super) fn agent_models(&self) -> Vec<String> {
+        (self.agents().iter())
+            .map(|request| request.body["model"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
     /// The notification's text: the last user text of the last request.
     pub(super) fn notification(&self) -> &str {
         self.requests.last().unwrap().last_prompt()
