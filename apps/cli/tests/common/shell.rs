@@ -81,6 +81,15 @@ pub fn wait_for_inverse(label: &str, row: usize, column: usize) -> Step {
     inverse_with_quiet(label, row, column, QUIET_MS)
 }
 
+/// Waits until a cell is no longer drawn in inverse video, such as the end of a selection that
+/// shrank.
+pub fn wait_for_not_inverse(label: &str, row: usize, column: usize) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForNotInverse": [{row}, {column}], "quietMs": {QUIET_MS}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label)
+    ))
+}
+
 /// Observe the cursor through the multi-click window before sending another
 /// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
 pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {

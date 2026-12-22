@@ -24,7 +24,8 @@ use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
     composer_header, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
     keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
-    wait_for_rows, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
+    PRODUCT, TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -2249,6 +2250,339 @@ fn vim_footer(text: &str) -> String {
     left.replace(" · ← for agents", "").trim_end().to_owned()
 }
 
+/// What a recorded Vim step shows that the step before it did not, which its keys must be seen to
+/// have drawn before the screen is read.
+#[derive(Debug, PartialEq)]
+enum VimSeen {
+    /// The footer's text, as [`vim_footer`] gives it.
+    Footer(String),
+    /// The indicator of the mode the keys left, which no footer shows any more.
+    Left(String),
+    /// The rows (screen row, text) the keys drew above the footer.
+    Rows(Vec<(usize, String)>),
+    /// A cell newly drawn in inverse video: the cursor, or the moving end of a selection.
+    Inverse(usize, usize),
+    /// A cell no longer drawn in inverse video: the end of a selection that shrank.
+    Plain(usize, usize),
+}
+
+/// What the keys of the recorded step `step` drew since the step `before` (none at the start): a
+/// mode change shows in the footer, then the draft's rows, then the cursor and the selection. A
+/// step that drew none of them (a pending operator, a motion at the edge) has only the footer it
+/// already shows to wait for, and its snapshot is the same screen whenever it is taken.
+fn vim_seen(step: &Json, before: Option<&Json>) -> VimSeen {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("no rows")
+    };
+    let footer = vim_footer(rows.last().unwrap().1.str());
+    let Some(before) = before else {
+        return VimSeen::Footer(footer);
+    };
+    let (mode, old) = (step["mode"].str(), before["mode"].str());
+    // The NORMAL footer is also a suffix of each footer with an indicator.
+    if mode == "NORMAL" && old != mode {
+        return VimSeen::Left(format!("-- {old} --"));
+    }
+    let Json::Object(was) = &before["rows"] else {
+        panic!("no rows")
+    };
+    if footer != vim_footer(was.last().unwrap().1.str()) {
+        return VimSeen::Footer(footer);
+    }
+    // The prompt marker is followed by a no-break space, also when the draft is empty.
+    let drawn_row = |text: &str| match text.strip_prefix('❯') {
+        Some(rest) => format!(
+            "❯\u{a0}{}",
+            rest.strip_prefix([' ', '\u{a0}']).unwrap_or(rest)
+        ),
+        None => text.to_owned(),
+    };
+    let above = |rows: &[(String, Json)]| -> Vec<(usize, String)> {
+        rows[..rows.len() - 1]
+            .iter()
+            .map(|(at, text)| (at.parse().unwrap(), drawn_row(text.str())))
+            .collect()
+    };
+    let (now, then) = (above(rows), above(was));
+    let drawn: Vec<(usize, String)> = now.into_iter().filter(|row| !then.contains(row)).collect();
+    if !drawn.is_empty() {
+        return VimSeen::Rows(drawn);
+    }
+    vim_moved(step, before).unwrap_or(VimSeen::Footer(footer))
+}
+
+/// The cell the cursor or the selection's moving end of the recorded step `step` is drawn in
+/// that the step `before` had plain, or else a cell it had in inverse video that is plain now.
+fn vim_moved(step: &Json, before: &Json) -> Option<VimSeen> {
+    let cells = |step: &Json| -> Vec<(usize, usize)> {
+        let mut cells = Vec::new();
+        for run in step["inverse"].array() {
+            let run: Vec<usize> = run.array().iter().map(|at| at.integer() as usize).collect();
+            cells.extend((run[1]..run[2]).map(|column| (run[0], column)));
+        }
+        cells
+    };
+    let (now, then) = (cells(step), cells(before));
+    if let Some(&(row, column)) = now.iter().rev().find(|cell| !then.contains(cell)) {
+        return Some(VimSeen::Inverse(row, column));
+    }
+    let &(row, column) = then.iter().rev().find(|cell| !now.contains(cell))?;
+    Some(VimSeen::Plain(row, column))
+}
+
+/// The wait that proves the keys of a step were handled.
+fn vim_wait(label: &str, seen: &VimSeen) -> Step {
+    match seen {
+        VimSeen::Footer(footer) => wait_for(label, footer),
+        VimSeen::Left(indicator) => wait_gone(label, indicator),
+        VimSeen::Rows(rows) => wait_for_rows(label, rows, 40),
+        VimSeen::Inverse(row, column) => wait_for_inverse(label, *row, *column),
+        VimSeen::Plain(row, column) => wait_for_not_inverse(label, *row, *column),
+    }
+}
+
+/// A recorded step of a Vim case: its mode, its rows as (screen row, text) down to the footer and
+/// its inverse runs as (row, first column, column after the last).
+fn recorded_vim_step(
+    mode: &str,
+    rows: &[(usize, &str)],
+    inverse: &[(usize, usize, usize)],
+) -> Json {
+    let rows: Vec<String> = rows
+        .iter()
+        .map(|(at, text)| {
+            format!(
+                "{}: {}",
+                common::json::quote(&at.to_string()),
+                common::json::quote(text)
+            )
+        })
+        .collect();
+    let inverse: Vec<String> = inverse
+        .iter()
+        .map(|(row, start, end)| format!("[{row}, {start}, {end}]"))
+        .collect();
+    Json::parse(&format!(
+        r#"{{"mode": {}, "rows": {{{}}}, "inverse": [{}]}}"#,
+        common::json::quote(mode),
+        rows.join(", "),
+        inverse.join(", ")
+    ))
+}
+
+const RULE: &str = "────────────────────────────────────────────────────────────────────────";
+
+#[test]
+fn vim_first_step_waits_for_its_footer() {
+    let start = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, "❯"),
+            (38, RULE),
+            (39, "  -- INSERT -- ⏸ manual mode on · ← for agents"),
+        ],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&start, None),
+        VimSeen::Footer("  -- INSERT -- ⏸ manual mode on".into())
+    );
+}
+
+#[test]
+fn vim_typed_text_waits_for_the_draft_row_it_drew() {
+    let footer = "  -- INSERT -- ⏸ manual mode on";
+    let start = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯"), (38, RULE), (39, footer)],
+        &[(37, 2, 3)],
+    );
+    let typed = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words gamma"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 19, 20)],
+    );
+    assert_eq!(
+        vim_seen(&typed, Some(&start)),
+        VimSeen::Rows(vec![(37, "❯\u{a0}draft words gamma".into())])
+    );
+}
+
+#[test]
+fn vim_put_waits_for_the_draft_row_it_changed_though_the_footer_stays() {
+    let footer = "  ⏸ manual mode on";
+    let yanked = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 8, 9)],
+    );
+    let put = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft wwordsords"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 13, 14)],
+    );
+    assert_eq!(
+        vim_seen(&put, Some(&yanked)),
+        VimSeen::Rows(vec![(37, "❯\u{a0}draft wwordsords".into())])
+    );
+}
+
+#[test]
+fn vim_emptied_draft_waits_for_the_prompt_row_as_the_screen_draws_it() {
+    let footer = "  -- INSERT -- ⏸ manual mode on";
+    let typed = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯\u{a0}draft"), (38, RULE), (39, footer)],
+        &[(37, 8, 9)],
+    );
+    let emptied = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯"), (38, RULE), (39, footer)],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&emptied, Some(&typed)),
+        VimSeen::Rows(vec![(37, "❯\u{a0}".into())])
+    );
+}
+
+#[test]
+fn vim_line_put_waits_for_the_rows_the_draft_moved_to() {
+    let footer = "  ⏸ manual mode on";
+    let one = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 13, 14)],
+    );
+    let two = recorded_vim_step(
+        "NORMAL",
+        &[
+            (35, RULE),
+            (36, "❯\u{a0}draft words"),
+            (37, "  draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&two, Some(&one)),
+        VimSeen::Rows(vec![
+            (35, RULE.into()),
+            (36, "❯\u{a0}draft words".into()),
+            (37, "  draft words".into())
+        ])
+    );
+}
+
+#[test]
+fn vim_motion_waits_for_the_cell_the_cursor_moved_to() {
+    let rows = [
+        (36, RULE),
+        (37, "❯\u{a0}draft words"),
+        (38, RULE),
+        (39, "  ⏸ manual mode on"),
+    ];
+    let at_end = recorded_vim_step("NORMAL", &rows, &[(37, 13, 14)]);
+    let back = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    assert_eq!(vim_seen(&back, Some(&at_end)), VimSeen::Inverse(37, 8));
+}
+
+#[test]
+fn vim_shrunk_selection_waits_for_the_cell_it_left() {
+    let rows = [
+        (33, RULE),
+        (34, "❯\u{a0}one"),
+        (35, "  two"),
+        (36, "  three"),
+        (37, RULE),
+        (38, "  -- VISUAL -- ⏸ manual mode on"),
+    ];
+    let three = recorded_vim_step("VISUAL", &rows, &[(34, 2, 26), (35, 2, 5), (36, 2, 18)]);
+    let two = recorded_vim_step("VISUAL", &rows, &[(34, 2, 26), (35, 2, 5)]);
+    assert_eq!(vim_seen(&two, Some(&three)), VimSeen::Plain(36, 17));
+}
+
+#[test]
+fn vim_mode_change_waits_for_the_footer_or_the_end_of_the_indicator() {
+    let draft = "❯\u{a0}draft words";
+    let insert = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  -- INSERT -- ⏸ manual mode on"),
+        ],
+        &[(37, 14, 15)],
+    );
+    let normal = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  ⏸ manual mode on"),
+        ],
+        &[(37, 13, 14)],
+    );
+    let visual = recorded_vim_step(
+        "VISUAL",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  -- VISUAL -- ⏸ manual mode on"),
+        ],
+        &[(37, 13, 14)],
+    );
+    assert_eq!(
+        vim_seen(&normal, Some(&insert)),
+        VimSeen::Left("-- INSERT --".into())
+    );
+    assert_eq!(
+        vim_seen(&visual, Some(&normal)),
+        VimSeen::Footer("  -- VISUAL -- ⏸ manual mode on".into())
+    );
+}
+
+#[test]
+fn vim_key_that_draws_nothing_waits_for_the_footer_it_shows() {
+    let rows = [
+        (36, RULE),
+        (37, "❯\u{a0}draft words"),
+        (38, RULE),
+        (39, "  ⏸ manual mode on"),
+    ];
+    let before = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    let pending = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    assert_eq!(
+        vim_seen(&pending, Some(&before)),
+        VimSeen::Footer("  ⏸ manual mode on".into())
+    );
+}
+
 /// The keys of a recorded step as steps labelled `label`: its text in one write, a key, or keys
 /// `gap_ms` apart (a recorded pair's gap, moved off the remap window's edge by the caller).
 fn vim_keys(label: &str, step: &Json, gap_ms: Option<u64>) -> Step {
@@ -2293,6 +2627,7 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
     };
     let mut steps = vec![composer()];
     let mut previous: Option<(String, Vec<String>)> = None;
+    let mut earlier: Option<&Json> = None;
     for step in &recorded {
         let label = step["after"].str();
         let footer = vim_footer(step["rows"][footer_row(step).as_str()].str());
@@ -2309,6 +2644,12 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
                     .find(|(now, then)| now != then)
                     .map(|(now, _)| now.clone())
             });
+        // A step that only moves the cursor or the selection waits for the cell it moved to.
+        let moved = earlier
+            .filter(|_| {
+                changed.is_none() && previous.as_ref().is_some_and(|(was, _)| *was == footer)
+            })
+            .and_then(|earlier| vim_moved(step, earlier));
         let wanted = match changed {
             Some(row) => match row.strip_prefix('❯') {
                 Some(rest) => format!(
@@ -2329,7 +2670,11 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
                 .map(|gaps| gap(gaps.array()[0].integer() as u64));
             steps.push(vim_keys(&format!("keys-{label}"), step, recorded_gap));
         }
-        steps.push(wait_for(label, &wanted));
+        steps.push(match &moved {
+            Some(seen) => vim_wait(label, seen),
+            None => wait_for(label, &wanted),
+        });
+        earlier = Some(step);
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
@@ -2439,13 +2784,16 @@ fn vim_modes_in_the_classic_renderer_follow_the_recording() {
 
 /// Launches with the settings and `--prefill` text of the recorded case `name` of
 /// fixtures/terminal/vim-motions-120x40.json, presses each step's keys (a sequence 40 ms apart, as
-/// recorded), waits for the footer row it recorded, and compares the rows from the rule above the
-/// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
+/// recorded), waits for what they drew ([`vim_seen`]), and compares the rows from the rule above
+/// the draft to the footer and the inverse cells among them. A sent prompt waits for the mock
 /// Provider's reply first.
 fn replay_motion_case(name: &str) {
     replay_vim_keys(&common::fixture("terminal/vim-motions-120x40.json"), name);
 }
 
+/// Replays the recorded case `name` of `fixture` for [`replay_motion_case`] and the replays of the
+/// other Vim fixtures: each step's keys, then the wait for what they drew, which the snapshot of the
+/// step needs; a key that is handled late on a busy machine would else be read before it acted.
 fn replay_vim_keys(fixture: &Json, name: &str) {
     let case = &fixture["expected"]["cases"][name];
     let recorded = vim_case(fixture, name);
@@ -2455,13 +2803,9 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
     probe.write_settings(&case["settings"].to_text());
     let mock = MockProvider::start(&probe.dir("mock"), "ok");
     let mut steps = vec![composer()];
-    let mut previous_mode = None;
+    let mut previous = None;
     for step in &recorded {
         let label = step["after"].str();
-        let Json::Object(rows) = &step["rows"] else {
-            panic!("no rows")
-        };
-        let footer = vim_footer(rows.last().unwrap().1.str());
         if label != "start" {
             let mut typed: Option<String> = None;
             for (index, part) in step["keys"].str().split(" | ").enumerate() {
@@ -2481,14 +2825,8 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
                 }
             }
         }
-        // The NORMAL footer is also a suffix of each footer with an indicator.
-        let mode = step["mode"].str();
-        if let Some(old) = previous_mode.filter(|old| mode == "NORMAL" && *old != mode) {
-            steps.push(wait_gone(label, &format!("-- {old} --")));
-        } else {
-            steps.push(wait_for(label, &footer));
-        }
-        previous_mode = Some(mode);
+        steps.push(vim_wait(label, &vim_seen(step, previous)));
+        previous = Some(step);
     }
     // The idle Vim Turn cases record a final Enter after the last draft snapshot.
     if case.get("requests").is_some() {
