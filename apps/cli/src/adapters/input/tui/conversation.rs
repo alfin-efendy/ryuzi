@@ -2236,6 +2236,11 @@ impl Conversation {
         self
     }
 
+    /// Whether a held message from another Session is reviewed.
+    pub(super) fn reviewing(&self) -> bool {
+        matches!(self.panel, Some(Panel::PeerReview(_)))
+    }
+
     /// The places the Actions judge calls against now.
     #[cfg(test)]
     pub fn places(&self) -> Option<Places> {

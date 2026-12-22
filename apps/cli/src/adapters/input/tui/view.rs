@@ -781,7 +781,7 @@ pub enum Entry {
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
-    /// in the detailed transcript the whole body (chunk-507xrg0c.js `RVe`,
+    /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
     /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
     PeerMessage {
         name: String,
@@ -949,11 +949,12 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Cut(row) => vec![cut(row, width)],
             Entry::PeerMessage { name, body } if verbose => {
+                let column = width.saturating_sub(2);
+                let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+                let body = mermaid::shown(body, Some(width));
+                let body = markdown::marked(&body, column, prose, false, false).0;
                 let mut rows = vec![format!("@ {name}❯")];
-                for line in body.lines() {
-                    let lines = wrap::hard(line, width.saturating_sub(2));
-                    rows.extend(lines.into_iter().map(|line| format!("  {line}")));
-                }
+                rows.extend(body.into_iter().map(|row| format!("  {row}")));
                 rows
             }
             Entry::PeerMessage { name, body } => {
@@ -2294,8 +2295,11 @@ impl Frame<'_> {
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         rows.extend(opened.then(String::new));
                         let mut entry_roles = entry_roles(entry, rows.len(), width);
-                        if !verbose && matches!(entry, Entry::PeerMessage { .. }) {
-                            entry_roles.fill(Role::Received);
+                        if matches!(entry, Entry::PeerMessage { .. }) {
+                            match verbose {
+                                true => entry_roles[0] = Role::Sender,
+                                false => entry_roles.fill(Role::Received),
+                            }
                         }
                         (rows, entry_roles)
                     });

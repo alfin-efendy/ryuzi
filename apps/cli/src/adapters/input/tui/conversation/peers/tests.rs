@@ -311,7 +311,8 @@ fn a_new_conversation_is_not_told_of_the_last_ones_notices() {
 }
 
 /// chunk-507xrg0c.js `RVe` and chunk-9pcrr9y5.js `q`: the first line with something in it under
-/// the sender's name, wrapped beside the glyph, and in the detailed transcript the whole body.
+/// the sender's name, wrapped beside the glyph, and in the detailed transcript the whole body as
+/// Markdown.
 #[test]
 fn a_received_message_shows_its_first_line_and_all_of_it_in_detail() {
     let content = |name: &str, body: &str| {
@@ -325,9 +326,10 @@ fn a_received_message_shows_its_first_line_and_all_of_it_in_detail() {
         entry.rows(120),
         ["› Message from @beta: one two (ctrl+o to expand)"]
     );
+    let detailed = message_entry(&content("beta", "Some **bold** text\n\nMore"));
     assert_eq!(
-        entry.transcript_rows(120, true, false),
-        ["@ beta❯", "  ", "   one  two", "  three"]
+        detailed.transcript_rows(120, true, false),
+        ["@ beta❯", "  Some bold text", "  ", "  More"]
     );
     let unaddressed = content("solo", "Hi").replace(&format!(" from=\"{FROM}\""), "");
     assert_eq!(

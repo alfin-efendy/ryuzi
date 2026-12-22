@@ -8,6 +8,9 @@ use super::conversation::command_rows;
 use super::keys::Key;
 use super::wrap;
 
+/// The title's row, whose end takes the hint of a pressed Ctrl-C: the review has no row of hints
+/// (`Vl`'s `aside`).
+pub(super) const TITLE: &str = " Held message from another session";
 /// The answers' labels, the first to deny and the second to deliver.
 const ANSWERS: [&str; 2] = ["Deny — drop it", "Deliver this message to Ryuzi"];
 /// The rows of the frame around the heading, the body and the answers: the rule, the title and
@@ -108,7 +111,7 @@ impl Review {
         let mut rows = Vec::new();
         gap(&mut rows);
         rows.push("─".repeat(width));
-        rows.push(" Held message from another session".into());
+        rows.push(TITLE.into());
         gap(&mut rows);
         rows.extend(heading);
         if !reason.is_empty() {

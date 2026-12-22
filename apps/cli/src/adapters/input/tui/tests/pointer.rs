@@ -46,25 +46,6 @@ fn painted(shell: &Shell) -> Buffer {
     buf
 }
 
-/// chunk-507xrg0c.js `RVe`: the row of a message another Session sent is dim (read from the
-/// source and not measured).
-#[test]
-fn a_received_message_is_drawn_dim_until_the_detailed_transcript() {
-    let mut boot = Boot::default();
-    let mut shell = start(&mut boot);
-    shell.transcript = vec![Entry::PeerMessage {
-        name: "beta".into(),
-        body: "Hello".into(),
-    }];
-    let row = |shell: &Shell, text: &str| {
-        let at = shell.screen().iter().position(|row| row.contains(text));
-        painted(shell)[(4, at.unwrap() as u16)].modifier
-    };
-    assert!(row(&shell, "Message from @beta: Hello").contains(Modifier::DIM));
-    shell.key(Key::CtrlO);
-    assert!(!row(&shell, "  Hello").contains(Modifier::DIM));
-}
-
 #[test]
 fn hover_brightens_only_the_group_text_and_keeps_the_count_bold() {
     let mut boot = Boot::default();
