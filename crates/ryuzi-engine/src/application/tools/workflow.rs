@@ -5,7 +5,9 @@
 //! then compilation at launch ([`validation::compile`]); a failure at any of them starts no run.
 //! A run executes on a thread of its own with the workflow globals ([`Globals`]); its end is the
 //! prompt of a later Turn, possibly with other completions. The Session's run list
-//! holds each run's ID, title and state.
+//! holds each run's ID, title and state. Where the client keeps records ([`records`]; ticket 47),
+//! a run journals its agent() calls, has their conversations recorded and writes its snapshot
+//! when it ends, and the notification of a completed run names the journal.
 //!
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
@@ -41,6 +43,7 @@ use crate::domain::turn::Usage;
 use agents::{Agents, Counts};
 
 pub mod agents;
+pub mod records;
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
@@ -106,6 +109,10 @@ const NO_RESUME: &str =
 /// workflow() calls until ticket 45 runs them.
 const NO_AGENTS: &str = "agent() cannot start an agent in this build of Ryuzi";
 const NO_CHILDREN: &str = "workflow() cannot run another workflow in this build of Ryuzi";
+
+/// Why a run that was stopped did not return, as its snapshot says it
+/// (workflow-journal-print.json, killed).
+const ABORTED: &str = "Error: Workflow aborted";
 
 /// What a workflow's notification says before its task, in the place of a background command's
 /// notice: Ryuzi's own words, as those are.
@@ -340,6 +347,7 @@ impl Runs {
             // (chunk-j66yfj5v.js `O`, the run's abort as it settles).
             if let Some(agents) = &agents {
                 agents.stop();
+                snapshot(agents, &outcome, took);
             }
             // The Session may have ended: then nobody takes the end up.
             if sender.send(Ended { id, outcome, took }).is_ok() {
@@ -573,6 +581,29 @@ pub(super) fn launch(
         });
     }
     run.file = output(&run.task)?;
+    if let Some(agents) = &agents {
+        let meta = &validated.meta;
+        let phases = meta.phases.iter().flatten().map(|phase| {
+            let mut told = json!({"title": phase.title});
+            if let Some(detail) = &phase.detail {
+                told["detail"] = json!(detail);
+            }
+            if let Some(model) = &phase.model {
+                told["model"] = json!(model);
+            }
+            told
+        });
+        let header = records::Header {
+            task: run.task.clone(),
+            script: input.script.clone().unwrap_or_default(),
+            args: input.args.clone(),
+            name: run.name.clone(),
+            description: run.description.clone(),
+            title: meta.title.clone(),
+            phases: phases.collect(),
+        };
+        agents.launched(&run.id, header);
+    }
     let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
     let callbacks: Arc<dyn Callbacks> = match &agents {
@@ -632,6 +663,17 @@ impl Runs {
     }
 }
 
+/// Has the run's agents write its snapshot: a run that returned completed, one that was stopped
+/// was killed, any other failed.
+fn snapshot(agents: &Agents, outcome: &Outcome, took: Duration) {
+    let (status, result, error) = match outcome {
+        Outcome::Returned(value) => ("completed", value.clone(), None),
+        Outcome::Stopped => ("killed", Some(Value::Null), Some(ABORTED.to_owned())),
+        outcome => ("failed", Some(Value::Null), Some(failure(outcome))),
+    };
+    agents.ended(status, result, error, took);
+}
+
 /// How `run`, which took `took`, ended as its notification tells it: its status, its summary,
 /// and the lines after the summary: the result of a run that returned a value, the recovery note
 /// of one that failed, and the usage with the counts of its agents (chunk-j66yfj5v.js, `Ooa`;
@@ -646,6 +688,13 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         Outcome::Returned(value) => {
             if let Some(value) = value {
                 lines.push(format!("<result>{}</result>", result(&value.to_string())));
+            }
+            if let Some(journal) = run.agents.as_ref().and_then(Agents::journal) {
+                let note = diagnostics(&journal);
+                lines.push(format!(
+                    "<diagnostics>{}</diagnostics>",
+                    monitor::escape(&note)
+                ));
             }
             format!("Dynamic workflow \"{}\" completed", run.description)
         }
@@ -682,6 +731,18 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         took.as_millis()
     ));
     (status, summary, lines)
+}
+
+/// What a completed run's notification says of its journal: Ryuzi's own words for the
+/// comparator's facts (workflow-journal-print.json, ok).
+fn diagnostics(journal: &Path) -> String {
+    format!(
+        "The agents' results: {} holds a {{\"type\":\"result\",...}} line for each agent that \
+         completed, with its whole return value.\nIf the result above is empty or not what you \
+         expected, read that file before you explain why: an agent may not have returned what \
+         the script took it to.",
+        journal.display()
+    )
 }
 
 /// A run's value as JSON, escaped, cut after [`RESULT_UNITS`] UTF-16 code units with a note of

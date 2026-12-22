@@ -1,0 +1,4326 @@
+{
+ "case": "workflow-journal-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/47, case file driver/f12_47_journal.py of the comparator harness, normalized by driver/f12_47_fixture.py",
+ "conditions": [
+  "Each case is one print-mode run in stream-json with a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory and holds the case's .claude/settings.local.json (localSettings below). The prompt is an argument; stdin is empty.",
+  "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0; par sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS to 4 and chain to 8; killed sets CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS to 4000.",
+  "The main conversation calls Workflow with the case's script (request 1) and ends its Turn with AFTER-FORTY-SEVEN (request 2). Each script first waits 1.5 s on a timer. The agents' requests take the queue entries after that in the order they arrive; once the queue is empty the mock answers ok.",
+  "The recorded files are the ones the Session's folder holds after the run has exited: {profile}/projects/{projectKey}/{sessionId}/ (sessionFiles below, forward slashes)."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model, shared by the main conversation and the workflow's agents. A request takes the next entry when it arrives."
+ },
+ "comparatorEnvironment": {
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+ },
+ "summary": "The journal, the agent transcripts and the completion snapshot of a Workflow run, and the replay key of each agent() call: two agents (ok), a throw after one result (throw), two refused agents (fail), parallel() with replies in another order (par), the fork, slot and join chains (chain), each option of the key (keys), a stall and its retry (stall), stalls on every attempt (stall-out), a run the print wait ceiling stops (killed) and --no-session-persistence (no-persist).",
+ "cases": [
+  {
+   "case": "ok",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-ok', description: 'Journal two agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nphase('Ask');\nconst first = await agent('MARKER-ONE: answer with the word ALPHA.');\nconst second = await agent('MARKER-TWO: read note.txt after ' + first + '.', { label: 'second one', phase: 'Read' });\nreturn { first, second };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-ok', description: 'Journal two agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nphase('Ask');\nconst first = await agent('MARKER-ONE: answer with the word ALPHA.');\nconst second = await agent('MARKER-TWO: read note.txt after ' + first + '.', { label: 'second one', phase: 'Read' });\nreturn { first, second };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "text": "ALPHA-FORTY-SEVEN"
+    },
+    {
+     "entry": 4,
+     "toolUse": {
+      "name": "Read",
+      "id": "toolu_read47",
+      "input": {
+       "file_path": "{ws}\\note.txt"
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "text": "BETA-FORTY-SEVEN"
+    },
+    {
+     "entry": 6,
+     "text": "NOTIFIED-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-ONE: answer with the word ALPHA."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-TWO: read note.txt after ALPHA-FORTY-SEVEN."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "MARKER-TWO: read note.txt after ALPHA-FORTY-SEVEN."
+     },
+     {
+      "seq": 6,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-ok",
+     "runId": "{runId}",
+     "summary": "Journal two agents",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-ok-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Journal two agents\" completed",
+     "result": "{\"first\":\"ALPHA-FORTY-SEVEN\",\"second\":\"BETA-FORTY-SEVEN\"}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-ok-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-ok-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:98279afc766aa83ae414b16d6448c4bcbcd68cf1e0c8f21b32e40971a44f313d",
+      "agentId": "{agent1}",
+      "label": "MARKER-ONE: answer with the word ALPHA.",
+      "phase": "Ask"
+     },
+     {
+      "type": "result",
+      "key": "v2:98279afc766aa83ae414b16d6448c4bcbcd68cf1e0c8f21b32e40971a44f313d",
+      "agentId": "{agent1}",
+      "result": "ALPHA-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:46e4988db2da8ec2765064496f11d3770a09dd846998187c7e2a08f82625d7b3",
+      "agentId": "{agent2}",
+      "label": "second one",
+      "phase": "Read"
+     },
+     {
+      "type": "result",
+      "key": "v2:46e4988db2da8ec2765064496f11d3770a09dd846998187c7e2a08f82625d7b3",
+      "agentId": "{agent2}",
+      "result": "BETA-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "toolsUsed": [
+       "Read"
+      ],
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-ok', description: 'Journal two agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nphase('Ask');\nconst first = await agent('MARKER-ONE: answer with the word ALPHA.');\nconst second = await agent('MARKER-TWO: read note.txt after ' + first + '.', { label: 'second one', phase: 'Read' });\nreturn { first, second };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-ok-{runId}.js",
+     "result": {
+      "first": "ALPHA-FORTY-SEVEN",
+      "second": "BETA-FORTY-SEVEN"
+     },
+     "agentCount": 2,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Journal two agents",
+     "workflowName": "journal-ok",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_phase",
+       "index": 1,
+       "title": "Ask"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-ONE: answer with the word ALPHA.",
+       "phaseIndex": 1,
+       "phaseTitle": "Ask",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-ONE: answer with the word ALPHA.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ALPHA-FORTY-SEVEN"
+      },
+      {
+       "type": "workflow_phase",
+       "index": 2,
+       "title": "Read"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "second one",
+       "phaseIndex": 2,
+       "phaseTitle": "Read",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "lastToolName": "Read",
+       "lastToolSummary": "{home}\\w…",
+       "promptPreview": "MARKER-TWO: read note.txt after ALPHA-FORTY-SEVEN.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 1,
+       "durationMs": "{durationMs}",
+       "resultPreview": "BETA-FORTY-SEVEN"
+      }
+     ],
+     "totalTokens": 26,
+     "totalToolCalls": 1
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ONE: answer with the word ALPHA.",
+       "workflowPhase": "Ask",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-ONE: answer with the word ALPHA.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "second one",
+       "workflowPhase": "Read",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-TWO: read note.txt after ALPHA-FORTY-SEVEN.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "user",
+       "attachment/prompt_snapshot",
+       "api-request",
+       "assistant"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "throw",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nthrow new Error('stopped after ' + first);\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nthrow new Error('stopped after ' + first);\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "text": "BRAVO-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-BRAVO: answer with the word BRAVO."
+     },
+     {
+      "seq": 4,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-throw",
+     "runId": "{runId}",
+     "summary": "Throw after one result",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js"
+    },
+    "notification": {
+     "status": "failed",
+     "summary": "Dynamic workflow \"Throw after one result\" failed: Error: stopped after BRAVO-FORTY-SEVEN\n    at &lt;anonymous&gt; (workflow.js:4:7)\n    at &lt;anonymous&gt; (evalmachine.&lt;anonymous&gt;:1:42)",
+     "result": null,
+     "diagnostics": null,
+     "failures": null,
+     "recovery": "To resume after editing the script, call: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js', resumeFromRunId: '{runId}'})\nAgent transcripts: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-throw-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:237f04bcd48d23970b80fe0d446251525f191767cf4993a449d1718e63d8dd11",
+      "agentId": "{agent1}",
+      "label": "MARKER-BRAVO: answer with the word BRAVO."
+     },
+     {
+      "type": "result",
+      "key": "v2:237f04bcd48d23970b80fe0d446251525f191767cf4993a449d1718e63d8dd11",
+      "agentId": "{agent1}",
+      "result": "BRAVO-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nthrow new Error('stopped after ' + first);\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js",
+     "result": null,
+     "agentCount": 1,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "error": "Error: stopped after BRAVO-FORTY-SEVEN\n    at <anonymous> (workflow.js:4:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)",
+     "summary": "Throw after one result",
+     "workflowName": "journal-throw",
+     "status": "failed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-BRAVO: answer with the word BRAVO.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-BRAVO: answer with the word BRAVO.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "BRAVO-FORTY-SEVEN"
+      }
+     ],
+     "totalTokens": 13,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-BRAVO: answer with the word BRAVO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-BRAVO: answer with the word BRAVO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "fail",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-fail', description: 'One agent fails' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-CHARLIE: answer with the word CHARLIE.');\nconst second = await agent('MARKER-DELTA: answer with the word DELTA.');\nreturn { first, second };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-fail', description: 'One agent fails' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-CHARLIE: answer with the word CHARLIE.');\nconst second = await agent('MARKER-DELTA: answer with the word DELTA.');\nreturn { first, second };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 5,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 7,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 8,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 9,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 10,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 11,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 12,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 13,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 14,
+     "status": 400,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "invalid_request_error",
+       "message": "BAD-FORTY-SEVEN"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 15,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 10,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 11,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 12,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 13,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 14,
+      "role": "agent",
+      "task": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "seq": 15,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-fail",
+     "runId": "{runId}",
+     "summary": "One agent fails",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-fail-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"One agent fails\" completed",
+     "result": "{\"first\":null,\"second\":null}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-fail-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": "[MARKER-CHARLIE: answer with the word CHARLIE.] failed: API Error: 400 BAD-FORTY-SEVEN\n[MARKER-DELTA: answer with the word DELTA.] failed: API Error: 400 BAD-FORTY-SEVEN",
+     "recovery": null,
+     "usage": "<agent_count>2</agent_count><agents_done>0</agents_done><agents_error>2</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-fail-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:3166ee6324aa274838d31f137cb10cd118f3c26854312018e1b805c87069b368",
+      "agentId": "{agent1}",
+      "label": "MARKER-CHARLIE: answer with the word CHARLIE."
+     },
+     {
+      "type": "failed",
+      "key": "v2:3166ee6324aa274838d31f137cb10cd118f3c26854312018e1b805c87069b368",
+      "agentId": "{agent1}"
+     },
+     {
+      "type": "started",
+      "key": "v2:964694e02d32b341c1bc87a32331366a735c9a506036eb1f29e0f6acb26a55fd",
+      "agentId": "{agent2}",
+      "label": "MARKER-DELTA: answer with the word DELTA."
+     },
+     {
+      "type": "failed",
+      "key": "v2:964694e02d32b341c1bc87a32331366a735c9a506036eb1f29e0f6acb26a55fd",
+      "agentId": "{agent2}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-fail', description: 'One agent fails' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-CHARLIE: answer with the word CHARLIE.');\nconst second = await agent('MARKER-DELTA: answer with the word DELTA.');\nreturn { first, second };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-fail-{runId}.js",
+     "result": {
+      "first": null,
+      "second": null
+     },
+     "agentCount": 2,
+     "logs": [
+      "[MARKER-CHARLIE: answer with the word CHARLIE.] failed: API Error: 400 BAD-FORTY-SEVEN",
+      "[MARKER-DELTA: answer with the word DELTA.] failed: API Error: 400 BAD-FORTY-SEVEN"
+     ],
+     "durationMs": "{durationMs}",
+     "summary": "One agent fails",
+     "workflowName": "journal-fail",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-CHARLIE: answer with the word CHARLIE.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-CHARLIE: answer with the word CHARLIE.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "API Error: 400 BAD-FORTY-SEVEN",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "MARKER-DELTA: answer with the word DELTA.",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-DELTA: answer with the word DELTA.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "API Error: 400 BAD-FORTY-SEVEN",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      }
+     ],
+     "totalTokens": 0,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-CHARLIE: answer with the word CHARLIE.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-CHARLIE: answer with the word CHARLIE.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "api-request",
+       "api-request",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request",
+       "api-request",
+       "api-request",
+       "assistant"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-DELTA: answer with the word DELTA.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-DELTA: answer with the word DELTA.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "api-request",
+       "api-request",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request",
+       "api-request",
+       "api-request",
+       "assistant"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "par",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "4"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-par', description: 'Three agents and one more' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('MARKER-ZERO: answer with one word.'),\n  () => agent('MARKER-ONE: answer with one word.'),\n  () => agent('MARKER-TWO: answer with one word.'),\n]);\nconst after = await agent('MARKER-AFTER: answer with one word.');\nreturn { results, after };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-par', description: 'Three agents and one more' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('MARKER-ZERO: answer with one word.'),\n  () => agent('MARKER-ONE: answer with one word.'),\n  () => agent('MARKER-TWO: answer with one word.'),\n]);\nconst after = await agent('MARKER-AFTER: answer with one word.');\nreturn { results, after };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-SLOW"
+    },
+    {
+     "entry": 4,
+     "heldMs": 2000,
+     "text": "REPLY-MIDDLE"
+    },
+    {
+     "entry": 5,
+     "heldMs": 1000,
+     "text": "REPLY-QUICK"
+    },
+    {
+     "entry": 6,
+     "text": "REPLY-AFTER"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 7,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-ZERO: answer with one word."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-ONE: answer with one word."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "MARKER-TWO: answer with one word."
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "MARKER-AFTER: answer with one word."
+     },
+     {
+      "seq": 7,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-par",
+     "runId": "{runId}",
+     "summary": "Three agents and one more",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-par-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Three agents and one more\" completed",
+     "result": "{\"results\":[\"REPLY-MIDDLE\",\"REPLY-SLOW\",\"REPLY-QUICK\"],\"after\":\"REPLY-AFTER\"}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-par-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>4</agent_count><agents_done>4</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>52</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-par-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:0b41a5f1c9740cae4283696771179e9a260854050208611eb4640e6893e19ce7",
+      "agentId": "{agent1}",
+      "label": "MARKER-ZERO: answer with one word."
+     },
+     {
+      "type": "started",
+      "key": "v2:345e3637828f196d1abc7cfb2d3537df4ed88d9daa7936745f1115fa64e6fed4",
+      "agentId": "{agent2}",
+      "label": "MARKER-ONE: answer with one word."
+     },
+     {
+      "type": "started",
+      "key": "v2:cf0b3165216e376cc55abaaac09dec0d4a95f04315c197667ae258301b37e665",
+      "agentId": "{agent3}",
+      "label": "MARKER-TWO: answer with one word."
+     },
+     {
+      "type": "result",
+      "key": "v2:cf0b3165216e376cc55abaaac09dec0d4a95f04315c197667ae258301b37e665",
+      "agentId": "{agent3}",
+      "result": "REPLY-QUICK",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:0b41a5f1c9740cae4283696771179e9a260854050208611eb4640e6893e19ce7",
+      "agentId": "{agent1}",
+      "result": "REPLY-MIDDLE",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:345e3637828f196d1abc7cfb2d3537df4ed88d9daa7936745f1115fa64e6fed4",
+      "agentId": "{agent2}",
+      "result": "REPLY-SLOW",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:51089d929c440e67c5788d552034e9f7c2830f18a1c561b0141cef05b79b4193",
+      "agentId": "{agent4}",
+      "label": "MARKER-AFTER: answer with one word."
+     },
+     {
+      "type": "result",
+      "key": "v2:51089d929c440e67c5788d552034e9f7c2830f18a1c561b0141cef05b79b4193",
+      "agentId": "{agent4}",
+      "result": "REPLY-AFTER",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-par', description: 'Three agents and one more' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('MARKER-ZERO: answer with one word.'),\n  () => agent('MARKER-ONE: answer with one word.'),\n  () => agent('MARKER-TWO: answer with one word.'),\n]);\nconst after = await agent('MARKER-AFTER: answer with one word.');\nreturn { results, after };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-par-{runId}.js",
+     "result": {
+      "results": [
+       "REPLY-MIDDLE",
+       "REPLY-SLOW",
+       "REPLY-QUICK"
+      ],
+      "after": "REPLY-AFTER"
+     },
+     "agentCount": 4,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Three agents and one more",
+     "workflowName": "journal-par",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-ZERO: answer with one word.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-ZERO: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "REPLY-MIDDLE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "MARKER-ONE: answer with one word.",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-ONE: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "REPLY-SLOW"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "MARKER-TWO: answer with one word.",
+       "agentId": "{agent3}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-TWO: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "REPLY-QUICK"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "MARKER-AFTER: answer with one word.",
+       "agentId": "{agent4}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-AFTER: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "REPLY-AFTER"
+      }
+     ],
+     "totalTokens": 52,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ZERO: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-ZERO: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ONE: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-ONE: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-TWO: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "MARKER-TWO: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-AFTER: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "MARKER-AFTER: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "chain",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "8"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-chain', description: 'Fork slot and join chains' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst before = await agent('CHAIN-BEFORE');\nconst pending = pipeline(['red', 'blue'],\n  (item) => agent('CHAIN-S1 ' + item),\n  (first, item) => parallel([() => agent('CHAIN-S2A ' + item), () => agent('CHAIN-S2A ' + item)]));\nconst mid = await agent('CHAIN-MID');\nawait pending;\nconst after = await agent('CHAIN-AFTER');\nconst empty = await parallel([]);\nconst last = await agent('CHAIN-LAST');\nreturn 'done';\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-chain', description: 'Fork slot and join chains' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst before = await agent('CHAIN-BEFORE');\nconst pending = pipeline(['red', 'blue'],\n  (item) => agent('CHAIN-S1 ' + item),\n  (first, item) => parallel([() => agent('CHAIN-S2A ' + item), () => agent('CHAIN-S2A ' + item)]));\nconst mid = await agent('CHAIN-MID');\nawait pending;\nconst after = await agent('CHAIN-AFTER');\nconst empty = await parallel([]);\nconst last = await agent('CHAIN-LAST');\nreturn 'done';\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 13,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "CHAIN-BEFORE"
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "CHAIN-MID"
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "CHAIN-S1 red"
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "CHAIN-S1 blue"
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "CHAIN-S2A blue"
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "task": "CHAIN-S2A blue"
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "task": "CHAIN-S2A red"
+     },
+     {
+      "seq": 10,
+      "role": "agent",
+      "task": "CHAIN-S2A red"
+     },
+     {
+      "seq": 11,
+      "role": "agent",
+      "task": "CHAIN-AFTER"
+     },
+     {
+      "seq": 12,
+      "role": "agent",
+      "task": "CHAIN-LAST"
+     },
+     {
+      "seq": 13,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-chain",
+     "runId": "{runId}",
+     "summary": "Fork slot and join chains",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-chain-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Fork slot and join chains\" completed",
+     "result": "\"done\"",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-chain-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>10</agent_count><agents_done>10</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>130</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent7}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent7}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent9}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent9}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent10}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent10}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent6}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent6}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent8}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent8}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent5}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent5}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-chain-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:ecb1b25981bb8382139359e8362e6517b1286c95ff02f66123064e270afa5a7e",
+      "agentId": "{agent1}",
+      "label": "CHAIN-BEFORE"
+     },
+     {
+      "type": "result",
+      "key": "v2:ecb1b25981bb8382139359e8362e6517b1286c95ff02f66123064e270afa5a7e",
+      "agentId": "{agent1}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:2eac247978abd87f624d8cfb302e52759f86e0fcc6e09e6a511e5d8f125cee69",
+      "agentId": "{agent2}",
+      "label": "CHAIN-MID"
+     },
+     {
+      "type": "started",
+      "key": "v2:7fe8df9c961e4cf4dd68b42b84d198a675f3bb6ef40b8850afdde471b7438b50",
+      "agentId": "{agent3}",
+      "label": "CHAIN-S1 red"
+     },
+     {
+      "type": "started",
+      "key": "v2:eceed01865d9eaf74e644f4fe0647bd4fcae1602c1feb2db9940df4439083ffb",
+      "agentId": "{agent4}",
+      "label": "CHAIN-S1 blue"
+     },
+     {
+      "type": "result",
+      "key": "v2:eceed01865d9eaf74e644f4fe0647bd4fcae1602c1feb2db9940df4439083ffb",
+      "agentId": "{agent4}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:7fe8df9c961e4cf4dd68b42b84d198a675f3bb6ef40b8850afdde471b7438b50",
+      "agentId": "{agent3}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:2eac247978abd87f624d8cfb302e52759f86e0fcc6e09e6a511e5d8f125cee69",
+      "agentId": "{agent2}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:042af5c33f42f621d276e274f20cea2e5451dbc1c9f4a66449bc7d95105fe111",
+      "agentId": "{agent5}",
+      "label": "CHAIN-S2A blue"
+     },
+     {
+      "type": "started",
+      "key": "v2:eea8ddf9923427c0afc69276d1ebf2beb5427fa9704df56eeb94a198f7151ec1",
+      "agentId": "{agent6}",
+      "label": "CHAIN-S2A blue"
+     },
+     {
+      "type": "started",
+      "key": "v2:b84e715cc84db1200019776f9acb9bc04b37c4c64437ca3f058055c3c29a59e3",
+      "agentId": "{agent7}",
+      "label": "CHAIN-S2A red"
+     },
+     {
+      "type": "started",
+      "key": "v2:131e38154d4c0a30825ad75f507a5abfb1ec9e13aeda3fbdb056c7df91305826",
+      "agentId": "{agent8}",
+      "label": "CHAIN-S2A red"
+     },
+     {
+      "type": "result",
+      "key": "v2:042af5c33f42f621d276e274f20cea2e5451dbc1c9f4a66449bc7d95105fe111",
+      "agentId": "{agent5}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:eea8ddf9923427c0afc69276d1ebf2beb5427fa9704df56eeb94a198f7151ec1",
+      "agentId": "{agent6}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:131e38154d4c0a30825ad75f507a5abfb1ec9e13aeda3fbdb056c7df91305826",
+      "agentId": "{agent8}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:b84e715cc84db1200019776f9acb9bc04b37c4c64437ca3f058055c3c29a59e3",
+      "agentId": "{agent7}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:1007b3e0820b2e99bd3bfa2d9c7c5339df2f3f01f63022c2ba72c394bfb0e92a",
+      "agentId": "{agent9}",
+      "label": "CHAIN-AFTER"
+     },
+     {
+      "type": "result",
+      "key": "v2:1007b3e0820b2e99bd3bfa2d9c7c5339df2f3f01f63022c2ba72c394bfb0e92a",
+      "agentId": "{agent9}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:216fe41d9b06c1c8c104f95407f1bd0f53de6e4893ae697f0a642947ac787a92",
+      "agentId": "{agent10}",
+      "label": "CHAIN-LAST"
+     },
+     {
+      "type": "result",
+      "key": "v2:216fe41d9b06c1c8c104f95407f1bd0f53de6e4893ae697f0a642947ac787a92",
+      "agentId": "{agent10}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-chain', description: 'Fork slot and join chains' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst before = await agent('CHAIN-BEFORE');\nconst pending = pipeline(['red', 'blue'],\n  (item) => agent('CHAIN-S1 ' + item),\n  (first, item) => parallel([() => agent('CHAIN-S2A ' + item), () => agent('CHAIN-S2A ' + item)]));\nconst mid = await agent('CHAIN-MID');\nawait pending;\nconst after = await agent('CHAIN-AFTER');\nconst empty = await parallel([]);\nconst last = await agent('CHAIN-LAST');\nreturn 'done';\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-chain-{runId}.js",
+     "result": "done",
+     "agentCount": 10,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Fork slot and join chains",
+     "workflowName": "journal-chain",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "CHAIN-BEFORE",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-BEFORE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "CHAIN-MID",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-MID",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "CHAIN-S1 red",
+       "agentId": "{agent3}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S1 red",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "CHAIN-S1 blue",
+       "agentId": "{agent4}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S1 blue",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 5,
+       "label": "CHAIN-S2A blue",
+       "agentId": "{agent5}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S2A blue",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 6,
+       "label": "CHAIN-S2A blue",
+       "agentId": "{agent6}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S2A blue",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 7,
+       "label": "CHAIN-S2A red",
+       "agentId": "{agent7}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S2A red",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 8,
+       "label": "CHAIN-S2A red",
+       "agentId": "{agent8}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-S2A red",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 9,
+       "label": "CHAIN-AFTER",
+       "agentId": "{agent9}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-AFTER",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 10,
+       "label": "CHAIN-LAST",
+       "agentId": "{agent10}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "CHAIN-LAST",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      }
+     ],
+     "totalTokens": 130,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-BEFORE",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "CHAIN-BEFORE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-MID",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "CHAIN-MID",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S1 red",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "CHAIN-S1 red",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S1 blue",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "CHAIN-S1 blue",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent5}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S2A blue",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent5}",
+      "task": "CHAIN-S2A blue",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent6}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S2A blue",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent6}",
+      "task": "CHAIN-S2A blue",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent7}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S2A red",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent7}",
+      "task": "CHAIN-S2A red",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent8}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-S2A red",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent8}",
+      "task": "CHAIN-S2A red",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent9}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-AFTER",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent9}",
+      "task": "CHAIN-AFTER",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent10}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "CHAIN-LAST",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent10}",
+      "task": "CHAIN-LAST",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "keys",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-keys', description: 'Calls with options' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst out = [];\nconst P = 'KEY-PROBE';\nconst run = async (f) => { try { out.push(await f()); } catch (e) { out.push('error: ' + e.message.slice(0, 120)); } };\nawait run(() => agent(P));\nawait run(() => agent(P, { label: 'k2', phase: 'Named' }));\nawait run(() => agent(P, { model: 'haiku', label: 'k3' }));\nawait run(() => agent(P, { effort: 'low', label: 'k4' }));\nawait run(() => agent(P, { agentType: 'general-purpose', label: 'k5' }));\nawait run(() => agent(P, { disallowedTools: ['Write', 'Edit'], label: 'k6' }));\nawait run(() => agent(P, { bashCommandClamp: ['git status', 'git log'], label: 'k7' }));\nawait run(() => agent(P, { schema: { type: 'object', required: ['b'], properties: { b: { type: 'number', minimum: 0.000001, maximum: 1e21, multipleOf: 1.5, default: 100000000000000000000 }, a: { type: 'string', description: 'x\\u2028y \"q\" \\t é \\ud83d\\ude00' } } }, label: 'k8' }));\nawait run(() => agent(P, { isolation: 'worktree', label: 'k9' }));\nawait run(() => agent(P, { schema: { type: 'object' }, isolation: 'worktree', bashCommandClamp: ['ls'], disallowedTools: ['Bash'], agentType: 'general-purpose', effort: 'high', model: 'sonnet', label: 'k10' }));\nawait run(() => agent(P, { model: null, effort: undefined, stallMs: 600000, extra: { z: 1 }, label: () => 1 }));\nawait run(() => agent(P, { schema: { '\\ufffd': 1, '\\ud83d\\ude00': 2, b: 3, '10': 4, '2': 5, a: [() => 1, undefined, null, -0] }, label: 'k12' }));\nawait run(() => agent(12.5));\nawait run(() => agent({ not: 'text' }));\nawait run(() => agent(P, { agentType: 'Explore', label: 'k15' }));\nawait run(() => agent(P, { isolation: 'remote', label: 'k16' }));\nawait run(() => agent(P, { effort: 'bogus', label: 'k17' }));\nreturn out;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-keys', description: 'Calls with options' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst out = [];\nconst P = 'KEY-PROBE';\nconst run = async (f) => { try { out.push(await f()); } catch (e) { out.push('error: ' + e.message.slice(0, 120)); } };\nawait run(() => agent(P));\nawait run(() => agent(P, { label: 'k2', phase: 'Named' }));\nawait run(() => agent(P, { model: 'haiku', label: 'k3' }));\nawait run(() => agent(P, { effort: 'low', label: 'k4' }));\nawait run(() => agent(P, { agentType: 'general-purpose', label: 'k5' }));\nawait run(() => agent(P, { disallowedTools: ['Write', 'Edit'], label: 'k6' }));\nawait run(() => agent(P, { bashCommandClamp: ['git status', 'git log'], label: 'k7' }));\nawait run(() => agent(P, { schema: { type: 'object', required: ['b'], properties: { b: { type: 'number', minimum: 0.000001, maximum: 1e21, multipleOf: 1.5, default: 100000000000000000000 }, a: { type: 'string', description: 'x\\u2028y \"q\" \\t é \\ud83d\\ude00' } } }, label: 'k8' }));\nawait run(() => agent(P, { isolation: 'worktree', label: 'k9' }));\nawait run(() => agent(P, { schema: { type: 'object' }, isolation: 'worktree', bashCommandClamp: ['ls'], disallowedTools: ['Bash'], agentType: 'general-purpose', effort: 'high', model: 'sonnet', label: 'k10' }));\nawait run(() => agent(P, { model: null, effort: undefined, stallMs: 600000, extra: { z: 1 }, label: () => 1 }));\nawait run(() => agent(P, { schema: { '\\ufffd': 1, '\\ud83d\\ude00': 2, b: 3, '10': 4, '2': 5, a: [() => 1, undefined, null, -0] }, label: 'k12' }));\nawait run(() => agent(12.5));\nawait run(() => agent({ not: 'text' }));\nawait run(() => agent(P, { agentType: 'Explore', label: 'k15' }));\nawait run(() => agent(P, { isolation: 'remote', label: 'k16' }));\nawait run(() => agent(P, { effort: 'bogus', label: 'k17' }));\nreturn out;\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 16,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 10,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 11,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 12,
+      "role": "agent",
+      "task": "12.5"
+     },
+     {
+      "seq": 13,
+      "role": "agent",
+      "task": "[object]"
+     },
+     {
+      "seq": 14,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 15,
+      "role": "agent",
+      "task": "KEY-PROBE"
+     },
+     {
+      "seq": 16,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-keys",
+     "runId": "{runId}",
+     "summary": "Calls with options",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-keys-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Calls with options\" completed",
+     "result": "[\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"error: agent() opts.bashCommandClamp entry 'git log' must be a 'Bash(&lt;command or prefix&gt;)' permission rule (tool name case-sens\",\"error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)\",\"error: Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCrea\",\"error: agent() opts.bashCommandClamp entry 'ls' must be a 'Bash(&lt;command or prefix&gt;)' permission rule (tool name case-sensitive\",\"ok\",\"error: agent({schema}) received an invalid JSON Schema: strict mode: unknown keyword: \\\"2\\\"\",\"ok\",\"ok\",\"ok\",\"error: agent({isolation:'remote'}) is not available in this build\",\"ok\"]",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-keys-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>15</agent_count><agents_done>12</agents_done><agents_error>2</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>1</agents_empty_result><subagent_tokens>156</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent6}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent6}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent10}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent10}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent7}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent7}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent11}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent11}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent8}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent8}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent5}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent5}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent12}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent12}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent9}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent9}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-keys-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:8a050ef3c2eb7b1c85566fcfcc11f77a92bf3d15b5b20faa9161f1c9f12a7baf",
+      "agentId": "{agent1}",
+      "label": "KEY-PROBE"
+     },
+     {
+      "type": "result",
+      "key": "v2:8a050ef3c2eb7b1c85566fcfcc11f77a92bf3d15b5b20faa9161f1c9f12a7baf",
+      "agentId": "{agent1}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:95648d691989c46bb43dcf509ea1794afe75c0f3848617b0dc390af0f30ac84e",
+      "agentId": "{agent2}",
+      "label": "k2",
+      "phase": "Named"
+     },
+     {
+      "type": "result",
+      "key": "v2:95648d691989c46bb43dcf509ea1794afe75c0f3848617b0dc390af0f30ac84e",
+      "agentId": "{agent2}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:484b597324c00bd0cdb9a2325f0671db545b110bdd9ba4cc2357bef0ecccf94e",
+      "agentId": "{agent3}",
+      "label": "k3"
+     },
+     {
+      "type": "result",
+      "key": "v2:484b597324c00bd0cdb9a2325f0671db545b110bdd9ba4cc2357bef0ecccf94e",
+      "agentId": "{agent3}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:657de0a2879d7ddf7a12a4ffd6ad49b8b4f96a20d0d95d1d7cd4ba32ed821236",
+      "agentId": "{agent4}",
+      "label": "k4"
+     },
+     {
+      "type": "result",
+      "key": "v2:657de0a2879d7ddf7a12a4ffd6ad49b8b4f96a20d0d95d1d7cd4ba32ed821236",
+      "agentId": "{agent4}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:2e3b33c043cd2ba055763536ca5322651355f594a667bd5be2662966bd554524",
+      "agentId": "{agent5}",
+      "label": "k5"
+     },
+     {
+      "type": "result",
+      "key": "v2:2e3b33c043cd2ba055763536ca5322651355f594a667bd5be2662966bd554524",
+      "agentId": "{agent5}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:502ba8d025435a79a98b05a47561c10dac6e607aa241ea52cccdca128fc82171",
+      "agentId": "{agent6}",
+      "label": "k6"
+     },
+     {
+      "type": "result",
+      "key": "v2:502ba8d025435a79a98b05a47561c10dac6e607aa241ea52cccdca128fc82171",
+      "agentId": "{agent6}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:3a5a10740bea08f1bfbcfca847cd55edd9c810eb279ff624660b2ea4cb3427bc",
+      "agentId": "{agent7}",
+      "label": "k8"
+     },
+     {
+      "type": "failed",
+      "key": "v2:3a5a10740bea08f1bfbcfca847cd55edd9c810eb279ff624660b2ea4cb3427bc",
+      "agentId": "{agent7}"
+     },
+     {
+      "type": "failed",
+      "key": "v2:730f41272f68985eadab5e48e0bc926337a627e6c63e911c606745b7ee6d9cc6",
+      "agentId": ""
+     },
+     {
+      "type": "started",
+      "key": "v2:0330076d9728e8f77ebd9fc5df677324201c1758616510993f155623a5233cc2",
+      "agentId": "{agent8}",
+      "label": "KEY-PROBE"
+     },
+     {
+      "type": "result",
+      "key": "v2:0330076d9728e8f77ebd9fc5df677324201c1758616510993f155623a5233cc2",
+      "agentId": "{agent8}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "failed",
+      "key": "v2:ad92fabbf1a43e0fcb69b92fc593274568f148dc66933303eb2d9ef957c53907",
+      "agentId": ""
+     },
+     {
+      "type": "started",
+      "key": "v2:4cb4418eee81b7630b8562a37ee60d3d70ac76b82917b061a4122d9fe527589b",
+      "agentId": "{agent9}",
+      "label": "12.5"
+     },
+     {
+      "type": "result",
+      "key": "v2:4cb4418eee81b7630b8562a37ee60d3d70ac76b82917b061a4122d9fe527589b",
+      "agentId": "{agent9}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:012276b9280773fa3710639f7c8015aadccf635231ac41fba4b45e52a013252e",
+      "agentId": "{agent10}",
+      "label": "[object]"
+     },
+     {
+      "type": "result",
+      "key": "v2:012276b9280773fa3710639f7c8015aadccf635231ac41fba4b45e52a013252e",
+      "agentId": "{agent10}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:cf24c9357d38459193aee8b4265905cbac44522acfbaac9db087965bfce43ed2",
+      "agentId": "{agent11}",
+      "label": "k15"
+     },
+     {
+      "type": "result",
+      "key": "v2:cf24c9357d38459193aee8b4265905cbac44522acfbaac9db087965bfce43ed2",
+      "agentId": "{agent11}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:353c528bd5e0d09c17700268420c7e1c0a8d95b619b565a56d05d1ad2f57e463",
+      "agentId": "{agent12}",
+      "label": "k17"
+     },
+     {
+      "type": "result",
+      "key": "v2:353c528bd5e0d09c17700268420c7e1c0a8d95b619b565a56d05d1ad2f57e463",
+      "agentId": "{agent12}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-keys', description: 'Calls with options' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst out = [];\nconst P = 'KEY-PROBE';\nconst run = async (f) => { try { out.push(await f()); } catch (e) { out.push('error: ' + e.message.slice(0, 120)); } };\nawait run(() => agent(P));\nawait run(() => agent(P, { label: 'k2', phase: 'Named' }));\nawait run(() => agent(P, { model: 'haiku', label: 'k3' }));\nawait run(() => agent(P, { effort: 'low', label: 'k4' }));\nawait run(() => agent(P, { agentType: 'general-purpose', label: 'k5' }));\nawait run(() => agent(P, { disallowedTools: ['Write', 'Edit'], label: 'k6' }));\nawait run(() => agent(P, { bashCommandClamp: ['git status', 'git log'], label: 'k7' }));\nawait run(() => agent(P, { schema: { type: 'object', required: ['b'], properties: { b: { type: 'number', minimum: 0.000001, maximum: 1e21, multipleOf: 1.5, default: 100000000000000000000 }, a: { type: 'string', description: 'x\\u2028y \"q\" \\t é \\ud83d\\ude00' } } }, label: 'k8' }));\nawait run(() => agent(P, { isolation: 'worktree', label: 'k9' }));\nawait run(() => agent(P, { schema: { type: 'object' }, isolation: 'worktree', bashCommandClamp: ['ls'], disallowedTools: ['Bash'], agentType: 'general-purpose', effort: 'high', model: 'sonnet', label: 'k10' }));\nawait run(() => agent(P, { model: null, effort: undefined, stallMs: 600000, extra: { z: 1 }, label: () => 1 }));\nawait run(() => agent(P, { schema: { '\\ufffd': 1, '\\ud83d\\ude00': 2, b: 3, '10': 4, '2': 5, a: [() => 1, undefined, null, -0] }, label: 'k12' }));\nawait run(() => agent(12.5));\nawait run(() => agent({ not: 'text' }));\nawait run(() => agent(P, { agentType: 'Explore', label: 'k15' }));\nawait run(() => agent(P, { isolation: 'remote', label: 'k16' }));\nawait run(() => agent(P, { effort: 'bogus', label: 'k17' }));\nreturn out;\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-keys-{runId}.js",
+     "result": [
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "error: agent() opts.bashCommandClamp entry 'git log' must be a 'Bash(<command or prefix>)' permission rule (tool name case-sens",
+      "error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)",
+      "error: Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCrea",
+      "error: agent() opts.bashCommandClamp entry 'ls' must be a 'Bash(<command or prefix>)' permission rule (tool name case-sensitive",
+      "ok",
+      "error: agent({schema}) received an invalid JSON Schema: strict mode: unknown keyword: \"2\"",
+      "ok",
+      "ok",
+      "ok",
+      "error: agent({isolation:'remote'}) is not available in this build",
+      "ok"
+     ],
+     "agentCount": 15,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Calls with options",
+     "workflowName": "journal-keys",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "KEY-PROBE",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_phase",
+       "index": 1,
+       "title": "Named"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "k2",
+       "phaseIndex": 1,
+       "phaseTitle": "Named",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "k3",
+       "agentId": "{agent3}",
+       "model": "claude-haiku-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "k4",
+       "agentId": "{agent4}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 5,
+       "label": "k5",
+       "agentId": "{agent5}",
+       "agentType": "general-purpose",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 6,
+       "label": "k6",
+       "agentId": "{agent6}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 7,
+       "label": "k8",
+       "agentId": "{agent7}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 8,
+       "label": "k9",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "error": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+       "queuedAt": "{epochMs}",
+       "promptPreview": "KEY-PROBE",
+       "lastProgressAt": "{epochMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 9,
+       "label": "KEY-PROBE",
+       "agentId": "{agent8}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 10,
+       "label": "k12",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "error": "agent({schema}) received an invalid JSON Schema: strict mode: unknown keyword: \"2\"",
+       "queuedAt": "{epochMs}",
+       "promptPreview": "KEY-PROBE",
+       "lastProgressAt": "{epochMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 11,
+       "label": "12.5",
+       "agentId": "{agent9}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "12.5",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 12,
+       "label": "[object]",
+       "agentId": "{agent10}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "[object]",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 13,
+       "label": "k15",
+       "agentId": "{agent11}",
+       "agentType": "Explore",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 15,
+       "label": "k17",
+       "agentId": "{agent12}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "KEY-PROBE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      }
+     ],
+     "totalTokens": 156,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "KEY-PROBE",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k2",
+       "workflowPhase": "Named",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k3",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "haiku",
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k4",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent5}",
+      "meta": {
+       "agentType": "general-purpose",
+       "isBuiltIn": true,
+       "description": "k5",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent5}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent6}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k6",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent6}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent7}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k8",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent7}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot",
+       "user",
+       "api-request",
+       "assistant"
+      ]
+     },
+     {
+      "agent": "{agent8}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "KEY-PROBE",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent8}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent9}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "12.5",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent9}",
+      "task": "12.5",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent10}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "[object]",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent10}",
+      "task": "[object]",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent11}",
+      "meta": {
+       "agentType": "Explore",
+       "isBuiltIn": true,
+       "description": "k15",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent11}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent12}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "k17",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent12}",
+      "task": "KEY-PROBE",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "stall",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 2000 });\nreturn { answer };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 2000 });\nreturn { answer };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "heldMs": 6000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 4,
+     "text": "ECHO-ON-TIME"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 5,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-stall",
+     "runId": "{runId}",
+     "summary": "One stall then success",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"One stall then success\" completed",
+     "result": "{\"answer\":\"ECHO-ON-TIME\"}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-stall-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent1}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent2}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "result",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent2}",
+      "result": "ECHO-ON-TIME",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 2000 });\nreturn { answer };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js",
+     "result": {
+      "answer": "ECHO-ON-TIME"
+     },
+     "agentCount": 1,
+     "logs": [
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 2s — retrying (1/5)"
+     ],
+     "durationMs": "{durationMs}",
+     "summary": "One stall then success",
+     "workflowName": "journal-stall",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-ECHO: answer with the word ECHO. (retry 1)",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 2,
+       "lastAttemptReason": "stalled",
+       "promptPreview": "MARKER-ECHO: answer with the word ECHO.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ECHO-ON-TIME"
+      }
+     ],
+     "totalTokens": 13,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "stall-out",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 1000 });\nreturn { answer };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 1000 });\nreturn { answer };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 4,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 5,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 6,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 7,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    },
+    {
+     "entry": 8,
+     "heldMs": 4000,
+     "text": "ECHO-LATE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 9,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "task": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "seq": 9,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-stall",
+     "runId": "{runId}",
+     "summary": "One stall then success",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js"
+    },
+    "notification": {
+     "status": "failed",
+     "summary": "Dynamic workflow \"One stall then success\" failed: Error: agent stalled on all 6 attempts (no progress for 1000ms each)\n    at Pn (B:/~BUN/root/chunk-dy1shxyf.js:105:5300)\n    at async &lt;anonymous&gt; (B:/~BUN/root/chunk-pevc6ejs.js:5:301)\n    at async &lt;anonymous&gt; (B:/~BUN/root/chunk-dy1shxyf.js:91:9713)\n    at async &lt;anonymous&gt; (B:/~BUN/root/chunk-t2cfn2f4.js:402:602)\n    at async &lt;anonymous&gt; (B:/~BUN/root/chunk-dy1shxyf.js:47:1476)",
+     "result": null,
+     "diagnostics": null,
+     "failures": null,
+     "recovery": "To resume after editing the script, call: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js', resumeFromRunId: '{runId}'})\nAgent transcripts: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "usage": "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent5}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent5}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent6}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent6}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-stall-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent1}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent2}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent3}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent4}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent5}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "started",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent6}",
+      "label": "MARKER-ECHO: answer with the word ECHO."
+     },
+     {
+      "type": "failed",
+      "key": "v2:290da915d135b9cae718d9f8454997cad95763d605e99c041d691602dbe46903",
+      "agentId": "{agent6}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-stall', description: 'One stall then success' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-ECHO: answer with the word ECHO.', { stallMs: 1000 });\nreturn { answer };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-stall-{runId}.js",
+     "result": null,
+     "agentCount": 1,
+     "logs": [
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 1s — retrying (1/5)",
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 1s — retrying (2/5)",
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 1s — retrying (3/5)",
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 1s — retrying (4/5)",
+      "[stall] agent \"MARKER-ECHO: answer with the word ECHO.\" stalled (no progress) after 1s — retrying (5/5)"
+     ],
+     "durationMs": "{durationMs}",
+     "error": "Error: agent stalled on all 6 attempts (no progress for 1000ms each)\n    at Pn (B:/~BUN/root/chunk-dy1shxyf.js:105:5300)\n    at async <anonymous> (B:/~BUN/root/chunk-pevc6ejs.js:5:301)\n    at async <anonymous> (B:/~BUN/root/chunk-dy1shxyf.js:91:9713)\n    at async <anonymous> (B:/~BUN/root/chunk-t2cfn2f4.js:402:602)\n    at async <anonymous> (B:/~BUN/root/chunk-dy1shxyf.js:47:1476)",
+     "summary": "One stall then success",
+     "workflowName": "journal-stall",
+     "status": "failed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-ECHO: answer with the word ECHO. (retry 5)",
+       "agentId": "{agent6}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 6,
+       "lastAttemptReason": "stalled",
+       "promptPreview": "MARKER-ECHO: answer with the word ECHO.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "stalled — no progress for 1000ms",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      }
+     ],
+     "totalTokens": 0,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent5}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent5}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     },
+     {
+      "agent": "{agent6}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-ECHO: answer with the word ECHO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent6}",
+      "task": "MARKER-ECHO: answer with the word ECHO.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "killed",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "4000"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-killed', description: 'Stopped while an agent runs' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-FOXTROT: answer with the word FOXTROT.');\nreturn { answer };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-killed', description: 'Stopped while an agent runs' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-FOXTROT: answer with the word FOXTROT.');\nreturn { answer };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "heldMs": 20000,
+     "text": "FOXTROT-LATE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-FOXTROT: answer with the word FOXTROT."
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-killed",
+     "runId": "{runId}",
+     "summary": "Stopped while an agent runs",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-killed-{runId}.js"
+    },
+    "notification": null,
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-killed-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:f417ed134175039bc14c9d2e6e242329b6b8fd51b424dd3500f09419206f3ffe",
+      "agentId": "{agent1}",
+      "label": "MARKER-FOXTROT: answer with the word FOXTROT."
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-killed', description: 'Stopped while an agent runs' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('MARKER-FOXTROT: answer with the word FOXTROT.');\nreturn { answer };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-killed-{runId}.js",
+     "result": null,
+     "agentCount": 1,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "error": "Error: Workflow aborted\n    at Fe (B:/~BUN/root/chunk-dy1shxyf.js:111:8818)\n    at abort (unknown)\n    at <anonymous> (B:/~BUN/root/chunk-j66yfj5v.js:5:4678)\n    at <anonymous> (B:/~BUN/root/chunk-s8tbmrxs.js:5:6686)\n    at setState (B:/~BUN/root/chunk-r38jwf5z.js:5:724)",
+     "summary": "Stopped while an agent runs",
+     "workflowName": "journal-killed",
+     "status": "killed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-FOXTROT: answer with the word FOXTROT.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "start",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-FOXTROT: answer with the word FOXTROT.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}"
+      }
+     ],
+     "totalTokens": 0,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-FOXTROT: answer with the word FOXTROT.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-FOXTROT: answer with the word FOXTROT.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "user"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "no-persist",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--no-session-persistence",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nreturn { first };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nreturn { first };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "text": "BRAVO-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-BRAVO: answer with the word BRAVO."
+     },
+     {
+      "seq": 4,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-throw",
+     "runId": "{runId}",
+     "summary": "Throw after one result",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Throw after one result\" completed",
+     "result": "{\"first\":\"BRAVO-FORTY-SEVEN\"}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-throw-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:237f04bcd48d23970b80fe0d446251525f191767cf4993a449d1718e63d8dd11",
+      "agentId": "{agent1}",
+      "label": "MARKER-BRAVO: answer with the word BRAVO."
+     },
+     {
+      "type": "result",
+      "key": "v2:237f04bcd48d23970b80fe0d446251525f191767cf4993a449d1718e63d8dd11",
+      "agentId": "{agent1}",
+      "result": "BRAVO-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-throw', description: 'Throw after one result' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-BRAVO: answer with the word BRAVO.');\nreturn { first };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-throw-{runId}.js",
+     "result": {
+      "first": "BRAVO-FORTY-SEVEN"
+     },
+     "agentCount": 1,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Throw after one result",
+     "workflowName": "journal-throw",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-BRAVO: answer with the word BRAVO.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-BRAVO: answer with the word BRAVO.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "BRAVO-FORTY-SEVEN"
+      }
+     ],
+     "totalTokens": 13,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-BRAVO: answer with the word BRAVO.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "transcript": null
+     }
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "paths": "CLAUDE_ environment names and .claude folders, read as RYUZI_ and .ryuzi in Ryuzi (ADR 0004, 0005)."
+  }
+ },
+ "normalizations": [
+  "{home} is the run's folder; {ws}, {profile} and {temp} are its ws, profile and temp folders. {projectKey} is the workspace path with every character but letters and digits as '-'.",
+  "{sessionId} is the Session's ID, {taskId} the Task ID, {runId} the run ID and {hex16} the temporary folder's key. {agent1}, {agent2}, ... are the workflow agents' IDs (a and 16 hexadecimal digits) in the order the journal first names them.",
+  "{epochMs} replaces startTime, startedAt, queuedAt and lastProgressAt; {isoTime} the snapshot's timestamp; {durationMs} every durationMs and <duration_ms>.",
+  "A replay key is not normalized: it depends on the preceding key, the prompt and the options alone."
+ ],
+ "coverage": "Recorded: the journal's launched, started, result and failed entries and their order, the completion snapshot, each agent's metadata and transcript (none with --no-session-persistence), the replay keys of every option of the key and of the fork, slot and join chains, the notification's diagnostics. Not recorded: a resumed run, so the reading of a journal (succeeded, failed, started-only and unreadable entries) is read from source (chunk-dy1shxyf.js yKs) and unmeasured; an interrupted run whose journal a later run reopens and a malformed journal cannot be seeded by the harness (source only); a chain followed across an await inside a slot (source only, chunk-dy1shxyf.js ho); child workflows (ticket 45)."
+}

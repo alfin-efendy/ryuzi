@@ -658,6 +658,7 @@ impl<E: Effects> Actions<E> {
             moved: None,
             workflows: Default::default(),
             workflow_agents: None,
+            workflow_records: None,
         }
     }
 

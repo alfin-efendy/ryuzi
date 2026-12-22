@@ -6,7 +6,8 @@
 //! run's stop and bounds before each one.
 //!
 //! `parallel()` and `pipeline()` run in the script: they start every slot at once, and a failed
-//! slot holds `null` and is reported. `workflow()` runs the child workflow the application
+//! slot holds `null` and is reported. Each agent() call carries its replay key
+//! ([`super::journal`]); the prelude keeps the chain a call extends, and the host hashes it. `workflow()` runs the child workflow the application
 //! resolves in a run of its own, with the same callbacks, clock and budget; the child gets no
 //! `workflow()`, so workflows nest one level deep, as in the reference. At most
 //! [`RUNNING_CHILDREN`] children of a run execute at once, each on a thread of the run; a further
@@ -24,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use super::journal::{self, Link};
 use super::{
     Answer, Bound, Copies, Host, HostFunction, Outcome, Refusal, Returns, Runner, Script, Slot,
     Stop, SCRIPT_BYTES,
@@ -82,6 +84,8 @@ pub struct AgentCall {
     pub options: Option<Value>,
     /// The title of the run's last `phase()`, if it set one.
     pub phase: Option<String>,
+    /// The call's replay key ([`super::journal::key`]).
+    pub key: String,
 }
 
 /// What `workflow()` names.
@@ -277,6 +281,8 @@ pub struct Globals {
     child: Option<Child>,
     /// The script's timers that wait, by the script's id.
     timers: HashMap<u64, Timer>,
+    /// The replay key of the agent() call that follows, which the prelude asked for.
+    key: String,
     /// A resolved child awaiting the parent's copy of its arguments, by lookup call number, with
     /// its place.
     scripts: Arc<Mutex<HashMap<u64, (ChildScript, Place)>>>,
@@ -388,6 +394,7 @@ impl Globals {
             shared,
             child,
             timers: HashMap::new(),
+            key: String::new(),
             scripts: Arc::default(),
             lineup: Arc::default(),
             threads: Vec::new(),
@@ -421,7 +428,7 @@ impl Globals {
         json!({ "total": self.shared.total, "items": ITEMS })
     }
 
-    fn agent(&self, prompt: Value, options: Value, answer: Answer) {
+    fn agent(&mut self, prompt: Value, options: Value, answer: Answer) {
         if let Err(message) = check_lists("agent", &options) {
             return answer.error(message);
         }
@@ -452,6 +459,7 @@ impl Globals {
             prompt: text(prompt),
             options,
             phase,
+            key: std::mem::take(&mut self.key),
         };
         self.shared.callbacks.agent(call, answer);
     }
@@ -583,6 +591,8 @@ impl Host for Globals {
             ("spent", Returns::Value),
             ("timer", Returns::Deferred),
             ("release", Returns::Value),
+            ("key", Returns::Value),
+            ("link", Returns::Value),
         ];
         if self.child.is_none() {
             functions.push(("resolve", Returns::Deferred));
@@ -620,6 +630,15 @@ impl Host for Globals {
                 }
             }
             "agent" => self.agent(next(), next(), answer),
+            "key" => {
+                let (previous, prompt, options) = (text(next()), text(next()), text(next()));
+                self.key = journal::key(&previous, &prompt, &options);
+                answer.value(Some(json!(self.key)));
+            }
+            "link" => {
+                let (previous, helper) = (text(next()), text(next()));
+                answer.value(Some(json!(linked(&previous, &helper, next()))));
+            }
             "resolve" | "workflow" if self.child.is_some() => {
                 answer.error("workflow() can nest only one level")
             }
@@ -790,6 +809,22 @@ fn thrown(error: String, is_error: bool) -> (String, String) {
         }
     } else {
         ("Error".to_owned(), error)
+    }
+}
+
+/// The chain value the prelude's `by` derives from `previous` for `helper`: the fork for a text,
+/// the slot for its index, the join for the last keys of the slots.
+fn linked(previous: &str, helper: &str, by: Value) -> String {
+    match by {
+        Value::Number(index) => {
+            let index = index.as_u64().unwrap_or_default();
+            journal::link(previous, helper, Link::Slot(index))
+        }
+        Value::Array(ends) => {
+            let ends: Vec<String> = ends.into_iter().map(text).collect();
+            journal::link(previous, helper, Link::Join(&ends))
+        }
+        _ => journal::link(previous, helper, Link::Fork),
     }
 }
 

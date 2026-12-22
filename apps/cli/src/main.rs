@@ -509,9 +509,13 @@ fn main() -> ExitCode {
                 processors,
                 env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
             );
+            // Each run's journal, its agents' transcripts and its snapshot go to the
+            // Session's folder.
             (assembled.turns).start_workflow_agents(
                 || Local::new(|name| env::var(name).ok(), true),
                 limit,
+                Arc::new(adapters::output::workflow::records::Disk),
+                assembled.chat.credential_mask().clone(),
             );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.

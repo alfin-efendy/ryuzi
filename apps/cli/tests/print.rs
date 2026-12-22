@@ -48,6 +48,8 @@ mod switches;
 mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[path = "print/workflow_journal.rs"]
+mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;

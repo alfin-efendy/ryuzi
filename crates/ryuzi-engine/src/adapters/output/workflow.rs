@@ -684,5 +684,6 @@ fn settle<'js>(
 }
 
 mod check;
+pub mod records;
 #[cfg(test)]
 mod tests;

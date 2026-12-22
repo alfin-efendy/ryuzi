@@ -12,15 +12,17 @@ use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
+use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
+use crate::application::session::Recorder;
 use crate::application::tools::agent::{tokens, Final, Template};
 use crate::application::tools::workflow::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
 use crate::domain::action::ToolUse;
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
 
@@ -70,6 +72,8 @@ pub struct ChildRequest<E: Effects> {
 pub struct Seen {
     pub block: Option<Usage>,
     pub tool_uses: usize,
+    /// The name of every tool use among the blocks, in order.
+    pub tools: Vec<String>,
     pub denials: Vec<ToolUse>,
 }
 
@@ -329,8 +333,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
                                 seen.block = Some(part.usage.clone());
-                                seen.tool_uses +=
-                                    usize::from(matches!(part.block, Block::ToolUse(_)));
+                                if let Block::ToolUse(tool) = &part.block {
+                                    seen.tool_uses += 1;
+                                    seen.tools.push(tool.name.clone());
+                                }
                             }
                             event(streamed);
                         };
@@ -473,6 +479,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
             let Some((outgoing, hooks)) = launching else {
                 return Box::new(|| Spawned {
+                    id: String::new(),
+                    tools: Vec::new(),
                     usage: Usage::default(),
                     tokens: 0,
                     tool_uses: 0,
@@ -480,17 +488,32 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
+            let prompt = attempt.prompt.clone();
             let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let id = task.task.id.clone();
+            let model = outgoing.model();
+            let recorder = (attempt.begin)(&id, &model.id);
             let seen = Arc::new(Mutex::new(Seen::default()));
-            let child = ChildRequest::detached(worker, task, attempt.stall)
+            let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
                 .seeing(seen.clone());
+            if let Some(recorder) = recorder {
+                child = child.with_transcript(Box::new(Conversation {
+                    recorder: Some(recorder),
+                    journal: None,
+                    prompt,
+                    model,
+                    log: TurnLog::default(),
+                }));
+            }
             let launcher = Launcher::detached(outgoing, session.clone());
             let (_, completion) = launcher.launch(child, mpsc::channel().0, attempt.cancel);
             let stall = attempt.stall;
             Box::new(move || {
                 let Ok(done) = completion.recv() else {
                     return Spawned {
+                        id,
+                        tools: Vec::new(),
                         usage: Usage::default(),
                         tokens: 0,
                         tool_uses: 0,
@@ -518,6 +541,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     Outcome::Stopped => End::Stopped,
                 };
                 Spawned {
+                    id,
+                    tools: seen.tools,
                     usage: done.usage,
                     tokens: counted,
                     tool_uses,
@@ -527,6 +552,38 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             })
         })
     })
+}
+
+/// What is recorded of a workflow's agent: its conversation, from its task on, in the journal its
+/// run gave.
+struct Conversation {
+    recorder: Option<Recorder>,
+    journal: Option<SharedRecorder>,
+    prompt: String,
+    model: ModelRef,
+    log: TurnLog,
+}
+
+impl Transcript for Conversation {
+    fn open(&mut self) -> Result<(), String> {
+        let Some(mut recorder) = self.recorder.take() else {
+            return Ok(());
+        };
+        let prompt = Message::User(std::mem::take(&mut self.prompt));
+        recorder.prompt_message(&[], &prompt, &self.model, None)?;
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        self.log.append(self.journal.as_ref(), message, detail)
+    }
+
+    fn ended(&mut self, _stopped: bool) {}
 }
 
 /// Sends a background sub-agent's request with `send`, on an interrupt of its own that the

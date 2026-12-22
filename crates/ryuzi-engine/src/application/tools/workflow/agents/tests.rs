@@ -4,6 +4,8 @@
 //! chunk-dy1shxyf.js `ro`, `Bs`), with the recorded label of a call
 //! (fixtures/background/workflow-agents-print.json, task_progress records).
 
+mod records;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -211,6 +213,8 @@ fn workers() -> (Start, Workers) {
                 Err(RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
                 Err(_) => {
                     return Spawned {
+                        id: String::new(),
+                        tools: Vec::new(),
                         usage: Usage::default(),
                         tokens: 0,
                         tool_uses: 0,
@@ -234,6 +238,8 @@ fn usage(input: u64, output: u64) -> Usage {
 
 fn completed(text: &str, tokens: u64, tool_uses: usize) -> Spawned {
     Spawned {
+        id: String::new(),
+        tools: Vec::new(),
         usage: usage(12, 5),
         tokens,
         tool_uses,
@@ -245,6 +251,8 @@ fn completed(text: &str, tokens: u64, tool_uses: usize) -> Spawned {
 /// An attempt that ended as `end` after its replies counted `tokens` and `tool_uses`.
 fn ended(end: End, tokens: u64, tool_uses: usize) -> Spawned {
     Spawned {
+        id: String::new(),
+        tools: Vec::new(),
         usage: Usage::default(),
         tokens,
         tool_uses,
@@ -263,6 +271,7 @@ fn call(agents: &Agents, prompt: &str, options: Option<Value>, phase: Option<&st
             prompt: prompt.into(),
             options,
             phase: phase.map(str::to_owned),
+            key: String::new(),
         },
         answer,
     );
@@ -401,6 +410,8 @@ fn a_failed_attempt_answers_null_counts_an_error_and_frees_its_slot() {
     let next = call(&agents, "next", None, None);
     let (_, _, _, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
     end.send(Spawned {
+        id: String::new(),
+        tools: Vec::new(),
         usage: usage(12, 5),
         ..ended(
             End::Failed("Agent terminated early due to an API error: boom".into()),
