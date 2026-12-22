@@ -805,6 +805,47 @@ fn a_joined_text_is_copied_after_its_middle_row_scrolled_out_of_view() {
     assert_eq!(shell.selected_text(), format!("❯ {prompt}"));
 }
 
+/// The bullet of a call's row is selected with it (fixtures/terminal/copy-soft-wraps-120x40.json,
+/// bash and write). The bullet of a row that names no call is not: the reference draws it in a box
+/// that a selection leaves out (chunk-mkqsfv3s.js `Qi`, used by `OS`, `Ow`, `jw` and `fm` of
+/// chunk-d6s07s7y.js).
+#[test]
+fn only_a_calls_bullet_is_copied_with_its_row() {
+    let copied = |entry: Entry, title: &str| {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript.push(entry);
+        let row = row_of(&shell, title);
+        press_at(&mut shell, row, 0);
+        move_to(&mut shell, row, 119);
+        release_at(&mut shell, row, 119);
+        shell.selected_text()
+    };
+    let answered = |row: &str| Entry::Answered {
+        row: row.into(),
+        result: vec!["done".into()],
+    };
+    let rows = |row: &str| Entry::Rows(vec![row.into(), "  ⎿ \u{a0}done".into()]);
+    for title in [
+        "Entered plan mode",
+        "Answered Ryuzi's questions:",
+        "Declined to answer Ryuzi's questions:",
+    ] {
+        assert_eq!(copied(answered(&format!("● {title}")), title), title);
+    }
+    let title = "Summarized conversation";
+    assert_eq!(copied(rows(&format!("● {title}")), title), title);
+    for title in [
+        "● Skill(review)",
+        "● Updated plan",
+        "● 2 background agents launched (↓ to manage)",
+    ] {
+        assert_eq!(copied(rows(title), title), title);
+    }
+    let title = "● Update(notes.txt)";
+    assert_eq!(copied(answered(title), title), title);
+}
+
 #[test]
 fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
     let mut boot = Boot::default();

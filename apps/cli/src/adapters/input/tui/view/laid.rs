@@ -65,11 +65,17 @@ impl Laid {
         self
     }
 
-    /// [`Laid::selectable`] for the rows of a call, which its bullet starts.
+    /// [`Laid::selectable`] for the rows of a call, whose first names it with its input: the
+    /// reference draws a call's bullet as text (chunk-cmp2kfjv.js `Ipe`), and that of any other
+    /// row, such as '● Entered plan mode', where no selection takes it (chunk-mkqsfv3s.js `Qi`).
     pub fn selectable_call(self) -> Self {
-        match self.rows.first() {
-            Some(row) if row.starts_with("● ") => self.selectable(),
-            _ => self,
+        let call = |row: &String| {
+            row.starts_with("● ") && (row.contains('(') || row == "● Updated plan")
+        };
+        if self.rows.first().is_some_and(call) {
+            self.selectable()
+        } else {
+            self
         }
     }
 
