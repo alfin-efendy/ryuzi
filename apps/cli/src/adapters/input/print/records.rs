@@ -135,6 +135,9 @@ pub struct Records {
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
     /// was counted.
     agent_usage: RefCell<Vec<Usage>>,
+    /// What the records keep of each SendMessage call that ran its recipient within itself, by
+    /// the call's ID ([`agent::Launched::handed_back`]).
+    handed_back: RefCell<Vec<(String, Value)>>,
     /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
     /// request has told them.
     untold_workflows: RefCell<Vec<Notification>>,
@@ -178,6 +181,7 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            handed_back: RefCell::default(),
             untold_workflows: RefCell::default(),
             workflow_calls: RefCell::default(),
         }
@@ -346,6 +350,9 @@ impl Records {
         let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
+        // The run of the task whose end started the Turn, before a send of the Turn can give a
+        // resumed sub-agent a new one (agent-resume-print.json, p-done, result origins).
+        let notified_run = notified.map(|notified| self.run_id(&notified.ended.task.id));
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false, None),
@@ -426,8 +433,10 @@ impl Records {
         // (fixtures/background/bg-monitor-print.json, resultRecords).
         let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            let run = (notified.told == Told::Ended)
-                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let run = (notified_run
+                .as_ref()
+                .filter(|_| notified.told == Told::Ended))
+            .map(|run| ("runId", string(run)));
             let members = [
                 Some(("kind", string("task-notification"))),
                 Some(("producer", string("session-task"))),
@@ -654,6 +663,10 @@ impl Records {
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
             self.agent_usage.borrow_mut().push(launched.usage.clone());
+            if let Some(record) = &launched.handed_back {
+                let kept = (notification.ended.call.clone(), record.clone());
+                self.handed_back.borrow_mut().push(kept);
+            }
         }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
@@ -664,6 +677,12 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+        // A run that went on at once with a waiting message starts after that end
+        // (agent-resume-print.json, p-race).
+        let launched = notification.ended.launched.as_ref();
+        if let Some(continued) = launched.and_then(|launched| launched.continued.as_ref()) {
+            self.began(continued);
+        }
     }
 
     /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
@@ -850,6 +869,14 @@ impl Records {
         // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
         if began.mcp.is_some() {
             return;
+        }
+        // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
+        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
+            let task = &began.task.id;
+            self.ended.borrow_mut().retain(|ended| ended != task);
+            let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+            runs.retain(|(known, _)| known != task);
         }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
@@ -1057,8 +1084,13 @@ impl Records {
                     }
                     // A queued send's is its answer with the flag: print mode says nothing was
                     // moved, so every queued send has it (send-message-delivery-print.json).
+                    // One that resumed its recipient adds revivedAgentId, and one that ran it
+                    // within itself has the report apart (agent-resume-print.json, p-nobg).
                     None if call.name == messaging::SEND.name => {
-                        messaging::queued_record(&result.content, false)
+                        let handed = self.handed_back.borrow();
+                        (handed.iter().find(|(sent, _)| *sent == call.id))
+                            .map(|(_, record)| record.clone())
+                            .or_else(|| messaging::sent_record(&result.content, false))
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // A stop's result is its object, as the journal keeps it.

@@ -698,6 +698,15 @@ impl AgentTurn {
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
     }
+
+    /// The same sub-agent for a run a message resumes: its next request is its first again, on
+    /// the Provider and account of the Turn that resumes it.
+    pub(super) fn fresh(&self) -> Self {
+        Self {
+            turn: Arc::default(),
+            ..self.clone()
+        }
+    }
 }
 
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a

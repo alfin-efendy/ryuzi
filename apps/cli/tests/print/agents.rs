@@ -212,7 +212,7 @@ fn launched(records: &[Value]) -> (String, String) {
             "prompt": "Say the word SUB_ALPHA.",
             "outputFile": file,
             "canReadOutputFile": true,
-            "canContinueAgent": false,
+            "canContinueAgent": true,
         })
         .to_string()
     );

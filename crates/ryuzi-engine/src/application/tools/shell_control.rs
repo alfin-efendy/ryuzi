@@ -17,7 +17,9 @@ pub fn start_record(
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
-        return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
+        let description = &began.shell.description;
+        let resumable = launched.resumable;
+        return agent::launch_record(task, description, model, &launched.prompt, resumable);
     }
     match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
@@ -250,7 +252,8 @@ impl<E: Effects> Actions<E> {
     /// The background tasks that run, in the order they started: the commands, and the
     /// sub-agents launched in the background that have not run yet.
     pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
-        let agents = self.agents.queued.iter().map(agent::Queued::shell);
+        let queued = self.agents.queued.iter().chain(&self.agents.resumed);
+        let agents = queued.map(agent::Queued::shell);
         // Print mode's sub-agents run from their calls on ([`Actions::start_agents`]); the
         // shell lists its running ones itself.
         let print = self.judged().entrypoint == Entrypoint::Print;

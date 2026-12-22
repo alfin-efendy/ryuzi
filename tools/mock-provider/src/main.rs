@@ -549,7 +549,18 @@ fn stream_reply(
         Some(script) => script
             .iter()
             .map(|event| {
-                let event = event.replace("{{model}}", stream.model);
+                let mut event = event.replace("{{model}}", stream.model);
+                // A queued SendMessage or TaskStop names the sub-agent the last launch result
+                // gave.
+                if event.contains("{{agent_id}}") {
+                    if let Some((_, rest)) = stream.body.rsplit_once("agentId: ") {
+                        let id: String = rest
+                            .chars()
+                            .take_while(char::is_ascii_alphanumeric)
+                            .collect();
+                        event = event.replace("{{agent_id}}", &id);
+                    }
+                }
                 // A queued Read needs the random path from Bash's preceding tool result.
                 // The request already escaped it once. partial_json adds a second layer.
                 if event.contains("{{task_output}}") {
