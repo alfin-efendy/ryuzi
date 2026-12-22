@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended twice after the owner's login proofs, 2026-12-20)"
-approved_digest: "sha256:6f43c03a6b6856cc51c3377e35e5edf066c733326b753f4531e6ed2e53e8840c"
+approved: "2026-12-22 by alfin-efendy"
+approved_digest: "sha256:cd11165d1889ab8b57a3d0da9003e4c5d4578988c219fc97732bbc49849134f6"
 language: id
 published: []
 tickets: ""
@@ -215,7 +215,7 @@ Ryuzi uses the public Go list directly. Send a keyless `GET /inference/go/v1/mod
 | Field | Meaning for Ryuzi |
 |---|---|
 | `object: "list"`, `data[]` | Preserve the order of the array. Each `object: "model"` carries `id`, `created`, `owned_by` and `name`. Display the name or ID. Use the exact nonblank `id` for selection and inference, never `canonical_id`. |
-| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, non-chat and non-text entries. List free entries (`-free` or zero input and output prices) like any other: the Go list carries them for subscribers (`go.mdx:163–165,366–371`). Keep sparse rows when optional metadata is missing. |
+| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, non-chat and non-text entries. List free entries (`-free` or zero input and output prices) like any other: the Go list carries them for subscribers (`go.mdx:163–165,368–371`). Keep sparse rows when optional metadata is missing. |
 | `capabilities.tools.supported`, `capabilities.reasoning.effort`, `limit.context/input/output` | Respect advertised support and token limits. Do not infer capabilities from another Provider's same ID. |
 | `cost.text.input.price`, `cost.text.output.price`, `go.monthly_usage` | Base prices per million tokens and separate monthly allowances keyed by plan (`go`, `go-plus`, `go-teams`). Keep missing values unknown. `go.training`, `go.zdr` and `go.limited_regions` describe policy. The allowances do not measure consumption. |
 | `recommended_api`, `api.<protocol>.base_url`, `sdk.opencodeai`, `compatibility`, `capabilities` within each API | Prefer the recommended eligible entry, then the first eligible entry in declaration order. Respect per-API reasoning and token field names. |
@@ -232,7 +232,7 @@ For a declared `api` map check the following pairs against `core/src/models-dev/
 | `generate-content` | `/google/v1beta` | `google` |
 | `interactions` | `/google/v1beta` | `google/interactions` |
 
-For Chat use the chosen API's `compatibility.max_tokens_field` (`max_tokens` or `max_completion_tokens`) and `compatibility.reasoning_field` when present (`core/src/models-dev.ts L88–89,430–435`, `ai/src/protocols/openai-chat.ts L853–855`). Without an override use the protocol defaults.
+For Chat use the chosen API's `compatibility.max_tokens_field` (`max_tokens` or `max_completion_tokens`) and `compatibility.reasoning_field` when present (`core/src/models-dev.ts L88–89,430–435`, `ai/src/protocols/openai-chat.ts L853–855`). Without an override use the protocol defaults. `reasoning_details` is a list of typed entries: show the text of its `reasoning.text` and `reasoning.summary` entries and never write text into it (`ai/src/protocols/openai-chat.ts L539–540,977–988`). Ryuzi does not keep the entries, so an earlier reply of such a Model returns without its reasoning.
 
 #### Requests (R60)
 
@@ -271,7 +271,7 @@ Keep `--json` as an array of `provider`, `label`, `active`, `windows` objects. N
 
 Keep ADR 0080's Free catalog order and format preferences. Only a final Free inference HTTP 429 whose structured error type is `FreeUsageLimitError` qualifies, on any Turn. Message text alone, a generic 429, a 403, a catalog failure or a timeout cannot qualify. Report the refusal and wait. If `RYUZI_LIVE_OPENCODE_GO_KEY` is absent or blank, fail without contacting Go. Pass the owner's key only in memory to the replay. Stop the Free run at the refused Turn. Use a typed test result for the HTTP status and normalized refusal code. Never infer eligibility from rendered text. The terminal harness serializes environment overrides. Inherit only by variable name for the replay child. Keep values out of arguments, steps, scenario files, captures, journals and subprocesses launched by tools. Never use the credential store, another application or a normal sign-in variable for the lane.
 
-Fetch the Go list at that point. Consider only the selected R60 route of each priced, eligible Model. Prefer the requested format even if only a larger Model matches. Within that pool (or all priced Models if none match), prefer small Models. Case-fold family and ID tokens. Use Core's small families (`gpt-luna`, `gemini-flash-lite`, `gemini-flash`, `claude-haiku`, `core/src/model.ts L377–388`) and Flash, Mini, Lite, Haiku or Small family or ID tokens. Rank by the sum of the two nonnegative base token prices, breaking ties in catalog order. Skip unknown prices for live spending. Exclude the first ID when choosing the switch target.
+Fetch the Go list at that point. Consider only the selected R60 route of each priced, eligible Model. Prefer the requested format even if only a larger Model matches. Within that pool (or all priced Models if none match), prefer small Models. Case-fold family and ID tokens. Use Core's small families (`gpt-luna`, `gemini-flash-lite`, `gemini-flash`, `claude-haiku`, `core/src/model.ts L377–388`) and Flash, Mini, Lite, Haiku or Small family or ID tokens. Rank by the sum of the two nonnegative base token prices, breaking ties in catalog order. Skip unknown prices and free Models (a sum of zero) for live spending. Exclude the first ID when choosing the switch target.
 
 Restart once in a clean profile and Session with the identical prompts, including the full three-prompt sequence on Models A, A, B. Never forward Free replies. Preserve screen and journal checks. Print each attempted Provider, Model and format, including missing formats. Fail with both causes if Go lacks enough eligible Models or fails. This exception belongs only to `apps/cli/tests/terminal_live.rs`. The other live callers and product routing remain unchanged.
 
