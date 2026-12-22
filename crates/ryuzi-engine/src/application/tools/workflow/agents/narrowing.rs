@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use crate::domain::permission::{BadClampEntry, Clamp};
+use crate::domain::permission::{parsed_entry, BadClampEntry, Clamp};
 
 /// Why a clamped call whose agent would have no Bash starts none.
 pub const BINDS_NOTHING: &str = "agent() opts.bashCommandClamp can bind nothing: the spawned \
@@ -21,7 +21,7 @@ pub const BINDS_NOTHING: &str = "agent() opts.bashCommandClamp can bind nothing:
 pub struct Narrowing {
     /// The agent type the call names, as text.
     pub agent_type: Option<String>,
-    /// The tools the call takes from the agent, as tool names or rules.
+    /// The tools the call takes from the agent, as tool names or rules, each once, in order.
     pub disallowed: Vec<String>,
     /// The rules the agent's commands must match.
     pub clamp: Option<Clamp>,
@@ -32,7 +32,7 @@ impl Narrowing {
     /// narrows nothing.
     pub fn of(options: Option<&Value>) -> Result<Narrowing, String> {
         let member = |name| options.and_then(|options| options.get(name));
-        let disallowed = match member("disallowedTools") {
+        let mut disallowed = match member("disallowedTools") {
             None => Vec::new(),
             Some(value) => entries(value).map_err(|got| {
                 format!(
@@ -42,6 +42,8 @@ impl Narrowing {
                 )
             })?,
         };
+        disallowed.sort();
+        disallowed.dedup();
         let clamped = match member("bashCommandClamp") {
             None => Vec::new(),
             Some(value) => entries(value).map_err(|got| {
@@ -67,6 +69,92 @@ impl Narrowing {
             clamp,
         })
     }
+
+    /// Why the call is refused for the first entry of disallowedTools that names none of the
+    /// Session's tools, `names`, and as it is written can take none away: another case of a tool's
+    /// name, a name no tool can have, or a wildcard where none is read. The agent would have a
+    /// tool its call means to take away. A name no tool has in any case takes nothing and stands
+    /// (chunk-dy1shxyf.js `Pn`; read from source, not recorded). A server's name in another case
+    /// stands too, as no workflow agent has a server's tools here.
+    pub fn check(&self, names: &[&str]) -> Result<(), String> {
+        for entry in &self.disallowed {
+            let (tool, _) = parsed_entry(entry);
+            if names.contains(&tool) {
+                continue;
+            }
+            if let Some(fault) = fault(entry, tool, names) {
+                return Err(format!(
+                    "agent() opts.disallowedTools entry '{entry}' {fault} The agent was not \
+                     started, so that it never has more tools than the call leaves it."
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What keeps `entry`, which parses to the name `tool`, from taking away any of the tools
+/// `names`, if it was meant to: the first sentence as the comparator's source has it, then what
+/// to write instead.
+fn fault(entry: &str, tool: &str, names: &[&str]) -> Option<String> {
+    if tool.contains(|c: char| c.is_whitespace() || matches!(c, '\u{feff}' | '(' | ')')) {
+        return Some(format!(
+            "parses to tool name '{tool}', which can never match a tool. Write the name directly \
+             before its parentheses, and close them."
+        ));
+    }
+    let server = (tool.get(..5)).is_some_and(|head| head.eq_ignore_ascii_case("mcp__"));
+    if server {
+        let (server, tool) = match tool[5..].split_once("__") {
+            Some((server, tool)) => (server, Some(tool)),
+            None => (&tool[5..], None),
+        };
+        let pattern = |name: &str| name.contains('*') && name != "*";
+        return if server.is_empty() {
+            Some(
+                "cannot match any tool \u{2014} its server segment is empty, so it names no \
+                 server. Write 'mcp__<server>' for one server's tools, or 'mcp__*' for all of \
+                 them."
+                    .to_owned(),
+            )
+        } else if pattern(server) {
+            Some(
+                "cannot match any tool \u{2014} server names take no wildcard. Write a server's \
+                 whole name, or 'mcp__*' for the tools of every server."
+                    .to_owned(),
+            )
+        } else if tool.is_some_and(pattern) {
+            Some(
+                "cannot match any tool \u{2014} tool names take no wildcard. Write each tool's \
+                 whole name, or 'mcp__<server>' for all of a server's tools."
+                    .to_owned(),
+            )
+        } else {
+            None
+        };
+    }
+    if tool.contains('*') {
+        return Some(
+            "cannot match any tool \u{2014} '*' is not a deny wildcard outside mcp__ server \
+             specs. Write the name of each tool to take away."
+                .to_owned(),
+        );
+    }
+    // Skill stands also where the Session has no skills.
+    if tool == "Skill" {
+        return None;
+    }
+    let meant = (names.iter().copied())
+        .chain(["Skill"])
+        .find(|name| name.eq_ignore_ascii_case(tool))?;
+    let read = match tool == entry {
+        true => String::new(),
+        false => format!("(parsed tool name '{tool}') "),
+    };
+    Some(format!(
+        "{read}does not match any tool, but '{meant}' exists \u{2014} tool names are \
+         case-sensitive. Write '{meant}'."
+    ))
 }
 
 /// A list option's entries: strings that are not empty and have no blank at either end. Otherwise

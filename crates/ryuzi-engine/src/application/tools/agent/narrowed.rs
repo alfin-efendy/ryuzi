@@ -3,13 +3,13 @@
 //! fixtures/background/workflow-agent-types-print.json).
 
 use super::super::workflow::agents::{Narrowing, BINDS_NOTHING, LEFT_OUT, NAME};
+use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
-    attribution_reminder, chosen, restrict, types, unsupported, Agent, Context, Kind, Template,
-    Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW,
+    attribution_reminder, chosen, left, restrict, types, unsupported, Agent, Context, Kind, Scope,
+    Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW,
 };
 use crate::domain::action::ToolUse;
-use crate::domain::agent::tool_name;
-use crate::domain::permission::{self, Policy, Source};
+use crate::domain::permission::{parsed_entry, Policy};
 
 /// What follows a named type's instructions (chunk-dy1shxyf.js `ca` and `wr`;
 /// workflow-agent-types-print.json, roles): Ryuzi's own words for the comparator's facts.
@@ -69,10 +69,12 @@ impl Template {
                 (model, effort)
             }
         };
+        narrowing.check(&self.names())?;
         kind.disallowed_tools
             .extend(LEFT_OUT.iter().map(|tool| (*tool).to_owned()));
-        kind.disallowed_tools
-            .extend(narrowing.disallowed.iter().cloned());
+        // A rule with content takes its whole tool.
+        let taken = (narrowing.disallowed.iter()).map(|entry| parsed_entry(entry).0.to_owned());
+        kind.disallowed_tools.extend(taken);
         let mut judgement = self.judgement.clone();
         judgement.active_agent = Some(kind.name.clone());
         judgement.clamp.clone_from(&narrowing.clamp);
@@ -108,55 +110,36 @@ impl Template {
         })
     }
 
+    /// The names of the Session's tools, those no workflow agent has among them.
+    fn names(&self) -> Vec<&'static str> {
+        let mut session = self.judgement.clone();
+        session.agents = Scope::Main;
+        (session.offered(self.shell).iter())
+            .chain(&session.pool())
+            .map(|tool| tool.name)
+            .collect()
+    }
+
     /// The type named exactly `given` among those the rules of `policy` leave. Otherwise the
     /// refusal: the deny rule that names it, or that its tools are all denied, or that there is
     /// no such type, with the types there are.
     fn named(&self, given: &str, policy: &Policy) -> Result<Kind<'_>, String> {
         let types = types(&self.runner.file_agents, &self.runner.built_ins);
-        let denying = |name: &str| {
-            let rules = policy.rules(permission::Kind::Deny).iter();
-            rules
-                .filter(|(rule, _)| matches!(rule.tool.as_str(), "Agent" | "Task"))
-                .find(|(rule, _)| rule.content.as_deref() == Some(name))
-                .map(|(_, source)| *source)
-        };
-        // A built-in type with a list of tools is unavailable once every one of them is denied
-        // (chunk-apeq4vjx.js `pmt` and `$4`).
-        let unavailable = |kind: &Kind| match kind {
-            Kind::BuiltIn(built_in) => built_in.agent().is_some_and(|agent| match agent.tools {
-                Tools::Only(tools) => tools
-                    .iter()
-                    .all(|tool| policy.disables(tool_name(tool), None)),
-                _ => false,
-            }),
-            Kind::File(_) => false,
-        };
-        let offered = |name: &str, kind: &Kind| denying(name).is_none() && !unavailable(kind);
-        let found = types.iter().find(|(name, _)| *name == given);
-        if let Some((name, kind)) = found {
-            if offered(name, kind) {
-                return Ok(*kind);
-            }
-            if let Some(source) = denying(name) {
-                return Err(format!(
-                    "agent({{agentType}}): '{given}' is denied by permission rule \
-                     'Agent({given})' from {}.",
-                    settings_name(source)
-                ));
-            }
+        let Some((name, kind)) = types.iter().find(|(name, _)| *name == given) else {
             return Err(format!(
-                "agent({{agentType}}): Agent type '{given}' is unavailable because every tool it \
-                 may use is denied by the current permission settings."
+                "agent({{agentType}}): agent type '{given}' not found. Available agents: {}",
+                left(&types, policy).join(", ")
             ));
+        };
+        match denied(policy, name, kind) {
+            None => Ok(*kind),
+            Some(Denied::Rule(source)) => Err(format!(
+                "agent({{agentType}}): '{given}' is denied by permission rule 'Agent({given})' \
+                 from {}.",
+                settings_name(source)
+            )),
+            Some(Denied::Tools) => Err(format!("agent({{agentType}}): {}", without_tools(given))),
         }
-        let names: Vec<&str> = (types.iter())
-            .filter(|(name, kind)| offered(name, kind))
-            .map(|(name, _)| *name)
-            .collect();
-        Err(format!(
-            "agent({{agentType}}): agent type '{given}' not found. Available agents: {}",
-            names.join(", ")
-        ))
     }
 }
 
@@ -181,23 +164,12 @@ fn noted(instructions: &str) -> String {
     }
 }
 
-/// How a refusal names the source of a rule.
-fn settings_name(source: Source) -> &'static str {
-    match source {
-        Source::CliArg => "cliArg",
-        Source::User => "userSettings",
-        Source::Project => "projectSettings",
-        Source::Local => "localSettings",
-        Source::Session => "session",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::application::tools::tests::{hook_command, Memory};
     use crate::application::tools::{Actions, Check, Report};
-    use crate::domain::permission::{Clamp, Places, Rule};
+    use crate::domain::permission::{self, Clamp, Places, Rule, Source};
 
     /// On a mock of the effects, so nothing runs: what a clamp admits is judged by the Session's
     /// rules as without it, and what it does not admit is denied although a rule allows it.

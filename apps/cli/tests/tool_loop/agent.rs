@@ -2127,6 +2127,81 @@ fn tools_that_resolve_to_nothing_in_the_background() {
     assert_eq!(stats["started_in_background"], 0);
 }
 
+/// A deny rule `Agent(<type>)` takes the type from the Agent tool: the list of types leaves it out
+/// (fixtures/background/workflow-agent-types-print.json, denied-types and denied-flag,
+/// agentTypesListed), and a call of it, by its exact name, by another spelling of it or as the
+/// type a call without one gets, is refused with the rule and its source. A built-in type whose
+/// listed tools are all denied is unavailable. No refusal starts or counts a sub-agent. The texts
+/// are read from the source (chunk-g998fret.js `dn`, chunk-apeq4vjx.js `xon`), not recorded.
+#[test]
+fn a_type_the_rules_deny_is_not_listed_and_its_call_is_refused() {
+    let denied = |name: &str| {
+        format!(
+            "Agent type '{name}' has been denied by permission rule 'Agent({name})' from cliArg."
+        )
+    };
+    let mut untyped = typed("");
+    untyped.as_object_mut().unwrap().remove("subagent_type");
+    let without_explore = "general-purpose, Plan, statusline-setup";
+    for (rules, input, listed, message) in [
+        (
+            "Agent(Explore)",
+            typed("Explore"),
+            without_explore,
+            denied("Explore"),
+        ),
+        (
+            "Agent(Explore)",
+            typed("explore"),
+            without_explore,
+            denied("Explore"),
+        ),
+        (
+            "Agent(Explore)",
+            typed("nope"),
+            without_explore,
+            format!("Agent type 'nope' not found. Available agents: {without_explore}"),
+        ),
+        (
+            "Agent(general-purpose)",
+            untyped,
+            "Explore, Plan, statusline-setup",
+            denied("general-purpose"),
+        ),
+        (
+            "Agent(fork)",
+            typed("fork"),
+            "Explore, general-purpose, Plan, statusline-setup",
+            denied("fork"),
+        ),
+        (
+            "Read,Edit",
+            typed("statusline-setup"),
+            "Explore, general-purpose, Plan",
+            "Agent type 'statusline-setup' is unavailable because every tool it may use is \
+             denied by the current permission settings."
+                .to_owned(),
+        ),
+    ] {
+        let argv = [ARGS, &["--disallowedTools", rules]].concat();
+        let (run, text) = refused(&Setup::default(), &argv, input);
+        assert_eq!(text, message, "{rules}");
+        let request = body(&run, 0);
+        let names: Vec<&str> = environment(&request)
+            .lines()
+            .filter_map(|line| line.strip_prefix("- ")?.split_once(": "))
+            .map(|(name, _)| name)
+            .filter(|name| {
+                ["Explore", "general-purpose", "Plan", "statusline-setup"].contains(name)
+            })
+            .collect();
+        assert_eq!(names.join(", "), listed, "{rules}");
+        let stats = stats(&run);
+        assert_eq!(stats["spawned"], 0, "{rules}");
+        assert_eq!(stats["by_type"], json!({}), "{rules}");
+    }
+}
+
 /// The type is looked up before the background member is read.
 #[test]
 fn unknown_type_in_the_background() {

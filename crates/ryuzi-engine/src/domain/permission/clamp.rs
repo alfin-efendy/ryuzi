@@ -74,17 +74,17 @@ impl Clamp {
     }
 
     /// Why `command` is outside the clamp, or `None` when every part of it matches a rule. Every
-    /// reading of the command must match too, as for a deny rule, so that a line a comment or a
-    /// joined line hides is judged.
+    /// reading of the command must match and be checked too, as for a deny rule, so that a line a
+    /// comment or a joined line hides is judged.
     pub fn refuses(&self, command: &str) -> Option<Outside> {
-        if unverifiable(command) {
-            return Some(Outside::Unverifiable);
-        }
         let Some(readings) = bash_readings(command, MOST_READINGS) else {
             return Some(Outside::Unverifiable);
         };
         let mut judged = false;
         for text in std::iter::once(command).chain(readings.iter().map(String::as_str)) {
+            if unverifiable(text) {
+                return Some(Outside::Unverifiable);
+            }
             for part in split_command(text) {
                 if part.starts_with('#') {
                     continue;
@@ -138,10 +138,20 @@ fn unverifiable(command: &str) -> bool {
     !closed || structure || split_command(command).into_iter().any(control)
 }
 
+/// The name a tool has now, of an older one an entry may give (chunk-p9y6rpay.js `vYn`), for the
+/// tools Ryuzi has.
+fn current(name: &str) -> &str {
+    match name {
+        "Task" => "Agent",
+        "KillShell" | "KillBash" => "TaskStop",
+        _ => name,
+    }
+}
+
 /// `entry` as the comparator reads a permission rule (chunk-p9y6rpay.js `ar` and `mH`): the
 /// tool's name, and the content between the parentheses, none for a bare name, for `()` or `(*)`
 /// and for a text that is no `name(content)`.
-fn parsed(entry: &str) -> (&str, Option<String>) {
+pub fn parsed(entry: &str) -> (&str, Option<String>) {
     let unescaped = |at: usize| {
         let backslashes = entry[..at].chars().rev().take_while(|c| *c == '\\');
         backslashes.count() % 2 == 0
@@ -155,12 +165,13 @@ fn parsed(entry: &str) -> (&str, Option<String>) {
         .map(|(at, _)| at)
         .find(|at| unescaped(*at));
     let (Some(open), Some(close)) = (open, close) else {
-        return (entry, None);
+        return (current(entry), None);
     };
     let name = &entry[..open];
     if close <= open || close + 1 != entry.len() || name.is_empty() || name.contains([')', '(']) {
-        return (entry, None);
+        return (current(entry), None);
     }
+    let name = current(name);
     let content = &entry[open + 1..close];
     if content.is_empty() || content == "*" {
         return (name, None);
@@ -234,6 +245,25 @@ mod tests {
         assert_eq!(clamp.refuses("echo a # \\\nls"), part("ls"));
         assert_eq!(clamp.refuses("# nothing"), Some(Outside::Unverifiable));
         assert_eq!(clamp.refuses("   "), Some(Outside::Unverifiable));
+    }
+
+    /// A quote inside a comment hides no line after it: what the shell runs there is checked for
+    /// its structure too.
+    #[test]
+    fn a_comment_hides_no_structure() {
+        let clamp = clamp(&["Bash(echo:*)"]);
+        for command in [
+            "echo a # '\necho $(ls)\n#'",
+            "echo a # '\necho `ls`\n#'",
+            "# '\necho $(ls)\n#'",
+        ] {
+            assert_eq!(
+                clamp.refuses(command),
+                Some(Outside::Unverifiable),
+                "{command}"
+            );
+        }
+        assert_eq!(clamp.refuses("echo a # it's\nls\n# '"), part("ls"));
     }
 
     #[test]

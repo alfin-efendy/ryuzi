@@ -15,7 +15,7 @@ mod places;
 mod policy;
 mod shell_lexing;
 mod types;
-pub use clamp::{BadEntry as BadClampEntry, Clamp, Outside};
+pub use clamp::{parsed as parsed_entry, BadEntry as BadClampEntry, Clamp, Outside};
 pub use command_class::{command_class, CommandClass};
 pub(crate) use operands::action as bash_action;
 use operands::{

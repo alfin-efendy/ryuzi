@@ -19,11 +19,12 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::Mode;
+use crate::domain::permission::{Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{failure, Usage};
 use crate::domain::worktree;
 
+mod denied;
 mod narrowed;
 mod nesting;
 pub use nesting::Limits;
@@ -915,7 +916,7 @@ impl<E: Effects> Actions<E> {
         {
             let mut judged = self.judged();
             judged.agents = Scope::Main;
-            judged.agent_list = list(&agents, &built_ins);
+            judged.agent_list = list(&agents, &built_ins, &judged.policy);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
             judged.agent_spec = match (general, fork) {
                 (true, Fork::Offered) => None,
@@ -1011,10 +1012,12 @@ fn types<'a>(agents: &'a [Agent], built_ins: &[BuiltIn]) -> Vec<(&'a str, Kind<'
 /// The list of agent types the environment message carries while the Agent tool is offered: a
 /// file's agent with its description and tools in the comparator's form
 /// (fixtures/background/subagent-custom-print.json, entry), a built-in type with Ryuzi's own
-/// line. Empty without any type: the environment then has no list
+/// line. Without the types the rules of `policy` take away (workflow-agent-types-print.json,
+/// denied-types). Empty without any type: the environment then has no list
 /// (subagent-types-print.json, disable-builtin-gp).
-fn list(agents: &[Agent], built_ins: &[BuiltIn]) -> String {
-    let types = types(agents, built_ins);
+fn list(agents: &[Agent], built_ins: &[BuiltIn], policy: &Policy) -> String {
+    let mut types = types(agents, built_ins);
+    types.retain(|(name, kind)| denied::denied(policy, name, kind).is_none());
     if types.is_empty() {
         return String::new();
     }
@@ -1027,6 +1030,12 @@ fn list(agents: &[Agent], built_ins: &[BuiltIn]) -> String {
     });
     let lines: Vec<String> = std::iter::once(HEADING.to_owned()).chain(lines).collect();
     lines.join("\n")
+}
+
+/// The names of those `types` that the rules of `policy` leave.
+fn left<'a>(types: &[(&'a str, Kind)], policy: &Policy) -> Vec<&'a str> {
+    let left = (types.iter()).filter(|(name, kind)| denied::denied(policy, name, kind).is_none());
+    left.map(|(name, _)| *name).collect()
 }
 
 /// The names of `types`, joined, or `none` (subagent-types-print.json, disable-builtin-gp).
@@ -1141,9 +1150,28 @@ impl<E: Effects> Actions<E> {
 /// name is that of `given`. Otherwise the refusal: no such type, with the types there are, or
 /// several, with their names.
 fn find<'a>(agents: &'a [Agent], built_ins: &[BuiltIn], given: &str) -> Result<Kind<'a>, String> {
+    find_under(&Policy::default(), agents, built_ins, given)
+}
+
+/// As [`find`], under the rules of `policy`: a type they take away is refused, and the refusal of
+/// an unknown one does not list it (chunk-g998fret.js `dn`).
+fn find_under<'a>(
+    policy: &Policy,
+    agents: &'a [Agent],
+    built_ins: &[BuiltIn],
+    given: &str,
+) -> Result<Kind<'a>, String> {
+    if let Some(source) = denied::rule(policy, given) {
+        return Err(denied::by_rule(given, source));
+    }
     let types = types(agents, built_ins);
-    if let Some((_, kind)) = types.iter().find(|(name, _)| *name == given) {
-        return Ok(*kind);
+    let allowed = |name: &str, kind| match denied::denied(policy, name, &kind) {
+        None => Ok(kind),
+        Some(denied::Denied::Rule(source)) => Err(denied::by_rule(name, source)),
+        Some(denied::Denied::Tools) => Err(denied::without_tools(name)),
+    };
+    if let Some((name, kind)) = types.iter().find(|(name, _)| *name == given) {
+        return allowed(name, *kind);
     }
     let names = |types: Vec<(&str, Kind)>| -> Vec<String> {
         types.iter().map(|(name, _)| (*name).to_owned()).collect()
@@ -1155,10 +1183,10 @@ fn find<'a>(agents: &'a [Agent], built_ins: &[BuiltIn], given: &str) -> Result<K
         .filter(|(name, _)| !wanted.is_empty() && normalized(name) == wanted)
         .collect();
     match matches[..] {
-        [(_, kind)] => Ok(kind),
+        [(name, kind)] => allowed(name, kind),
         [] => Err(format!(
             "Agent type '{given}' not found. Available agents: {}",
-            names_of(types.iter().map(|(name, _)| *name))
+            names_of(left(&types, policy).into_iter())
         )),
         _ => {
             let names = names(matches);
@@ -1408,18 +1436,27 @@ fn prepare<E: Effects>(
 ) -> Result<Child, String> {
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
+    let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
     let forked = given == Some(FORK) && runner.fork != Fork::Off;
     let kind = match given {
-        _ if forked => None,
-        Some(given) => Some(find(agents, built_ins, given)?),
-        None => Some(find(agents, built_ins, GENERAL).map_err(|_| {
+        _ if forked => match denied::rule(&policy, FORK) {
+            Some(source) => return Err(denied::by_rule(FORK, source)),
+            None => None,
+        },
+        Some(given) => Some(find_under(&policy, agents, built_ins, given)?),
+        None if find(agents, built_ins, GENERAL).is_err() => {
             let fork = (runner.fork != Fork::Off && call.text("isolation") != Some("remote"))
-                .then_some(FORK);
+                .then_some(FORK)
+                .filter(|fork| denied::rule(&policy, fork).is_none());
             let types = types(agents, built_ins);
-            let names = fork.into_iter().chain(types.iter().map(|(name, _)| *name));
-            format!("{REQUIRED_TYPE}. Available agents: {}", names_of(names))
-        })?),
+            let names = fork.into_iter().chain(left(&types, &policy));
+            return Err(format!(
+                "{REQUIRED_TYPE}. Available agents: {}",
+                names_of(names)
+            ));
+        }
+        None => Some(find_under(&policy, agents, built_ins, GENERAL)?),
     };
     let built_in = match kind {
         Some(Kind::BuiltIn(built_in)) => Some(built_in),
@@ -2580,7 +2617,7 @@ mod tests {
     #[test]
     fn the_list_names_each_type_in_the_order_of_the_names() {
         let built_in = [HEADING, EXPLORE_LINE, GENERAL_LINE, PLAN_LINE, STATUS_LINE];
-        assert_eq!(list(&[], ALL), built_in.join("\n"));
+        assert_eq!(list(&[], ALL, &Policy::default()), built_in.join("\n"));
         let agents = merged(
             vec![agent("Zeta", "Last"), agent("alpha", "First")],
             vec![declaring("probe-agent", &["Read", "Bogus", "Bash(git *)"])],
@@ -2595,8 +2632,8 @@ mod tests {
             STATUS_LINE,
             "- Zeta: Last (Tools: All tools)",
         ];
-        assert_eq!(list(&agents, ALL), expected.join("\n"));
-        assert_eq!(list(&[], &[]), "");
+        assert_eq!(list(&agents, ALL, &Policy::default()), expected.join("\n"));
+        assert_eq!(list(&[], &[], &Policy::default()), "");
     }
 
     #[test]
@@ -2609,11 +2646,12 @@ mod tests {
             PLAN_LINE,
             STATUS_LINE,
         ];
-        assert_eq!(list(&agents, ALL), expected.join("\n"));
+        assert_eq!(list(&agents, ALL, &Policy::default()), expected.join("\n"));
         assert_eq!(find(&agents, ALL, GENERAL), Ok(Kind::File(&agents[0])));
         assert_eq!(find(&[], ALL, GENERAL), Ok(Kind::BuiltIn(BuiltIn::General)));
         let agents = [declaring("Explore", &["Read"])];
-        assert!(list(&agents, ALL).contains("\n- Explore: Described (Tools: Read)\n"));
+        assert!(list(&agents, ALL, &Policy::default())
+            .contains("\n- Explore: Described (Tools: Read)\n"));
         assert_eq!(find(&agents, ALL, "Explore"), Ok(Kind::File(&agents[0])));
         assert_eq!(
             find(&[], ALL, "explore"),

@@ -523,6 +523,23 @@ fn a_type_a_deny_rule_names_is_refused_with_the_rule() {
         assert_eq!(run.agents().len(), calls.len(), "{name}");
         assert_eq!(run.returned(), recorded_returned(&case), "{name}");
         assert_eq!(run.usage(), recorded_usage(&case), "{name}");
+        // The main conversation's own list of types leaves the type out too.
+        let environment = run.requests[0]["messages"][1]["content"][0]["text"].as_str();
+        let listed: Vec<&str> = environment
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.strip_prefix("- ")?.split_once(": "))
+            .map(|(name, _)| name)
+            .collect();
+        let recorded = case["expect"]["agentTypesListed"].as_array().unwrap();
+        let recorded = recorded.iter().map(|name| name.as_str().unwrap());
+        assert_eq!(
+            listed,
+            recorded
+                .filter(|name| *name != "claude")
+                .collect::<Vec<_>>(),
+            "{name}"
+        );
     }
 }
 
@@ -686,6 +703,96 @@ fn clamped(run: &Finished, id: &str, command: &str) -> String {
     assert!(text.starts_with(&head), "{command}: {text}");
     assert!(text.contains("bashCommandClamp"), "{command}: {text}");
     text
+}
+
+/// Unmeasured, read from the source (chunk-dy1shxyf.js `Pn`): an entry of disallowedTools that
+/// can take no tool away as it is written starts no agent, which would otherwise keep the tool:
+/// a tool's name in another case, a name no tool can have, a wildcard outside a server's name,
+/// and a server's name that is empty or a pattern. Each counts as an agent that failed. A name no
+/// tool has, an older name of a tool and the forms for tool servers stand.
+#[test]
+fn a_disallowed_name_that_can_take_no_tool_away_starts_no_agent() {
+    let refused = [
+        (
+            "case",
+            "bash",
+            "'bash' does not match any tool, but 'Bash' exists \u{2014} tool names are \
+             case-sensitive. ",
+        ),
+        (
+            "rule",
+            "write(x)",
+            "'write(x)' (parsed tool name 'write') does not match any tool, but 'Write' exists \
+             \u{2014} tool names are case-sensitive. ",
+        ),
+        (
+            "blank",
+            "Bash (ls)",
+            "'Bash (ls)' parses to tool name 'Bash ', which can never match a tool. ",
+        ),
+        (
+            "open",
+            "Bash(ls",
+            "'Bash(ls' parses to tool name 'Bash(ls', which can never match a tool. ",
+        ),
+        (
+            "star",
+            "B*",
+            "'B*' cannot match any tool \u{2014} '*' is not a deny wildcard outside mcp__ server \
+             specs. ",
+        ),
+        (
+            "nameless",
+            "mcp__",
+            "'mcp__' cannot match any tool \u{2014} its server segment is empty, so it names no \
+             server. ",
+        ),
+        (
+            "servers",
+            "mcp__git*",
+            "'mcp__git*' cannot match any tool \u{2014} server names take no wildcard. ",
+        ),
+        (
+            "tools",
+            "mcp__github__get_*",
+            "'mcp__github__get_*' cannot match any tool \u{2014} tool names take no wildcard. ",
+        ),
+    ];
+    let options: Vec<String> = refused
+        .iter()
+        .map(|(_, entry, _)| format!("{{ disallowedTools: ['Write', '{entry}'] }}"))
+        .collect();
+    let mut calls: Vec<(&str, &str)> = refused
+        .iter()
+        .zip(&options)
+        .map(|((name, ..), options)| (*name, options.as_str()))
+        .collect();
+    calls.push(("known", "{ disallowedTools: ['Write'] }"));
+    calls.push((
+        "standing",
+        "{ disallowedTools: ['NoSuchTool', 'KillShell', 'Skill', 'Workflow', 'mcp__*', \
+         'mcp__github', 'mcp__github__*', 'mcp__github__get_me'] }",
+    ));
+    let agents = vec![says("known", "KNOWN"), says("standing", "STANDING")];
+    let run = Scenario::unmeasured(&calls, &[], agents).run();
+    let returned = run.returned();
+    for (name, _, message) in refused {
+        let said = returned[name].as_str().unwrap();
+        let head = format!("Error: agent() opts.disallowedTools entry {message}");
+        assert!(
+            said.starts_with(&head) && said.len() > head.len(),
+            "{name}: {said}"
+        );
+    }
+    assert_eq!(returned["standing"], "STANDING");
+    assert_eq!(run.agents().len(), 2);
+    assert!(!tools(run.agent("standing")).contains(&"Skill".to_owned()));
+    // An agent's first request names the deferred tools it can search for.
+    let names_stop = |call: &str| run.agent(call).to_string().contains("TaskStop");
+    assert!(names_stop("known") && !names_stop("standing"));
+    assert!(run.usage().contains(
+        "<agent_count>10</agent_count><agents_done>2</agents_done><agents_error>8</agents_error>"
+    ));
 }
 
 /// Unmeasured, read from the source (chunk-apeq4vjx.js `kjr` and `yUr`): every part of a clamped
