@@ -1471,7 +1471,23 @@ fn framed(body: &Value) -> Vec<String> {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_message_reaches_a_running_sub_agent_in_the_shell() {
-    let launch = delivery_launch("t-send");
+    send_in_the_shell("t-send");
+}
+
+/// f12-background-and-delegated-work/56 AC1 (send-message-delivery-120x40.json, t-nonames): with
+/// sub-agent names switched off the lookup by name, the answer, its row and the delivery are the
+/// same. Ryuzi leaves the variable unread, under its own name (ADR 0004).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_message_reaches_the_named_sub_agent_with_names_switched_off() {
+    send_in_the_shell("t-nonames");
+}
+
+/// Replays the recorded launch `label`, one send to the running sub-agent alpha; t-send expands
+/// the transcript after it.
+fn send_in_the_shell(label: &str) {
+    let launch = delivery_launch(label);
+    let expands = label == "t-send";
     let queue = &launch["queue"];
     let (main, child) = (&queue["main"], &queue["CHILD_ALPHA"]);
     let probe = Probe::new();
@@ -1506,18 +1522,21 @@ fn a_message_reaches_a_running_sub_agent_in_the_shell() {
         wait_for_within("sent", "· 1 queued", 30_000),
         post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
         wait_for_within("noted", "NOTED", 30_000),
-        keys("expanded", &["Ctrl+O"]),
-        wait_for("detail", "Showing detailed transcript"),
-        keys("collapsed", &["Ctrl+O"]),
     ];
+    if expands {
+        steps.extend([
+            keys("expanded", &["Ctrl+O"]),
+            wait_for("detail", "Showing detailed transcript"),
+            keys("collapsed", &["Ctrl+O"]),
+        ]);
+    }
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(
-        &["--model", MODEL],
-        &ws,
-        (120, 40),
-        &steps,
-        &[("ANTHROPIC_BASE_URL", mock.base_url())],
-    );
+    let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    if label == "t-nonames" {
+        let recorded = launch["env"]["CLAUDE_CODE_DISABLE_SUBAGENT_NAMES"].str();
+        env.push(("RYUZI_DISABLE_SUBAGENT_NAMES", recorded.to_owned()));
+    }
+    let capture = probe.launch_with(&["--model", MODEL], &ws, (120, 40), &steps, &env);
     done.store(true, Ordering::SeqCst);
     opener.join().unwrap();
     let requests: Vec<Value> = mock.finish().iter().map(body).collect();
@@ -1560,21 +1579,28 @@ fn a_message_reaches_a_running_sub_agent_in_the_shell() {
     );
     // Ctrl+O: the answer right under the launch's prompt, then a blank row and the time, as
     // recorded.
-    let detail = screen_rows(&capture, "detail");
-    let expanded = &launch["steps"].array()[2]["rows"];
-    let prompt = detail.iter().position(|row| row == expanded["11"].str());
-    let prompt = prompt.expect("the launch's prompt");
-    assert!(
-        detail[prompt + 1].starts_with("  ⎿ \u{a0}Message queued"),
-        "{detail:#?}"
-    );
-    let blank = (detail[prompt + 1..].iter())
-        .position(String::is_empty)
-        .unwrap();
-    let time = &detail[prompt + 1 + blank + 1];
-    assert!(time.ends_with("claude-opus-5-5"), "{detail:#?}");
+    if expands {
+        let detail = screen_rows(&capture, "detail");
+        let expanded = &launch["steps"].array()[2]["rows"];
+        let prompt = detail.iter().position(|row| row == expanded["11"].str());
+        let prompt = prompt.expect("the launch's prompt");
+        assert!(
+            detail[prompt + 1].starts_with("  ⎿ \u{a0}Message queued"),
+            "{detail:#?}"
+        );
+        let blank = (detail[prompt + 1..].iter())
+            .position(String::is_empty)
+            .unwrap();
+        let time = &detail[prompt + 1 + blank + 1];
+        assert!(time.ends_with("claude-opus-5-5"), "{detail:#?}");
+    }
     // Once delivered, and alpha ended, the same row of the answer stays, under Ctrl+O too.
-    for label in ["noted", "detail"] {
+    let after: &[&str] = if expands {
+        &["noted", "detail"]
+    } else {
+        &["noted"]
+    };
+    for label in after {
         let rows = screen_rows(&capture, label);
         assert_eq!(answer_rows(&rows), answer, "{label}");
         assert!(

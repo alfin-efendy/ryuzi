@@ -2,7 +2,10 @@ use super::super::tests::{call, places, reply, Memory};
 use super::super::{agent, Answer, Cancel, ClientCapabilities, Policy};
 use super::*;
 use crate::domain::action::Content;
+use crate::domain::permission::Mode;
 use crate::domain::session::{Entrypoint, Message};
+use std::cell::Cell;
+use std::rc::Rc;
 
 fn identity() -> Identity {
     Identity {
@@ -676,4 +679,50 @@ fn a_send_that_asks_to_hear_of_an_idle_recipient_delivers_nothing() {
     assert!(requests
         .iter()
         .all(|request| delivered(request, "MARKER").is_empty()));
+}
+
+/// In the shell a message may move the command its recipient runs to the background, but not a
+/// `sleep`, which is never moved on its own (send-message-delivery-120x40.json, t-ping and
+/// t-busy). The fake shell holds the command as the real one does while it runs.
+#[test]
+fn a_message_may_move_a_running_command_but_no_sleep() {
+    for (command, movable) in [("ping -n 13 127.0.0.1", true), ("sleep 12", false)] {
+        let mut memory = Memory::default();
+        let mut other = Memory::default();
+        let mut policy = Policy::default();
+        policy.mode = Mode::BypassPermissions;
+        let mut actions = Actions::new(policy, places(), &mut memory)
+            .for_client(ClientCapabilities::none(), Entrypoint::Shell);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        launch_named(&mut actions, "a", "alpha");
+        let inbox = actions.agents.listed[0].inbox.clone();
+        let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+        let asked = Rc::new(Cell::new(None));
+        let (told, stop) = (asked.clone(), cancel.clone());
+        worker.effects.during_bash = Some(Box::new(move || {
+            *stop.foreground() = Some(bash::Foreground {
+                call: "b".into(),
+                started: Instant::now(),
+                lines: 0,
+                requested: None,
+            });
+            told.set(Some(inbox.move_command(&stop)));
+        }));
+        let input = json!({"command": command}).to_string();
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(
+                vec![Content::ToolUse(call("b", "Bash", &input))],
+                "tool_use",
+            ),
+        ];
+        worker.run_agent(
+            &cancel,
+            &mut |_, _, _| Ok(replies.pop().expect("a reply")),
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::No,
+            &mut |_, _, _| None,
+        );
+        assert_eq!(asked.get(), Some(movable), "{command}");
+    }
 }
