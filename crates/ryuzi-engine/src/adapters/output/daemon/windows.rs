@@ -360,6 +360,14 @@ struct Hosted {
     spawned: Instant,
 }
 
+/// Why a crashed Session got no replacement worker.
+enum Unstarted {
+    /// This one did not start, for the text's reason: another may.
+    Now(String),
+    /// None can, for the text's reason.
+    Ever(String),
+}
+
 /// The entry of the Session of `short` while it is still the one whose screen is `terminal`: a
 /// stop removes it, and a later wake makes another.
 fn own<'a>(
@@ -710,7 +718,7 @@ impl Service {
             let Some(worker) = own(&mut workers, short, &terminal) else {
                 return;
             };
-            let after = match worker.killed {
+            let mut after = match worker.killed {
                 Some(_) => After::Over,
                 None => attempts.ended(Ending {
                     code: status.code().map_or(1, |code| code as u32),
@@ -719,40 +727,66 @@ impl Service {
                     ran: worker.spawned.elapsed(),
                 }),
             };
-            match after {
-                After::Over => {
-                    if self.remove(&mut workers, short, true) {
-                        self.log.line(&format!("bg settled {short} (killed)"));
+            child = loop {
+                match after {
+                    After::Over => {
+                        if self.remove(&mut workers, short, true) {
+                            self.log.line(&format!("bg settled {short} (killed)"));
+                        }
+                        return;
                     }
-                    return;
+                    After::GiveUp(why) => return self.give_up(&mut workers, short, &why),
+                    After::Restart(why) => self.crashed(workers, short, &terminal, &why),
                 }
-                After::GiveUp(why) => return self.give_up(&mut workers, short, &why),
-                After::Restart(exit) => {
-                    worker.pending = true;
-                    worker.input = None;
-                    terminal.disconnect();
-                    self.update_job(short, &worker.entry, |job| {
-                        let crashed = Restarting::Crashed(&exit);
-                        background::restarting(job, crashed, process::now_ms())
-                    });
-                    drop(workers);
-                    self.log
-                        .line(&format!("bg {short} crashed ({exit}); respawning"));
-                    terminal.note(&format!("session crashed ({exit})"));
-                    terminal.note(RESTARTING);
+                after = match self.restart(launch, &terminal, attempts.attempt()) {
+                    Ok(Some(child)) => break child,
+                    Ok(None) => return,
+                    Err(Unstarted::Now(why)) => attempts.again(why),
+                    Err(Unstarted::Ever(why)) => After::GiveUp(why),
+                };
+                workers = self.workers();
+                match own(&mut workers, short, &terminal) {
+                    None => return,
+                    Some(worker) if worker.killed.is_some() => after = After::Over,
+                    Some(_) => {}
                 }
-            }
-            child = match self.restart(launch, &terminal, attempts.attempt()) {
-                Some(child) => child,
-                None => return,
             };
         }
     }
 
+    /// Records that the Session of `short` crashed for `why` and that another worker is due, and
+    /// says so on its screen.
+    fn crashed(
+        &self,
+        mut workers: MutexGuard<'_, BTreeMap<String, Worker>>,
+        short: &str,
+        terminal: &Arc<Terminal>,
+        why: &str,
+    ) {
+        if let Some(worker) = own(&mut workers, short, terminal) {
+            worker.pending = true;
+            worker.input = None;
+            terminal.disconnect();
+            self.update_job(short, &worker.entry, |job| {
+                background::restarting(job, Restarting::Crashed(why), process::now_ms())
+            });
+        }
+        drop(workers);
+        self.log
+            .line(&format!("bg {short} crashed ({why}); respawning"));
+        terminal.note(&format!("session crashed ({why})"));
+        terminal.note(RESTARTING);
+    }
+
     /// Starts the crashed worker of `launch`'s Session again once [`background::RESTART_DELAY`]
     /// has passed, as its `attempt`th, and returns its process; `None` when the Session was
-    /// stopped meanwhile or is given up.
-    fn restart(&self, launch: &Launch, terminal: &Arc<Terminal>, attempt: u32) -> Option<Child> {
+    /// stopped meanwhile.
+    fn restart(
+        &self,
+        launch: &Launch,
+        terminal: &Arc<Terminal>,
+        attempt: u32,
+    ) -> Result<Option<Child>, Unstarted> {
         let short = launch.short();
         let workers = self.workers();
         let (mut workers, _) = self
@@ -761,7 +795,9 @@ impl Service {
                 own(workers, short, terminal).is_some()
             })
             .unwrap_or_else(PoisonError::into_inner);
-        own(&mut workers, short, terminal)?;
+        if own(&mut workers, short, terminal).is_none() {
+            return Ok(None);
+        }
         drop(workers);
         let replacement = self.replacement(launch, terminal);
         let mut workers = self.workers();
@@ -770,15 +806,9 @@ impl Service {
             if let Ok(mut hosted) = replacement {
                 end(&mut hosted.child);
             }
-            return None;
+            return Ok(None);
         };
-        let mut hosted = match replacement {
-            Ok(hosted) => hosted,
-            Err(why) => {
-                self.give_up(&mut workers, short, &why);
-                return None;
-            }
-        };
+        let mut hosted = replacement?;
         let pid = hosted.child.id();
         worker.session_pid = hosted.session_pid;
         worker.input = hosted.child.stdin.take();
@@ -792,10 +822,12 @@ impl Service {
         let registered = write_text(&self.profile.pid_file(short), &pid.to_string())
             .and_then(|()| self.write_registrations(&workers));
         if let Err(error) = registered {
-            let why = format!("its worker could not register: {error}");
-            self.give_up(&mut workers, short, &why);
+            drop(workers);
             end(&mut hosted.child);
-            return None;
+            terminal.drain();
+            return Err(Unstarted::Now(format!(
+                "its worker could not register: {error}"
+            )));
         }
         self.update_job(short, &entry, |job| {
             background::restarting(job, Restarting::Resuming, process::now_ms())
@@ -806,26 +838,35 @@ impl Service {
         ));
         #[cfg(feature = "testing")]
         self.hold_back(short, &mut hosted.child);
-        Some(hosted.child)
+        Ok(Some(hosted.child))
     }
 
     /// Starts a worker for the crashed Session of `launch` and connects its console to
     /// `terminal`, or tells why it cannot. It resumes the Session in the worktree it made, if
     /// any.
-    fn replacement(&self, launch: &Launch, terminal: &Terminal) -> Result<Hosted, String> {
+    fn replacement(&self, launch: &Launch, terminal: &Terminal) -> Result<Hosted, Unstarted> {
         let short = launch.short();
+        if !Path::new(&launch.workspace).is_dir() {
+            // chunk-dmyq58fg.js `zji` and `settleCwdGone`.
+            let why = format!(
+                "working directory no longer exists or is not accessible: {}",
+                launch.workspace
+            );
+            terminal.note(&format!("{why} — this session can't be restarted"));
+            return Err(Unstarted::Ever(why));
+        }
         // The Workspace must still be trusted (ADR 0089).
-        requested_launch(&launch.to_json())?;
+        requested_launch(&launch.to_json()).map_err(Unstarted::Ever)?;
         let job = (self.profile.job_record(short))
             .filter(|job| job["sessionId"] == launch.session_id.as_str())
-            .ok_or("its job record is gone")?;
+            .ok_or_else(|| Unstarted::Ever("its job record is gone".into()))?;
         let worktree = background::worktree(&job, &launch.workspace)
             .filter(|folder| Path::new(folder).is_dir());
         let journaled = journal::find(&self.profile.root, &launch.session_id).is_some();
         let arguments = launch.restart_arguments(journaled, worktree.is_some());
         let folder = worktree.unwrap_or(&launch.workspace);
         let size = terminal.size();
-        let failed = |error: io::Error| format!("its worker didn't start: {error}");
+        let failed = |error: io::Error| Unstarted::Now(format!("its worker didn't start: {error}"));
         let mut hosted = self
             .host_worker(short, folder, &arguments, size)
             .map_err(failed)?;
@@ -1266,7 +1307,7 @@ impl Service {
             return false;
         };
         let killed = worker.killed.is_some();
-        // Only the dispatch thread writes the job, once, after the worker has ended.
+        // The job is written once its worker has ended, with the workers locked.
         if acknowledged && killed {
             if let Some(job) = self.profile.job_record(short).filter(|job| {
                 job["sessionId"] == worker.entry["sessionId"] && !background::settled(job)

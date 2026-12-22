@@ -43,6 +43,10 @@ pub(super) const REPLACED: u8 = b'k';
 pub(super) const ENDED: u8 = b'e';
 /// What a replaced Client shows (chunk-fhsb242g.js `rOa`).
 const REPLACED_NOTICE: &str = "Session opened in another window";
+/// How long a Client that attaches waits for the Session's screen before it is told that the
+/// Session is starting, and what it is told (chunk-1wrt1neb.js `Ot` and `N`).
+const SCREEN_WAIT: Duration = Duration::from_millis(500);
+const STARTING: &str = "\x1b[2J\x1b[H\n  \x1b[2mSession is starting · Ctrl+Z to detach\x1b[0m\n";
 /// How many reads of output may wait for a slow Client before it is let go.
 const BACKLOG: usize = 4096;
 /// The role of the connection the console's output goes to.
@@ -382,6 +386,8 @@ struct Screen {
     ended: bool,
     /// Whether a console's output is still being read.
     reading: bool,
+    /// Whether the console crashed and the next one has printed nothing yet.
+    restarting: bool,
     /// The columns and rows last given to the console.
     size: (u16, u16),
 }
@@ -471,6 +477,9 @@ impl Terminal {
                 if kind == OUTPUT {
                     let mut screen = lock(&screen);
                     screen.modes.feed(&payload);
+                    if screen.restarting && screen.modes.printed().is_some() {
+                        screen.restarting = false;
+                    }
                     screen.send(payload);
                 }
             }
@@ -487,6 +496,7 @@ impl Terminal {
     /// lost.
     pub(super) fn disconnect(&self) {
         *lock(&self.input) = None;
+        lock(&self.screen).restarting = true;
     }
 
     /// Waits until the output of an ended worker's console has all arrived.
@@ -503,8 +513,8 @@ impl Terminal {
         lock(&self.screen).send(line.into_bytes());
     }
 
-    /// Whether the worker's console has printed anything.
-    pub(super) fn printed(&self) -> bool {
+    /// The end of what the worker's console has printed, if anything.
+    pub(super) fn printed(&self) -> Option<String> {
         lock(&self.screen).modes.printed()
     }
 
@@ -591,9 +601,16 @@ impl Terminal {
     }
 
     /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
-    /// another Client took its place, or the console ended.
+    /// another Client took its place, or the console ended. A Client that waits for the screen of
+    /// a crashed Session's next console is told so.
     pub(super) fn forward(&self, mut file: File, output: Receiver<Vec<u8>>, client: u64) {
-        for bytes in output {
+        let first = match output.recv_timeout(SCREEN_WAIT) {
+            Err(RecvTimeoutError::Timeout) if lock(&self.screen).restarting => {
+                Some(STARTING.as_bytes().to_vec())
+            }
+            first => first.ok(),
+        };
+        for bytes in first.into_iter().chain(output) {
             if file.write_all(&frame(OUTPUT, &bytes)).is_err() {
                 self.detach(client);
                 return;

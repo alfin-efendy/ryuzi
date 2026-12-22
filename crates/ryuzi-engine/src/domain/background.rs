@@ -527,6 +527,18 @@ pub fn failed(job: &Value, why: &str, now: u64) -> Value {
     ended(job, "failed", why, now)
 }
 
+/// The longest reason `attach` tells (chunk-06334fgv.js `Dt`).
+const REASON: usize = 200;
+
+/// Why the Session of `job` was given up, as `attach` tells it, when it was.
+pub fn failure(job: &Value) -> Option<String> {
+    let why = (job["state"] == "failed").then(|| shown(job["detail"].as_str().unwrap_or("")))?;
+    Some(match why.chars().count() > REASON {
+        true => why.chars().take(REASON - 1).chain(['…']).collect(),
+        false => why,
+    })
+}
+
 fn ended(job: &Value, state: &str, detail: &str, now: u64) -> Value {
     let mut job = job.clone();
     if let Some(record) = job.as_object_mut() {
@@ -821,12 +833,12 @@ const AT_ONCE_IN_A_ROW: u32 = 3;
 const SETTLED_IN: Duration = Duration::from_secs(300);
 
 /// How a Session's worker ended: its exit status, whether the Session's process had registered,
-/// whether it had printed anything, and how long it ran.
-#[derive(Debug, Clone, Copy)]
+/// the end of what it had printed, if anything, and how long it ran.
+#[derive(Debug, Clone)]
 pub struct Ending {
     pub code: u32,
     pub registered: bool,
-    pub printed: bool,
+    pub printed: Option<String>,
     pub ran: Duration,
 }
 
@@ -874,8 +886,9 @@ impl Attempts {
             true => self.at_once + 1,
             false => 0,
         };
-        if !ending.registered && (self.attempt > 1 || ending.printed) {
-            return After::GiveUp(format!("{exit} before init"));
+        if !ending.registered && (self.attempt > 1 || ending.printed.is_some()) {
+            let printed = (ending.printed.map(|text| format!(" — {text}"))).unwrap_or_default();
+            return After::GiveUp(format!("{exit} before init{printed}"));
         }
         if self.at_once >= AT_ONCE_IN_A_ROW {
             let (within, row) = (AT_ONCE.as_secs(), self.at_once);
@@ -883,11 +896,18 @@ impl Attempts {
         }
         if ending.registered && ending.ran >= SETTLED_IN {
             self.attempt = 1;
-        } else if self.attempt >= ATTEMPTS {
-            return After::GiveUp(exit);
+        }
+        self.again(exit)
+    }
+
+    /// What follows a crash, or a replacement that did not start, for the reason `why`
+    /// (chunk-dmyq58fg.js `scheduleRespawn`); a restart counts the next attempt.
+    pub fn again(&mut self, why: String) -> After {
+        if self.attempt >= ATTEMPTS {
+            return After::GiveUp(why);
         }
         self.attempt += 1;
-        After::Restart(exit)
+        After::Restart(why)
     }
 }
 
@@ -913,20 +933,21 @@ pub enum Restarting<'a> {
 }
 
 /// The job `job` of a crashed Session at `now`, at `stage` of its restart
-/// (agents-list-piped.json `expected.afterRestart.jobStates`). A Session that waited for its first
-/// prompt keeps waiting for it.
+/// (agents-list-piped.json `expected.afterRestart.jobStates`). The record of a Session that waits
+/// for its first prompt stays as it is (chunk-ff125bag.js `ct`).
 pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
+    let mut job = job.clone();
+    if job["tempo"] == "blocked" {
+        return job;
+    }
     let (state, detail, tempo) = match stage {
         Restarting::Crashed(exit) => ("crashed", format!("{exit}; respawning"), "idle"),
         Restarting::Resuming => ("resuming", String::new(), "active"),
         Restarting::Running => ("running", String::new(), "idle"),
     };
-    let mut job = job.clone();
     job["state"] = state.into();
     job["detail"] = detail.into();
-    if job["tempo"] != "blocked" {
-        job["tempo"] = tempo.into();
-    }
+    job["tempo"] = tempo.into();
     job["updatedAt"] = now.into();
     job
 }
@@ -1579,10 +1600,10 @@ mod tests {
     /// Session up, and one that ran for 300 s counts its attempts anew.
     #[test]
     fn a_crashed_worker_is_restarted_until_the_recorded_limits() {
-        let crash = |registered, printed, ran| Ending {
+        let crash = |registered, printed: bool, ran| Ending {
             code: 0xC0DE,
             registered,
-            printed,
+            printed: printed.then(|| "Error: no such model".to_owned()),
             ran,
         };
         let long = Duration::from_secs(60);
@@ -1595,7 +1616,7 @@ mod tests {
         let clean = Ending {
             code: 0,
             registered: true,
-            printed: true,
+            printed: None,
             ran: soon,
         };
         assert_eq!(attempts.ended(clean), After::Over);
@@ -1610,7 +1631,7 @@ mod tests {
         );
         assert_eq!(
             Attempts::default().ended(crash(false, true, long)),
-            given_up("exit 222 before init")
+            given_up("exit 222 before init \u{2014} Error: no such model")
         );
 
         let mut attempts = Attempts::default();
@@ -1635,6 +1656,14 @@ mod tests {
             twentieth().ended(crash(true, true, almost)),
             given_up("exit 222")
         );
+        // A replacement that does not start counts as an attempt too.
+        assert_eq!(twentieth().again("no pipe".into()), given_up("no pipe"));
+        let mut attempts = Attempts::default();
+        assert_eq!(
+            attempts.again("no pipe".into()),
+            After::Restart("no pipe".into())
+        );
+        assert_eq!(attempts.attempt(), 2);
         let mut attempts = twentieth();
         let settled = Duration::from_secs(300);
         assert_eq!(attempts.ended(crash(true, true, settled)), restart());
@@ -1654,8 +1683,9 @@ mod tests {
         }
     }
 
-    /// agents-list-piped.json `expected.afterRestart.jobStates`; a job that waits for its first
-    /// prompt keeps waiting, and one given up is settled as failed with why.
+    /// agents-list-piped.json `expected.afterRestart.jobStates`; the record of a job that waits
+    /// for its first prompt is left as it is (chunk-ff125bag.js `ct`), and one given up is
+    /// settled as failed with why.
     #[test]
     fn a_crashed_job_goes_through_its_restart_and_ends_failed_when_given_up() {
         let stages = [
@@ -1668,20 +1698,19 @@ mod tests {
             (Restarting::Resuming, "resuming", "", "active"),
             (Restarting::Running, "running", "", "idle"),
         ];
-        for prompt in [Some("Say hello."), None] {
-            let mut job = launch(prompt).job(9);
-            for (stage, state, detail, tempo) in stages {
-                job = restarting(&job, stage, 20);
-                let tempo = if prompt.is_some() { tempo } else { "blocked" };
-                assert_eq!(
-                    (&job["state"], &job["detail"], &job["tempo"]),
-                    (&json!(state), &json!(detail), &json!(tempo)),
-                    "{prompt:?} {stage:?}"
-                );
-                assert_eq!(job["updatedAt"], 20);
-                assert_eq!(job["intent"], prompt.unwrap_or_default());
-                assert!(!settled(&job));
-            }
+        let mut job = launch(Some("Say hello.")).job(9);
+        let waiting = launch(None).job(9);
+        for (stage, state, detail, tempo) in stages {
+            job = restarting(&job, stage, 20);
+            assert_eq!(
+                (&job["state"], &job["detail"], &job["tempo"]),
+                (&json!(state), &json!(detail), &json!(tempo)),
+                "{stage:?}"
+            );
+            assert_eq!(job["updatedAt"], 20);
+            assert_eq!(job["intent"], "Say hello.");
+            assert!(!settled(&job));
+            assert_eq!(restarting(&waiting, stage, 20), waiting, "{stage:?}");
         }
         let job = restarting(&launch(Some("x")).job(9), Restarting::Resuming, 20);
         let failed = failed(&job, "exit 222 before init", 30);
@@ -1695,6 +1724,26 @@ mod tests {
         ] {
             assert_eq!(failed[key], value, "{key}");
         }
+    }
+
+    /// chunk-06334fgv.js `Dt`: why a job failed, on one line of 200 characters at most; another
+    /// job has not failed.
+    #[test]
+    fn a_failed_job_tells_why_on_one_line() {
+        let job = launch(Some("x")).job(9);
+        assert_eq!(failure(&job), None);
+        assert_eq!(failure(&stopped(&job, 20)), None);
+        let why = |detail: &str| failure(&failed(&job, detail, 20));
+        assert_eq!(
+            why("exit 1\r\n\x1b[2m before  init "),
+            Some("exit 1 before init".into())
+        );
+        assert_eq!(why(""), Some(String::new()));
+        assert_eq!(why(&"\u{e9}".repeat(200)), Some("\u{e9}".repeat(200)));
+        assert_eq!(
+            why(&"\u{e9}".repeat(201)),
+            Some("\u{e9}".repeat(199) + "\u{2026}")
+        );
     }
 
     /// chunk-dmyq58fg.js `gt`: a journaled Session is resumed, with its permission mode and

@@ -318,6 +318,16 @@ fn a_session_crashed_twice_keeps_its_one_turn_and_registers_each_worker() {
         workers.push(worker);
     }
 
+    // A crash soon after the start is no failed start of the fullscreen renderer, which two of
+    // them would turn off on this machine.
+    let state = probe.read(".ryuzi.json");
+    for key in [
+        "fullscreenBootPending",
+        "fullscreenBootStrikes",
+        "fullscreenAutoDisabled",
+    ] {
+        assert!(state.get(key).is_none(), "{key}: {state}");
+    }
     // expected.files: the Workspace holds nothing and the journal the one Turn.
     let workspace = expected["files"]["workspace"].as_array().unwrap();
     assert_eq!(
@@ -453,6 +463,95 @@ fn a_worker_that_ends_before_its_session_registers_is_given_up() {
     assert!(main_requests(&mock).is_empty());
     fs::remove_file(hold).unwrap();
     probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    owned.end();
+}
+
+/// A replacement worker that cannot start is tried again after another ten seconds, under the same
+/// Session id (chunk-dmyq58fg.js `doSpawn`, which schedules the next attempt, not measured).
+#[test]
+fn a_replacement_that_cannot_start_is_tried_again() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = after_a_turn(&probe, &mock, &mut owned, "Say hello.", "unused");
+    let first = idle_session(&probe, &short, &[]);
+    let sent = requests(&mock);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let nonce = fs::read_to_string(probe.profile.join("daemon/pipe.key")).unwrap();
+    let pipe = format!(r"\\.\pipe\ryuzi-daemon-{}-pty-{short}", nonce.trim());
+
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, CODE));
+    tree.gone();
+    // The test holds the terminal pipe, so that the next worker cannot serve its own.
+    let (batches, _kept) = mpsc::channel();
+    let holder = wait_for(Duration::from_secs(5), "the free pipe", || {
+        fs::metadata(&pipe)
+            .is_err()
+            .then(|| served::serve(&pipe, batches.clone()))
+    });
+    let detail = wait_for(DELAY + SLACK, "the failed start", || {
+        let job = probe.job(&short);
+        let detail = job["detail"].as_str()?.to_owned();
+        let waits = job["state"] == "failed" || detail.contains("its worker didn't start");
+        waits.then_some(detail)
+    });
+    assert!(detail.ends_with("; respawning"), "{detail:?}");
+    assert_eq!(probe.job(&short)["state"], "crashed");
+    drop(fs::OpenOptions::new().write(true).open(&pipe).unwrap());
+    holder.join().unwrap();
+
+    let record = idle_session(&probe, &short, &[number(&first["pid"])]);
+    owned.record();
+    assert_eq!(record["sessionId"], first["sessionId"]);
+    let roster = probe.read("daemon/roster.json");
+    assert_eq!(roster["workers"][&short]["attempt"], 3);
+    job_becomes(
+        &probe,
+        &short,
+        &json!({"state": "running", "detail": "", "tempo": "idle"}),
+    );
+    assert_eq!(requests(&mock), sent);
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    owned.end();
+}
+
+/// A replacement whose Session's process cannot open the conversation, which another process took
+/// meanwhile, is given up with what that process printed, and not tried again
+/// (chunk-dmyq58fg.js `preInitErrorTail`, not measured).
+#[test]
+fn a_session_that_cannot_resume_is_given_up_with_what_it_printed() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = after_a_turn(&probe, &mock, &mut owned, "Say hello.", "unused");
+    let session = session_of(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, CODE));
+    tree.gone();
+    let journal = (fs::read_dir(probe.profile.join("projects"))
+        .unwrap()
+        .flatten())
+    .map(|project| project.path().join(format!("{session}.jsonl")))
+    .find(|path| path.exists())
+    .expect("the journal");
+    // The conversation now belongs to this test's process.
+    let owner = std::process::id();
+    let owner = json!({"pid": owner, "started": processes::started(owner), "nonce": "test"});
+    fs::write(journal.with_extension("lock"), owner.to_string()).unwrap();
+
+    let job = wait_for(DELAY + SLACK, "the Session to be given up", || {
+        Some(probe.job(&short)).filter(|job| job["state"] == "failed")
+    });
+    let detail = job["detail"].as_str().unwrap();
+    let printed = detail.strip_prefix("exit 1 before init — ");
+    assert!(
+        printed.is_some_and(|text| text.contains(&session)),
+        "{detail:?}"
+    );
+    assert!(probe.read("daemon/roster.json")["workers"][&short].is_null());
+    let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
+    assert_eq!(log.matches("bg respawned").count(), 1, "{log}");
+    assert!(log.contains(&format!("bg settled {short} (crashed): {detail}")));
     owned.end();
 }
 

@@ -523,10 +523,22 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::Ended => {
-                report(format!("Session {short} has exited."));
+                let why = daemon::failure(&profile, &short)
+                    .filter(|why| !why.is_empty())
+                    .map(|why| format!(" ({why})"))
+                    .unwrap_or_default();
+                report(format!("Session {short} has exited{why}."));
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::NoSession if !woken => {
+                // One the service gave up is not woken (chunk-06334fgv.js, the failed job).
+                if let Some(why) = daemon::failure(&profile, &short) {
+                    let why = match why.is_empty() {
+                        true => "it crashed repeatedly",
+                        false => &why,
+                    };
+                    return refuse(&format!("Session {short} can't start — {why}"), 1);
+                }
                 if named.is_some() {
                     return refuse(
                         &format!(

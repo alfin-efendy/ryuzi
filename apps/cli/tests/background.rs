@@ -2063,10 +2063,14 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
     assert_eq!(longest_rule(&text_of(&repaint)), 120, "{repaint:?}");
     assert!(!repaint.contains("\u{1b}[41;"), "{repaint:?}");
     thread::sleep(Duration::from_secs(1));
+    // A repaint draws the composer's rules again. The other Session may only take down the effort
+    // notice of its first ten seconds meanwhile.
+    let other = probe.screen_output(&shorts[1]);
+    let since = other.strip_prefix(&second).expect("the kept output");
     assert_eq!(
-        probe.screen_output(&shorts[1]),
-        second,
-        "the other Session changed"
+        longest_rule(&text_of(since)),
+        0,
+        "the other Session changed: {since:?}"
     );
     let unknown =
         probe.control(json!({"op": "resize", "short": "00000000", "cols": 80, "rows": 24}));
