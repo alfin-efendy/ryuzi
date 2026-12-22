@@ -127,7 +127,8 @@ impl Conversation {
             background_panel::Action::Stop(id) => {
                 let left = self.actions.as_ref().and_then(|(actions, _)| {
                     let mut actions = actions.try_lock().ok()?;
-                    let ended = actions.agents.stop(&id).is_some() || actions.stop_shell(&id);
+                    let ended =
+                        actions.agents.stop_by_person(&id).is_some() || actions.stop_shell(&id);
                     ended.then(|| actions.shells().cloned().collect())
                 });
                 if let Some(left) = left {
@@ -204,6 +205,9 @@ pub(super) struct Agents {
     decorations: HashMap<String, String>,
     /// Each running agent's own stop handle, by Task id: a Turn holds Actions while it runs.
     cancels: HashMap<String, tools::Cancel>,
+    /// What the last agents were launched on, which one a message resumes outside a Turn is
+    /// launched on too.
+    outgoing: Option<Arc<Outgoing>>,
 }
 
 impl Default for Agents {
@@ -225,6 +229,7 @@ impl Default for Agents {
             known: Vec::new(),
             decorations: HashMap::new(),
             cancels: HashMap::new(),
+            outgoing: None,
         }
     }
 }
@@ -259,7 +264,19 @@ impl Agents {
         (count > 0).then(|| format!("✻ Waiting for {count} background {noun} to finish"))
     }
 
+    /// The agent `id` runs again: its ended row is not one of the finished ones anymore.
+    fn runs_again(&mut self, id: &str) {
+        self.finished.retain(|task| task.task.id != id);
+        self.stopped.retain(|(task, _)| task.task.id != id);
+        self.failed_elapsed.remove(id);
+    }
+
     pub(super) fn finish(&mut self, task: tools::Background, elapsed: Duration) {
+        // One that goes on at once with a waiting message keeps its row with that run.
+        let launched = task.launched.as_ref();
+        if launched.is_some_and(|agent| agent.continued.is_some()) {
+            return;
+        }
         if task
             .launched
             .as_ref()
@@ -484,8 +501,11 @@ impl Conversation {
         for agent in self.agents.active.drain(..) {
             let id = agent.task.id.clone();
             let task = match &mut actions {
-                Some(actions) => actions.agents.stop(&id),
+                Some(actions) => actions.agents.stop_by_person(&id),
                 None => self.agents.cancels.get(&id).map(|cancel| {
+                    if let Some(launched) = &agent.launched {
+                        launched.inbox.stop_by_person();
+                    }
                     cancel.stop();
                     agent
                 }),
@@ -554,7 +574,7 @@ impl Conversation {
                         agents.known.retain(|task| task.id != id);
                     } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
-                            actions.agents.stop(&id);
+                            actions.agents.stop_by_person(&id);
                         }
                     }
                 }
@@ -626,6 +646,7 @@ impl Conversation {
                 id,
                 cwd: cwd.clone(),
                 prompt: agent.prompt,
+                resumed: agent.resumed,
                 model: model.clone(),
                 mask: mask.clone(),
                 meta,
@@ -639,11 +660,13 @@ impl Conversation {
     }
 
     pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
-        let (Some((shared, _)), Some(factory)) = (&self.actions, &self.agents.factory) else {
+        let (Some((shared, _)), Some(factory)) = (&self.actions, self.agents.factory.clone())
+        else {
             return;
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
         let keep = self.agent_keeper(&outgoing);
+        self.agents.outgoing = Some(outgoing.clone());
         let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
         self.agents.stopped.clear();
         let mut titles = Vec::new();
@@ -651,13 +674,19 @@ impl Conversation {
             let task = child.task.clone();
             let id = task.task.id.clone();
             let journal = keep.as_ref().and_then(|keep| keep(&task));
-            titles.push(web_permission_text(&task.shell.description, false).into_owned());
+            // A sub-agent a message resumed has no launch row of its own.
+            let launched = task.launched.as_ref();
+            if launched.is_some_and(|agent| agent.resumed.is_some()) {
+                self.agents.runs_again(&id);
+            } else {
+                titles.push(web_permission_text(&task.shell.description, false).into_owned());
+            }
             // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
             let start = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64);
             if let Some(agent) = &task.launched {
-                self.agents.known.push(AgentTask {
+                let row = AgentTask {
                     id: id.clone(),
                     kind: agent.kind.clone(),
                     status: "running",
@@ -666,7 +695,11 @@ impl Conversation {
                     model: Some(outgoing.model().id),
                     context_window: self.chat.context_window(),
                     tokens: 0,
-                });
+                };
+                match self.agents.known.iter_mut().find(|known| known.id == id) {
+                    Some(known) => *known = row,
+                    None => self.agents.known.push(row),
+                }
             }
             self.agents.active.push(task);
             self.agents.cancels.insert(id.clone(), cancel.clone());
@@ -715,6 +748,30 @@ impl Conversation {
         }
     }
 
+    /// Starts the sub-agents that messages resumed and no Turn's end started: one whose run
+    /// ended with a message waiting, and one a stopped Turn's send resumed. Whether it did.
+    pub(super) fn launch_resumed(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        if self.running.is_some() {
+            return false;
+        }
+        let (Some((shared, _)), Some(outgoing)) = (&self.actions, &self.agents.outgoing) else {
+            return false;
+        };
+        let outgoing = outgoing.clone();
+        {
+            let Ok(mut actions) = shared.try_lock() else {
+                return false;
+            };
+            if !actions.agents.has_resumed() {
+                return false;
+            }
+            // What a stopped Turn launched is dropped here, as the next Turn would drop it.
+            actions.agents.discard_launches();
+        }
+        self.launch_agents(outgoing, transcript);
+        true
+    }
+
     pub(super) fn poll_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
         let mut changed = false;
         if let Some((shared, _)) = self
@@ -756,6 +813,7 @@ impl Conversation {
                 }
             }
         }
+        changed |= self.launch_resumed(transcript);
         if self.panel.is_some() {
             return changed;
         }
@@ -807,13 +865,16 @@ impl Conversation {
 
 /// What the shell keeps of a background agent, on the agent's own thread: its conversation in
 /// `subagents/agent-<id>.jsonl` beside the Session's transcript, opened with its prompt, and its
-/// metadata beside that, marked finished or stopped by the user once it ends. What cannot be
-/// written then is a notice.
+/// metadata beside that, marked finished or stopped by the user once it ends. A run a message
+/// resumed goes on in both (agent-resume-120x40.json, transcript). What cannot be written then is
+/// a notice.
 struct AgentJournal {
     id: String,
     path: PathBuf,
     cwd: PathBuf,
     prompt: String,
+    /// What a run a message resumed adds to the conversation before its first request.
+    resumed: Option<Vec<Message>>,
     model: ModelRef,
     mask: crate::application::chat::CredentialMask,
     meta: serde_json::Value,
@@ -823,9 +884,57 @@ struct AgentJournal {
     metadata: Option<(std::fs::File, serde_json::Value)>,
 }
 
+/// How long a resumed run waits for the run before it to give up its journal.
+const JOURNAL_WAIT: Duration = Duration::from_secs(5);
+
+impl AgentJournal {
+    /// Goes on in the journal and the metadata the runs before this one left, with `appended`,
+    /// the messages this run adds: the metadata is unfinished again, and no longer says that the
+    /// run before it was stopped.
+    fn reopen(&mut self, appended: &[Message]) -> Result<(), String> {
+        use crate::adapters::output::journal::{Entrypoint, OpenError, Writer};
+        let since = Instant::now();
+        let writer = loop {
+            match Writer::open(self.path.clone(), &self.cwd, Entrypoint::Shell) {
+                Ok((writer, _)) => break writer,
+                Err(OpenError::InUse(_)) if since.elapsed() < JOURNAL_WAIT => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(OpenError::InUse(pid)) => {
+                    return Err(format!(
+                        "process {pid} still writes {}",
+                        self.path.display()
+                    ))
+                }
+                Err(OpenError::Io(error)) => return Err(error.to_string()),
+            }
+        };
+        let mut recorder = Recorder::new(Box::new(writer));
+        recorder.protect(&self.mask);
+        for message in appended {
+            recorder.prompt_message(&[], message, &self.model, None)?;
+        }
+        let file = (std::fs::File::options().read(true).write(true))
+            .open(self.path.with_extension("meta.json"))
+            .map_err(|e| e.to_string())?;
+        let mut meta: serde_json::Value =
+            serde_json::from_reader(&file).map_err(|e| e.to_string())?;
+        if let Some(meta) = meta.as_object_mut() {
+            meta.remove("stoppedByUser");
+            meta.insert("finished".to_owned(), false.into());
+        }
+        self.metadata = Some((file, meta));
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+}
+
 impl Transcript for AgentJournal {
     fn open(&mut self) -> Result<(), String> {
         use crate::adapters::output::journal::{Entrypoint, Writer};
+        if let Some(appended) = self.resumed.take().filter(|_| self.path.is_file()) {
+            return self.reopen(&appended);
+        }
         let writer = Writer::create(self.path.clone(), &self.cwd, Entrypoint::Shell);
         let mut recorder = Recorder::new(Box::new(writer));
         recorder.protect(&self.mask);

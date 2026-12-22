@@ -431,9 +431,10 @@ fn run_in_background_as_a_string_is_an_input_error() {
 }
 
 /// What a background sub-agent's notification says before its task, and of the sub-agent after
-/// its summary: Ryuzi's own words (ADR 0025).
+/// its summary: Ryuzi's own words (ADR 0025). Facts of the second: a message resumes the
+/// sub-agent, the same task then notifies again, and the user has not seen what it wrote.
 const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
-const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
+const NOTE: &str = "Send it another message with SendMessage to resume it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
 /// A run whose main conversation launches one sub-agent with `input`, ends its Turn with
 /// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies,
 /// the first after the launching Turn has ended.

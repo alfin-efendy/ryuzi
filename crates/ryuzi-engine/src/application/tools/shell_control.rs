@@ -212,7 +212,8 @@ impl<E: Effects> Actions<E> {
     /// The background tasks that run, in the order they started: the commands, and the
     /// sub-agents launched in the background that have not run yet.
     pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
-        let agents = self.agents.queued.iter().map(agent::Queued::shell);
+        let queued = self.agents.queued.iter().chain(&self.agents.resumed);
+        let agents = queued.map(agent::Queued::shell);
         // Print mode's sub-agents run from their calls on ([`Actions::start_agents`]); the
         // shell lists its running ones itself.
         let print = self.judged().entrypoint == Entrypoint::Print;

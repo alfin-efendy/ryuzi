@@ -177,6 +177,11 @@ impl Cancel {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
+    /// Whether `other` is a clone of this handle, so that both are of one run.
+    pub fn same(&self, other: &Cancel) -> bool {
+        Arc::ptr_eq(&self.cancelled, &other.cancelled)
+    }
+
     /// Stops everything the run under this handle does: its calls, its Provider request and its
     /// hooks, as dropping a background agent's task does.
     pub fn stop(&self) {

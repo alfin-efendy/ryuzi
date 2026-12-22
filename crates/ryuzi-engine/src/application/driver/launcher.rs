@@ -439,7 +439,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             if let Some(running) = summarizing {
                 usage = std::mem::take(&mut usage) + running.end();
             }
-            if let Some(kept) = &mut transcript {
+            // Its record is closed before its end is told, so that the run a message resumes
+            // it with can open it.
+            if let Some(mut kept) = transcript.take() {
                 kept.ended(cancel.is_cancelled());
             }
             drop(worker);
@@ -474,7 +476,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 Err(TryLockError::WouldBlock) => {
                                     if lock(&session.workers).closed {
                                         let stopped = Arrived::ended(id, None, Box::new(quiet));
-                                        let _ = parent_arrival.send(stopped);
+                                        let _ = parent_arrival.send(stopped.of(cancel.clone()));
                                         break None;
                                     }
                                     thread::park_timeout(ANSWER_STEP);
@@ -482,7 +484,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 }
                             };
                             let end = end.filter(|_| !cancel.is_cancelled());
-                            parent.finish_agent(&id, end.clone());
+                            parent.finish_run(&id, end.clone(), &cancel);
                             break end;
                         },
                         None => end.filter(|_| !cancel.is_cancelled()),
@@ -497,7 +499,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         let _ = done.send(Completion { usage, outcome });
                     });
                     // Actions that are gone take up nothing.
-                    if arrival.send(Arrived::ended(id, end, then)).is_ok() {
+                    let arrived_end = Arrived::ended(id, end, then).of(cancel.clone());
+                    if arrival.send(arrived_end).is_ok() {
                         arrived();
                     }
                 }

@@ -886,6 +886,7 @@ impl<E: Effects> Actions<E> {
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
+        self.agents.discard_resumed();
         self.agents.listed.clear();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {

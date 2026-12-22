@@ -174,6 +174,8 @@ pub struct Arrived {
     /// A sub-agent's background sub-agent that these Actions take over as running in its place
     /// ([`Actions::hand_over_agent`]), with no end yet.
     adopted: Option<agent::Active>,
+    /// What stops the run the end is of.
+    run: Option<Cancel>,
 }
 
 impl Arrived {
@@ -184,7 +186,14 @@ impl Arrived {
             end,
             then,
             adopted: None,
+            run: None,
         }
+    }
+
+    /// The end as that of the run `run` stops ([`Actions::finish_run`]).
+    pub fn of(mut self, run: Cancel) -> Self {
+        self.run = Some(run);
+        self
     }
 
     fn adopting(active: agent::Active) -> Self {
@@ -193,6 +202,7 @@ impl Arrived {
             end: None,
             then: Box::new(|| {}),
             adopted: Some(active),
+            run: None,
         }
     }
 }

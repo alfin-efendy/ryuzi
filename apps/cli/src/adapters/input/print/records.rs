@@ -346,6 +346,9 @@ impl Records {
         let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
+        // The run of the task whose end started the Turn, before a send of the Turn can give a
+        // resumed sub-agent a new one (agent-resume-print.json, p-done, result origins).
+        let notified_run = notified.map(|notified| self.run_id(&notified.ended.task.id));
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false, None),
@@ -425,8 +428,10 @@ impl Records {
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            let run = (notified.told == Told::Ended)
-                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let run = (notified_run
+                .as_ref()
+                .filter(|_| notified.told == Told::Ended))
+            .map(|run| ("runId", string(run)));
             let members = [
                 Some(("kind", string("task-notification"))),
                 Some(("producer", string("session-task"))),
@@ -658,6 +663,12 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+        // A run that went on at once with a waiting message starts after that end
+        // (agent-resume-print.json, p-race).
+        let launched = notification.ended.launched.as_ref();
+        if let Some(continued) = launched.and_then(|launched| launched.continued.as_ref()) {
+            self.began(continued);
+        }
     }
 
     /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
@@ -844,6 +855,14 @@ impl Records {
         // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
         if began.mcp.is_some() {
             return;
+        }
+        // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
+        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
+            let task = &began.task.id;
+            self.ended.borrow_mut().retain(|ended| ended != task);
+            let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+            runs.retain(|(known, _)| known != task);
         }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
@@ -1051,8 +1070,10 @@ impl Records {
                     }
                     // A queued send's is its answer with the flag: print mode says nothing was
                     // moved, so every queued send has it (send-message-delivery-print.json).
+                    // One that resumed its recipient adds revivedAgentId
+                    // (agent-resume-print.json).
                     None if call.name == messaging::SEND.name => {
-                        messaging::queued_record(&result.content, false)
+                        messaging::sent_record(&result.content, false)
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // A stop's result is its object, as the journal keeps it.

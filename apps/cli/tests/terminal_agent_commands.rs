@@ -686,8 +686,9 @@ enum ListingCase {
 /// completed. The unnamed case uses the launch and agent ID form from
 /// list-agents-and-send-message-120x40.json (run 3). All three follow its Turns:
 /// ToolSearch for ListAgents and SendMessage, an empty ListAgents, the launch; after the end,
-/// ListAgents with the completed agent, then SendMessage to a missing name, to `*` and to an
-/// address with an at sign. The sub-agent's reply waits for a gate the test opens after the
+/// ListAgents with the completed agent, then SendMessage to a missing name, to `*`, to an
+/// address with an at sign and to alpha, which has ended and so is resumed (ticket 57), where it
+/// has that name; its resumed run ends and notifies once more. The sub-agent's reply waits for a gate the test opens after the
 /// running listing, so the order is the recording's whatever the load. Ryuzi's prose (the
 /// caveat, the reminder, the listing's sentences, the guidance) is compared by the facts named
 /// beside each check (ADR 0025 as amended by ADR 0079).
@@ -757,6 +758,8 @@ fn list_agents_and_sends(case: ListingCase) {
         ),
         use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
         text_script("msg_sent", &sent),
+        text_script("msg_resumed", "RESUMED_DONE"),
+        text_script("msg_renoted", "RENOTED"),
     ];
     let mut args = Vec::new();
     for (i, script) in queue.iter().enumerate() {
@@ -787,6 +790,10 @@ fn list_agents_and_sends(case: ListingCase) {
         keys("submit-sends", &["Enter"]),
         wait_for_within("sends", &sent, 20_000),
     ];
+    // The send to alpha, which has ended, resumes it (ticket 57).
+    if !unnamed {
+        steps.push(wait_for_within("resumed", "RENOTED", 30_000));
+    }
     steps.extend(exit_by_ctrl_c_twice());
     let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
     if disabled {
@@ -862,8 +869,17 @@ fn list_agents_and_sends(case: ListingCase) {
         .unwrap();
     let mut expected = recorded_rows(&sends, first, 3);
     expected.push(recorded(&run3["steps"][0], 17));
+    // The send by name to alpha, which has ended, resumes it, as nonames-1 showed (row 24); with
+    // no name given there is no agent to reach.
+    let nonames = fixture["launches"][2]["steps"].array().iter();
+    let mut nonames = nonames.filter(|step| step["label"].str() == "sends");
+    let resumed = recorded(nonames.next().unwrap(), 24);
+    expected.push(match unnamed {
+        true => "  ⎿ \u{a0}Not sent — no agent named 'alpha' is reachable.".to_owned(),
+        false => resumed,
+    });
     assert_eq!(
-        rows_from(&capture, "sends", "❯ Send the messages.", 0, 4),
+        rows_from(&capture, "sends", "❯ Send the messages.", 0, 5),
         expected
     );
 
@@ -875,8 +891,9 @@ fn list_agents_and_sends(case: ListingCase) {
     let is_sub = |body: &Value| body["messages"][0].to_string().contains(prompt);
     let main: Vec<&Value> = bodies.iter().filter(|body| !is_sub(body)).collect();
     let subs: Vec<&Value> = bodies.iter().filter(|body| is_sub(body)).collect();
-    assert_eq!(main.len(), 11, "main requests");
-    assert_eq!(subs.len(), 1, "sub-agent requests");
+    let runs = if unnamed { 1 } else { 2 };
+    assert_eq!(main.len(), 10 + runs, "main requests");
+    assert_eq!(subs.len(), runs, "sub-agent requests");
     // ListAgents is offered to main directly in its recorded place, restricted to Ryuzi's tools;
     // SendMessage only from the request after the search, as an ordinary tool (ADR 0058).
     let main_tools: Vec<String> = fixture["expected"]["requests"]["mainTools"]
@@ -1045,15 +1062,16 @@ fn list_agents_and_sends(case: ListingCase) {
         "{message}"
     );
     assert!(message.contains("ListAgents") && message.contains("everyone you can message"));
-    // nonames-1 found alpha. Until tickets 56 and 57 provide delivery and resumption,
-    // Ryuzi explains the refusal in its own words, with either setting.
+    // nonames-1 resumed alpha, with either setting here.
     let alpha = answer_of(&result_of(last, "toolu_sm4"));
-    assert_eq!(alpha["success"], false);
     let message = alpha["message"].as_str().unwrap();
     if unnamed {
+        assert_eq!(alpha["success"], false);
         assert!(message.starts_with("No agent named 'alpha' is reachable.\n"));
     } else {
-        assert!(message.contains("alpha is a sub-agent") && message.contains("cannot deliver"));
+        assert_eq!(alpha["success"], true);
+        assert_eq!(message, "Resuming agent alpha");
+        assert_eq!(alpha["resumedAgentId"], id);
     }
     for (id, recorded) in [
         ("toolu_sm2", &launch["sendResults"][1]),
@@ -1484,8 +1502,8 @@ fn framed(body: &Value) -> Vec<String> {
 /// row of the call, and the agent's panel row counts the queued message; alpha's held Read reply
 /// released, its next request holds the message once, after the Read's result. The answer's first
 /// sentence is the recording's; its other sentences are Ryuzi's (ADR 0025; facts: nothing was
-/// moved to the background, so the message waits for that round, and alpha does not get it if it
-/// ends first).
+/// moved to the background, so the message waits for that round, and alpha is resumed with it if
+/// it ends first).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_message_reaches_a_running_sub_agent_in_the_shell() {
@@ -1570,8 +1588,7 @@ fn send_in_the_shell(label: &str) {
     assert!(
         answer.contains("was moved to the background")
             && answer.contains("waits for that round")
-            && answer.contains("ends before that round")
-            && !answer.contains("resum"),
+            && answer.contains("ends before that round, it is resumed with the message"),
         "{answer}"
     );
     assert!(
@@ -1798,4 +1815,385 @@ fn move_in_the_shell(first: bool) -> String {
     assert_eq!(notices.len(), 1, "{notices:#?}");
     assert!(notices[0].contains("ALPHA_SPARE"), "{}", notices[0]);
     answer_rows(&screen_rows(&capture, "sent"))
+}
+
+/// The launch `label` of agent-resume-120x40.json.
+fn resume_launch(label: &str) -> Json {
+    let fixture = common::fixture("background/agent-resume-120x40.json");
+    let launches = fixture["launches"].array().iter();
+    let mut found = launches.filter(|launch| launch["label"].str() == label);
+    found.next().expect("the recorded launch").clone()
+}
+
+/// What a resume replay left: the capture, the Provider requests and the probe.
+struct Resumed {
+    capture: Capture,
+    requests: Vec<Value>,
+    probe: Probe,
+}
+
+impl Resumed {
+    /// The requests of the sub-agent, in order.
+    fn child(&self) -> Vec<&Value> {
+        (self.requests.iter())
+            .filter(|body| body.to_string().contains(CHILD))
+            .collect()
+    }
+
+    /// The sub-agent's journal as the roles and first words of its user and assistant records,
+    /// with its metadata.
+    fn transcript(&self) -> (Vec<(String, String)>, Value) {
+        let root = self.probe.profile.join("projects");
+        let files = tree(&root);
+        let of = |end: &str| {
+            let found = (files.iter()).find(|p| p.contains("subagents") && p.ends_with(end));
+            let path = found.unwrap_or_else(|| panic!("no {end} in {files:?}"));
+            fs::read_to_string(root.join(path)).unwrap()
+        };
+        let records = of(".jsonl");
+        let said = (records.lines())
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|record| matches!(record["type"].as_str(), Some("user" | "assistant")))
+            .map(|record| {
+                let content = &record["message"]["content"];
+                let block = content.get(0).unwrap_or(content);
+                let words = (block.as_str().map(str::to_owned))
+                    .or_else(|| block["text"].as_str().map(str::to_owned))
+                    .or_else(|| block["name"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| block["type"].as_str().unwrap().to_owned());
+                (record["type"].as_str().unwrap().to_owned(), words)
+            })
+            .collect();
+        (said, serde_json::from_str(&of(".meta.json")).unwrap())
+    }
+}
+
+/// The recorded replies of `launch` in the order Ryuzi asks for them: it starts a sub-agent once
+/// the Turn that launched it has ended, so a reply that ends that Turn follows the launch.
+/// `holds` gives the gate of the sub-agent's reply `n`, if any.
+fn resume_queue<'a>(
+    launch: &Json,
+    main: &[usize],
+    holds: impl Fn(usize) -> Option<&'a Path>,
+) -> Vec<String> {
+    let recorded = launch["queue"]["main"].array();
+    let mut scripts: Vec<String> = [0, 1]
+        .map(|n| delivery_script(&recorded[n], &format!("msg_launch{n}")))
+        .into_iter()
+        .chain([text_script("msg_launched", "LAUNCHED_57")])
+        .chain(
+            main.iter()
+                .map(|n| delivery_script(&recorded[*n], &format!("msg_main{n}"))),
+        )
+        .map(|script| routed(&[], &[CHILD], None, script))
+        .collect();
+    let child = launch["queue"]["CHILD_ALPHA"].array().iter();
+    scripts.extend(child.enumerate().map(|(n, entry)| {
+        let script = delivery_script(entry, &format!("msg_child{n}"));
+        routed(&[CHILD, "CHILD_ALPHA"], &[], holds(n), script)
+    }));
+    scripts
+}
+
+fn resume_workspace(probe: &Probe) -> PathBuf {
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    fs::write(ws.join("note.txt"), "NOTE_CONTENT_57\n").unwrap();
+    ws
+}
+
+/// The rows of `screen` from the one that starts with `first` to the next blank one.
+fn block(screen: &[String], first: &str, nth: usize) -> Vec<String> {
+    let mut at = screen
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.starts_with(first));
+    let (at, _) = at
+        .nth(nth)
+        .unwrap_or_else(|| panic!("{first}: {screen:#?}"));
+    screen[at..]
+        .iter()
+        .take_while(|row| !row.is_empty())
+        .cloned()
+        .collect()
+}
+
+/// The recorded rows of step `label`, in screen order, without trailing spaces.
+fn resume_rows(launch: &Json, label: &str) -> Vec<String> {
+    let mut steps = launch["steps"].array().iter();
+    let step = steps
+        .find(|step| step["label"].str() == label)
+        .expect("the step");
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("rows");
+    };
+    let mut rows: Vec<(usize, String)> = (rows.iter())
+        .map(|(n, row)| (n.parse().unwrap(), row.str().to_owned()))
+        .collect();
+    rows.sort();
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// A row's `· Ns` as `· {n}s`, and the number.
+fn aged(row: &str) -> (String, u64) {
+    let (head, age) = row.rsplit_once(" · ").expect("an age");
+    let n = age.trim_end_matches('s').parse().expect("seconds");
+    (format!("{head} · {{n}}s"), n)
+}
+
+/// f12-background-and-delegated-work/57 AC1 and AC3 (agent-resume-120x40.json, t-done): in the
+/// shell, the send that resumes alpha from the Turn its notification starts shows 'Resuming agent
+/// alpha' under the finished row, alpha's panel row returns, and its second end shows a finished
+/// row that counts from the launch. Its next request is its history, the Read's result included,
+/// its report and then the message; its journal gets the message and the next report, and its
+/// metadata is finished again under the launching call.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_ended_sub_agent_is_resumed_by_a_message_in_the_shell() {
+    let launch = resume_launch("t-done");
+    let probe = Probe::new();
+    let ws = resume_workspace(&probe);
+    let gate = probe.dir("gate").join("again");
+    // Alpha's second report waits until the screen of the send was taken.
+    let scripts = resume_queue(&launch, &[3, 4, 5], |n| (n == 2).then_some(gate.as_path()));
+    let mock = delivery_mock(&probe, &scripts);
+    let done = Arc::new(AtomicBool::new(false));
+    let opener = open_when(
+        probe.dir("mock").join("mock.jsonl"),
+        gate.clone(),
+        done.clone(),
+        |records| records.iter().any(|record| record["type"] == "tick"),
+    );
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Start a worker and message it."),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("sent", "SENT_DONE", 30_000),
+        post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
+        wait_for_within("noted", "NOTED_FINAL", 30_000),
+        keys("expanded", &["Ctrl+O"]),
+        wait_for("detail", "Showing detailed transcript"),
+        keys("collapsed", &["Ctrl+O"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    let capture = probe.launch_with(&["--model", MODEL], &ws, (120, 40), &steps, &env);
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let requests = mock.finish().iter().map(body).collect();
+    let resumed = Resumed {
+        capture,
+        requests,
+        probe,
+    };
+    assert_eq!(resumed.capture.exit_code(), 0);
+    assert!(resumed.capture.waited("noted"));
+
+    // The finished row with the send's answer right under it, as recorded, and no row of the
+    // call itself.
+    let recorded = resume_rows(&launch, "sent");
+    let theirs = block(&recorded, "● Agent \"Worker Alpha\" finished", 0);
+    let sent = screen_rows(&resumed.capture, "sent");
+    let mine = block(&sent, "● Agent \"Worker Alpha\" finished", 0);
+    assert_eq!(aged(&mine[0]).0, aged(&theirs[0]).0);
+    // The fixture keeps no blank row, so its block runs on past the answer's.
+    assert_eq!(mine[1..], theirs[1..2], "{sent:#?}");
+    assert!(
+        !sent.iter().any(|row| row.contains("SendMessage")),
+        "{sent:#?}"
+    );
+    // Alpha's row is back in the panel while its resumed run goes on.
+    let panel = sent.iter().find(|row| row.contains("◯ "));
+    assert!(
+        panel.is_some_and(|row| row.contains("Worker Alpha")),
+        "{sent:#?}"
+    );
+    // Both ends, the second counted from the launch.
+    let noted = screen_rows(&resumed.capture, "noted");
+    let ends: Vec<(String, u64)> = (noted.iter())
+        .filter(|row| row.starts_with("● Agent \"Worker Alpha\" finished"))
+        .map(|row| aged(row))
+        .collect();
+    assert_eq!(ends.len(), 2, "{noted:#?}");
+    assert!(ends[1].1 >= ends[0].1, "{ends:?}");
+    assert!(noted.iter().any(|row| row == "● NOTED_FINAL"), "{noted:#?}");
+    assert!(!noted.iter().any(|row| row.contains("◯ ")), "{noted:#?}");
+
+    let child = resumed.child();
+    assert_eq!(child.len(), 3);
+    let before = child[1]["messages"].as_array().unwrap();
+    let after = child[2]["messages"].as_array().unwrap();
+    assert_eq!(after.len(), before.len() + 2, "{after:#?}");
+    let without_caching = |message: &Value| (message["role"].clone(), texts(message));
+    for (old, new) in before.iter().zip(after) {
+        assert_eq!(without_caching(old), without_caching(new));
+    }
+    assert_eq!(texts(&after[before.len()]), ["ALPHA_REPORT_1"]);
+    let prompt = texts(after.last().unwrap()).concat();
+    assert!(
+        prompt.contains("\nMARKER_57: also report other.txt.\n"),
+        "{prompt}"
+    );
+    assert!(result_text(child[2], "toolu_alpha_read").contains("NOTE_CONTENT_57"));
+
+    let (said, meta) = resumed.transcript();
+    let recorded = launch["transcript"]["records"].array();
+    assert_eq!(said.len(), recorded.len(), "{said:#?}");
+    for (mine, theirs) in said.iter().zip(recorded) {
+        assert_eq!(mine.0, theirs["type"].str());
+    }
+    assert!(said[4].1.contains("MARKER_57"), "{said:#?}");
+    assert_eq!(said[5].1, "ALPHA_REPORT_2");
+    assert_eq!(meta["finished"], true);
+    assert_eq!(meta["toolUseId"], "toolu_f1257_ag");
+    assert_eq!(meta.get("stoppedByUser"), None);
+    assert_eq!(
+        journaled(&resumed.probe, "toolu_f1257_sm")["revivedAgentId"],
+        journaled(&resumed.probe, "toolu_f1257_sm")["resumedAgentId"]
+    );
+}
+
+/// f12-background-and-delegated-work/57 AC2 (agent-resume-120x40.json, t-race): a message sent
+/// while alpha's last reply is held is queued, with the facts that finishing first resumes it;
+/// alpha finishes, its notification starts a Turn, and it is resumed with the message once and
+/// notifies again. Ryuzi starts a sub-agent once the Turn that launched it has ended, so the send
+/// is a second prompt's here.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_message_left_when_a_sub_agent_ends_resumes_it_once_in_the_shell() {
+    let launch = resume_launch("t-race");
+    let probe = Probe::new();
+    let ws = resume_workspace(&probe);
+    let gate = probe.dir("gate").join("report");
+    let scripts = resume_queue(&launch, &[2, 3, 4, 5], |n| {
+        (n == 1).then_some(gate.as_path())
+    });
+    let mock = delivery_mock(&probe, &scripts);
+    let done = Arc::new(AtomicBool::new(false));
+    // Alpha's last reply is released once the send was answered.
+    let opener = open_when(
+        probe.dir("mock").join("mock.jsonl"),
+        gate.clone(),
+        done.clone(),
+        |records| records.iter().any(|record| record["type"] == "tick"),
+    );
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Start a worker and message it."),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("launched", "LAUNCHED_57", 30_000),
+        text("type-send", "Message it."),
+        keys("submit-send", &["Enter"]),
+        wait_for_within("sent", "SENT_DONE", 30_000),
+        post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
+        wait_for_within("noted", "NOTED_TWO", 30_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    let capture = probe.launch_with(&["--model", MODEL], &ws, (120, 40), &steps, &env);
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let requests = mock.finish().iter().map(body).collect();
+    let resumed = Resumed {
+        capture,
+        requests,
+        probe,
+    };
+    assert_eq!(resumed.capture.exit_code(), 0);
+    assert!(resumed.capture.waited("noted"));
+
+    let sent = screen_rows(&resumed.capture, "sent");
+    let answer = answer_rows(&sent);
+    let recorded = resume_rows(&launch, "sent");
+    let theirs = answer_rows(&recorded);
+    let first = &theirs[..theirs.find(" tool round.").unwrap() + " tool round.".len()];
+    assert!(answer.starts_with(first), "{answer}");
+    for fact in [
+        "it is resumed with the message",
+        "another notification",
+        "wait for that notification before you send it again",
+    ] {
+        assert!(answer.contains(fact), "{fact}: {answer}");
+    }
+    assert!(
+        sent.iter().any(|row| row.ends_with("· 1 queued")),
+        "{sent:#?}"
+    );
+    let noted = screen_rows(&resumed.capture, "noted");
+    let ends = (noted.iter())
+        .filter(|row| row.starts_with("● Agent \"Worker Alpha\" finished"))
+        .count();
+    assert_eq!(ends, 2, "{noted:#?}");
+
+    let child = resumed.child();
+    assert_eq!(child.len(), 3);
+    let marked = |body: &Value| body["messages"].to_string().matches("MARKER_57").count();
+    assert_eq!(
+        child.iter().map(|body| marked(body)).collect::<Vec<_>>(),
+        [0, 0, 1]
+    );
+    // The first notification names the launching call, the second none.
+    let told = resumed.requests.last().unwrap()["messages"].to_string();
+    assert_eq!(told.matches("<task-notification>").count(), 2, "{told}");
+    assert_eq!(told.matches("<tool-use-id>").count(), 1, "{told}");
+    let (said, meta) = resumed.transcript();
+    assert_eq!(said.len(), 6, "{said:#?}");
+    assert_eq!(meta["finished"], true);
+}
+
+/// f12-background-and-delegated-work/57 AC1 (agent-resume-120x40.json, t-userstop): a sub-agent
+/// the person stopped in the agents panel is not resumed: the send's row reads the recorded first
+/// sentence and Ryuzi's facts, alpha gets no further request, and its metadata says who stopped
+/// it. The send by agent ID is checked by the engine's tests.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agent_the_person_stopped_is_not_resumed_in_the_shell() {
+    let launch = resume_launch("t-userstop");
+    let probe = Probe::new();
+    let ws = resume_workspace(&probe);
+    // Alpha's first reply is never released.
+    let gate = probe.dir("gate").join("never");
+    let scripts = resume_queue(&launch, &[3, 5], |n| (n == 0).then_some(gate.as_path()));
+    let mock = delivery_mock(&probe, &scripts);
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Start a worker."),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("launched", "LAUNCHED_57", 30_000),
+        keys("panel", &["Down"]),
+        keys("row", &["Down"]),
+        wait_for("focused", "x to stop"),
+        keys("stop", &["x"]),
+        keys("closed", &["Escape"]),
+        text("type-send", "Message it."),
+        keys("submit-send", &["Enter"]),
+        wait_for_within("sent", "SENT_DONE", 30_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    let capture = probe.launch_with(&["--model", MODEL], &ws, (120, 40), &steps, &env);
+    let requests = mock.finish().iter().map(body).collect();
+    let resumed = Resumed {
+        capture,
+        requests,
+        probe,
+    };
+    assert_eq!(resumed.capture.exit_code(), 0);
+    assert!(resumed.capture.waited("sent"));
+
+    let sent = screen_rows(&resumed.capture, "sent");
+    let at = (sent.iter())
+        .position(|row| row.starts_with("  ⎿ \u{a0}Agent \"alpha\""))
+        .unwrap_or_else(|| panic!("no row of the refusal: {sent:#?}"));
+    let row = [&sent[at][..], sent[at + 1].trim()].join(" ");
+    let row = row.trim_start_matches("  ⎿ \u{a0}");
+    assert!(
+        row.starts_with("Agent \"alpha\" was stopped and was not resumed. ")
+            && row.contains("cancelled")
+            && row.contains("only if the user asks"),
+        "{row}"
+    );
+    assert_eq!(resumed.child().len(), 1);
+    let (_, meta) = resumed.transcript();
+    assert_eq!(meta["stoppedByUser"], true);
 }

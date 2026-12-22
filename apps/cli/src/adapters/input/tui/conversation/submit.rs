@@ -279,6 +279,8 @@ impl Conversation {
         let Some(first) = batch.first() else {
             return false;
         };
+        // A run that went on by itself starts before the Turn of the end before it.
+        self.launch_resumed(transcript);
         let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
