@@ -530,7 +530,11 @@ fn a_review_runs_the_script_only_after_yes() {
                 before = Some(case.requests().len());
             }
         });
-        assert_eq!(before, Some(1), "{name}: no request while the review is open");
+        assert_eq!(
+            before,
+            Some(1),
+            "{name}: no request while the review is open"
+        );
         // The named review's saved choice wraps with this run's folder, which
         // `a_named_review_saves_the_rule_for_its_name` compares.
         if name == "r-inline-yes" {
