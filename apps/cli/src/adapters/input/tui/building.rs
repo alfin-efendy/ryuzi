@@ -680,7 +680,7 @@ pub(super) fn session<P: Profile>(
     let registration = match hosted {
         Some(hosted) => {
             let name = hosted.name();
-            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, &name, busy, inbox)
         }
         None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
     };

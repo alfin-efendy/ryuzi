@@ -477,6 +477,100 @@ fn the_conversation_picked_for_a_partial_id_is_copied() {
     owned.end();
 }
 
+/// Leaving the copy's picker ends its Session's process with the status 1 (chunk-bskk86gb.js
+/// `Mo`), which the service takes for a crash. The value names no conversation's journal, so there
+/// is nothing to start the copy from again: it is given up once the restart is due, and no second
+/// picker opens (chunk-dmyq58fg.js `doSpawn`, `source session ... not found`; not measured).
+#[test]
+fn a_copy_whose_picker_was_left_is_given_up_when_its_restart_is_due() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    let s = printed_conversation(&probe, &mock);
+    let s8 = &s[..8];
+    let sent = requests(&mock).len();
+    let prompt = "Follow-up after picking.";
+    let run = probe.bg(&["--bg", "--resume", s8, prompt], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let copy = short_of(&run.stdout);
+    registered(&probe, &copy);
+    shows(&probe, &copy, "No sessions match");
+    let mut client = attached(&probe, &copy, "No sessions match");
+    let tree = Tree::record(&probe, &copy, &mut owned);
+    // Erase the search, leave its field and leave the picker.
+    for key in [vec![0x7f; s8.len()], b"\x1b".to_vec(), b"\x1b".to_vec()] {
+        type_keys(&mut client, &key);
+        settled_output(&probe, &copy);
+    }
+    let state = |job: &Value| (job["state"].clone(), job["detail"].clone());
+    wait_for(Duration::from_secs(20), "the crash", || {
+        (state(&probe.job(&copy)) == (json!("crashed"), json!("exit 1; respawning"))).then_some(())
+    });
+    tree.gone();
+    let job = wait_for(Duration::from_secs(40), "the end of the restart", || {
+        Some(probe.job(&copy)).filter(|job| job["state"] != "crashed")
+    });
+    owned.record();
+    let why = format!("source session {s8} not found");
+    assert_eq!(state(&job), (json!("failed"), json!(why)));
+    assert!(probe.read("daemon/roster.json")["workers"][&copy].is_null());
+    drop(client);
+    assert_eq!(
+        requests(&mock).len(),
+        sent,
+        "leaving the picker sends nothing"
+    );
+    owned.end();
+}
+
+/// A Session is named by the prompt of the launch that started it, not by its job's first task,
+/// and a restart after a crash keeps that name (chunk-06334fgv.js `bn`, `seed`, with
+/// chunk-dmyq58fg.js `ve`, `CLAUDE_CODE_SESSION_NAME`; bg-resume.json `expected.afterStop.result`
+/// has the name of a job that had no task before).
+#[test]
+fn a_conversation_that_goes_on_is_named_by_its_new_prompt_also_after_a_crash() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(
+        &probe,
+        &["First reply from the mock.", "Second reply from the mock."],
+    );
+    let first = probe.bg(&["--bg", "First prompt."], &mock);
+    owned.record();
+    let short = short_of(&first.stdout);
+    assert_eq!(registered(&probe, &short)["name"], "First prompt.");
+    idle(&probe, &short);
+    let s = session_of(&probe, &short);
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+
+    let prompt = "Follow-up under a new name.";
+    let run = probe.bg(&["--bg", "--resume", &s, prompt], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    assert_eq!(short_of(&run.stdout), short);
+    assert_eq!(registered(&probe, &short)["name"], prompt);
+    assert_eq!(turn(&mock, prompt), history_then(prompt));
+    let before = idle(&probe, &short)["pid"].clone();
+    let tree = Tree::record(&probe, &short, &mut owned);
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, 0xC0DE));
+    tree.gone();
+    let restarted = wait_for(Duration::from_secs(40), "the restarted Session", || {
+        let entries = fs::read_dir(probe.profile.join("sessions")).ok()?;
+        (entries.flatten())
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+            .find(|record| {
+                record["jobId"] == short.as_str()
+                    && record["status"] == "idle"
+                    && record["pid"] != before
+            })
+    });
+    owned.record();
+    assert_eq!(restarted["name"], prompt);
+    owned.end();
+}
+
 /// chunk-sk23fbq3.js: a `--resume` value that is one conversation's title resumes that
 /// conversation, so the background copy holds it without a picker.
 #[test]

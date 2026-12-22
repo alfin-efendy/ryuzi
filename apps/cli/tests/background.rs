@@ -13,6 +13,8 @@ mod attach;
 mod common;
 #[path = "background/logs.rs"]
 mod logs;
+#[path = "background/restart.rs"]
+mod restart;
 #[path = "background/resume.rs"]
 mod resume;
 #[path = "background/worktree.rs"]
@@ -608,7 +610,7 @@ mod processes {
         end_with(pid, started, 1)
     }
 
-    /// [`end`] with the exit status `code`.
+    /// [`end`], with the exit status `code` for the process it ends.
     pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
@@ -1559,22 +1561,39 @@ fn check_end(first: &str) {
         _ => unreachable!(),
     }
     tree.gone();
-    wait_for(
-        Duration::from_secs(10),
-        "the worker to leave the roster",
-        || {
-            probe.read("daemon/roster.json")["workers"][&short]
-                .is_null()
-                .then_some(())
-        },
-    );
-    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-    assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
-    assert!(probe.session(&short).is_none());
-    assert_eq!(
-        probe.control(json!({"op":"terminal","short":short}))["code"],
-        "ENOJOB"
-    );
+    // A shell that exits on its own releases its registrations. A worker or console host that
+    // is ended is a crash: the service starts another worker for the same Session (ticket 64).
+    let replaced = if first == "shell" {
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the roster",
+            || {
+                probe.read("daemon/roster.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
+        assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        assert!(probe.session(&short).is_none());
+        assert_eq!(
+            probe.control(json!({"op":"terminal","short":short}))["code"],
+            "ENOJOB"
+        );
+        None
+    } else {
+        wait_for(Duration::from_secs(40), "a replacement worker", || {
+            (worker_of(&probe, &short) != tree.worker).then_some(())
+        });
+        registered(&probe, &short);
+        owned.record();
+        let replaced = Tree::record(&probe, &short, &mut owned);
+        assert_eq!(
+            probe.read("daemon/roster.json")["workers"][&short]["attempt"],
+            2
+        );
+        Some(replaced)
+    };
     assert!(probe.exists(&format!("jobs/{short}/state.json")));
     for (pid, started) in [survivor.worker, survivor.shell, survivor.console] {
         assert!(processes::running(pid, started));
@@ -1589,6 +1608,9 @@ fn check_end(first: &str) {
         number(&lock["procStartFt"])
     ));
     survivor.gone();
+    if let Some(replaced) = replaced {
+        replaced.gone();
+    }
     owned.end();
 }
 
@@ -2056,10 +2078,14 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
     assert_eq!(longest_rule(&text_of(&repaint)), 120, "{repaint:?}");
     assert!(!repaint.contains("\u{1b}[41;"), "{repaint:?}");
     thread::sleep(Duration::from_secs(1));
+    // A repaint draws the composer's rules again. The other Session may only take down the effort
+    // notice of its first ten seconds meanwhile.
+    let other = probe.screen_output(&shorts[1]);
+    let since = other.strip_prefix(&second).expect("the kept output");
     assert_eq!(
-        probe.screen_output(&shorts[1]),
-        second,
-        "the other Session changed"
+        longest_rule(&text_of(since)),
+        0,
+        "the other Session changed: {since:?}"
     );
     let unknown =
         probe.control(json!({"op": "resize", "short": "00000000", "cols": 80, "rows": 24}));
