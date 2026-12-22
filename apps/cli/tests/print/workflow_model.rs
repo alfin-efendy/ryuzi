@@ -54,9 +54,10 @@ fn case(name: &str) -> Value {
     found.unwrap_or_else(|| panic!("no case {name}"))
 }
 
-/// One finished run: the bodies of its requests and its debug log.
+/// One finished run: the bodies of its requests, its last result record and its debug log.
 struct Ran {
     bodies: Vec<Value>,
+    result: Value,
     debug: String,
 }
 
@@ -80,8 +81,17 @@ fn run(permissions: Value, argv: &[String], env: &[(String, String)], queue: &[S
         .filter(|record| record["type"] == "request" && record["path"] == "/v1/messages")
         .map(|request| serde_json::from_str(request["bodyUtf8"].as_str().unwrap()).unwrap())
         .collect();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let records = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let result = records.filter(|record| record["type"] == "result").last();
     let debug = fs::read_to_string(dirs.workspace.join("debug.log")).unwrap_or_default();
-    Ran { bodies, debug }
+    Ran {
+        bodies,
+        result: result.unwrap_or_default(),
+        debug,
+    }
 }
 
 /// The recorded variables of `case` under Ryuzi's names (ADR 0004).
@@ -179,6 +189,21 @@ fn count(ran: &Ran, tag: &str) -> u64 {
     after.split_once('<').unwrap().0.parse().unwrap()
 }
 
+/// The input and output tokens a result record's `usage` counts for each Model.
+fn tokens(usage: &Value) -> BTreeMap<String, (u64, u64)> {
+    let models = usage.as_object().expect("the usage by Model").iter();
+    let count = |used: &Value, name: &str| used[name].as_u64().unwrap();
+    models
+        .map(|(model, used)| {
+            let counts = (count(used, "inputTokens"), count(used, "outputTokens"));
+            (model.clone(), counts)
+        })
+        .collect()
+}
+
+/// What each reply of the recording, and of this mock, counts: input and output tokens.
+const REPLY: (u64, u64) = (12, 5);
+
 /// The source a recorded Model came from: the workflow variable when it applies, else the call's
 /// model when it applies, else the sub-agent variable, else the main Model. Gives the name of
 /// that source.
@@ -213,8 +238,9 @@ fn source_of(case: &Value, probe: u64, recorded_model: &str) -> String {
         .unwrap_or_else(|| panic!("{}/{probe}: no source names {recorded_model}", case["case"]))
 }
 
-/// Replays each of `names` and compares every agent request's Model and effort, the script's
-/// result list and the notification's agent counts with the recording.
+/// Replays each of `names` and compares every agent request's Model and effort, the usage the
+/// last result counts for each Model, the script's result list and the notification's agent
+/// counts with the recording.
 fn compare(names: &[&str]) {
     let mut selections = Selections::default();
     let mut failures = Vec::new();
@@ -223,6 +249,7 @@ fn compare(names: &[&str]) {
         let expect = &case["expect"];
         let ran = replay(&case);
         let sent = agents(&ran);
+        let mut usage = tokens(&expect["modelUsage"]);
         let recorded: Vec<&Value> = (expect["requests"].as_array().unwrap().iter())
             .filter(|request| request["role"] == "agent")
             .collect();
@@ -234,6 +261,11 @@ fn compare(names: &[&str]) {
                 true => request["effort"].clone(),
                 false => Value::Null,
             };
+            // The recorded usage, a Model of another ID in Ryuzi under that ID.
+            let counted = usage.get_mut(request["model"].as_str().unwrap()).unwrap();
+            *counted = (counted.0 - REPLY.0, counted.1 - REPLY.1);
+            let counted = usage.entry(model.clone()).or_default();
+            *counted = (counted.0 + REPLY.0, counted.1 + REPLY.1);
             let expected = (model, effort);
             match sent.get(&probe) {
                 Some(got) if *got == expected => {}
@@ -241,6 +273,11 @@ fn compare(names: &[&str]) {
             }
         }
         assert_eq!(sent.len(), recorded.len(), "{name}: agents that asked");
+        usage.retain(|_, counted| *counted != (0, 0));
+        let counted = tokens(&ran.result["modelUsage"]);
+        if counted != usage {
+            failures.push(format!("{name}: usage {counted:?}, {usage:?} recorded"));
+        }
         // A call the recording refuses throws into the script; its words are the reference
         // engine's own accident, so only that it threw is compared.
         let thrown = |results: &[String]| -> Vec<bool> {

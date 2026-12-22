@@ -68,9 +68,10 @@ macro_rules! purpose {
 /// The guidance of agent()'s model option (chunk-tczzfxcc.js, `opts.model`), in Ryuzi's words.
 macro_rules! model_option {
     () => {
-        "agent(prompt, opts) takes `opts.model`, which names the Model that agent runs on. \
-         Leave it out unless you are confident that another Model fits the task better: the \
-         agent then runs on this conversation's Model, or on the configured sub-agent Model. "
+        "agent(prompt, opts) takes `opts.model`, the Model that one agent runs on. Most calls \
+         need none: such an agent runs on the configured sub-agent Model, or else on this \
+         conversation's Model. Name another only with a clear reason to expect better work \
+         from it. "
     };
 }
 
@@ -80,10 +81,10 @@ macro_rules! effort_option {
     ($omitted:literal) => {
         concat!(
             "In agent(prompt, opts), `opts.effort` sets how much that agent reasons: 'low', \
-             'medium', 'high', 'xhigh' or 'max'. Leave it out for ",
+             'medium', 'high', 'xhigh' or 'max'. An agent without it works at ",
             $omitted,
-            "; choose 'low' for cheap mechanical steps, and a higher level only for the hardest \
-             steps that check or judge."
+            ". Go lower where the work is routine, such as listing or reformatting; save the top \
+             levels for agents that weigh what others found or settle a difficult question."
         )
     };
 }
@@ -319,6 +320,13 @@ impl Run {
     /// The usage of every reply the run's agents got.
     pub fn usage(&self) -> Usage {
         self.agents.as_ref().map(Agents::usage).unwrap_or_default()
+    }
+
+    /// That usage by the Model ID the agents' calls chose, `None` for the Turn's Model.
+    pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
+        (self.agents.as_ref())
+            .map(Agents::usage_by_model)
+            .unwrap_or_default()
     }
 
     /// The calls the run's agents were denied.

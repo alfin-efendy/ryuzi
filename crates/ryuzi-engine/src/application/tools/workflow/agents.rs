@@ -405,6 +405,8 @@ struct Tally {
     rows: Vec<Row>,
     counts: Counts,
     usage: Usage,
+    /// `usage` by the Model ID the calls chose, in order of first use.
+    models: Vec<(Option<String>, Usage)>,
     denials: Vec<ToolUse>,
 }
 
@@ -446,6 +448,12 @@ impl Agents {
     /// The usage of every reply the run's agents got.
     pub fn usage(&self) -> Usage {
         lock(&self.0.tally).usage.clone()
+    }
+
+    /// That usage by the Model ID the calls chose, `None` for the Turn's Model
+    /// (workflow-model-print.json, modelUsage).
+    pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
+        lock(&self.0.tally).models.clone()
     }
 
     /// The calls the run's agents were denied, in the order their agents ended.
@@ -537,6 +545,13 @@ impl Crew {
             let spawned = waiting();
             lock(&self.running).retain(|(running, _)| *running != index);
             let mut tally = lock(&self.tally);
+            // An agent whose requests got no reply counts under no Model.
+            if spawned.usage != Usage::default() {
+                match tally.models.iter_mut().find(|(id, _)| *id == chosen.0) {
+                    Some((_, used)) => *used = std::mem::take(used) + spawned.usage.clone(),
+                    None => (tally.models).push((chosen.0.clone(), spawned.usage.clone())),
+                }
+            }
             tally.usage = std::mem::take(&mut tally.usage) + spawned.usage;
             tally.denials.extend(spawned.denials);
             tally.counts.tokens += spawned.tokens;

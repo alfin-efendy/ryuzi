@@ -80,8 +80,8 @@ pub struct Records {
     /// written were denied.
     agent_denials: RefCell<Vec<ToolUse>>,
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
-    /// was counted.
-    agent_usage: RefCell<Vec<Usage>>,
+    /// was counted, with the Model ID it counts under, `None` for the main Model.
+    agent_usage: RefCell<Vec<(Option<String>, Usage)>>,
 }
 
 impl Records {
@@ -479,11 +479,14 @@ impl Records {
     }
 
     /// Adds the usage of the background sub-agents whose ends were told since to the run's
-    /// totals, under `model`: the run counts a sub-agent's replies once its end is told
+    /// totals, under `model` or, on its Provider, the Model a workflow's agent() call chose: the
+    /// run counts a sub-agent's replies once its end is told
     /// (fixtures/background/print-concurrency-print.json, in-turn-text: 36 input tokens).
     fn count_agents(&mut self, model: &ModelRef) {
-        for spent in self.agent_usage.take() {
-            self.count(model, &spent);
+        for (chosen, spent) in self.agent_usage.take() {
+            let mut model = model.clone();
+            model.id = chosen.unwrap_or(model.id);
+            self.count(&model, &spent);
         }
     }
 
@@ -559,7 +562,8 @@ impl Records {
                 self.progress(progress);
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
-            self.agent_usage.borrow_mut().push(launched.usage.clone());
+            let usage = (None, launched.usage.clone());
+            self.agent_usage.borrow_mut().push(usage);
         }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
@@ -575,9 +579,9 @@ impl Records {
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
     /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
-    /// counts the agent's request). The calls its agents were denied join the result still held
-    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
-    /// the next result written.
+    /// counts the agent's request; workflow-model-print.json: under the Model it ran on). The
+    /// calls its agents were denied join the result still held for the Turn that launched it
+    /// (perm-ask: the first result's permission_denials), or else the next result written.
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
@@ -590,7 +594,7 @@ impl Records {
         else {
             return;
         };
-        self.agent_usage.borrow_mut().push(run.usage());
+        self.agent_usage.borrow_mut().extend(run.usage_by_model());
         let denials = run.denials();
         if denials.is_empty() {
             return;

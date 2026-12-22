@@ -224,7 +224,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -396,7 +418,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 60,
+      "outputTokens": 25
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 144,
+      "outputTokens": 60
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -568,7 +612,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -741,7 +807,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -915,7 +1003,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -1087,7 +1197,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -1260,7 +1392,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 60,
+      "outputTokens": 25
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 144,
+      "outputTokens": 60
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -1432,7 +1586,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 192,
+      "outputTokens": 80
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -1605,7 +1781,29 @@
      "done": 18,
      "error": 1
     },
-    "debugLogNotCompared": []
+    "debugLogNotCompared": [],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 60,
+      "outputTokens": 25
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 144,
+      "outputTokens": 60
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 24,
+      "outputTokens": 10
+     },
+     "claude-probe-full": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     },
+     "bogus-alias": {
+      "inputTokens": 12,
+      "outputTokens": 5
+     }
+    }
    }
   },
   {
@@ -1824,7 +2022,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-probe-wf": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -2045,7 +2253,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-sonnet-5-5": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -2264,7 +2482,13 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 264,
+      "outputTokens": 110
+     }
+    }
    }
   },
   {
@@ -2485,7 +2709,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -2705,7 +2939,13 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 264,
+      "outputTokens": 110
+     }
+    }
    }
   },
   {
@@ -2926,7 +3166,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -3149,7 +3399,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -3372,7 +3632,17 @@
       "value": "sonnet",
       "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
      }
-    ]
+    ],
+    "modelUsage": {
+     "claude-opus-5-5": {
+      "inputTokens": 36,
+      "outputTokens": 15
+     },
+     "claude-haiku-5-5": {
+      "inputTokens": 228,
+      "outputTokens": 95
+     }
+    }
    }
   },
   {
@@ -3775,7 +4045,7 @@
   }
  },
  "normalizations": [
-  "Only the Model and effort of each request, the notification's result list and agent counts, the debug lines and the facts of the guidance are kept. effort is output_config.effort, null without it.",
+  "Only the Model and effort of each request, the notification's result list and agent counts, the last result record's modelUsage (input and output tokens of each Model), the debug lines and the facts of the guidance are kept. effort is output_config.effort, null without it.",
   "debugLogNotCompared lists each debug line 'Workflow agent model \"<value>\" ignored: <reason>' as value and reason; the replay does not compare it (the ticket)."
  ],
  "coverage": "Recorded: each option alone and paired over nineteen calls, an invalid alias, an unknown effort and two non-string values; the workflow, sub-agent model, force and effort variables unset, empty, inherit, conflicting and forced; --effort on the main conversation; the debug lines; the guidance. Not covered: a forced workflow variable that matches the raw setting and one that differs from it, which is read from a managed policy tier the harness does not write (source only, chunk-fm7v07zc.js `vAt`; the --managed-settings flag of the f-wf-managed and f-wf-mismatch cases is not such a tier), an agentType's own model or effort (ticket 49), catalog aliases (F04), the plugin hooks that may rewrite a spawn's model (F10) and the shell (ticket 53)."

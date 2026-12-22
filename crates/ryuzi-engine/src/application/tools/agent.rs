@@ -1058,11 +1058,14 @@ pub struct Defaults {
 }
 
 impl Defaults {
-    /// The values the variables `var` gives: an empty one is unset, and FORCE is set by any
-    /// value but an empty one.
+    /// The values the variables `var` gives: an empty one is unset, and FORCE is on for 1, true,
+    /// yes and on alone.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
-        let force = value("RYUZI_SUBAGENT_MODEL_FORCE").is_some();
+        let force = value("RYUZI_SUBAGENT_MODEL_FORCE").is_some_and(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "1" | "true" | "yes" | "on")
+        });
         let workflow = value("RYUZI_WORKFLOW_SUBAGENT_MODEL");
         Defaults {
             model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
@@ -3154,6 +3157,27 @@ mod tests {
                 workflow: None,
             }
         );
+    }
+
+    /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,
+    /// chunk-9684av70.js `U.bool`): any other value leaves the workflow's Model in force.
+    #[test]
+    fn force_is_on_for_a_true_value_alone() {
+        let read = |force: &str| {
+            Defaults::from_env(|name| match name {
+                "RYUZI_SUBAGENT_MODEL_FORCE" => Some(force.into()),
+                "RYUZI_WORKFLOW_SUBAGENT_MODEL" => Some("probe".into()),
+                _ => None,
+            })
+        };
+        for on in ["1", "true", "YES", " on "] {
+            assert_eq!((read(on).force, read(on).workflow), (true, None), "{on:?}");
+        }
+        for off in ["", "0", "false", "no", "off", "2"] {
+            let defaults = read(off);
+            assert!(!defaults.force, "{off:?}");
+            assert_eq!(defaults.workflow.as_deref(), Some("probe"), "{off:?}");
+        }
     }
 
     /// With FORCE the Agent tool loses its model member alone (subagent-model-print.json,

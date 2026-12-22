@@ -569,8 +569,9 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS and CLAUDE_CODE_FORK_SUBAGENT (ADR 0004).
     let switches = super::tools::agent::Switches::from_env(environment);
     actions.enable_agents_with(&context, agents, agent_turns, switches);
-    // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and RYUZI_SUBAGENT_EFFORT: the
-    // comparator's CLAUDE_CODE_SUBAGENT_ variables of those names (ADR 0004).
+    // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE, RYUZI_SUBAGENT_EFFORT and
+    // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
+    // 0004).
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
     // RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
     // RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS: the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
