@@ -82,10 +82,10 @@ fn run(permissions: Value, argv: &[String], env: &[(String, String)], queue: &[S
         .map(|request| serde_json::from_str(request["bodyUtf8"].as_str().unwrap()).unwrap())
         .collect();
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let records = stdout
+    let mut records = stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok());
-    let result = records.filter(|record| record["type"] == "result").last();
+    let result = records.rfind(|record| record["type"] == "result");
     let debug = fs::read_to_string(dirs.workspace.join("debug.log")).unwrap_or_default();
     Ran {
         bodies,
