@@ -696,7 +696,11 @@ fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_ta
     scenario.agents.truncate(1);
     // The recording holds its Session to Workflow and Read with --tools, which Ryuzi has not:
     // denying the other tools leaves the same.
-    let held = scenario.args.iter().position(|arg| arg == "--tools").unwrap();
+    let held = scenario
+        .args
+        .iter()
+        .position(|arg| arg == "--tools")
+        .unwrap();
     let others = ["--disallowedTools", ALL_BUT_READ].map(str::to_owned);
     scenario.args.splice(held..held + 2, others);
     let run = scenario.run();

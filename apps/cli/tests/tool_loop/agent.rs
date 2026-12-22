@@ -1565,7 +1565,12 @@ fn a_type_whose_denials_take_every_tool_runs_without_any() {
             // The recording runs its sub-agents in the foreground through the environment.
             let mut input = calls[n]["input"].clone();
             input["run_in_background"] = json!(false);
-            tool_use_script(&format!("msg_{n}"), &format!("toolu_left_{n}"), "Agent", &input.to_string())
+            tool_use_script(
+                &format!("msg_{n}"),
+                &format!("toolu_left_{n}"),
+                "Agent",
+                &input.to_string(),
+            )
         };
         let run = ToolRun::new(&argv, &Setup::default(), |_| {
             vec![
@@ -1584,7 +1589,11 @@ fn a_type_whose_denials_take_every_tool_runs_without_any() {
         let refused = run.tool_results(3);
         let refused = refused.last().unwrap();
         assert!(refused["is_error"].bool(), "{name}");
-        assert_eq!(refused["content"].str(), calls[1]["content"].as_str().unwrap(), "{name}");
+        assert_eq!(
+            refused["content"].str(),
+            calls[1]["content"].as_str().unwrap(),
+            "{name}"
+        );
     }
 }
 
