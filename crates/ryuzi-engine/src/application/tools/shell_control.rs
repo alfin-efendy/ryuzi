@@ -143,6 +143,7 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.discard_agents();
+        self.agents.listed.clear();
         self.workflows.stop();
         self.taken.clear();
         self.untold.clear();

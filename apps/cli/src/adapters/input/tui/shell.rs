@@ -708,6 +708,7 @@ impl Shell<'_> {
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
                 | Effect::Tasks
+                | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
                 | Effect::Mcp
                 | Effect::Powerup
@@ -1355,6 +1356,9 @@ impl Shell<'_> {
                     ))
                 }
                 Effect::Tasks => self.conversation.show_tasks(now),
+                Effect::ListAgents(line) => {
+                    self.conversation.list_agents(line, &mut self.transcript)
+                }
                 Effect::Subtask { line, task } => {
                     self.conversation.subtask(line, &task, &mut self.transcript)
                 }
@@ -2419,6 +2423,7 @@ impl Shell<'_> {
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Tasks
+                        | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
                         | Effect::Mcp
                         | Effect::Powerup
