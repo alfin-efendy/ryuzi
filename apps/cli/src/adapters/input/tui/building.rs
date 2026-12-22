@@ -24,8 +24,8 @@ use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
-    agents, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers, plugins,
-    profile, settings, tools,
+    agents, clipboard, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers,
+    plugins, profile, settings, tools,
 };
 use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
@@ -723,6 +723,8 @@ pub(super) fn session<P: Profile>(
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
+        right_press: None,
+        clipboard_text: clipboard::text,
         workflow_warning: None,
     };
     if shell.reader.is_some() {

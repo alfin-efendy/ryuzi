@@ -124,6 +124,10 @@ pub(super) struct Shell<'a> {
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
+    /// The screen cell, as row and column, of a press of the right button not yet released.
+    pub(super) right_press: Option<(usize, usize)>,
+    /// Reads the text a right click pastes; a test puts its own clipboard here.
+    pub(super) clipboard_text: fn() -> Option<String>,
     /// The warning of the workflow folders above the Workspace that were not read, under the
     /// composer for this launch ([`super::workflow_warning`]).
     pub(super) workflow_warning: Option<String>,
@@ -372,8 +376,11 @@ impl Shell<'_> {
             Err(effects) => return effects,
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
-            self.mouse(mouse, now, width, height);
-            return Vec::new();
+            // A right click enters the clipboard's text as a paste does.
+            match self.mouse(mouse, now, width, height) {
+                Some(paste) => input = paste,
+                None => return Vec::new(),
+            }
         }
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -1097,22 +1104,34 @@ impl Shell<'_> {
 
     /// A plain click still belongs to the draft, a result or the jump pill.
     /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
+    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+        // The right button acts in both renderers and under both mouse variables, which only
+        // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
+        // mouse-off and clicks-off).
+        match mouse.action {
+            MouseAction::RightPress => {
+                self.right_press = Some((mouse.row, mouse.column));
+                self.selection.other_press();
+                return None;
+            }
+            MouseAction::RightRelease => return self.right_release(mouse),
+            // Any other press drops the right button's (chunk-jejvrp4j.js `pendingPastePress`).
+            MouseAction::Press => self.right_press = None,
+            _ => {}
+        }
         if self.composer.classic
             || terminal::mouse_mode() == terminal::MouseMode::Scroll
             || width == 0
             || height == 0
         {
-            return;
+            return None;
         }
         let frame = self.mouse_frame(width, height);
-        let Some(view) = frame.transcript_view(width, height) else {
-            return;
-        };
+        let view = frame.transcript_view(width, height)?;
         let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
             self.expanded.hover.update(target);
-            return;
+            return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
         let link = frame.reply_link(&view, width, height, mouse);
@@ -1134,7 +1153,9 @@ impl Shell<'_> {
         };
         self.draft_mouse(mouse, draft, width);
         match mouse.action {
-            MouseAction::Move => unreachable!(),
+            MouseAction::Move | MouseAction::RightPress | MouseAction::RightRelease => {
+                unreachable!()
+            }
             MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
@@ -1160,7 +1181,7 @@ impl Shell<'_> {
                 if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
-                        return;
+                        return None;
                     }
                     match target {
                         Some(Target::Result(entry)) => {
@@ -1179,6 +1200,28 @@ impl Shell<'_> {
             self.links.cancel();
             self.expanded.cancel();
         }
+        None
+    }
+
+    /// The right button's release. Within one cell of its press it is a right click, which
+    /// clears a shown selection and otherwise gives the clipboard's text to paste, except in
+    /// VS Code's terminal (chunk-jejvrp4j.js `pasteOnButtonRelease`). Wherever it is released,
+    /// it ends a held drag (fixtures/terminal/right-click-120x40.json, held-after).
+    fn right_release(&mut self, mouse: Mouse) -> Option<Input> {
+        let pressed = self.right_press.take();
+        self.selection.stop_extending();
+        let (row, column) = pressed?;
+        if row.abs_diff(mouse.row) > 1 || column.abs_diff(mouse.column) > 1 {
+            return None;
+        }
+        if self.selection.shown() {
+            self.selection.clear();
+            return None;
+        }
+        if terminal::in_vscode() {
+            return None;
+        }
+        (self.clipboard_text)().map(Input::Paste)
     }
 
     /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
@@ -1190,7 +1233,10 @@ impl Shell<'_> {
         match mouse.action {
             MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
             MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
-            MouseAction::Move | MouseAction::Drag => {}
+            MouseAction::Move
+            | MouseAction::Drag
+            | MouseAction::RightPress
+            | MouseAction::RightRelease => {}
             MouseAction::Release => {
                 if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
                     self.composer

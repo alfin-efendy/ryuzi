@@ -70,6 +70,16 @@ pub fn read() -> Clipboard {
     }
 }
 
+/// The clipboard's text alone, as a right click pastes it: none when it is empty, and none in an
+/// SSH session, named by `SSH_CONNECTION`, whose machine's clipboard is not the one the user
+/// copied to (chunk-g2fmx5fx.js `sGt`, `K8o`).
+pub fn text() -> Option<String> {
+    if std::env::var_os("SSH_CONNECTION").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    read_text().filter(|text| !text.is_empty())
+}
+
 #[cfg(windows)]
 fn read_image() -> Option<Vec<u8>> {
     use std::time::Duration;
