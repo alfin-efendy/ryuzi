@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/67
 type: story
 title: "List and dispatch Sessions in the agent view"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R42]
 areas: [background-agent-view]
