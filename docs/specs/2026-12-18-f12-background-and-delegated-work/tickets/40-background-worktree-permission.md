@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/40
 type: story
 title: "A background worktree waits for an attached Client"
-status: ready-for-agent
+status: done
 blocked_by: [18, 22]
 covers: [R56]
 areas: [background-worktree-permission]

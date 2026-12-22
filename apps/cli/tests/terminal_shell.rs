@@ -503,7 +503,15 @@ fn first_run_interrupt(screen: &str, kitty: bool) {
     assert_eq!(probe.global_state().get("hasCompletedOnboarding"), None);
     if screen == "theme" {
         assert!(!probe.profile.join("settings.json").exists());
-        assert_eq!(tree(&probe.profile).len(), 3, "state, backups and one copy");
+        // The theme picker's files in fixtures/terminal/first-run-120x40.json: the state, a
+        // backup, and 'sessions/ (empty after exit)'.
+        let profile = tree(&probe.profile);
+        assert_eq!(
+            profile.len(),
+            4,
+            "state, backups, one copy and an empty sessions/: {profile:?}"
+        );
+        assert!(profile.contains(&"sessions".to_string()), "{profile:?}");
     } else {
         assert_eq!(probe.settings()["theme"].str(), "auto");
     }
@@ -1487,15 +1495,16 @@ fn trust_decline_under_cmd_keeps_scrollback_and_persists_nothing() {
             "{name}: the alternate screen was entered"
         );
 
-        // Nothing is persisted, so the next launch shows the dialog again. The temporary
-        // directory holds Ryuzi's own empty directory, as the fixture's 'an empty claude
-        // directory'.
+        // Nothing is persisted but an empty sessions/ directory, as the fixture's first launch
+        // lists 'an empty sessions/ directory', so the next launch shows the dialog again. The
+        // temporary directory holds Ryuzi's own empty directory, as the fixture's 'an empty
+        // claude directory'.
         assert_eq!(
             fs::read(probe.global_state_path()).unwrap(),
             seeded,
             "{name}"
         );
-        assert_eq!(tree(&probe.profile), [".ryuzi.json"], "{name}");
+        assert_eq!(tree(&probe.profile), [".ryuzi.json", "sessions"], "{name}");
         assert_eq!(tree(&probe.temp), TEMPORARY, "{name}");
         for dir in [&probe.home, &workspace] {
             assert!(tree(dir).is_empty(), "{name}: {dir:?} gained entries");
@@ -1838,11 +1847,17 @@ fn invalid_project_settings_dialog_exit_escape_and_continue() {
             [".ryuzi", ".ryuzi/settings.json"],
             "{context}"
         );
-        assert_eq!(
-            tree(&probe.profile),
-            [".ryuzi.json", "settings.json"],
-            "{context}"
-        );
+        // The fixture's first launch: 'added ... sessions/', which the later launches keep,
+        // empty. Ryuzi's shell removes the emptied folder when it leaves the composer (the
+        // registration's teardown in ryuzi-engine's daemon.rs), so after Continue only the
+        // empty folder is ignored: a file left in it still differs.
+        let mut profile = tree(&probe.profile);
+        let mut expected = vec![".ryuzi.json", "sessions", "settings.json"];
+        if context == "continue" {
+            profile.retain(|entry| entry != "sessions");
+            expected.retain(|entry| *entry != "sessions");
+        }
+        assert_eq!(profile, expected, "{context}");
         assert!(tree(&probe.home).is_empty(), "{context}");
         // The fixture's first launch: 'temporary directory': ['added claude/'].
         assert_eq!(tree(&probe.temp), TEMPORARY, "{context}");
@@ -2273,7 +2288,12 @@ fn the_home_directory_asks_for_trust_each_session() {
         "{name}"
     );
 
-    assert_eq!(tree(&probe.profile), [".ryuzi.json", "settings.json"]);
+    // The fixture's filesEveryLaunch: after each sequence the profile holds 'an empty
+    // sessions/' besides the state and the seeded settings.
+    assert_eq!(
+        tree(&probe.profile),
+        [".ryuzi.json", "sessions", "settings.json"]
+    );
     assert_eq!(tree(&home), ["child"]);
     assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();

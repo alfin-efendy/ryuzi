@@ -36,7 +36,7 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, Refusal> {
-    add(working, name, settings, pid, false)
+    add(working, name, settings, pid, false, worktree::lock_reason)
 }
 
 /// EnterWorktree can later remove what it made. Require a fresh branch and folder.
@@ -46,10 +46,33 @@ pub fn make(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, worktree::Unmade> {
-    add(working, name, settings, pid, true).map_err(|refusal| match refusal {
+    add(working, name, settings, pid, true, worktree::lock_reason).map_err(unmade)
+}
+
+/// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
+/// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock).
+pub fn make_for_agent(
+    working: &Path,
+    name: &str,
+    settings: &Settings,
+    pid: u32,
+) -> Result<worktree::Made, worktree::Unmade> {
+    add(
+        working,
+        Some(name),
+        settings,
+        pid,
+        true,
+        worktree::agent_lock_reason,
+    )
+    .map_err(unmade)
+}
+
+fn unmade(refusal: Refusal) -> worktree::Unmade {
+    match refusal {
         Refusal::NotARepository => worktree::Unmade::NotARepository,
         Refusal::Creating(detail) => worktree::Unmade::Failed(detail),
-    })
+    }
 }
 
 fn add(
@@ -58,6 +81,7 @@ fn add(
     settings: &Settings,
     pid: u32,
     fresh: bool,
+    reason: fn(&str, u32) -> String,
 ) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
@@ -88,7 +112,7 @@ fn add(
     let branch = worktree::branch(&name);
     let target = path.to_string_lossy().into_owned();
     let commit = format!("{base}^{{commit}}");
-    let lock = worktree::lock_reason(&name, pid);
+    let lock = reason(&name, pid);
     let mut add = vec!["worktree", "add", "--lock", "--reason", &lock];
     if sparse {
         add.push("--no-checkout");
@@ -232,6 +256,22 @@ impl Git {
     }
 }
 
+/// Can we still name the original checkout and branch in an Agent result? A missing branch
+/// can still have a symbolic HEAD in the registration, so check the checkout's HEAD too.
+pub(in crate::adapters::output) fn still_registered(session: &worktree::Session) -> bool {
+    let Some(git) = Git::at(&session.repository) else {
+        return false;
+    };
+    let Ok(Some(entry)) = git.registered(&session.path) else {
+        return false;
+    };
+    entry.managed
+        && entry.branch == session.branch
+        && git
+            .run(&session.path, &["rev-parse", "--verify", "HEAD"])
+            .is_ok_and(|head| head.trim() == entry.head)
+}
+
 /// Keeping or switching away never releases another owner's lock. The Session's lock names its
 /// worktree and process, and is released where git lists it, also when the folder is gone.
 pub fn unlock(session: &worktree::Session) -> Result<(), String> {
@@ -255,7 +295,10 @@ pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
         return None;
     }
     let git = Git::here(path)?;
-    let status = git.run(path, &["status", "--porcelain"]).ok()?;
+    // A user's display preference must never hide work from an automatic removal.
+    let status = git
+        .run(path, &["status", "--porcelain", "--untracked-files=normal"])
+        .ok()?;
     let range = format!("{base}..HEAD");
     let commits = git
         .run(path, &["rev-list", "--count", &range])
@@ -292,7 +335,34 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     }
     args.push(&target);
     git.unlock(&session.path).map_err(Worktree)?;
-    git.run(repository, &args).map_err(Worktree)?;
+    if let Err(error) = git.run(repository, &args) {
+        // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
+        // only if Git still lists the same checkout and nobody else has locked it.
+        if session.path.join(".git").is_file() {
+            let current = git.registered(&session.path).map_err(|why| {
+                Worktree(format!("{error}. Could not check the worktree lock: {why}"))
+            })?;
+            if current.is_some_and(|now| {
+                now.managed
+                    && now.path == entry.path
+                    && now.branch == entry.branch
+                    && now.head == entry.head
+                    && now.lock.is_none()
+            }) {
+                let reason = entry.lock.as_deref().expect("held lock");
+                git.run(
+                    repository,
+                    &["worktree", "lock", "--reason", reason, &target],
+                )
+                .map_err(|why| {
+                    Worktree(format!(
+                        "{error}. Could not restore the worktree lock: {why}"
+                    ))
+                })?;
+            }
+        }
+        return Err(Worktree(error));
+    }
     let reference = format!("refs/heads/{branch}");
     git.run(
         repository,

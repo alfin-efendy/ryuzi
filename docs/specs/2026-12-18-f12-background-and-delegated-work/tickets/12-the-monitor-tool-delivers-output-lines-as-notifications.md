@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/12
 type: story
 title: "The Monitor tool delivers output lines as notifications"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R30]
 areas: [background-monitor]

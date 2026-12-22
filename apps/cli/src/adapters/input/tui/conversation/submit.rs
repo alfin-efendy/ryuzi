@@ -272,6 +272,18 @@ impl Conversation {
         self.shells_changed(transcript);
         let at = transcript.len();
         for ended in &batch {
+            // A monitor's event, or the notice of its stop, is one row cut at the screen's edge,
+            // its lines joined by spaces (not measured), before the description
+            // (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 ·
+            // m'; bg-monitor-persistent-120x40.json, PER_END: the expiry notice).
+            if let Some(event) = &ended.event {
+                transcript.push(Entry::Cut(format!(
+                    "● Monitor event: {} · {}",
+                    web_permission_text(&event.replace('\n', " "), false),
+                    web_permission_text(&ended.summary, false)
+                )));
+                continue;
+            }
             let mut summary = format!("● {}", web_permission_text(&ended.summary, false));
             if ended.ended.launched.is_some() && self.agents.enabled() {
                 let elapsed = ended.ended.shell.started.elapsed();

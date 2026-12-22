@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/43
 type: story
 title: "Workflow launches an inline script as a background Task"
-status: ready-for-agent
+status: done
 blocked_by: [41, 42]
 covers: [R66]
 areas: [workflow-inline]

@@ -235,45 +235,34 @@ impl<T: Read + Write + Send + Sync> Wire for T {}
 /// A direct HTTP/1.1 connection for sequential exchanges with one MCP endpoint.
 /// Keep the deadline below TLS so it also bounds a handshake and partial reads.
 struct TimedSocket {
-    socket: TcpStream,
+    socket: ReceivingSocket,
     clock: Arc<std::sync::Mutex<PageClock>>,
-}
-
-impl TimedSocket {
-    fn io<T>(
-        &mut self,
-        mut operation: impl FnMut(&mut TcpStream, Duration) -> io::Result<T>,
-    ) -> io::Result<T> {
-        let clock = self.clock.lock().unwrap();
-        clock.io(|| {
-            let remaining = clock.deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            operation(&mut self.socket, remaining.min(PAGE_POLL))
-        })
-    }
 }
 
 impl Read for TimedSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.io(|socket, timeout| {
-            socket.set_read_timeout(Some(timeout))?;
-            socket.read(buf)
-        })
+        let clock = self.clock.lock().unwrap();
+        let idle = Instant::now() + clock.silence;
+        self.socket.read(buf, || clock.wait(idle))
     }
 }
 
 impl Write for TimedSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.io(|socket, timeout| {
-            socket.set_write_timeout(Some(timeout))?;
+        let clock = self.clock.lock().unwrap();
+        let socket = &mut self.socket.sending;
+        clock.io(|| {
+            let remaining = clock.deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            socket.set_write_timeout(Some(remaining.min(PAGE_POLL)))?;
             socket.write(buf)
         })
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.socket.flush()
+        self.socket.sending.flush()
     }
 }
 
@@ -395,7 +384,7 @@ impl Persistent {
         socket.set_nodelay(true)?;
         let clock = Arc::new(std::sync::Mutex::new(clock.clone()));
         let mut wire: Box<dyn Wire> = Box::new(TimedSocket {
-            socket,
+            socket: ReceivingSocket::new(socket)?,
             clock: clock.clone(),
         });
         if endpoint.scheme == Scheme::Https {
@@ -1045,40 +1034,136 @@ impl ReadLimit {
     }
 }
 
+/// The longest a reader waits for received bytes before it checks its
+/// interrupt, idle limit or clock again.
+const RECEIVE_STEP: Duration = Duration::from_millis(50);
+
+/// How many received chunks wait for a reader that has not taken them yet.
+const RECEIVED_AHEAD: usize = 4;
+
+/// A connected socket whose receives run on a thread of their own, blocking with
+/// no receive timeout. A Winsock receive that times out leaves the connection in
+/// an indeterminate state, and a later receive on it failed with os error 997
+/// (dogfood finding 2026-12-22). Readers wait for the received chunks in steps
+/// instead.
+struct ReceivingSocket {
+    /// Sends, and shuts the connection down.
+    sending: TcpStream,
+    // A receiver is not Sync, as Wire requires.
+    received: std::sync::Mutex<std::sync::mpsc::Receiver<io::Result<Vec<u8>>>>,
+    current: Vec<u8>,
+    offset: usize,
+}
+
+impl ReceivingSocket {
+    fn new(sending: TcpStream) -> io::Result<Self> {
+        let mut receiving = sending.try_clone()?;
+        #[cfg(test)]
+        tests::note_receiving(&receiving);
+        let (send, received) = std::sync::mpsc::sync_channel(RECEIVED_AHEAD);
+        let (started, starting) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().spawn(move || {
+            let mut buf = vec![0; 16 * 1024];
+            let _ = started.send(());
+            loop {
+                match receiving.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        if send.send(Ok(buf[..read].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => {
+                        let _ = send.send(Err(error));
+                        break;
+                    }
+                }
+            }
+        })?;
+        // A reset discards the bytes no receive has taken yet. Return once the
+        // thread is about to receive, so a reply head that a reset follows at
+        // once is seldom lost before the first receive.
+        let _ = starting.recv();
+        Ok(Self {
+            sending,
+            received: std::sync::Mutex::new(received),
+            current: Vec::new(),
+            offset: 0,
+        })
+    }
+
+    /// Reads received bytes. Before each step of the wait `wait` says whether to
+    /// go on waiting and for how long at most.
+    fn read(
+        &mut self,
+        buf: &mut [u8],
+        mut wait: impl FnMut() -> io::Result<Duration>,
+    ) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let step = wait()?;
+            if self.offset < self.current.len() {
+                let count = buf.len().min(self.current.len() - self.offset);
+                buf[..count].copy_from_slice(&self.current[self.offset..self.offset + count]);
+                self.offset += count;
+                return Ok(count);
+            }
+            let received = self
+                .received
+                .get_mut()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match received.recv_timeout(step.min(RECEIVE_STEP)) {
+                Ok(Ok(chunk)) => {
+                    self.current = chunk;
+                    self.offset = 0;
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
+            }
+        }
+    }
+}
+
+impl Drop for ReceivingSocket {
+    fn drop(&mut self) {
+        // The receiving thread holds its own handle: the peer closes the
+        // connection after this, and that receive ends. Nothing waits for it.
+        let _ = self.sending.shutdown(std::net::Shutdown::Both);
+    }
+}
+
 /// Keep cancellation active through the proxy, TLS, response head and body.
 struct InterruptibleSocket {
-    socket: TcpStream,
+    socket: ReceivingSocket,
     stop: Interrupt,
     limit: Arc<ReadLimit>,
 }
 
 impl Read for InterruptibleSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // A pending Winsock receive can outlive shutdown on a cloned socket.
-        // Poll for cancellation without shortening the idle timeout.
+        // A pending Winsock receive can outlive shutdown on a cloned socket, so
+        // the interrupt is checked between steps of the wait. Each read starts
+        // the idle wait again.
         let start = Instant::now();
-        while !self.stop.is_set() {
-            match self.socket.read(buf) {
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                    ) =>
-                {
-                    if self
-                        .limit
-                        .idle
-                        .get()
-                        .is_some_and(|&idle| start.elapsed() >= idle)
-                    {
-                        self.limit.expired.store(true, Ordering::Relaxed);
-                        return Err(e);
-                    }
-                }
-                result => return result,
+        let (stop, limit) = (&self.stop, &self.limit);
+        self.socket.read(buf, || {
+            if stop.is_set() {
+                return Err(io::ErrorKind::ConnectionAborted.into());
             }
-        }
-        Err(io::ErrorKind::ConnectionAborted.into())
+            let Some(&idle) = limit.idle.get() else {
+                return Ok(Duration::MAX);
+            };
+            let waited = start.elapsed();
+            if waited >= idle {
+                limit.expired.store(true, Ordering::Relaxed);
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            Ok(idle - waited)
+        })
     }
 }
 
@@ -1087,10 +1172,10 @@ impl Write for InterruptibleSocket {
         if self.stop.is_set() {
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        self.socket.write(buf)
+        self.socket.sending.write(buf)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.socket.flush()
+        self.socket.sending.flush()
     }
 }
 
@@ -1124,17 +1209,16 @@ fn connect_discovery(peer: &Endpoint, stop: &Interrupt) -> io::Result<Box<dyn Wi
         idle: DISCOVERY_TIMEOUT.into(),
         ..ReadLimit::default()
     };
-    interruptible(socket, stop, Duration::from_millis(250), Arc::new(limit))
+    interruptible(socket, stop, Arc::new(limit))
 }
 
 fn interruptible(
     socket: TcpStream,
     stop: &Interrupt,
-    poll: Duration,
     limit: Arc<ReadLimit>,
 ) -> io::Result<Box<dyn Wire>> {
-    socket.set_read_timeout(Some(poll))?;
     let close = socket.try_clone()?;
+    let socket = ReceivingSocket::new(socket)?;
     stop.on_set(Box::new(move || {
         let _ = close.shutdown(std::net::Shutdown::Both);
     }));
@@ -1145,10 +1229,8 @@ fn interruptible(
     }))
 }
 
-const STREAM_POLL: Duration = Duration::from_millis(100);
-
-/// Poll below TLS and HTTP framing so every socket read restarts the idle wait,
-/// even for a partial event. A cloned socket alone cannot wake every Winsock read.
+/// Wait below TLS and HTTP framing so every chunk received restarts the idle
+/// wait, even within an event.
 pub(super) fn post_stream(
     endpoint: &Endpoint,
     target: &str,
@@ -1168,7 +1250,7 @@ pub(super) fn post_stream(
         None,
         |peer| {
             let socket = TcpStream::connect((peer.hostname(), peer.port))?;
-            interruptible(socket, stop, idle.min(STREAM_POLL), limit.clone())
+            interruptible(socket, stop, limit.clone())
         },
     )?;
     let _ = limit.idle.set(idle);
@@ -1207,7 +1289,7 @@ pub(super) fn request_with_timeout(
         None,
         |peer| {
             Ok(Box::new(TimedSocket {
-                socket: clock.connect(peer)?,
+                socket: ReceivingSocket::new(clock.connect(peer)?)?,
                 clock: Arc::new(std::sync::Mutex::new(clock)),
             }))
         },
@@ -1249,7 +1331,7 @@ fn request_via(
 ) -> Result<Response, Failure> {
     request_with(endpoint, target, headers, body, proxy, None, |peer| {
         let socket = TcpStream::connect((peer.hostname(), peer.port))?;
-        interruptible(socket, stop, STREAM_POLL, Arc::new(ReadLimit::default()))
+        interruptible(socket, stop, Arc::new(ReadLimit::default()))
     })
 }
 
@@ -1405,10 +1487,9 @@ pub fn page(
         Some(tls),
         |peer| {
             let socket = clock.connect(peer)?;
-            socket.set_read_timeout(Some(PAGE_POLL))?;
             socket.set_write_timeout(Some(PAGE_POLL))?;
             Ok(Box::new(PageSocket {
-                socket,
+                socket: ReceivingSocket::new(socket)?,
                 clock: clock.clone(),
             }))
         },
@@ -1486,6 +1567,15 @@ impl PageClock {
         }
     }
 
+    /// Checks the clock before a step of a wait for received bytes, and returns
+    /// how long that step may last.
+    fn wait(&self, idle: Instant) -> io::Result<Duration> {
+        self.check(idle)?;
+        Ok(idle
+            .min(self.deadline)
+            .saturating_duration_since(Instant::now()))
+    }
+
     fn io<T>(&self, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
         let idle = Instant::now() + self.silence;
         loop {
@@ -1503,23 +1593,25 @@ impl PageClock {
 }
 
 struct PageSocket {
-    socket: TcpStream,
+    socket: ReceivingSocket,
     clock: PageClock,
 }
 
 impl Read for PageSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.clock.io(|| self.socket.read(buf))
+        let idle = Instant::now() + self.clock.silence;
+        let clock = &self.clock;
+        self.socket.read(buf, || clock.wait(idle))
     }
 }
 
 impl Write for PageSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.clock.io(|| self.socket.write(buf))
+        self.clock.io(|| self.socket.sending.write(buf))
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.clock.io(|| self.socket.flush())
+        self.clock.io(|| self.socket.sending.flush())
     }
 }
 
@@ -2076,34 +2168,21 @@ mod tests {
 
     const INTERRUPT_GUARD: Duration = Duration::from_secs(30);
 
+    /// Long enough for a client to be waiting for a reply that does not come.
+    const SILENCE: Duration = Duration::from_millis(300);
+
     fn interrupt_read(
         client: std::thread::JoinHandle<()>,
         stop: Interrupt,
         done: std::sync::mpsc::Receiver<()>,
     ) {
-        // With the peer silent after the ClientHello or first body byte, the
-        // client's only remaining I/O is the receive that shutdown can miss.
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::System::Threading::GetThreadIOPendingFlag;
-
-            let deadline = Instant::now() + INTERRUPT_GUARD;
-            loop {
-                let mut pending = 0;
-                assert!(!client.is_finished() && Instant::now() < deadline);
-                // SAFETY: the join handle stays alive and pending is writable.
-                let ok = unsafe { GetThreadIOPendingFlag(client.as_raw_handle(), &mut pending) };
-                assert_ne!(ok, 0, "{}", io::Error::last_os_error());
-                if pending != 0 {
-                    break;
-                }
-                std::thread::yield_now();
-            }
-        }
+        // The peer stays silent after the ClientHello or the first body byte:
+        // the client's only remaining I/O is waiting for the reply.
+        std::thread::sleep(SILENCE);
+        assert!(!client.is_finished());
         stop.set();
-        done.recv_timeout(INTERRUPT_GUARD)
-            .expect("interrupt did not release the pending read");
+        done.recv_timeout(TEST_TIMEOUT)
+            .expect("the interrupt did not end the waiting read");
         client.join().unwrap();
     }
 
@@ -2193,6 +2272,165 @@ mod tests {
             .unwrap();
         reading.recv_timeout(INTERRUPT_GUARD).unwrap();
         interrupt_read(client, stop, done);
+    }
+
+    /// Each connection's receiving socket descriptor, by its local address.
+    static RECEIVING: std::sync::Mutex<Vec<(std::net::SocketAddr, u64)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn note_receiving(socket: &TcpStream) {
+        #[cfg(windows)]
+        let raw = std::os::windows::io::AsRawSocket::as_raw_socket(socket);
+        #[cfg(unix)]
+        let raw = std::os::fd::AsRawFd::as_raw_fd(socket) as u64;
+        if let Ok(address) = socket.local_addr() {
+            RECEIVING.lock().unwrap().push((address, raw));
+        }
+    }
+
+    /// The receive timeout of the socket that receives for the client at `client`.
+    fn receive_timeout(client: std::net::SocketAddr) -> Option<Duration> {
+        let raw = RECEIVING
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(address, _)| *address == client)
+            .expect("the connection's receiving socket")
+            .1;
+        // SAFETY: the client keeps the socket open while it waits for the reply,
+        // and ManuallyDrop leaves it open.
+        #[cfg(windows)]
+        let socket = unsafe { std::os::windows::io::FromRawSocket::from_raw_socket(raw) };
+        #[cfg(unix)]
+        let socket = unsafe { std::os::fd::FromRawFd::from_raw_fd(raw as i32) };
+        let socket: std::mem::ManuallyDrop<TcpStream> = std::mem::ManuallyDrop::new(socket);
+        socket.read_timeout().unwrap()
+    }
+
+    /// Answers the client's one request after a silence, during which its socket
+    /// must receive with no receive timeout. A Winsock receive that times out
+    /// leaves the connection in an indeterminate state, and a later receive on it
+    /// failed with os error 997 (dogfood finding 2026-12-22).
+    fn answer_after_silence(listener: std::net::TcpListener, client: std::thread::JoinHandle<()>) {
+        let mut peer = BufReader::new(accept(&listener));
+        let address = peer.get_ref().peer_addr().unwrap();
+        request_head(&mut peer);
+        std::thread::sleep(SILENCE);
+        assert!(!client.is_finished());
+        assert_eq!(
+            receive_timeout(address),
+            None,
+            "the reply was awaited under a receive timeout"
+        );
+        peer.get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            .unwrap();
+        client.join().unwrap();
+    }
+
+    fn text(mut body: Box<dyn BufRead>) -> String {
+        let mut text = String::new();
+        body.read_to_string(&mut text).unwrap();
+        text
+    }
+
+    #[test]
+    fn a_provider_post_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let response = post(&endpoint, "/messages", &[], b"", &Interrupt::default()).unwrap();
+            assert_eq!(text(response.body()), "{}");
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn a_streamed_post_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let limit = Arc::new(ReadLimit::default());
+            let stop = Interrupt::default();
+            let idle = Duration::from_secs(30);
+            let response = post_stream(&endpoint, "/responses", &[], b"", &stop, idle, &limit);
+            assert_eq!(text(response.unwrap().body()), "{}");
+            assert!(!limit.expired());
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn discovery_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let response = discovery(&endpoint, "/models", &[], None, None).unwrap();
+            assert_eq!(text(response.body()), "{}");
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn a_page_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let limit = Duration::from_secs(30);
+            let clock = PageClock::new(Instant::now() + limit, limit, Cancel::default());
+            let tls = TlsConnector::new().unwrap();
+            let response = page(&endpoint, "/", &[], &tls, &clock, |_| None).unwrap();
+            assert_eq!(text(response.page_body()), "{}");
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn a_timed_request_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let limit = Duration::from_secs(30);
+            let response = request_with_timeout(&endpoint, "/token", &[], None, limit, None);
+            assert_eq!(text(response.unwrap().body()), "{}");
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn a_persistent_connection_waits_for_a_silent_reply_without_a_receive_timeout() {
+        let (listener, endpoint) = listener();
+        let client = std::thread::spawn(move || {
+            let limit = Duration::from_secs(30);
+            let clock = PageClock::new(Instant::now() + limit, limit, Cancel::default());
+            let mut connection = Persistent::connect(&endpoint, &clock).unwrap();
+            let head = format!(
+                "GET /mcp HTTP/1.1\r\nHost: {}\r\n\r\n",
+                endpoint.host_header()
+            );
+            let (status, _) = connection.request(head.as_bytes(), clock).unwrap();
+            assert_eq!(status, 200);
+            assert_eq!(connection.finish(Some(2), false, 2).unwrap(), b"{}");
+        });
+        answer_after_silence(listener, client);
+    }
+
+    #[test]
+    fn a_reset_right_after_the_reply_head_still_delivers_the_head() {
+        let (listener, endpoint) = listener();
+        let peer = std::thread::spawn(move || {
+            let mut reader = BufReader::new(accept(&listener));
+            request_head(&mut reader);
+            std::thread::sleep(SILENCE);
+            let mut socket = reader.into_inner();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n")
+                .unwrap();
+            // Closing with a zero linger resets the connection.
+            socket2::SockRef::from(&socket)
+                .set_linger(Some(Duration::ZERO))
+                .unwrap();
+        });
+        let response = post(&endpoint, "/messages", &[], b"", &Interrupt::default()).unwrap();
+        assert_eq!(response.status, 200);
+        assert!(response.body().read_to_end(&mut Vec::new()).is_err());
+        peer.join().unwrap();
     }
 
     #[test]

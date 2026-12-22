@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/45
 type: story
 title: "Run a trusted workflow by name"
-status: ready-for-agent
+status: done
 blocked_by: [43]
 covers: [R66]
 areas: [workflow-names]

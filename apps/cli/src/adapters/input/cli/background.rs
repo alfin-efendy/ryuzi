@@ -1,14 +1,20 @@
-//! `--bg`: a new Session handed to the profile's background service, and the service's own roles
-//! in the one executable (ADR 0089). What the launch prints follows the recording
-//! (fixtures/background/bg-launch-piped.json) with Ryuzi's name (ADR 0003); the faults no
-//! recording shows are reported in Ryuzi's words.
+//! `--bg`: a new Session handed to the profile's background service, the service's own roles in
+//! the one executable (ADR 0089), `agents` and `stop`, which list and stop the profile's
+//! Sessions, and `attach`, which opens one in this terminal. What they print follows the
+//! recordings (fixtures/background/bg-launch-piped.json, agents-list-piped.json,
+//! agents-cwd-piped.json, stop-and-kill.json and attach-120x40.json) with Ryuzi's name
+//! (ADR 0003); the faults no recording shows are reported in Ryuzi's words.
 
 use std::env;
+use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
+use std::thread;
+use std::time::Duration;
 
-use super::{answer, refuse, report, unsupported, Invocation, UsageError};
+use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, settings};
-use crate::domain::background::{self, ColdStart, Launch, IDLE_DETAIL};
+use crate::domain::background::{self, ColdStart, Launch, Lookup, SessionOptions, IDLE_DETAIL};
 
 /// `--bg` with `--print` (chunk-06334fgv.js, `Bt`).
 const PRINT_CONFLICT: &str = "--bg and --print conflict: --print never starts the interactive session that `ryuzi agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `ryuzi --bg '<task>'`.";
@@ -18,15 +24,48 @@ const SESSION_ID_IGNORED: &str = "warning: --bg manages the session id; ignoring
 const STARTING: &str = "Starting background service…";
 /// A platform without the background service.
 const UNSUPPORTED: &str = "Background sessions are not available on this platform yet.";
+/// `agents` without `--json` with stdout not on a terminal (chunk-6cmfpxzf.js).
+const AGENTS_PIPED: &str = "'ryuzi agents' requires an interactive terminal (output is piped or redirected) — use 'ryuzi agents --json' for a machine-readable list.";
+/// The options of `agents` that take a value, as their signatures (chunk-sk23fbq3.js).
+static AGENTS_VALUES: [&str; 13] = [
+    "--setting-sources <sources>",
+    "--cwd <path>",
+    "--add-dir <directory>",
+    "--plugin-dir <path>",
+    "--plugin-dir-no-mcp <path>",
+    "--settings <file-or-json>",
+    "--managed-settings <json>",
+    "--mcp-config <config>",
+    "--permission-mode <mode>",
+    "--inherit-permission-mode <mode>",
+    "--model <model>",
+    "--effort <level>",
+    "--agent <agent>",
+];
+/// The options of `agents` that take none (chunk-sk23fbq3.js).
+static AGENTS_FLAGS: [&str; 6] = [
+    "--strict-mcp-config",
+    "--restricted",
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+    "--json",
+    "--all",
+];
+/// The usage line of `stop` and `kill` (chunk-06334fgv.js `Fe`).
+const STOP_USAGE: &str = "Usage: ryuzi stop <id>";
+/// The usage line of `attach` (chunk-06334fgv.js `aRc`).
+const ATTACH_USAGE: &str = "Usage: ryuzi attach <id|name>";
+/// A Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
+const ENDED: &str = "session not found — it may have already ended";
 
 /// A launch with `--bg` or `--background` before any `--`, or `None` for any other launch.
 /// `--print` conflicts with it, `--session-id` and its value are ignored, and the prompt is the
-/// one operand, or the words after `--`. A launch that asks for help or the version is left to
-/// the root, and any other option is not built yet.
+/// one operand, or the words after `--`. `-w`, `--worktree [name]` and `--permission-mode
+/// <mode>` are the Session's, which starts with them as given
+/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): a name is
+/// the next word unless it starts with `-`, as commander reads an optional value. A launch that
+/// asks for help or the version is left to the root, and any other option is not built yet.
 pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
-    if !daemon::ENABLED {
-        return None;
-    }
     let (head, tail) = match args.iter().position(|word| *word == "--") {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
         None => (args, None),
@@ -50,11 +89,23 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     }
     let mut prompt = None;
     let mut session_id = false;
-    let mut words = head.iter().copied();
+    let mut options = Vec::new();
+    let mut words = head.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
             "--bg" | "--background" => {}
             "--session-id" if words.next().is_some() => session_id = true,
+            "-w" | "--worktree" => {
+                options.push(word.to_owned());
+                options.extend(super::worktree_name(&mut words));
+            }
+            "--permission-mode" => match words.next() {
+                Some(value) => match super::permission_mode(value) {
+                    Ok(_) => options.extend([word.to_owned(), value.to_owned()]),
+                    Err(error) => return Some(Err(error)),
+                },
+                None => return Some(Err(UsageError::MissingValue(super::PERMISSION_MODE))),
+            },
             option if option.len() > 1 && option.starts_with('-') => {
                 return Some(Ok(Invocation::Unsupported))
             }
@@ -72,6 +123,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     Some(Ok(Invocation::Background {
         prompt: prompt.filter(|prompt| !prompt.is_empty()),
         session_id,
+        options,
     }))
 }
 
@@ -79,9 +131,6 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
 /// `--bg-pty-host <pipe> <columns> <rows> -- <command>`, the worker of one Session, and the
 /// Session's own process its worker starts.
 pub(super) fn role(args: &[&str]) -> Option<Invocation> {
-    if !daemon::ENABLED {
-        return None;
-    }
     match args {
         ["daemon", "run", "--origin", origin, "--spawned-by", spawned_by] => {
             Some(Invocation::Service {
@@ -101,17 +150,27 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
     }
 }
 
-/// The Session's process of the background job `job`: `--session-id <id>` with the prompt as
-/// the one operand or after `--` (domain::background::Launch::arguments), when `job` is the
-/// Session's short id.
+/// The Session's process of the background job `job`: `--session-id <id>`, its Session options
+/// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), or
+/// `--resume <id>` for a woken Session, when `job` is the Session's short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
+    if let ["--resume", id] = args {
+        return (job == Some(background::short_id(id)) && crate::application::session::is_uuid(id))
+            .then(|| Invocation::Hosted {
+                session_id: (*id).to_owned(),
+                prompt: None,
+                resume: true,
+                options: Default::default(),
+            });
+    }
     let ["--session-id", id, rest @ ..] = args else {
         return None;
     };
     if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
         return None;
     }
-    let prompt = match rest {
+    let (options, taken) = background::leading_options(rest).ok()?;
+    let prompt = match &rest[taken..] {
         [] => None,
         ["--", prompt] => Some(*prompt),
         [prompt] if !prompt.starts_with('-') => Some(*prompt),
@@ -120,13 +179,15 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     Some(Invocation::Hosted {
         session_id: (*id).to_owned(),
         prompt: prompt.map(str::to_owned),
+        resume: false,
+        options,
     })
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
-/// Session and prints the block once the service has acknowledged it. Nothing reaches stdout
-/// without that acknowledgement.
-pub fn launch(prompt: Option<String>, session_id: bool) -> ExitCode {
+/// Session with its `options` and prints the block once the service has acknowledged it.
+/// Nothing reaches stdout without that acknowledgement.
+pub fn launch(prompt: Option<String>, session_id: bool, options: Vec<String>) -> ExitCode {
     let Ok(workspace) = env::current_dir() else {
         return unsupported();
     };
@@ -146,30 +207,42 @@ pub fn launch(prompt: Option<String>, session_id: bool) -> ExitCode {
     let Some(profile) = daemon::Profile::current() else {
         return unsupported();
     };
-    // The reference offers a persistent service for `ask` only behind a flag that is off by
-    // default (chunk-1wrt1neb.js `$t`), and Ryuzi has no installer: both start a transient one.
-    let setting = settings::daemon_cold_start(&workspace);
-    let variable = env::var("RYUZI_DAEMON_COLD_START").ok();
-    let origin = match background::cold_start(variable.as_deref(), setting.as_deref()) {
-        ColdStart::Transient | ColdStart::Ask => "transient",
-    };
-    if !daemon::running(&profile) {
-        report(STARTING);
-        if let Err(failure) = daemon::start(&profile, &workspace, origin) {
-            return refuse(&failed(failure), 1);
-        }
+    if let Err(failure) = start_service(&profile, &workspace, || report(STARTING)) {
+        return refuse(&failed(failure), 1);
     }
     let launch = Launch {
         session_id: history::new_session_id(),
         workspace: workspace.to_string_lossy().into_owned(),
         prompt,
-        options: Vec::new(),
+        options,
         created_at: process::now_ms(),
+        source: background::Source::Shell,
     };
     match daemon::dispatch(&profile, &launch) {
         Ok(_) => answer(&block(launch.short(), launch.prompt.is_none())),
         Err(failure) => refuse(&failed(failure), 1),
     }
+}
+
+/// Starts the profile's background service for `workspace` unless one runs, calling `starting`
+/// first.
+pub fn start_service(
+    profile: &daemon::Profile,
+    workspace: &Path,
+    starting: impl FnOnce(),
+) -> Result<(), daemon::Failure> {
+    // The reference offers a persistent service for `ask` only behind a flag that is off by
+    // default (chunk-1wrt1neb.js `$t`), and Ryuzi has no installer: both start a transient one.
+    let setting = settings::daemon_cold_start(workspace);
+    let variable = env::var("RYUZI_DAEMON_COLD_START").ok();
+    let origin = match background::cold_start(variable.as_deref(), setting.as_deref()) {
+        ColdStart::Transient | ColdStart::Ask => "transient",
+    };
+    if daemon::running(profile) {
+        return Ok(());
+    }
+    starting();
+    daemon::start(profile, workspace, origin)
 }
 
 /// The block of an acknowledged launch: the short id, with the idle note when the Session has no
@@ -189,7 +262,7 @@ fn block(short: &str, idle: bool) -> String {
 }
 
 /// Why the launch was not handed over, in Ryuzi's words.
-fn failed(failure: daemon::Failure) -> String {
+pub fn failed(failure: daemon::Failure) -> String {
     use daemon::Failure;
 
     const SERVICE: &str = "Couldn't start the background service";
@@ -215,23 +288,306 @@ fn failed(failure: daemon::Failure) -> String {
 }
 
 /// The shell of the background Session `session_id`: a new Session of that id, launched with
-/// no option, as its worker starts it.
-pub fn shell(session_id: String) -> Invocation {
+/// the Session `options` its worker starts it with, or with `resume` the Session's conversation
+/// continued.
+pub fn shell(session_id: String, resume: bool, options: SessionOptions) -> Invocation {
     Invocation::Interactive {
         slash_commands: true,
         model: None,
         fallback: None,
-        permissions: Default::default(),
+        permissions: crate::domain::permission::Launch {
+            mode: options.mode,
+            ..Default::default()
+        },
         system: Default::default(),
-        reopen: super::Reopen::Named(session_id),
+        reopen: match resume {
+            true => super::Reopen::Resume(session_id),
+            false => super::Reopen::Named(session_id),
+        },
         plugin_dirs: Vec::new(),
         mcp_config: None,
         strict_mcp_config: false,
         spinner_settings: None,
         prefill: None,
-        worktree: None,
+        worktree: options.worktree,
         agents: Default::default(),
+        messaging: None,
     }
+}
+
+/// `agents`, `stop` (alias `kill`) and `attach`, or `None` for any other command line.
+pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    let words = |rest: &[&str]| rest.iter().map(|word| (*word).to_owned()).collect();
+    match args {
+        ["agents", rest @ ..] => Some(agents_options(rest)),
+        ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop { words: words(rest) })),
+        ["attach", rest @ ..] => Some(Ok(Invocation::Attach { words: words(rest) })),
+        _ => None,
+    }
+}
+
+/// The options of `agents` as commander reads them (chunk-sk23fbq3.js): each value option takes
+/// the next word, whatever it is, or the text after `=`; the first unknown option is refused and
+/// ends the reading, and an operand is one too many. The agent view's own options are taken and
+/// left unused; help is not built.
+fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
+    let (mut json, mut all, mut cwd, mut operands) = (false, false, None, 0);
+    let signature = |name: &str| -> Option<&'static str> {
+        (AGENTS_VALUES.iter().copied()).find(|signature| signature.split(' ').next() == Some(name))
+    };
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "--json" => json = true,
+            "--all" => all = true,
+            "--help" | "-h" => return Ok(Invocation::Unsupported),
+            "--" => {
+                operands += words.len();
+                break;
+            }
+            flag if AGENTS_FLAGS.contains(&flag) => {}
+            option if let Some(signature) = signature(option) => {
+                let Some(value) = words.next() else {
+                    return Err(UsageError::MissingValue(signature));
+                };
+                if option == "--cwd" {
+                    cwd = Some((*value).to_owned());
+                }
+            }
+            option
+                if option
+                    .split_once('=')
+                    .is_some_and(|(name, _)| signature(name).is_some()) =>
+            {
+                if let Some(path) = option.strip_prefix("--cwd=") {
+                    cwd = Some(path.to_owned());
+                }
+            }
+            option if option.len() > 1 && option.starts_with('-') => {
+                let names = (AGENTS_VALUES.iter().copied())
+                    .map(|signature| signature.split(' ').next().unwrap_or_default())
+                    .chain(AGENTS_FLAGS.iter().copied())
+                    .chain(["--help"]);
+                return Err(UsageError::UnknownOption {
+                    option: option.to_owned(),
+                    suggestions: suggest::closest(option, names),
+                });
+            }
+            _ => operands += 1,
+        }
+    }
+    if operands > 0 {
+        return Ok(Invocation::Refused {
+            message: format!(
+                "error: too many arguments for 'agents'. Expected 0 arguments but got {operands}."
+            ),
+            status: 1,
+            set_up: false,
+        });
+    }
+    Ok(Invocation::Agents { json, all, cwd })
+}
+
+/// `agents`: with `json`, the profile's Sessions as a JSON array indented by two spaces, the
+/// ended ones too with `all`, only those under `cwd` with it (chunk-2jcy6e18.js). Without
+/// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; on a terminal
+/// it opens the agent view, which lists the Sessions under `cwd` and ignores `all`.
+pub fn agents(json: bool, all: bool, cwd: Option<String>) -> ExitCode {
+    if !json {
+        return match io::stdout().is_terminal() {
+            true => super::super::tui::agent_view(cwd),
+            false => refuse(AGENTS_PIPED, 1),
+        };
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    let filter = match cwd {
+        Some(cwd) => match env::current_dir() {
+            Ok(here) => Some(here.join(cwd)),
+            Err(_) => return unsupported(),
+        },
+        None => None,
+    };
+    let entries = daemon::agents(&profile, filter.as_deref().map(Path::new), all);
+    match serde_json::to_string_pretty(&entries) {
+        Ok(text) => answer(&format!("{text}\n")),
+        Err(_) => unsupported(),
+    }
+}
+
+/// `stop <id>` and `kill <id>` (chunk-06334fgv.js): the Session of the job whose id starts with
+/// `<id>` is stopped and its conversation kept. Words after the id are ignored with a warning,
+/// and a missing id or an option is refused with the usage line. Help is not built.
+pub fn stop(words: &[String]) -> ExitCode {
+    let extra = ignored(words.get(1..).unwrap_or_default());
+    if !extra.is_empty() {
+        report(format!(
+            "warning: extra arguments ignored: {}",
+            extra.join(" ")
+        ));
+    }
+    let id = words.first().map(String::as_str).unwrap_or_default();
+    match id {
+        "--help" | "-h" => return unsupported(),
+        "" => return refuse(STOP_USAGE, 1),
+        option if option.starts_with('-') => {
+            return refuse(&format!("unknown option '{option}'\n{STOP_USAGE}"), 1)
+        }
+        _ => {}
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    match daemon::stop(&profile, id) {
+        daemon::Stop::Stopped(short) => answer(&format!("stopped {short}\n")),
+        daemon::Stop::NoMatch => refuse(
+            &format!("No session matching '{id}'. Run 'ryuzi agents' to list running sessions."),
+            1,
+        ),
+        daemon::Stop::Ambiguous(shorts) => refuse(
+            &format!(
+                "'{id}' matches more than one session: {}",
+                shorts.join(", ")
+            ),
+            1,
+        ),
+        daemon::Stop::Unconfirmed(short, reason) => {
+            let reason = reason.unwrap_or_else(|| {
+                "the background service may be restarting. Try again in a moment.".into()
+            });
+            refuse(
+                &format!("couldn't confirm {short} was stopped — {reason}"),
+                1,
+            )
+        }
+    }
+}
+
+/// `attach <id|name>` (chunk-06334fgv.js `aRc`): the Session the id or a word of its name selects
+/// (domain::background::lookup), drawn in this terminal until Ctrl+Z, which leaves it running. A
+/// Session that no worker holds is woken first with its conversation. Words after the operand
+/// are ignored with a warning, and a missing operand or an option is refused with the usage line.
+/// Help is not built.
+pub fn attach(words: &[String]) -> ExitCode {
+    let extra = ignored(words.get(1..).unwrap_or_default());
+    if !extra.is_empty() {
+        report(format!(
+            "warning: extra arguments ignored: {}",
+            extra.join(" ")
+        ));
+    }
+    let text = words.first().map(String::as_str).unwrap_or_default();
+    match text {
+        "--help" | "-h" => return unsupported(),
+        "" => return refuse(ATTACH_USAGE, 1),
+        option if option.starts_with('-') => {
+            return refuse(&format!("unknown option '{option}'\n{ATTACH_USAGE}"), 1)
+        }
+        _ => {}
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    let (short, named) = match daemon::lookup(&profile, text, !extra.is_empty(), "ryuzi") {
+        Lookup::Found { short, named } => (short, named),
+        Lookup::Refused(message) => return refuse(message.trim_end_matches('\n'), 1),
+    };
+    if let Some(lines) = &named {
+        report(lines.trim_end_matches('\n'));
+    }
+    if !daemon::SUPPORTED {
+        return refuse(UNSUPPORTED, 1);
+    }
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return refuse(
+            &format!("Couldn't attach to {short} — attach needs an interactive terminal."),
+            1,
+        );
+    }
+    if let Err(failure) = serving(&profile) {
+        return refuse(&failed(failure), 1);
+    }
+    let mut woken = false;
+    loop {
+        match daemon::attach(&profile, &short) {
+            daemon::Attached::Detached => return ExitCode::SUCCESS,
+            daemon::Attached::Replaced(notice) => {
+                report(notice);
+                return ExitCode::SUCCESS;
+            }
+            daemon::Attached::Ended => {
+                report(format!("Session {short} has exited."));
+                return ExitCode::SUCCESS;
+            }
+            daemon::Attached::NoSession if !woken => {
+                if named.is_some() {
+                    return refuse(
+                        &format!(
+                            "The background service has no process for session {short}.\nA name opens only a running session. Use the id: `ryuzi attach {short}`"
+                        ),
+                        1,
+                    );
+                }
+                report(format!("Waking session {short}…"));
+                if let Err(reason) = wake(&profile, &short) {
+                    return refuse(&format!("Couldn't wake {short} — {reason}"), 1);
+                }
+                woken = true;
+            }
+            daemon::Attached::NoSession => {
+                return refuse(&format!("Couldn't attach to {short} — {ENDED}"), 1)
+            }
+            daemon::Attached::Failed(reason) => {
+                return refuse(&format!("Couldn't attach to {short} — {reason}"), 1)
+            }
+        }
+    }
+}
+
+/// Makes sure the profile's service runs, starting a transient one when none does.
+fn serving(profile: &daemon::Profile) -> Result<(), daemon::Failure> {
+    if daemon::running(profile) {
+        return Ok(());
+    }
+    let workspace = env::current_dir().map_err(daemon::Failure::Start)?;
+    daemon::start(profile, &workspace, "transient")
+}
+
+/// Wakes the stopped Session `short`, asking again while the service is starting or shutting
+/// down.
+fn wake(profile: &daemon::Profile, short: &str) -> Result<(), String> {
+    for _ in 0..40 {
+        match daemon::wake(profile, short) {
+            Ok(()) => return Ok(()),
+            Err(daemon::Wake::Refused(reason)) => return Err(reason),
+            Err(daemon::Wake::Unavailable) => {
+                thread::sleep(Duration::from_millis(250));
+                serving(profile).map_err(failed)?;
+            }
+        }
+    }
+    Err("the background service didn't answer".into())
+}
+
+/// The words after a command's operand that it ignores (chunk-06334fgv.js `It`): all of them
+/// but the debug options and `--setting-sources` with its value.
+fn ignored(rest: &[String]) -> Vec<&str> {
+    let mut ignored = Vec::new();
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--debug" | "-d" | "--debug-to-stderr" | "-d2e" => {}
+            "--debug-file" | "--setting-sources" => {
+                words.next();
+            }
+            word if word.starts_with("--debug=")
+                || word.starts_with("--debug-file=")
+                || word.starts_with("--setting-sources=") => {}
+            word => ignored.push(word),
+        }
+    }
+    ignored
 }
 
 /// `daemon run`: the profile's background service.
@@ -272,8 +628,12 @@ mod tests {
     #[test]
     fn the_prompt_is_the_operand_and_a_session_id_is_dropped() {
         let launch = |args: &[&str]| match parsed(args) {
-            Some(Invocation::Background { prompt, session_id }) => (prompt, session_id),
-            _ => panic!("{args:?} is no background launch"),
+            Some(Invocation::Background {
+                prompt,
+                session_id,
+                options,
+            }) if options.is_empty() => (prompt, session_id),
+            _ => panic!("{args:?} is no background launch without options"),
         };
         assert_eq!(
             launch(&["--bg", "Say hello."]),
@@ -309,6 +669,71 @@ mod tests {
             parsed(&["--bg", "a", "b"]),
             Some(Invocation::Unsupported)
         ));
+    }
+
+    /// bg-worktree-permission.json `argv` and `expected.launch.sessionProcess`: `-w` with its
+    /// name and `--permission-mode` with its mode go to the Session as given, in order; a `-w`
+    /// takes the next word as its name unless it starts with `-`, as commander reads `[name]`.
+    #[test]
+    fn worktree_and_permission_mode_are_the_sessions_options() {
+        let launch = |args: &[&str]| match parsed(args) {
+            Some(Invocation::Background {
+                prompt, options, ..
+            }) => (prompt, options),
+            _ => panic!("{args:?} is no background launch"),
+        };
+        let prompt = Some("Create the marker directory.".to_owned());
+        assert_eq!(
+            launch(&[
+                "--bg",
+                "-w",
+                "c12wt",
+                "--permission-mode",
+                "default",
+                "Create the marker directory."
+            ]),
+            (
+                prompt.clone(),
+                ["-w", "c12wt", "--permission-mode", "default"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        assert_eq!(
+            launch(&["--bg", "Create the marker directory.", "--worktree"]),
+            (prompt.clone(), vec!["--worktree".to_owned()])
+        );
+        assert_eq!(
+            launch(&["--bg", "-w", "--permission-mode", "plan", "x"]),
+            (
+                Some("x".to_owned()),
+                ["-w", "--permission-mode", "plan"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        // The word after `-w` is its name, as commander reads an optional value.
+        assert_eq!(
+            launch(&["--bg", "-w", "Create the marker directory."]),
+            (
+                None,
+                ["-w", "Create the marker directory."]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        let refused = |args: &[&str]| match parse(args) {
+            Some(Err(error)) => error.to_string(),
+            _ => panic!("{args:?} is not refused"),
+        };
+        assert_eq!(
+            refused(&["--bg", "--permission-mode", "auto", "x"]),
+            "error: option '--permission-mode <mode>' argument 'auto' is invalid. Allowed choices are acceptEdits, bypassPermissions, manual, dontAsk, plan."
+        );
+        assert_eq!(
+            refused(&["--bg", "--permission-mode"]),
+            "error: option '--permission-mode <mode>' argument missing"
+        );
     }
 
     #[test]
@@ -359,8 +784,14 @@ mod tests {
     fn the_sessions_process_takes_its_prompt_whole() {
         let id = "0c12c12c-1111-4222-8333-c12c12c00001";
         let hosted = |args: &[&str], job| match hosted(args, job) {
-            Some(Invocation::Hosted { session_id, prompt }) => {
+            Some(Invocation::Hosted {
+                session_id,
+                prompt,
+                resume: false,
+                options,
+            }) => {
                 assert_eq!(session_id, id);
+                assert_eq!(options, SessionOptions::default());
                 Some(prompt)
             }
             _ => None,
@@ -382,6 +813,209 @@ mod tests {
             hosted(&["--session-id", id, "Say hello."], Some("deadbeef")),
             None
         );
+    }
+
+    /// The Session's process of a `--bg -w` launch takes the Session options before its prompt
+    /// (bg-worktree-permission.json `expected.launch.sessionProcess`), and a `-w` without a name
+    /// before `--` and the prompt.
+    #[test]
+    fn the_sessions_process_takes_its_options_before_its_prompt() {
+        use crate::domain::permission::Mode;
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let hosted = |args: &[&str]| match hosted(args, Some("0c12c12c")) {
+            Some(Invocation::Hosted {
+                prompt, options, ..
+            }) => Some((prompt, options)),
+            _ => None,
+        };
+        let prompt = Some("Create the marker directory.".to_owned());
+        assert_eq!(
+            hosted(&[
+                "--session-id",
+                id,
+                "-w",
+                "c12wt",
+                "--permission-mode",
+                "default",
+                "Create the marker directory."
+            ]),
+            Some((
+                prompt.clone(),
+                SessionOptions {
+                    worktree: Some(Some("c12wt".into())),
+                    mode: Some(Mode::Default),
+                }
+            ))
+        );
+        assert_eq!(
+            hosted(&[
+                "--session-id",
+                id,
+                "-w",
+                "--",
+                "Create the marker directory."
+            ]),
+            Some((
+                prompt,
+                SessionOptions {
+                    worktree: Some(None),
+                    mode: None,
+                }
+            ))
+        );
+        assert_eq!(
+            hosted(&["--session-id", id, "--permission-mode", "auto", "x"]),
+            None
+        );
+        assert_eq!(hosted(&["--session-id", id, "-w", "c12wt", "a", "b"]), None);
+        match shell(
+            id.into(),
+            false,
+            SessionOptions {
+                worktree: Some(Some("c12wt".into())),
+                mode: Some(Mode::Plan),
+            },
+        ) {
+            Invocation::Interactive {
+                permissions,
+                worktree,
+                ..
+            } => {
+                assert_eq!(permissions.mode, Some(Mode::Plan));
+                assert_eq!(worktree, Some(Some("c12wt".into())));
+            }
+            _ => panic!("no shell"),
+        }
+    }
+
+    /// A woken Session's process continues its conversation: `--resume <id>` and nothing else,
+    /// only as the process its worker started for that Session.
+    #[test]
+    fn a_woken_sessions_process_resumes_its_conversation() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        assert!(matches!(
+            hosted(&["--resume", id], Some("0c12c12c")),
+            Some(Invocation::Hosted { session_id, prompt: None, resume: true, options }) if session_id == id && options == SessionOptions::default()
+        ));
+        assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
+        assert!(hosted(&["--resume", id], None).is_none());
+        assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());
+        assert!(hosted(&["--resume", id, "Say hello."], Some("0c12c12c")).is_none());
+    }
+
+    /// `attach` hands its words to the command, which checks them itself.
+    #[test]
+    fn attach_keeps_its_words() {
+        match command(&["attach", "greeting", "extra"]) {
+            Some(Ok(Invocation::Attach { words })) => assert_eq!(words, ["greeting", "extra"]),
+            _ => panic!("no attach command"),
+        }
+        assert!(matches!(
+            command(&["attach"]),
+            Some(Ok(Invocation::Attach { words })) if words.is_empty()
+        ));
+    }
+
+    fn listing(args: &[&str]) -> Result<(bool, bool, Option<String>), String> {
+        match command(args) {
+            Some(Ok(Invocation::Agents { json, all, cwd })) => Ok((json, all, cwd)),
+            Some(Ok(Invocation::Refused { message, .. })) => Err(message),
+            Some(Err(error)) => Err(error.to_string()),
+            _ => panic!("{args:?} is no agents command"),
+        }
+    }
+
+    /// chunk-sk23fbq3.js: `agents` takes its registered options, each value option with its
+    /// value or after `=`, and no operand; commander's messages refuse the rest
+    /// (agents-cwd-piped.json `negativePaths`, agents-list-piped.json `negativePaths[1]`).
+    #[test]
+    fn agents_takes_its_options_and_refuses_operands_in_commanders_words() {
+        let cwd = |path: &str| Ok((true, false, Some(path.to_owned())));
+        assert_eq!(listing(&["agents"]), Ok((false, false, None)));
+        assert_eq!(listing(&["agents", "--json"]), Ok((true, false, None)));
+        assert_eq!(
+            listing(&["agents", "--all", "--json", "--cwd", r"D:\a b"]),
+            Ok((true, true, Some(r"D:\a b".into())))
+        );
+        assert_eq!(listing(&["agents", "--json", "--cwd=.."]), cwd(".."));
+        assert_eq!(
+            listing(&["agents", "--cwd", "--json"]),
+            Ok((false, false, Some("--json".into())))
+        );
+        assert_eq!(
+            listing(&[
+                "agents",
+                "--json",
+                "--model",
+                "m",
+                "--restricted",
+                "--cwd",
+                "x"
+            ]),
+            cwd("x")
+        );
+        assert_eq!(
+            listing(&["agents", "--json", "--cwd"]),
+            Err("error: option '--cwd <path>' argument missing".into())
+        );
+        assert_eq!(
+            listing(&["agents", "--json", "--bogus"]),
+            Err("error: unknown option '--bogus'".into())
+        );
+        assert_eq!(
+            listing(&["agents", "--bogus", "--cwd"]),
+            Err("error: unknown option '--bogus'".into())
+        );
+        for (args, got) in [
+            (&["agents", "extra"][..], 1),
+            (&["agents", "a", "--json", "b"], 2),
+        ] {
+            assert_eq!(
+                listing(args),
+                Err(format!(
+                    "error: too many arguments for 'agents'. Expected 0 arguments but got {got}."
+                ))
+            );
+        }
+    }
+
+    /// `stop` and `kill` hand their words to the command, which checks them itself.
+    #[test]
+    fn stop_and_kill_keep_their_words() {
+        for name in ["stop", "kill"] {
+            match command(&[name, "0c12", "extra"]) {
+                Some(Ok(Invocation::Stop { words })) => assert_eq!(words, ["0c12", "extra"]),
+                _ => panic!("{name} is no stop command"),
+            }
+            assert!(matches!(
+                command(&[name]),
+                Some(Ok(Invocation::Stop { words })) if words.is_empty()
+            ));
+        }
+        assert!(command(&["stopped"]).is_none());
+    }
+
+    /// chunk-06334fgv.js `It`: the words after the operand, without the debug options and
+    /// `--setting-sources` with its value, are ignored with a warning.
+    #[test]
+    fn the_words_after_the_operand_are_ignored_but_the_debug_options() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        assert_eq!(ignored(&words(&["extra"])), ["extra"]);
+        assert_eq!(
+            ignored(&words(&[
+                "a",
+                "--debug",
+                "-d2e",
+                "--debug=api",
+                "--debug-file",
+                "log.txt",
+                "--setting-sources",
+                "user",
+                "b"
+            ])),
+            ["a", "b"]
+        );
+        assert!(ignored(&[]).is_empty());
     }
 
     /// chunk-06334fgv.js `pJt`: `padEnd(26)` after the identity substitution.

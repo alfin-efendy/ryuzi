@@ -258,6 +258,15 @@ pub fn terminate(label: &str) -> Step {
     ))
 }
 
+/// Closes the pseudo console, as closing the terminal's window does: the program gets the
+/// console's close event.
+pub fn close_console(label: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "closeConsole": true}}"#,
+        quote(label)
+    ))
+}
+
 /// Waits up to `timeout_ms` for output that arrives after the step starts and contains `raw`,
 /// then terminates the program's job with exit code 1 at once, as a forced kill timed on a frame
 /// does.

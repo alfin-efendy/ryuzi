@@ -25,7 +25,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use super::{
-    Answer, Bound, Host, HostFunction, Outcome, Refusal, Returns, Runner, Script, Slot, Stop,
+    Answer, Bound, Copies, Host, HostFunction, Outcome, Refusal, Returns, Runner, Script, Slot,
+    Stop, SCRIPT_BYTES,
 };
 
 /// The script that builds the globals.
@@ -350,6 +351,8 @@ struct Shared {
     started: Mutex<HashMap<String, usize>>,
     /// Weak handles count only pending answers, without keeping a completed call alive.
     agents: Mutex<Vec<Weak<Mutex<Slot>>>>,
+    /// The JSON text held for the calls of the run and its children that wait for an answer.
+    copies: Arc<Copies>,
 }
 
 /// A child workflow's run: its name, and its label once it started.
@@ -375,6 +378,7 @@ impl Globals {
             phase: Mutex::new(None),
             started: Mutex::new(HashMap::new()),
             agents: Mutex::default(),
+            copies: Arc::default(),
         };
         Globals::of(Arc::new(shared), None)
     }
@@ -645,6 +649,10 @@ impl Host for Globals {
     fn prelude(&self) -> Option<&str> {
         Some(PRELUDE)
     }
+
+    fn copies(&self) -> Option<Arc<Copies>> {
+        Some(self.shared.copies.clone())
+    }
 }
 
 impl Drop for Globals {
@@ -737,9 +745,12 @@ fn run_child(
             "Error".to_owned(),
             format!("the child workflow {name} does not compile: {error}"),
         ),
-        Outcome::Refused(Refusal::TooLarge { bytes }) => (
+        Outcome::Refused(Refusal::TooLarge { units }) => (
             "Error".to_owned(),
-            format!("the child workflow {name} is too long to run ({bytes} bytes)"),
+            format!(
+                "the child workflow {name} is too long to run: {units} UTF-16 code units, over \
+                 the limit of {SCRIPT_BYTES}"
+            ),
         ),
         Outcome::Exhausted(Bound::Time) => (
             "Error".to_owned(),

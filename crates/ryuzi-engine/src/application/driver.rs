@@ -1266,6 +1266,9 @@ fn run<E: Effects>(
                 partial: &partial,
                 structured: structured.as_ref(),
             };
+            // A shell Turn can be interrupted while its next Provider request is out.
+            // Keep watches from earlier Turns, even across Stop hook continuations.
+            let prior = (!print).then(|| actions.monitor_ids());
             let outcome = tool_rounds(
                 &mut actions,
                 &mut messages,
@@ -1680,6 +1683,13 @@ fn run<E: Effects>(
                 &limits,
                 (&send, &hooks_stop),
             );
+            if let Some(prior) = prior.filter(|_| stop.is_cancelled() || stop.stopped()) {
+                for id in actions.monitor_ids() {
+                    if !prior.contains(&id) {
+                        actions.stop_shell(&id);
+                    }
+                }
+            }
             let turn = match outcome {
                 Ok((turn, end)) => {
                     let end = end.unwrap_or(match turn.stopped {
@@ -2358,18 +2368,49 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// `effects` (print mode): it sends on the Provider, account and Model that answer the Turn
     /// then, and its end arrives for the Session's Actions to take up between their own steps,
     /// while a Turn runs or while the client waits ([`Actions::notification`]).
-    pub fn start_agents_at_launch(&self, effects: impl Fn() -> E + Send + 'static, arrived: fn()) {
+    pub fn start_agents_at_launch(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        arrived: fn(),
+    ) {
         let Some(actions) = &self.actions else {
             return;
         };
         let mut actions = lock(actions);
+        let arrival = actions.arrival();
+        // A sub-agent's own background sub-agents start the same way, and the main
+        // conversation's Actions take each over (subagent-limits-print.json, nested-bg).
+        let nesting = launcher::Nesting {
+            effects: Arc::new(effects),
+            main: Some((arrival.clone(), arrived)),
+            keep: None,
+            ask: None,
+        };
         let starting = launcher::Starting {
             session: self.owner.session.clone(),
-            arrival: actions.arrival(),
+            arrival,
             arrived,
-            effects: Box::new(effects),
+            launching: None,
+            adopt: false,
+            nesting,
         };
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
+    }
+
+    /// Starts the agents of each workflow run of the Session's main conversation on the shared
+    /// child runner, beside the main conversation, at most `limit` of a run's agents at once
+    /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
+    /// on the Provider, account and Model that answered the Session's last Turn.
+    pub fn start_workflow_agents(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        limit: usize,
+    ) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let spawner = launcher::workflow_spawner(self.owner.session.clone(), Arc::new(effects));
+        lock(actions).start_workflow_agents_with(spawner, limit);
     }
 
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the
@@ -2430,7 +2471,19 @@ impl<E: Effects> Drop for Handle<E> {
     fn drop(&mut self) {
         self.owner.closed.store(true, Ordering::SeqCst);
         self.turns = None;
-        launcher::shutdown(&self.owner.session);
+        let joined = launcher::shutdown(&self.owner.session);
+        // Print workers have now sent their last arrivals. Don't wait on a Turn that
+        // still owns Actions when its Client goes away.
+        if let Some(actions) = &self.actions {
+            if let Ok(mut actions) = actions.try_lock() {
+                actions.discard_agents();
+            }
+        }
+        if let Err(panic) = joined {
+            if !std::thread::panicking() {
+                std::panic::resume_unwind(panic);
+            }
+        }
     }
 }
 

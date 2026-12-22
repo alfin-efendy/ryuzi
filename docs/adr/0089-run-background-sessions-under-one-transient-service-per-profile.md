@@ -61,6 +61,8 @@ Each pipe name is `\\.\pipe\ryuzi-daemon-<nonce>-<role>`. The nonce comes from `
 - `pty-<short>`: the worker's terminal pipe (ticket 63).
 - `rv-<short>`: the Session's message pipe (tickets 63 and 71).
 
+**Amendment, 2026-12-22.** Ticket 71 follows the reference source (`chunk-nve6b5rm.js`, `ghc`) and recording (`bg-launch-piped.json`, `expected.profile.roster` and `session`). The roster uses `rv-<short>` for rendezvous. Each Session process serves a separate inbox for local peers at `\\.\pipe\LOCAL\ryuzi-msg-<32 hex>` by default or at the local pipe named by `--messaging-socket-path`.
+
 The service creates the control pipe as its first instance, which fails when another process already owns the name. Each instance grants access only to the Windows user running the service and refuses remote clients. The worker pipes must do the same. Each request carries the control key. The service refuses a wrong key, rechecks trust in the requested Workspace and accepts only an empty options list until a later ticket implements options.
 
 ### The launch request and its acknowledgement
@@ -79,8 +81,10 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
 
 ### One writer
 
+- Amendment 2026-12-22 (f12-background-and-delegated-work/18). The control operations `attach` and `wake` open a Session's screen and resume a stopped Session from its journal. Their request and reply lines are defined in `crates/ryuzi-engine/src/adapters/output/daemon/client.rs` and `windows.rs` in the same folder. After the `attach` reply, `terminal.rs` defines the input, resize, output, replacement and end frames on that connection.
 - The Session's journal has exactly one writer, the Session process under the worker. The Client never opens it, and the service never writes it. An attached Client (ticket 18) replaces the earlier attached Client as the one that drives the Session's screen. Journal ownership does not move to it ([decision D23](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log)).
 - The job is written by one process at a time. The service writes it at acceptance and after a worker ends (tickets 64 and 17). The Session's worker writes it while it runs (ticket 63).
+- Amendment 2026-12-22 (f12-background-and-delegated-work/40). This replaces the empty options restriction and adds a startup write to the job. `--bg` passes the Session options `-w`, `--worktree [name]` and `--permission-mode <mode>` as given, and the service accepts an options list of those alone. The Session's process starts with `--session-id <S>`, the options and the prompt, with `--` before a prompt that follows a `-w` without a name ([bg-worktree-permission.json](../../tests/fixtures/background/bg-worktree-permission.json), `expected.launch.sessionProcess`). The Session's process, under its worker, makes the worktree and writes its path and branch to the job once, as `worktreePath` and `worktreeBranch`, before its first Turn. The job's `cwd` stays the Workspace (`expected.launch.job`). Its registration's `cwd` is the worktree, and its `status` is `waiting`, with `waitingFor` `permission prompt`, while a permission prompt is open (`expected.waitingOnPermission`). Detaching leaves the prompt open for the next Client.
 
 ### Job state and registration
 

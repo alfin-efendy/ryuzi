@@ -116,6 +116,8 @@ fn check_peers_at(
                 Err(e) => panic!("missing peer checkpoint: {e}"),
             }
         };
+        // On Windows the accepted socket takes the listener's mode.
+        stream.set_nonblocking(false).unwrap();
         let mut request = String::new();
         BufReader::new(&stream).read_line(&mut request).unwrap();
         assert!(request.starts_with("POST /check "));

@@ -344,14 +344,17 @@ fn assert_like(
                         "ExitWorktree",
                         "Glob",
                         "Grep",
+                        "ListAgents",
                         "Monitor",
                         "NotebookEdit",
                         "Read",
+                        "SendMessage",
                         "Skill",
                         "TaskStop",
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",
+                        "Workflow",
                         "Write",
                     ]
                     .map(|name| Json::String(name.to_owned()));

@@ -363,6 +363,33 @@ impl Context {
         }
     }
 
+    /// This context for a sub-agent that works in the worktree `path` its Agent call made
+    /// (fixtures/background/subagent-worktree-print.json, the sub-agent's first request): the
+    /// worktree is the primary working directory, followed by the `guidance` lines, and is listed
+    /// among the additional working directories; `git`, the worktree's status, takes the place of
+    /// the git context reminder.
+    pub fn in_worktree(mut self, path: &Path, guidance: &str, git: Option<&GitStatus>) -> Context {
+        if let Some(environment) = &self.environment {
+            let primary = " - Primary working directory: ";
+            let lines: Vec<String> = environment
+                .split('\n')
+                .map(|line| match line.starts_with(primary) {
+                    true => format!("{primary}{}\n{guidance}", path.display()),
+                    false => line.to_owned(),
+                })
+                .collect();
+            self.environment = Some(with_directory(&lines.join("\n"), path));
+        }
+        if let Some(git) = git {
+            for text in &mut self.reminders {
+                if text.contains(GIT_OPENING) {
+                    *text = git_reminder(git);
+                }
+            }
+        }
+        self
+    }
+
     /// This context with `notices` and a blank line each before the environment message's
     /// text, as an oversized mention's notice opens it (file-mentions-print.json).
     pub fn with_notices(mut self, notices: &[String]) -> Context {
@@ -1102,5 +1129,40 @@ mod tests {
         assert!(text.contains("Current branch: master\n\n"), "{text}");
         assert!(text.contains("Status:\n(clean)\n\n"), "{text}");
         assert!(!text.contains("Git user"), "{text}");
+    }
+
+    /// fixtures/background/subagent-worktree-print.json, fg-noop, the sub-agent's first request:
+    /// the worktree is the primary working directory with the guidance after it, and the one
+    /// additional working directory; the git reminder is the worktree's.
+    #[test]
+    fn a_sub_agent_in_a_worktree_works_there() {
+        let git = |branch: &str| GitStatus {
+            branch: branch.into(),
+            main_branch: "main".into(),
+            user: Some("Probe".into()),
+            status: String::new(),
+            commits: "c52514b first\n".into(),
+        };
+        let environment = Environment {
+            working: PathBuf::from(r"D:\w"),
+            repository: true,
+            additional: Vec::new(),
+            platform: "win32".into(),
+        };
+        let context = Context::new(Vec::new(), &[], Some(&git("main")), &environment, true);
+        let path = Path::new(r"D:\w\.ryuzi\worktrees\agent-a1");
+        let child = context.in_worktree(path, " - G1\n - G2", Some(&git("worktree-agent-a1")));
+        assert_eq!(
+            child.environment.as_deref(),
+            Some(
+                "# Environment\nRyuzi runs in this environment:\n - Primary working directory: \
+                 D:\\w\\.ryuzi\\worktrees\\agent-a1\n - G1\n - G2\n - Is a git repository: true\n \
+                 - Additional working directories:\n  - D:\\w\\.ryuzi\\worktrees\\agent-a1\n - \
+                 Platform: win32"
+            )
+        );
+        assert_eq!(child.reminders.len(), 2);
+        assert!(child.reminders[0].contains("Current branch: worktree-agent-a1\n"));
+        assert_eq!(child.reminders[1], attribution_reminder());
     }
 }

@@ -11,6 +11,9 @@ mod agent_gates;
 #[cfg(windows)]
 #[path = "print/agents.rs"]
 mod agents;
+#[cfg(windows)]
+#[path = "print/batch_command.rs"]
+mod batch_command;
 mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
@@ -19,8 +22,14 @@ mod concurrency;
 mod debug;
 #[path = "print/hooks.rs"]
 mod hooks;
+#[cfg(windows)]
+#[path = "print/limits.rs"]
+mod limits;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
+#[cfg(windows)]
+#[path = "print/mcp_tasks.rs"]
+mod mcp_tasks;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
@@ -33,11 +42,29 @@ mod stdin;
 #[path = "print/structured_output.rs"]
 mod structured_output;
 #[cfg(windows)]
+#[path = "print/subagent_worktree.rs"]
+mod subagent_worktree;
+#[cfg(windows)]
+#[path = "print/switches.rs"]
+mod switches;
+#[path = "print/workflow.rs"]
+mod workflow;
+#[path = "print/workflow_agents.rs"]
+mod workflow_agents;
+#[cfg(windows)]
+#[path = "print/workflow_names.rs"]
+mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_stop.rs"]
+mod workflow_stop;
+#[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
 #[path = "print/worktree_tools.rs"]
 mod worktree_tools;
+#[path = "print/yield_poll.rs"]
+mod yield_poll;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -999,9 +1026,9 @@ fn print_joins_the_argument_and_stdin() {
 /// between two nonempty parts, stdin's CRLF is kept unchanged, an empty part adds no separator, and
 /// the streams, JSON result's recorded fields and key order, headers, model, prompt block and
 /// entries are compared with the recording. The recording's `toolsOffered` names 14 tools; Ryuzi
-/// offers 9 in the same relative order (Agent, Bash, Edit, Glob, Grep, Read, Skill, ToolSearch,
-/// Write), omitting ListAgents, ReportFindings, ScheduleWakeup, Workflow and DeferredToolPlaceholder,
-/// so the tool names are not compared.
+/// offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep, ListAgents, Read, Skill,
+/// ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup and
+/// DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
     let fixture = common::fixture("print/argument-and-stdin-join-crlf.json");
@@ -1057,9 +1084,9 @@ fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
 /// fixtures/print/input-limit.json: the recorded prefix, repeated line and suffix make 2,250,000,
 /// 2,500,000 and 2,750,000 bytes of stdin that reach the Provider unchanged as one prompt block,
 /// with the recorded reply, result and prompt block offsets. The recording's `toolsOffered` names
-/// 14 tools; Ryuzi offers 9 in the same relative order (Agent, Bash, Edit, Glob, Grep, Read,
-/// Skill, ToolSearch, Write), omitting ListAgents, ReportFindings, ScheduleWakeup, Workflow and
-/// DeferredToolPlaceholder, so the tool names are not compared.
+/// 14 tools; Ryuzi offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep,
+/// ListAgents, Read, Skill, ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup
+/// and DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_input_limit_cases_reach_the_provider_unchanged() {
     let fixture = common::fixture("print/input-limit.json");
@@ -1520,6 +1547,74 @@ fn print_refuses_the_add_dir_command() {
         // The comparator creates its temporary directory first (evidence
         // 2536c73b-9e09-4414-b880-6b397057026d).
         assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+    }
+}
+
+/// fixtures/background/list-agents-command-print.json: `-p /list-agents` prints this Session's
+/// name and ref and that no agent is reachable, with exit status 0 and no request, and the same
+/// with RYUZI_DISABLE_SUBAGENT_NAMES set (the comparator's CLAUDE_CODE_DISABLE_SUBAGENT_NAMES,
+/// ADR 0004). The name is the workspace folder's with two hexadecimal characters, the ref six in
+/// brackets; Ryuzi is named in place of the comparator (ADR 0003).
+#[test]
+fn print_lists_agents_for_the_list_agents_command() {
+    let fixture = common::fixture("background/list-agents-command-print.json");
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 2, "the fixture's cases");
+    for case in cases {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let Json::Object(members) = &case["env"] else {
+            panic!("{name}: env");
+        };
+        let variables: Vec<(String, String)> = members
+            .iter()
+            .map(|(key, value)| {
+                (
+                    key.replace("CLAUDE_CODE_", "RYUZI_"),
+                    value.str().to_owned(),
+                )
+            })
+            .collect();
+        let env: Vec<(&str, Option<&str>)> = variables
+            .iter()
+            .map(|(key, value)| (key.as_str(), Some(value.as_str())))
+            .collect();
+        let argv = case["argv"].strings();
+        let run = Run::with_env(&argv, "", Some("claude-opus-5-5"), &env);
+        let stdout = run.stdout();
+        let folder = run
+            .dirs
+            .workspace
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let start = format!("This session: {folder}-");
+        assert!(stdout.starts_with(&start), "{name}: {stdout:?}");
+        let (suffix, rest) = stdout[start.len()..].split_at(2);
+        let (short, rest) = rest
+            .strip_prefix(" [")
+            .unwrap_or_else(|| panic!("{name}: {stdout:?}"))
+            .split_at(6);
+        for drawn in [suffix, short] {
+            assert!(
+                drawn.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+                "{drawn}"
+            );
+        }
+        let recorded = expect["stdout"]
+            .str()
+            .replace("Claude sessions", "Ryuzi sessions");
+        let tail = recorded.split_once("[{short}]").unwrap().1;
+        assert_eq!(rest.strip_prefix(']').unwrap(), tail, "{name}");
+        assert_eq!(run.stderr(), expect["stderr"].str(), "{name}");
+        assert_eq!(
+            run.output.status.code(),
+            Some(expect["exitCode"].integer() as i32),
+            "{name}"
+        );
+        assert_eq!(expect["providerRequests"].integer(), 0);
+        run.assert_no_request();
     }
 }
 
@@ -4173,14 +4268,17 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "ExitWorktree",
                         "Glob",
                         "Grep",
+                        "ListAgents",
                         "Monitor",
                         "NotebookEdit",
                         "Read",
+                        "SendMessage",
                         "Skill",
                         "TaskStop",
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",
+                        "Workflow",
                         "Write",
                     ]
                     .map(|name| Json::String(name.to_owned()));

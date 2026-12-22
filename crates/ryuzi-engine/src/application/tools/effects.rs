@@ -14,6 +14,7 @@ use super::super::retry;
 use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
 use crate::domain::action::{Image, ToolResult, ToolUse};
+use crate::domain::context::GitStatus;
 use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::CellChange;
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
@@ -264,6 +265,18 @@ pub trait Effects {
     /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
     /// A manual move instead returns the task that now owns the live process tree.
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Runs `command` as [`Effects::bash`] does, but moves a command still running at its
+    /// timeout to the background for Session `session` instead of ending it: the run then
+    /// holds that task, what the command printed until then, and `timed_out`. Effects without
+    /// background commands end it as [`Effects::bash`] does.
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        _session: &str,
+    ) -> Result<ShellRun, String> {
+        self.bash(command, cancel)
+    }
     /// Starts `command` in the background for Session `session`, in a process tree of its own
     /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
     /// its exit code.
@@ -289,6 +302,18 @@ pub trait Effects {
     /// `cwd`: its path.
     fn agent_output(&mut self, _id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
         Err("There is no folder for a background task's output".to_owned())
+    }
+    /// The runner of workflow scripts, when this build has one: the Workflow tool is offered
+    /// only with it.
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        None
+    }
+    /// The custom workflows a Workflow call's `name` can run from `cwd`, as print mode (`print`)
+    /// or the shell reads them (F12 R66, ticket 45): none without a file system.
+    fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
+        Default::default()
     }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
@@ -401,6 +426,14 @@ pub trait Effects {
     fn unlock_worktree(&mut self, _session: &worktree::Session) -> Result<(), String> {
         Ok(())
     }
+    /// Leave the checkout in place. Its lock belongs to the last of these running commands.
+    fn defer_worktree_unlock(
+        &mut self,
+        _session: &worktree::Session,
+        _commands: &[&str],
+    ) -> Result<(), String> {
+        Err("Cannot release the lock when the commands end".into())
+    }
     /// What removing the worktree at `path` would discard: its uncommitted files and the commits
     /// since `base`. None when that cannot be told.
     fn worktree_changes(&self, _path: &Path, _base: &str) -> Option<worktree::Changes> {
@@ -415,6 +448,20 @@ pub trait Effects {
         Err(worktree::RemovalError::Worktree(
             "Worktrees are not available".to_owned(),
         ))
+    }
+    /// Makes the worktree `name` an Agent call with isolation "worktree" asks for, in the
+    /// repository that holds `working`, with the `worktree` settings of `working`'s project, and
+    /// locks it for the sub-agent (F12 R61; ADR 0087).
+    fn make_agent_worktree(
+        &mut self,
+        _working: &Path,
+        _name: &str,
+    ) -> Result<super::agent::Checkout, worktree::Unmade> {
+        Err(worktree::Unmade::NotARepository)
+    }
+    /// What git says about the repository that holds `dir`, for a sub-agent's git reminder.
+    fn git_status(&self, _dir: &Path) -> Option<GitStatus> {
+        None
     }
 }
 
@@ -454,6 +501,10 @@ pub enum Report {
     /// tool's own check; `record` is what the comparator's records report of it: the moves'
     /// object, or the failure's text (fixtures/background/worktree-tools-print.json).
     Worktree { grant: Grant, record: Value },
+    /// Workflow ran under this grant; `record` is what the comparator's records report of it: the
+    /// launch's object, or that of a script that failed to compile
+    /// (fixtures/background/workflow-inline-print.json, toolUseResults).
+    Workflow { grant: Grant, record: Value },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
     /// A redirection denial also names the source of the file rule in the shell.
@@ -624,12 +675,31 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).has_shell()
     }
 
+    fn workflow_runner(
+        &self,
+    ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+        (**self).workflow_runner()
+    }
+
+    fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
+        (**self).workflows(cwd, print)
+    }
+
     fn shell_home(&self) -> Option<&str> {
         (**self).shell_home()
     }
 
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         (**self).bash(command, cancel)
+    }
+
+    fn bash_moving(
+        &mut self,
+        command: &ShellCommand<'_>,
+        cancel: &Cancel,
+        session: &str,
+    ) -> Result<ShellRun, String> {
+        (**self).bash_moving(command, cancel, session)
     }
 
     fn start_task(&mut self, command: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
@@ -688,6 +758,13 @@ impl Effects for Box<dyn Effects + Send> {
     fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
         (**self).unlock_worktree(session)
     }
+    fn defer_worktree_unlock(
+        &mut self,
+        session: &worktree::Session,
+        commands: &[&str],
+    ) -> Result<(), String> {
+        (**self).defer_worktree_unlock(session, commands)
+    }
     fn worktree_changes(&self, path: &Path, base: &str) -> Option<worktree::Changes> {
         (**self).worktree_changes(path, base)
     }
@@ -697,6 +774,16 @@ impl Effects for Box<dyn Effects + Send> {
         discard: bool,
     ) -> Result<(), worktree::RemovalError> {
         (**self).remove_worktree(session, discard)
+    }
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<super::agent::Checkout, worktree::Unmade> {
+        (**self).make_agent_worktree(working, name)
+    }
+    fn git_status(&self, dir: &Path) -> Option<GitStatus> {
+        (**self).git_status(dir)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)

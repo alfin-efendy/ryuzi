@@ -3,6 +3,8 @@
 //! [`Peer::handle`] takes one received line and returns what to do: lines to
 //! write and, for the `exit` fault, the status to exit with.
 
+use std::path::PathBuf;
+
 use serde_json::{json, Value};
 
 /// A tool the peer offers in `tools/list`.
@@ -163,8 +165,13 @@ pub struct Options {
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
     pub faults: Vec<(u64, Fault)>,
+    /// Answer no `tools/call` before this file exists.
+    pub hold: Option<PathBuf>,
     /// `capabilities.tools.listChanged` in the `initialize` result.
     pub list_changed: bool,
+    /// Offer MCP Tasks: `capabilities.tasks` for `tools/call` in the `initialize` result, and
+    /// `execution.taskSupport` `optional` on every listed tool. The peer never creates a Task.
+    pub declare_tasks: bool,
 }
 
 impl Default for Options {
@@ -181,7 +188,9 @@ impl Default for Options {
             echo_description: None,
             decision: Decision::Allow,
             faults: Vec::new(),
+            hold: None,
             list_changed: false,
+            declare_tasks: false,
         }
     }
 }
@@ -194,6 +203,8 @@ pub enum Action {
     Exit(i32),
     /// Wait this many milliseconds before the next action.
     Delay(u64),
+    /// Wait until this file exists before the next action.
+    Hold(PathBuf),
     /// HTTP only: answer the request with this status and no JSON-RPC answer.
     Status(u16),
     /// HTTP only: forget the request's session and answer 404.
@@ -273,6 +284,11 @@ impl Peer {
                         })
                         .collect();
                 }
+                if self.options.declare_tasks {
+                    for tool in &mut tools {
+                        tool["execution"] = json!({"taskSupport": "optional"});
+                    }
+                }
                 for tool in tools.iter_mut().filter(|tool| tool["name"] == "echo") {
                     if let Some(title) = &self.options.echo_title {
                         tool["title"] = json!(title);
@@ -304,14 +320,27 @@ impl Peer {
             .clone()
             .or_else(|| params["protocolVersion"].as_str().map(str::to_owned))
             .unwrap_or_else(|| "2025-06-18".to_owned());
+        let mut capabilities = json!({"tools": {"listChanged": self.options.list_changed}});
+        if self.options.declare_tasks {
+            capabilities["tasks"] =
+                json!({"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}});
+        }
         json!({
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": self.options.list_changed}},
+            "capabilities": capabilities,
             "serverInfo": {"name": self.options.name, "version": self.options.server_version}
         })
     }
 
     fn call(&mut self, id: &Value, params: &Value) -> Vec<Action> {
+        let mut actions = self.call_answer(id, params);
+        if let Some(file) = &self.options.hold {
+            actions.insert(0, Action::Hold(file.clone()));
+        }
+        actions
+    }
+
+    fn call_answer(&mut self, id: &Value, params: &Value) -> Vec<Action> {
         self.calls += 1;
         let fault = self
             .options
@@ -654,5 +683,47 @@ mod tests {
         assert!(Fault::parse("status:600").is_err());
         assert!(Fault::Status(500).http_only());
         assert!(!Fault::Slow(1).http_only());
+    }
+
+    #[test]
+    fn declared_tasks_are_offered_for_tools_call_and_on_every_tool() {
+        let options = Options {
+            declare_tasks: true,
+            tools: vec![Tool::Echo, Tool::Approve],
+            ..Options::default()
+        };
+        let mut p = peer(options);
+        let line = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#;
+        let reply = &sent(&p.handle(line).1)[0];
+        assert_eq!(
+            reply["result"]["capabilities"],
+            json!({"tools": {"listChanged": false},
+                   "tasks": {"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}})
+        );
+        let (_, actions) = p.handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        for tool in sent(&actions)[0]["result"]["tools"].as_array().unwrap() {
+            assert_eq!(tool["execution"], json!({"taskSupport": "optional"}));
+        }
+        let (_, actions) =
+            peer(Options::default()).handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        assert!(sent(&actions)[0]["result"]["tools"][0]
+            .get("execution")
+            .is_none());
+    }
+
+    #[test]
+    fn a_held_call_waits_for_its_file_before_any_answer() {
+        let options = Options {
+            hold: Some("release".into()),
+            faults: vec![(2, Fault::ToolError)],
+            ..Options::default()
+        };
+        let mut p = peer(options);
+        for (id, text) in [(1, "echo: a"), (2, "mcp-peer tool error")] {
+            let (_, actions) = p.handle(&call_line(id, "echo", json!({"text": "a"})));
+            assert_eq!(actions[0], Action::Hold("release".into()));
+            let reply = &sent(&actions[1..])[0];
+            assert_eq!(reply["result"]["content"][0]["text"], text);
+        }
     }
 }

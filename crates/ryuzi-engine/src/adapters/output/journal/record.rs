@@ -277,6 +277,9 @@ pub(super) fn blocks_json(blocks: &[Content]) -> Value {
             if let Some(is_error) = is_error {
                 block["is_error"] = json!(is_error);
             }
+            if result.text_block {
+                block["text_block"] = Value::Bool(true);
+            }
             if let Some(image) = &result.image {
                 block["image"] = json!({"media_type": image.media_type, "data": image.data});
             }
@@ -339,6 +342,7 @@ pub(super) fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                 }),
                 "tool_result" => Content::ToolResult(ToolResult {
                     tool_use_id: text("tool_use_id")?,
+                    text_block: block["text_block"] == true,
                     content: match block.get("content")? {
                         Value::Array(blocks) => {
                             crate::application::tools::mcp::text(blocks).ok()?
@@ -410,6 +414,33 @@ mod tests {
         let saved = blocks_json(&blocks);
         assert_eq!(saved[0], old);
         assert_eq!(saved[1]["origin"], json!(["anthropic", "work"]));
+    }
+
+    #[test]
+    fn a_send_message_text_block_survives_reopening_the_session() {
+        use crate::adapters::output::anthropic::tool_result_json;
+
+        let saved = json!([{
+            "type":"tool_result", "tool_use_id":"send", "outcome":"ran",
+            "content":"{}", "text_block":true
+        }]);
+        let blocks = blocks_from(saved.as_array().unwrap()).unwrap();
+        let Content::ToolResult(result) = &blocks[0] else {
+            panic!("expected a tool result")
+        };
+        assert_eq!(
+            tool_result_json(result),
+            r#"{"tool_use_id":"send","type":"tool_result","content":[{"type":"text","text":"{}"}]}"#
+        );
+        assert_eq!(blocks_json(&blocks), saved);
+        let plain = ToolResult::ran("other", "{}", None);
+        assert_eq!(
+            tool_result_json(&plain),
+            r#"{"tool_use_id":"other","type":"tool_result","content":"{}"}"#
+        );
+        assert!(blocks_json(&[Content::ToolResult(plain)])[0]
+            .get("text_block")
+            .is_none());
     }
 
     /// A pasted image is kept as the request carries it, and read back.

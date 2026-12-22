@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/18
 type: story
 title: "Attach a Client and hand off a background screen"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R44]
 areas: [background-attach]

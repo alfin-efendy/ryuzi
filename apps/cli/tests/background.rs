@@ -8,7 +8,11 @@
 //! that none of them is left; a guard does the same when a test fails.
 #![cfg(windows)]
 
+#[path = "background/attach.rs"]
+mod attach;
 mod common;
+#[path = "background/worktree.rs"]
+mod worktree;
 
 use std::ffi::c_void;
 use std::fs;
@@ -135,7 +139,18 @@ impl Probe {
     /// The environment of bg-launch-piped.json's runs: the Provider at the mock, which also
     /// refuses every other connection as the proxy, no nonessential traffic and a minimal PATH.
     fn command(&self, cwd: &Path, args: &[&str], mock: &MockProvider) -> Command {
-        let mut command = self.dirs.command(args);
+        self.command_of(Path::new(env!("CARGO_BIN_EXE_ryuzi")), cwd, args, mock)
+    }
+
+    /// [`Probe::command`] with the executable `program`.
+    fn command_of(
+        &self,
+        program: &Path,
+        cwd: &Path,
+        args: &[&str],
+        mock: &MockProvider,
+    ) -> Command {
+        let mut command = self.dirs.command_of(program, args);
         command
             .current_dir(cwd)
             .env("RYUZI_CONFIG_DIR", &self.profile)
@@ -447,6 +462,31 @@ mod processes {
         fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
         fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
         fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+    }
+
+    /// A process held open from before it ran, so that its exit code can be read once it ends.
+    pub struct Held(Handle);
+
+    /// Holds the process `pid` names, when it started at `started`.
+    pub fn hold(pid: u32, started: u64) -> Held {
+        let (handle, start) = open(pid).expect("the process to hold");
+        assert_eq!(start, started, "the process to hold was replaced");
+        Held(handle)
+    }
+
+    impl Held {
+        /// The exit code of the held process once it ended within `limit`.
+        pub fn code(&self, limit: Duration) -> Option<u32> {
+            let mut code = 0;
+            // SAFETY: the handle is open with synchronize and query access, and `code` is
+            // valid for writes.
+            unsafe {
+                (WaitForSingleObject(self.0 .0, limit.as_millis() as u32) == WAIT_OBJECT_0
+                    && GetExitCodeProcess(self.0 .0, &mut code) != 0)
+                    .then_some(code)
+            }
+        }
     }
 
     struct Handle(*mut c_void);
@@ -666,6 +706,7 @@ mod processes {
 struct Owned {
     profile: PathBuf,
     recorded: Vec<(u32, u64)>,
+    readers: Vec<thread::JoinHandle<()>>,
 }
 
 impl Owned {
@@ -673,6 +714,7 @@ impl Owned {
         Owned {
             profile: probe.profile.clone(),
             recorded: Vec::new(),
+            readers: Vec::new(),
         }
     }
 
@@ -733,47 +775,70 @@ impl Drop for Owned {
         for (pid, started) in &self.recorded {
             processes::end(*pid, *started);
         }
+        for reader in self.readers.drain(..) {
+            let _ = reader.join();
+        }
     }
 }
 
-/// Build with `cargo build --locked --bin ryuzi` and save that binary as ryuzi-published.exe
-/// beside it before running this test. Cargo enables the engine's testing feature for AS4.
+/// Build with `cargo build --locked -p ryuzi`, which leaves out the CLI's dev-dependency and so
+/// the engine's testing feature, and save that binary as ryuzi-published.exe beside the tests'
+/// ryuzi.exe before running this test.
+///
+/// The published build runs what the recordings show (bg-launch-piped.json `launches[0]` and
+/// `negativePaths[0]`, agents-list-piped.json `running`, stop-and-kill.json `stop`): a launch is
+/// acknowledged, `agents --json` lists it, `stop` stops it and the service exits on its own five
+/// seconds later. The faults a test can ask of a test build are not there.
 #[test]
 #[ignore = "requires the separate binary built without dev-dependencies"]
-fn published_cli_keeps_background_launches_unsupported() {
+fn the_published_cli_runs_lists_and_stops_a_background_session() {
     let binary = Path::new(env!("CARGO_BIN_EXE_ryuzi")).with_file_name("ryuzi-published.exe");
-    let probe = Probe::new();
-    let owned = Owned::new(&probe);
-    let before = probe.entries();
-    for args in [
-        &["--bg", "Say hello."][..],
-        &["--background"],
-        &["--bg", "-p", "Say hello."],
-        &[
-            "daemon",
-            "run",
-            "--origin",
-            "transient",
-            "--spawned-by",
-            "{}",
-        ],
-        &["--bg-pty-host", "pipe", "200", "50", "--", "ryuzi"],
-        &[
-            "--session-id",
-            "0c12c12c-1111-4222-8333-c12c12c00001",
-            "Say hello.",
-        ],
-    ] {
-        let mut command = probe.dirs.command_of(&binary, args);
-        command
-            .env("RYUZI_CONFIG_DIR", &probe.profile)
-            .env("RYUZI_BACKGROUND_JOB", "0c12c12c");
-        let result = run(command);
-        assert_eq!(result.status.code(), Some(1), "{args:?}");
-        assert_eq!(result.stderr, "ryuzi: unsupported invocation\n", "{args:?}");
-        assert_eq!(result.stdout, "");
-        assert_eq!(probe.entries(), before);
-    }
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let published = |args: &[&str], fault: Option<&str>| {
+        let mut command = probe.command_of(&binary, &probe.workspace, args, &mock);
+        if let Some(fault) = fault {
+            command.env("RYUZI_TEST_DAEMON_FAULT", fault);
+        }
+        run(command)
+    };
+    let refused = published(&["--bg", "-p", "Say hello."], None);
+    assert_eq!(
+        refused.stderr,
+        ryuzi(&fixture()["negativePaths"][0]["stderrUtf8"])
+    );
+    assert_eq!(
+        (refused.status.code(), refused.stdout.as_str()),
+        (Some(1), "")
+    );
+
+    let launch = published(&["--bg", "Say hello."], Some("service"));
+    owned.record();
+    assert_eq!(launch.stderr, STARTING);
+    assert_eq!(launch.status.code(), Some(0));
+    let short = short_of(&launch.stdout);
+    assert_eq!(launch.stdout, block("ryuzi", &short, None));
+    let service = service_of(&probe);
+    let registration = registered(&probe, &short);
+    owned.record();
+    let listed = published(&["agents", "--json"], None);
+    let entries: Value = serde_json::from_str(&listed.stdout).unwrap();
+    assert_eq!(entries[0]["id"], short.as_str(), "{}", listed.stdout);
+    assert_eq!(entries[0]["pid"], registration["pid"]);
+    assert_eq!(entries[0]["state"], "working");
+
+    let stopping = Instant::now();
+    let stop = published(&["stop", &short], None);
+    assert_eq!(stop.stdout, format!("stopped {short}\n"));
+    assert_eq!((stop.status.code(), stop.stderr.as_str()), (Some(0), ""));
+    let gone = service_gone(&probe, service);
+    assert!(gone.duration_since(stopping) >= Duration::from_secs(5));
+    let after = published(&["agents", "--json", "--all"], None);
+    assert_eq!(
+        serde_json::from_str::<Value>(&after.stdout).unwrap()[0]["state"],
+        "stopped"
+    );
     owned.end();
 }
 
@@ -818,6 +883,20 @@ fn a_registration_write_failure_does_not_transfer_the_session() {
         let mock = probe.mock();
         let first = probe.bg(&["--bg", "Say hello."], &mock);
         assert!(first.status.success(), "{}", first.stderr);
+        // The first Session publishes its inbox's key as it starts (bg-launch-piped.json
+        // `afterWorkerStarts`, ticket 71); the second launch is compared with the profile after.
+        wait_for(
+            Duration::from_secs(60),
+            "the first Session's inbox key",
+            || {
+                let entries = probe.entries();
+                let key =
+                    |entry: &String| entry.starts_with("sessions/") && entry.ends_with(".key");
+                (entries.iter().any(key)
+                    && !entries.iter().any(|entry| entry.contains(".key.tmp.")))
+                .then_some(())
+            },
+        );
         let before = probe.entries();
         let roster = probe.read("daemon/roster.json");
         let status = probe.read("daemon.status.json");
@@ -2043,6 +2122,17 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     assert_eq!(busy["kind"], "bg");
     assert!(number(&busy["startedAt"]) > 0);
     let pid = number(&busy["pid"]) as u32;
+    // `expected.profile.session` and `afterWorkerStarts` (ticket 71): the Session's process
+    // domain, peer support and messaging pipe, and the key beside its registration.
+    assert_eq!(busy["entrypoint"], "cli");
+    assert_eq!(busy["pidDomain"], pid_domain().as_str());
+    assert_eq!(busy["peerProtocol"], 1);
+    assert_eq!(busy["peerFeatures"], json!(["notify_idle"]));
+    assert_eq!(busy["unwatched"], true);
+    let inbox = busy["messagingSocketPath"].as_str().unwrap_or_default();
+    assert!(is_default_inbox(inbox), "{busy}");
+    let key = probe.profile.join("sessions").join(key_name(pid, inbox));
+    assert!(key.exists(), "no key {key:?}");
     let children = processes::children(worker.0, worker.1);
     assert!(
         children.iter().any(|child| child.pid == pid),
@@ -2061,6 +2151,16 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     });
     assert_eq!(idle["pid"], busy["pid"]);
     assert_eq!(idle["startedAt"], busy["startedAt"]);
+    for field in [
+        "entrypoint",
+        "pidDomain",
+        "peerProtocol",
+        "peerFeatures",
+        "messagingSocketPath",
+        "unwatched",
+    ] {
+        assert_eq!(idle[field], busy[field], "{field}");
+    }
     // The label request that renames the Session after its Turn is ticket 21's.
     assert_eq!(idle["name"], "Say hello.");
     assert_eq!(
@@ -2190,5 +2290,2042 @@ fn a_background_session_asks_before_bash_runs() {
         processes::running(session.pid, session.started),
         "the Session ended"
     );
+    owned.end();
+}
+
+// Listing and stopping background Sessions (ticket f12-background-and-delegated-work/17).
+
+const AGENTS: &str = include_str!("../../../tests/fixtures/background/agents-list-piped.json");
+const STOPS: &str = include_str!("../../../tests/fixtures/background/stop-and-kill.json");
+const CWD: &str = include_str!("../../../tests/fixtures/background/agents-cwd-piped.json");
+
+fn recorded(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+/// The arguments a recording lists.
+fn words(argv: &Value) -> Vec<&str> {
+    (argv.as_array().unwrap().iter())
+        .map(|word| word.as_str().unwrap())
+        .collect()
+}
+
+impl Probe {
+    /// Runs the Client with `args` in the Workspace.
+    fn client(&self, args: &[&str], mock: &MockProvider) -> Run {
+        run(self.command(&self.workspace, args, mock))
+    }
+
+    /// Runs `args` and requires `stdout`, an empty stderr and exit status 0.
+    fn answers(&self, args: &[&str], mock: &MockProvider, stdout: &str) {
+        let run = self.client(args, mock);
+        assert_eq!(run.stdout, stdout, "{args:?}: {}", run.stderr);
+        assert_eq!(
+            (run.status.code(), run.stderr.as_str()),
+            (Some(0), ""),
+            "{args:?}"
+        );
+    }
+
+    /// The record of the job `short`.
+    fn job(&self, short: &str) -> Value {
+        self.read(&format!("jobs/{short}/state.json"))
+    }
+}
+
+/// The entry `template` records, with each placeholder `values` names replaced by its value.
+fn entry(template: &Value, values: &[(&str, Value)]) -> Value {
+    let members = (template.as_object().unwrap().iter()).map(|(key, value)| {
+        let placed = (value.as_str())
+            .and_then(|text| values.iter().find(|(name, _)| *name == text))
+            .map(|(_, value)| value.clone());
+        (key.clone(), placed.unwrap_or_else(|| value.clone()))
+    });
+    Value::Object(members.collect())
+}
+
+/// What `agents --json` prints for `entries`: a JSON array indented by two spaces and a line
+/// break (agents-list-piped.json `expected.format`).
+fn printed(entries: &[Value]) -> String {
+    format!("{}\n", serde_json::to_string_pretty(entries).unwrap())
+}
+
+/// The profile's service, as its lock names it: its pid and start time.
+fn service_of(probe: &Probe) -> (u32, u64) {
+    let lock = probe.read("daemon.lock");
+    (number(&lock["pid"]) as u32, number(&lock["procStartFt"]))
+}
+
+/// Waits until `service` has exited and returns when its process was seen gone; its control
+/// pipe must be gone too.
+fn service_gone(probe: &Probe, service: (u32, u64)) -> Instant {
+    assert!(
+        processes::ends_within(service.0, service.1, Duration::from_secs(60)),
+        "the service still runs"
+    );
+    let gone = Instant::now();
+    let nonce = fs::read_to_string(probe.profile.join("daemon/pipe.key")).unwrap();
+    let pipe = format!(r"\\.\pipe\ryuzi-daemon-{}-control", nonce.trim());
+    wait_for(Duration::from_secs(10), "the control pipe to close", || {
+        let opened = fs::OpenOptions::new().read(true).write(true).open(&pipe);
+        opened
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            .then_some(())
+    });
+    gone
+}
+
+/// The job's Session id.
+fn session_of(probe: &Probe, short: &str) -> String {
+    probe.job(short)["sessionId"].as_str().unwrap().to_owned()
+}
+
+/// AC1 and AC2 at AS4 against agents-list-piped.json `expected.agentsPiped`, `noSession`,
+/// `format`, `order`, `running`, `idleWithoutPrompt` and `stopped`, and `negativePaths[1]`.
+/// `agents` on a pipe refuses with or without a Session; `agents --json` prints `[]` before any
+/// launch and starts nothing; a Session is listed during its held Turn and after it, then an
+/// idle one without a prompt after it by its later start; a stopped Session leaves the list and
+/// stays under --all with the job's creation as its start, also once the service has exited.
+/// The label request that renames a Session after its Turn is ticket 21's, so its name stays the
+/// prompt.
+#[test]
+fn agents_json_lists_each_session_from_its_turn_to_its_stop() {
+    let fixture = recorded(AGENTS);
+    let expected = &fixture["expected"];
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let ws = json!(probe.workspace.to_string_lossy());
+    let refuses = || {
+        let run = probe.client(&["agents"], &mock);
+        assert_eq!(run.stderr, ryuzi(&expected["agentsPiped"]["stderrUtf8"]));
+        assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    };
+    refuses();
+    let empty = &expected["noSession"];
+    for argv in [&empty["argv"], &empty["alsoArgv"]] {
+        probe.answers(&words(argv), &mock, empty["stdoutUtf8"].as_str().unwrap());
+    }
+    let unknown = &fixture["negativePaths"][1];
+    let run = probe.client(&words(&unknown["argv"]), &mock);
+    assert_eq!(run.stderr, unknown["stderrUtf8"].as_str().unwrap());
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    assert!(
+        !probe.exists("daemon.lock"),
+        "a listing started the service"
+    );
+
+    let launch = probe.bg(&["--bg", "Say hello."], &mock);
+    owned.record();
+    let short = short_of(&launch.stdout);
+    let service = service_of(&probe);
+    let session = session_of(&probe, &short);
+    let busy = registered(&probe, &short);
+    owned.record();
+    wait_for(Duration::from_secs(60), "the Turn's request", || {
+        main_requests(&mock).into_iter().next()
+    });
+    let values = |registration: &Value| {
+        vec![
+            ("{sessionPid}", registration["pid"].clone()),
+            ("{short}", json!(short)),
+            ("{ws}", ws.clone()),
+            ("{sessionStartMs}", registration["startedAt"].clone()),
+            ("{S}", json!(session)),
+        ]
+    };
+    let during = entry(&expected["running"]["duringTurn"], &values(&busy));
+    for args in [&["agents", "--json"][..], &["agents", "--json", "--all"]] {
+        probe.answers(args, &mock, &printed(std::slice::from_ref(&during)));
+    }
+    refuses();
+
+    mock.tick(100);
+    let idle = wait_for(Duration::from_secs(60), "an idle Session", || {
+        (probe.session(&short)).filter(|record| record["status"] == "idle")
+    });
+    let mut after = entry(&expected["running"]["afterTurn"], &values(&idle));
+    after["name"] = "Say hello.".into();
+    for args in [&["agents", "--json"][..], &["agents", "--json", "--all"]] {
+        probe.answers(args, &mock, &printed(&[after.clone()]));
+    }
+
+    let second = probe.bg(&["--bg"], &mock);
+    owned.record();
+    let other = short_of(&second.stdout);
+    let registration = registered(&probe, &other);
+    owned.record();
+    let blocked = json!({
+        "pid": registration["pid"], "id": other, "cwd": ws, "kind": "background",
+        "startedAt": registration["startedAt"], "sessionId": session_of(&probe, &other),
+        "name": other, "status": "idle", "state": "blocked",
+    });
+    let recorded_idle = entry(&expected["idleWithoutPrompt"], &[("{short}", json!(other))]);
+    for key in ["id", "name", "status", "state"] {
+        assert_eq!(blocked[key], recorded_idle[key], "{key}");
+    }
+    probe.answers(
+        &["agents", "--json"],
+        &mock,
+        &printed(&[after, blocked.clone()]),
+    );
+
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    let mut stopped = entry(
+        &expected["stopped"]["withAll"],
+        &[
+            ("{short}", json!(short)),
+            ("{ws}", ws.clone()),
+            ("{jobCreatedMs}", probe.job(&short)["createdAt"].clone()),
+            ("{S}", json!(session)),
+        ],
+    );
+    stopped["name"] = "Say hello.".into();
+    probe.answers(
+        &["agents", "--json"],
+        &mock,
+        &printed(std::slice::from_ref(&blocked)),
+    );
+    let both = printed(&[stopped.clone(), blocked]);
+    probe.answers(&["agents", "--json", "--all"], &mock, &both);
+    probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    let stopped_idle = json!({
+        "id": other, "cwd": ws, "kind": "background",
+        "startedAt": probe.job(&other)["createdAt"], "sessionId": session_of(&probe, &other),
+        "state": "stopped",
+    });
+    let without_all = expected["stopped"]["withoutAll"].as_str().unwrap();
+    probe.answers(&["agents", "--json"], &mock, without_all);
+    let both = printed(&[stopped, stopped_idle]);
+    probe.answers(&["agents", "--json", "--all"], &mock, &both);
+    service_gone(&probe, service);
+    probe.answers(&["agents", "--json", "--all"], &mock, &both);
+    owned.end();
+}
+
+/// AC2 at AS4 against agents-list-piped.json `expected.exitedOnItsOwn` and
+/// `expected.afterRestart`, from the recorded registrations and job states and without a
+/// restart of ticket 64. No service runs; the roster still names the Session's worker, for which
+/// a process of this test stands, alive. The registration the ended Session left is not listed
+/// and `agents --json` removes it; the job is listed without pid and status, as working, until
+/// a new Session process registers for it, the same stand-in, whose pid, start and status it
+/// then lists. Nothing is started.
+#[test]
+fn agents_json_passes_over_a_stale_registration_and_takes_a_restarted_one() {
+    use std::os::windows::process::CommandExt;
+    let fixture = recorded(AGENTS);
+    let expected = &fixture["expected"];
+    let probe = Probe::new();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let ws = json!(probe.workspace.to_string_lossy());
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    // A process that waits for the input this test holds, with no window.
+    let mut stand_in = Command::new("cmd.exe")
+        .args(["/d", "/k"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let me = stand_in.id();
+    let started = processes::started(me).unwrap();
+    owned.recorded.push((me, started));
+    let job = |state: &str, detail: &str, tempo: &str| {
+        let job = json!({
+            "short": short, "sessionId": id, "resumeSessionId": id, "daemonShort": short,
+            "cwd": ws, "template": "bg", "backend": "daemon", "intent": "Say hello.",
+            "name": null, "state": state, "detail": detail, "tempo": tempo,
+            "createdAt": 1_000, "updatedAt": 2_000,
+        });
+        fs::create_dir_all(probe.profile.join("jobs").join(short)).unwrap();
+        let path = probe.profile.join(format!("jobs/{short}/state.json"));
+        fs::write(path, job.to_string()).unwrap();
+    };
+    let roster = json!({"workers": {short: {"pid": me, "procStart": started, "sessionId": id,
+        "attempt": 1, "cwd": ws}}});
+    fs::create_dir_all(probe.profile.join("daemon")).unwrap();
+    fs::write(probe.profile.join("daemon/roster.json"), roster.to_string()).unwrap();
+    let mut gone = Command::new("cmd.exe")
+        .args(["/d", "/c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let dead = gone.id();
+    gone.wait().unwrap();
+    let registration = |pid: u32, start: u64, at: u64| {
+        json!({"pid": pid, "procStart": start, "sessionId": id, "cwd": ws, "startedAt": at,
+            "kind": "bg", "jobId": short, "name": "Say hello.", "status": "idle"})
+    };
+    let sessions = probe.profile.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let stale = sessions.join(format!("{dead}.json"));
+    fs::write(&stale, registration(dead, 1, 1_500).to_string()).unwrap();
+    let values = [
+        ("{short}", json!(short)),
+        ("{ws}", ws.clone()),
+        ("{jobCreatedMs}", json!(1_000)),
+        ("{S}", json!(id)),
+        ("{newSessionPid}", json!(me)),
+        ("{newSessionStartMs}", json!(3_000)),
+    ];
+    let named = |template: &Value| {
+        let mut entry = entry(template, &values);
+        entry["name"] = "Say hello.".into();
+        printed(&[entry])
+    };
+    let restart = &expected["afterRestart"];
+    let states = &restart["jobStates"];
+    for job_state in [&states[0]["job"], &states[1]["job"]] {
+        job(
+            job_state["state"].as_str().unwrap(),
+            job_state["detail"].as_str().unwrap(),
+            job_state["tempo"].as_str().unwrap(),
+        );
+        let until = named(&restart["untilRestarted"]["entry"]);
+        assert_eq!(until, named(&expected["exitedOnItsOwn"]["withoutAll"]));
+        for args in [&["agents", "--json"][..], &["agents", "--json", "--all"]] {
+            probe.answers(args, &mock, &until);
+        }
+        assert!(!stale.exists(), "the stale registration is still there");
+        fs::write(&stale, registration(dead, 1, 1_500).to_string()).unwrap();
+    }
+    let ready = &states[2]["job"];
+    job(
+        ready["state"].as_str().unwrap(),
+        ready["detail"].as_str().unwrap(),
+        ready["tempo"].as_str().unwrap(),
+    );
+    let new = sessions.join(format!("{me}.json"));
+    fs::write(&new, registration(me, started, 3_000).to_string()).unwrap();
+    let restarted = named(&restart["restarted"]["entry"]);
+    for args in [&["agents", "--json"][..], &["agents", "--json", "--all"]] {
+        probe.answers(args, &mock, &restarted);
+    }
+    assert!(new.exists(), "a live registration was removed");
+    assert!(
+        !probe.exists("daemon.lock"),
+        "a listing started the service"
+    );
+    drop(stand_in.stdin.take());
+    stand_in.wait().unwrap();
+    owned.end();
+}
+
+/// AC3 at AS4 against agents-cwd-piped.json and chunk-2jcy6e18.js `u`:
+/// the Workspace, its parent, `.`, `..`,
+/// another letter case and forward slashes list the Session; a sibling, a folder inside the
+/// Workspace, a missing folder and another drive do not; --all adds the stopped Session under
+/// the same filter, also once the service has exited. The extra operand of a second stop draws
+/// the recorded warning, and `agents` refuses an operand and a --cwd without a value.
+#[test]
+fn agents_json_cwd_lists_the_sessions_of_a_folder_and_below_it() {
+    let fixture = recorded(CWD);
+    let expected = &fixture["expected"];
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let ws = probe.workspace.to_string_lossy().into_owned();
+    let parent = probe.workspace.parent().unwrap();
+    let name = probe.workspace.file_name().unwrap().to_string_lossy();
+    let sibling = parent.join(format!("{name}-sib"));
+    let nested = probe.workspace.join("sub");
+    fs::create_dir(&sibling).unwrap();
+    fs::create_dir(&nested).unwrap();
+    let other_drive = match ws.to_ascii_uppercase().starts_with("C:") {
+        true => r"Z:\",
+        false => r"C:\",
+    };
+    let place = |word: &str| -> String {
+        match word {
+            r"C:\" => other_drive.to_owned(),
+            text => text
+                .replace("{parent}", &parent.to_string_lossy())
+                .replace("{sibling}", &sibling.to_string_lossy())
+                .replace("{nested}", &nested.to_string_lossy())
+                .replace("{WS}", &ws.to_uppercase())
+                .replace("{wsForward}", &ws.replace('\\', "/"))
+                .replace("{ws}", &ws),
+        }
+    };
+
+    let launch = probe.bg(&["--bg", "Say hello."], &mock);
+    owned.record();
+    let short = short_of(&launch.stdout);
+    let service = service_of(&probe);
+    let session = session_of(&probe, &short);
+    let idle = wait_for(Duration::from_secs(60), "an idle Session", || {
+        (probe.session(&short)).filter(|record| record["status"] == "idle")
+    });
+    owned.record();
+    let running = entry(
+        &expected["running"]["entry"],
+        &[
+            ("{sessionPid}", idle["pid"].clone()),
+            ("{short}", json!(short)),
+            ("{ws}", json!(ws)),
+            ("{sessionStartMs}", idle["startedAt"].clone()),
+            ("{S}", json!(session)),
+            ("{label}", json!("Say hello.")),
+        ],
+    );
+    let listings = expected["listings"].as_array().unwrap();
+    let check = |when: &str, listed: &Value| {
+        for listing in listings.iter().filter(|listing| listing["when"] == when) {
+            let args: Vec<String> = words(&listing["argv"]).into_iter().map(&place).collect();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let stdout = match listing["lists"].as_bool().unwrap() {
+                true => printed(std::slice::from_ref(listed)),
+                false => "[]\n".to_owned(),
+            };
+            probe.answers(&args, &mock, &stdout);
+        }
+    };
+    check("running", &running);
+
+    let stop = &expected["stop"];
+    let run = probe.client(&["stop", &short], &mock);
+    let stdout = stop["stdoutUtf8"]
+        .as_str()
+        .unwrap()
+        .replace("{short}", &short);
+    assert_eq!(run.stdout, stdout);
+    assert_eq!((run.status.code(), run.stderr.as_str()), (Some(0), ""));
+    let extra = &expected["stopWithExtraOperand"];
+    let run = probe.client(&["stop", &short, "extra"], &mock);
+    let stdout = extra["stdoutUtf8"]
+        .as_str()
+        .unwrap()
+        .replace("{short}", &short);
+    assert_eq!(run.stdout, stdout);
+    assert_eq!(run.stderr, extra["stderrUtf8"].as_str().unwrap());
+    assert_eq!(run.status.code(), Some(0));
+    let stopped = entry(
+        &expected["stopped"]["entry"],
+        &[
+            ("{short}", json!(short)),
+            ("{ws}", json!(ws)),
+            ("{jobCreatedMs}", probe.job(&short)["createdAt"].clone()),
+            ("{S}", json!(session)),
+            ("{label}", json!("Say hello.")),
+        ],
+    );
+    check("stopped", &stopped);
+    let prefix = &expected["stopByPrefix"];
+    let args = words(&prefix["argv"]);
+    assert_eq!(args[1], "{short4}");
+    let line = prefix["stdoutUtf8"]
+        .as_str()
+        .unwrap()
+        .replace("{short}", &short);
+    probe.answers(&[args[0], &short[..4]], &mock, &line);
+    service_gone(&probe, service);
+    check("stopped, the service gone", &stopped);
+    for refusal in &fixture["negativePaths"].as_array().unwrap()[..2] {
+        let run = probe.client(&words(&refusal["argv"]), &mock);
+        assert_eq!(run.stderr, ryuzi(&refusal["stderrUtf8"]));
+        assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    }
+    owned.end();
+}
+
+/// AC3, the piped listings in agents-filters-120x40.json. The second Turn stays held
+/// while the first Session stops. Until ticket 21 its name is its original prompt.
+#[test]
+fn agents_json_all_keeps_the_order_across_two_workspaces() {
+    let fixture = recorded(include_str!(
+        "../../../tests/fixtures/background/agents-filters-120x40.json"
+    ));
+    let case = &fixture["expected"]["agentsJsonAll"];
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let ws2 = probe.workspace.with_file_name("ws2");
+    fs::create_dir(&ws2).unwrap();
+    let mut state = probe.read(".ryuzi.json");
+    state["projects"][ws2.to_string_lossy().replace('\\', "/")] =
+        json!({"hasTrustDialogAccepted":true});
+    fs::write(probe.profile.join(".ryuzi.json"), state.to_string()).unwrap();
+    let script = probe.dirs.harness().join("hold-second.sse");
+    let gate = probe.dirs.harness().join("release-second");
+    fs::write(
+        &script,
+        format!(
+            "@match BG_FILTER_ACTIVE\n@hold {}\n\n{}",
+            gate.display(),
+            common::mock::text_script("msg_second", "Done")
+        ),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        probe.dirs.harness(),
+        &[
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "BG_FILTER_DONE",
+            "--queue-events",
+            script.to_str().unwrap(),
+        ],
+    );
+    let first = probe.bg(&["--bg", "BG_FILTER_DONE_PROMPT"], &mock);
+    let short = short_of(&first.stdout);
+    let service = service_of(&probe);
+    let idle = wait_for(Duration::from_secs(60), "first Session idle", || {
+        probe
+            .session(&short)
+            .filter(|record| record["status"] == "idle")
+    });
+    owned.record();
+    let second = run(probe.command(&ws2, &["--bg", "BG_FILTER_ACTIVE"], &mock));
+    let other = short_of(&second.stdout);
+    let busy = registered(&probe, &other);
+    owned.record();
+    wait_for(Duration::from_secs(60), "second Turn held", || {
+        mock.log()
+            .iter()
+            .any(|record| record["type"].str() == "held")
+            .then_some(())
+    });
+    let check = |when: &str| {
+        let run = probe.client(&words(&case["argv"]), &mock);
+        assert_eq!((run.status.code(), run.stderr.as_str()), (Some(0), ""));
+        let listed: Vec<Value> = serde_json::from_str(&run.stdout).unwrap();
+        let rows = case[when].as_array().unwrap();
+        assert_eq!(listed.len(), rows.len());
+        for (actual, row) in listed.iter().zip(rows) {
+            let expected = entry(
+                row,
+                &[
+                    ("{short}", json!(short)),
+                    ("{short2}", json!(other)),
+                    ("{ws}", json!(probe.workspace)),
+                    ("{ws2}", json!(ws2)),
+                    ("{sessionPid}", idle["pid"].clone()),
+                    ("{sessionPid2}", busy["pid"].clone()),
+                    ("ok", json!("BG_FILTER_DONE_PROMPT")),
+                ],
+            );
+            for key in ["pid", "id", "cwd", "name", "status", "state"] {
+                assert_eq!(actual.get(key), expected.get(key), "{when} {key}");
+            }
+        }
+    };
+    check("before");
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    check("afterStop");
+    probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    service_gone(&probe, service);
+    owned.end();
+}
+
+/// AC4 at AS4 with a second Client, against chunk-2jcy6e18.js (`kind`, `parkedJobId` and
+/// `waitingFor`) and the registration of chunk-48dbct1s.js; read from source, not measured. An
+/// interactive shell, hosted by a worker for its terminal but with no job, registers its process
+/// in `sessions/<pid>.json` as kind interactive, with its Session, its Workspace, its start, its
+/// derived name and its status, and `agents --json` lists it without an id. Once its process has
+/// been ended from outside, the registration it left is removed and nothing is listed.
+#[test]
+fn an_interactive_session_registers_and_a_second_client_lists_it() {
+    use std::os::windows::process::CommandExt;
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let pipe = format!(r"\\.\pipe\ryuzi-test-{}-interactive", std::process::id());
+    let program = env!("CARGO_BIN_EXE_ryuzi");
+    let mut worker = probe
+        .command(
+            &probe.workspace,
+            &["--bg-pty-host", &pipe, "200", "50", "--", program],
+            &mock,
+        )
+        .env_remove("RYUZI_BACKGROUND_JOB")
+        .creation_flags(8) // DETACHED_PROCESS
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let worker_process = (worker.id(), processes::started(worker.id()).unwrap());
+    owned.recorded.push(worker_process);
+    let mut line = String::new();
+    BufReader::new(worker.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["ready"], true);
+    let tree = Tree::beneath(worker_process, pipe, &mut owned);
+    let mut input = worker.stdin.take().unwrap();
+    input.write_all(b"start\n").unwrap();
+    let path = probe
+        .profile
+        .join(format!("sessions/{}.json", tree.shell.0));
+    let record = wait_for(Duration::from_secs(60), "the shell's registration", || {
+        let text = fs::read_to_string(&path).ok()?;
+        serde_json::from_str::<Value>(&text).ok()
+    });
+    let ws = probe.workspace.to_string_lossy().into_owned();
+    assert_eq!(record["pid"], tree.shell.0);
+    assert_eq!(record["kind"], "interactive");
+    assert_eq!(record["cwd"], ws.as_str());
+    assert!(is_uuid(record["sessionId"].as_str().unwrap()), "{record}");
+    assert_eq!(record["status"], "idle");
+    assert!(record.get("jobId").is_none(), "{record}");
+    // chunk-48dbct1s.js `kd`: the Workspace's folder name as a slug, then one random byte.
+    let name = record["name"].as_str().unwrap();
+    let (slug, byte) = name.rsplit_once('-').unwrap();
+    assert_eq!(slug, "workspace");
+    assert!(byte.len() == 2 && byte.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+    let listed = json!({
+        "pid": tree.shell.0, "cwd": ws, "kind": "interactive", "startedAt": record["startedAt"],
+        "sessionId": record["sessionId"], "name": name, "status": "idle",
+    });
+    probe.answers(
+        &["agents", "--json"],
+        &mock,
+        &printed(std::slice::from_ref(&listed)),
+    );
+    let all = ["agents", "--json", "--all", "--cwd", &ws];
+    probe.answers(&all, &mock, &printed(&[listed]));
+    let elsewhere = probe.workspace.parent().unwrap().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let elsewhere = elsewhere.to_string_lossy();
+    probe.answers(&["agents", "--json", "--cwd", &elsewhere], &mock, "[]\n");
+    drop(input);
+    tree.gone();
+    worker.wait().unwrap();
+    assert!(
+        path.exists(),
+        "a process ended from outside removed its registration"
+    );
+    probe.answers(&["agents", "--json"], &mock, "[]\n");
+    assert!(!path.exists(), "the stale registration is still there");
+    owned.end();
+}
+
+/// AC5 at AS4 against stop-and-kill.json `expected.stop`, `expected.kill` and
+/// `expected.stopAgain`: `stop` and `kill` print the recorded line and exit 0; the Session's
+/// process, its console host and its worker are gone within a second of the command's exit;
+/// the job is kept as stopped with its terminal times, the journal is kept, and the
+/// registration and pid file are removed. A second stop, with the service running and after it
+/// has exited, prints the same and starts nothing.
+#[test]
+fn stop_and_kill_end_the_session_tree_and_keep_its_job_and_journal() {
+    let fixture = recorded(STOPS);
+    let expected = &fixture["expected"];
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let mut shorts = Vec::new();
+    for prompt in ["Say hello.", "Say hello again."] {
+        let launch = probe.bg(&["--bg", prompt], &mock);
+        owned.record();
+        let short = short_of(&launch.stdout);
+        wait_for(Duration::from_secs(60), "the Turn's journal", || {
+            let idle = probe.session(&short)?["status"] == "idle";
+            (idle && probe.journal(&session_of(&probe, &short)).is_some()).then_some(())
+        });
+        owned.record();
+        shorts.push(short);
+    }
+    let service = service_of(&probe);
+    let cases = [
+        (&shorts[0], &expected["stop"]),
+        (&shorts[1], &expected["kill"]),
+    ];
+    for (short, case) in cases {
+        let tree = Tree::record(&probe, short, &mut owned);
+        let args: Vec<String> = match case.get("argv") {
+            Some(argv) => (words(argv).iter())
+                .map(|word| word.replace("{short}", short))
+                .collect(),
+            None => vec!["stop".into(), short.clone()],
+        };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let run = probe.client(&args, &mock);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let stdout = case["stdoutUtf8"]
+            .as_str()
+            .unwrap()
+            .replace("{short}", short);
+        assert_eq!(run.stdout, stdout, "{args:?}: {}", run.stderr);
+        assert_eq!(
+            (run.status.code(), run.stderr.as_str()),
+            (Some(0), ""),
+            "{args:?}"
+        );
+        for (pid, started) in [tree.shell, tree.console, tree.worker] {
+            assert!(
+                processes::ends_within(
+                    pid,
+                    started,
+                    deadline.saturating_duration_since(Instant::now())
+                ),
+                "{args:?}: {pid} still runs a second after the command"
+            );
+        }
+        let job = probe.job(short);
+        assert_eq!(
+            (&job["state"], &job["detail"], &job["tempo"]),
+            (&json!("stopped"), &json!("stopped"), &json!("idle")),
+            "{job}"
+        );
+        assert!(number(&job["firstTerminalAt"]) <= number(&job["lastTerminalAt"]));
+        let journal = probe.journal(&session_of(&probe, short));
+        assert!(journal.is_some(), "the journal is gone");
+        wait_for(
+            Duration::from_secs(10),
+            "the registration's removal",
+            || {
+                let pid_file = probe.exists(&format!("daemon/pty-pids/{short}.pid"));
+                (probe.session(short).is_none() && !pid_file).then_some(())
+            },
+        );
+        let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
+        assert!(
+            log.contains(&format!("bg settled {short} (killed)")),
+            "{log}"
+        );
+    }
+    let again = &expected["stopAgain"];
+    let stdout = (again["stdoutUtf8"].as_str().unwrap()).replace("{short}", &shorts[0]);
+    let before = probe.read("daemon/roster.json");
+    probe.answers(&["stop", &shorts[0]], &mock, &stdout);
+    assert_eq!(
+        probe.read("daemon/roster.json"),
+        before,
+        "a worker was started"
+    );
+    service_gone(&probe, service);
+    probe.answers(&["stop", &shorts[0]], &mock, &stdout);
+    assert!(!probe.exists("daemon.lock"), "the stop started a service");
+    assert_eq!(probe.job(&shorts[0])["state"], "stopped");
+    owned.end();
+}
+
+/// AC6 at AS4 against stop-and-kill.json `negativePaths[0]` and `[1]` and agents-cwd-piped.json
+/// `negativePaths[2]`: an unknown id, a missing one and an unknown option are refused in the
+/// recorded words, by `stop` and `kill` alike, and nothing is started.
+#[test]
+fn stop_refuses_an_unknown_id_a_missing_one_and_an_unknown_option() {
+    let stops = recorded(STOPS);
+    let cwd = recorded(CWD);
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let before = probe.entries();
+    let cases = [
+        &stops["negativePaths"][0],
+        &stops["negativePaths"][1],
+        &cwd["negativePaths"][2],
+    ];
+    for case in cases {
+        for argv in [&case["argv"], &case["alsoArgv"]] {
+            if argv.is_null() {
+                continue;
+            }
+            let run = probe.client(&words(argv), &mock);
+            assert_eq!(run.stderr, ryuzi(&case["stderrUtf8"]), "{argv}");
+            assert_eq!(
+                (run.status.code(), run.stdout.as_str()),
+                (Some(1), ""),
+                "{argv}"
+            );
+        }
+    }
+    assert_eq!(probe.entries(), before, "a refused stop left an effect");
+    owned.end();
+}
+
+/// AC6, an injected fault, checked locally and not measured (spec: a stop that cannot be
+/// confirmed is not reported as done): the service does not confirm the stop, so `stop` says
+/// it couldn't confirm it, prints nothing on stdout and fails; the Session keeps running and its
+/// job is not stopped.
+#[test]
+fn an_unconfirmed_stop_is_not_reported_as_done() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = faulty(&probe, "kill", &mock);
+    owned.record();
+    let short = short_of(&launch.stdout);
+    registered(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let run = probe.client(&["stop", &short], &mock);
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    let unconfirmed = format!("couldn't confirm {short} was stopped — ");
+    assert!(run.stderr.starts_with(&unconfirmed), "{:?}", run.stderr);
+    assert!(run.stderr.ends_with('\n') && run.stderr.lines().count() == 1);
+    assert_eq!(probe.job(&short)["state"], "working");
+    for (pid, started) in [tree.shell, tree.console, tree.worker] {
+        assert!(processes::running(pid, started));
+    }
+    owned.end();
+}
+
+/// A directory may exist before acceptance or contain stale records after a service exit.
+/// Neither is confirmation that a worker received the stop.
+#[test]
+fn stop_without_a_worker_does_not_claim_an_unsettled_job() {
+    let probe = Probe::seeded();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = "0c12c12c";
+    let folder = probe.profile.join("jobs").join(short);
+    fs::create_dir_all(&folder).unwrap();
+    let check = || {
+        let run = probe.client(&["stop", short], &mock);
+        assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+        assert!(run
+            .stderr
+            .starts_with("couldn't confirm 0c12c12c was stopped — "));
+    };
+    let launch = probe.bg(&["--bg"], &mock);
+    let other = short_of(&launch.stdout);
+    registered(&probe, &other);
+    check();
+    assert!(!folder.join("state.json").exists());
+    let mut job = probe.job(&other);
+    job["short"] = short.into();
+    job["daemonShort"] = short.into();
+    job["sessionId"] = "0c12c12c-1111-4222-8333-c12c12c00001".into();
+    job["resumeSessionId"] = job["sessionId"].clone();
+    fs::write(folder.join("state.json"), job.to_string()).unwrap();
+    fs::write(probe.profile.join("daemon/pty-pids/0c12c12c.pid"), "0").unwrap();
+    check();
+    let service = service_of(&probe);
+    probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    service_gone(&probe, service);
+    check();
+    let stale = json!({"workers": {short: {"pid": service.0, "procStart": service.1}}});
+    fs::write(probe.profile.join("daemon/roster.json"), stale.to_string()).unwrap();
+    check();
+    assert_eq!(probe.job(short), job);
+    owned.end();
+}
+
+/// A reader that denies deletion prevents the atomic replacement of the job.
+#[test]
+fn stop_without_a_durable_record_is_unconfirmed() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = probe.bg(&["--bg"], &mock);
+    let short = short_of(&launch.stdout);
+    registered(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(probe.profile.join(format!("jobs/{short}/state.json")))
+        .unwrap();
+    let run = probe.client(&["stop", &short], &mock);
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    assert!(run
+        .stderr
+        .starts_with(&format!("couldn't confirm {short} was stopped — ")));
+    assert!(run.stderr.contains("record"), "{}", run.stderr);
+    assert_eq!(probe.job(&short)["state"], "working");
+    drop(reader);
+    tree.gone();
+    owned.end();
+}
+
+/// The Client has the acknowledgement but is still connected. A stop must release the
+/// suspended worker and its registration without awaiting the Client or starting the Turn.
+#[test]
+fn stop_releases_an_acknowledged_session_before_resume() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let first = probe.bg(&["--bg"], &mock);
+    let other = short_of(&first.stdout);
+    registered(&probe, &other);
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    let request = json!({"op":"dispatch","d":{"proto":1,"short":short,"sessionId":id,
+        "cwd":probe.workspace,"prompt":"Say hello.","options":[],"createdAt":1,"source":"shell"}});
+    let hold = probe.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let (answer, connection) = probe.control_open(request);
+    assert_eq!(answer["ok"], true);
+    let tree = Tree::record(&probe, short, &mut owned);
+    assert!(probe.session(short).is_none());
+    let listed: Value =
+        serde_json::from_str(&probe.client(&["agents", "--json"], &mock).stdout).unwrap();
+    assert_eq!(listed[0]["id"], short);
+    assert_eq!(listed[0]["state"], "working");
+    assert!(listed[0].get("pid").is_none());
+    probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
+    tree.gone();
+    assert!(!probe.exists("daemon/pty-pids/0c12c12c.pid"));
+    assert!(probe.read("daemon/roster.json")["workers"]
+        .get(short)
+        .is_none());
+    assert_eq!(probe.job(short)["state"], "stopped");
+    assert!(main_requests(&mock).is_empty());
+    assert!(probe.journal(id).is_none());
+    drop(connection);
+    fs::remove_file(hold).unwrap();
+    probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    service_gone(&probe, service_of(&probe));
+    owned.end();
+}
+
+/// The idle thread can be descheduled for a Session's entire lifetime. Its original
+/// startup deadline no longer applies when it next observes zero Sessions.
+#[test]
+fn idle_exit_uses_the_last_settlement_even_after_two_wakes_together() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = faulty(&probe, "slow-idle", &mock);
+    let short = short_of(&launch.stdout);
+    let service = service_of(&probe);
+    registered(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let start = Instant::now();
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    tree.gone();
+    wait_for(Duration::from_secs(10), "the last settlement", || {
+        let log = fs::read_to_string(probe.profile.join("daemon.log")).ok()?;
+        log.contains(&format!("bg settled {short} (killed)"))
+            .then_some(())
+    });
+    fs::write(probe.profile.join("release"), "").unwrap();
+    assert!(
+        processes::ends_within(service.0, service.1, Duration::from_secs(20)),
+        "the service kept its startup deadline"
+    );
+    assert!(service_gone(&probe, service).duration_since(start) >= Duration::from_secs(5));
+    owned.end();
+}
+
+/// Hold the service between its idle decision and releasing its lock. A reader with
+/// read/write sharing but no delete sharing keeps the stale lock for the next service.
+#[test]
+fn an_exiting_service_refuses_dispatch_and_the_next_launch_takes_the_lock() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = faulty(&probe, "exiting", &mock);
+    let short = short_of(&launch.stdout);
+    let service = service_of(&probe);
+    registered(&probe, &short);
+    owned.record();
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3)
+        .open(probe.profile.join("daemon.lock"))
+        .unwrap();
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    wait_for(
+        Duration::from_secs(30),
+        "the service to begin exiting",
+        || {
+            let log = fs::read_to_string(probe.profile.join("daemon.log")).ok()?;
+            log.contains("idle 5s with no clients").then_some(())
+        },
+    );
+    let before = probe.entries();
+    let refused = probe.bg(&["--bg"], &mock);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(refused.stdout, "");
+    assert_eq!(
+        refused.stderr,
+        "Couldn't start the session — the background service is shutting down\n"
+    );
+    assert_eq!(probe.entries(), before);
+    assert_eq!(probe.control(json!({"op":"list"}))["jobs"], json!([]));
+    fs::write(probe.profile.join("release"), "").unwrap();
+    service_gone(&probe, service);
+    assert!(probe.exists("daemon.lock"));
+    let cold = probe.bg(&["--bg"], &mock);
+    assert_eq!(cold.stderr, STARTING);
+    let next = service_of(&probe);
+    assert_ne!(next, service);
+    let short = short_of(&cold.stdout);
+    registered(&probe, &short);
+    owned.record();
+    drop(reader);
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    service_gone(&probe, next);
+    assert!(!probe.exists("daemon.lock"));
+    owned.end();
+}
+
+/// chunk-fhsb242g.js rejects invalid state and files over 8 MiB before listing them.
+#[test]
+fn agents_json_skips_invalid_job_files() {
+    let probe = Probe::new();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let folder = probe.profile.join("jobs/0c12c12c");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("state.json");
+    for text in ["[]", "true", "1", "null", "{}", "not json"] {
+        fs::write(&path, text).unwrap();
+        probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+    }
+    let job = json!({"short":"0c12c12c","cwd":"D:/work","sessionId":"0c12c12c-1111-4222-8333-c12c12c00001",
+        "createdAt":1,"updatedAt":2,"state":"working","detail":"","template":"bg","intent":""});
+    let mut file = fs::File::create(&path).unwrap();
+    write!(file, "{job}").unwrap();
+    file.write_all(&vec![b' '; 8 * 1024 * 1024]).unwrap();
+    drop(file);
+    probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+    fs::write(&path, job.to_string()).unwrap();
+    let run = probe.client(&["agents", "--json", "--all"], &mock);
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap()[0]["id"],
+        "0c12c12c"
+    );
+    for key in [
+        "detail",
+        "template",
+        "intent",
+        "updatedAt",
+        "cwd",
+        "state",
+        "sessionId",
+        "createdAt",
+    ] {
+        let mut invalid = job.clone();
+        invalid.as_object_mut().unwrap().remove(key);
+        fs::write(&path, invalid.to_string()).unwrap();
+        probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+        invalid[key] = json!([]);
+        fs::write(&path, invalid.to_string()).unwrap();
+        probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+    }
+    owned.end();
+}
+
+#[test]
+fn agents_json_skips_noncanonical_job_names() {
+    let probe = Probe::new();
+    let mock = probe.mock();
+    let copy = probe.profile.join("jobs/0C12C12C");
+    fs::create_dir_all(&copy).unwrap();
+    let job = json!({"short":"0C12C12C","cwd":"D:/work","sessionId":"0c12c12c-1111-4222-8333-c12c12c00001",
+        "createdAt":1,"updatedAt":2,"state":"working","detail":"","template":"bg","intent":""});
+    fs::write(copy.join("state.json"), job.to_string()).unwrap();
+    probe.answers(&["agents", "--json", "--all"], &mock, "[]\n");
+}
+
+#[test]
+fn stop_does_not_settle_a_different_session_with_the_same_short_id() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = probe.bg(&["--bg"], &mock);
+    let short = short_of(&launch.stdout);
+    registered(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let service = service_of(&probe);
+    let mut job = probe.job(&short);
+    job["sessionId"] = format!("{short}-1111-4222-8333-c12c12c00001").into();
+    let path = probe.profile.join(format!("jobs/{short}/state.json"));
+    fs::write(&path, job.to_string()).unwrap();
+    let run = probe.client(&["stop", &short], &mock);
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    assert!(run.stderr.contains("couldn't confirm"));
+    assert_eq!(probe.job(&short), job);
+    tree.gone();
+    service_gone(&probe, service);
+    owned.end();
+}
+
+/// Registration identity comes from the decimal pid filename. A copy is not another
+/// process, and unrelated JSON never belongs to stale-registration cleanup
+/// (chunk-cappy2yf.js v, q and chunk-xpddsh3c.js Hqn, _ec).
+#[test]
+fn agents_json_reads_only_bounded_pid_registrations() {
+    let probe = Probe::new();
+    let mock = probe.mock();
+    let pid = std::process::id();
+    let sessions = probe.profile.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let path = sessions.join(format!("{pid}.json"));
+    let copy = sessions.join("copy.json");
+    let waiting = json!({"pid":pid,"cwd":probe.workspace,"kind":"interactive","startedAt":1,
+        "status":"waiting","waitingFor":"permission"});
+    fs::write(&path, waiting.to_string()).unwrap();
+    fs::copy(&path, &copy).unwrap();
+    let args = ["agents", "--json"];
+    probe.answers(&args, &mock, &printed(std::slice::from_ref(&waiting)));
+    fs::write(&copy, r#"{"pid":1}"#).unwrap();
+    let mut oversized = waiting.to_string();
+    oversized.extend(std::iter::repeat_n(' ', 262_145 - oversized.len()));
+    fs::write(&path, oversized).unwrap();
+    probe.answers(&args, &mock, "[]\n");
+    assert!(path.exists() && copy.exists());
+    let mut record = waiting.clone();
+    record["pid"] = json!(1);
+    fs::write(&path, record.to_string()).unwrap();
+    probe.answers(&args, &mock, &printed(&[waiting]));
+}
+
+/// chunk-xpddsh3c.js Sec and chunk-cappy2yf.js q supply defaults for missing or
+/// invalid fields and omit invalid optional fields before listing a live process.
+#[test]
+fn agents_json_normalizes_incomplete_pid_registrations() {
+    let probe = Probe::new();
+    let mock = probe.mock();
+    let pid = std::process::id();
+    let sessions = probe.profile.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let path = sessions.join(format!("{pid}.json"));
+    let args = ["agents", "--json"];
+    let expected = json!({"pid":pid,"cwd":"?","kind":"interactive","startedAt":0});
+    for record in [
+        json!({"kind":"interactive"}),
+        json!({"kind":"interactive","cwd":[],"startedAt":"bad","sessionId":true,"status":"bad"}),
+        json!({"kind":"interactive","startedAt":-1,"parkedJobId":false}),
+    ] {
+        fs::write(&path, record.to_string()).unwrap();
+        probe.answers(&args, &mock, &printed(std::slice::from_ref(&expected)));
+    }
+    fs::write(
+        &path,
+        r#"{"kind":"interactive","status":"waiting","waitingFor":{}}"#,
+    )
+    .unwrap();
+    fs::copy(&path, sessions.join(format!("0{pid}.json"))).unwrap();
+    let mut waiting = expected;
+    waiting["status"] = "waiting".into();
+    probe.answers(&args, &mock, &printed(&[waiting]));
+}
+
+/// AC7 at AS4 against stop-and-kill.json `expected.stop.service`, on a monotonic clock. A
+/// Session waits at a Bash permission prompt and is stopped there: its Action never runs and no
+/// further request is sent. The service exits at least five seconds after the stop although
+/// listings run one after another until it is gone, so they do not keep it; it removed its lock,
+/// status and pid files and logged the recorded lines; the job is kept. The next launch starts a
+/// new service, which exits the same way after its stop.
+#[test]
+fn the_service_exits_after_the_last_session_settles_and_a_launch_starts_it_again() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let script = probe.dirs.harness().join("bash-marker.sse");
+    let input = r#"{"command":"mkdir marker","description":"Create a marker folder"}"#;
+    fs::write(
+        &script,
+        common::mock::tool_use_script("msg_marker", "toolu_marker", "Bash", input),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        probe.dirs.harness(),
+        &[
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "Probe greeting",
+            "--queue-events",
+            script.to_str().unwrap(),
+        ],
+    );
+    let launch = probe.bg(&["--bg", "Make a marker folder."], &mock);
+    owned.record();
+    let short = short_of(&launch.stdout);
+    let service = service_of(&probe);
+    wait_for(
+        Duration::from_secs(60),
+        "the Bash permission prompt",
+        || {
+            (text_of(&probe.screen_output(&short)))
+                .contains("Do you want to proceed?")
+                .then_some(())
+        },
+    );
+    owned.record();
+    let tree = Tree::record(&probe, &short, &mut owned);
+    let stopping = Instant::now();
+    probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+    tree.gone();
+    // Listings run one after another until the service is gone: were they to keep it, it would
+    // not exit while they run, and the bound below would be reached.
+    let mut listings = 0;
+    while processes::running(service.0, service.1) {
+        assert!(
+            stopping.elapsed() < Duration::from_secs(30),
+            "the service did not exit while {listings} listings ran"
+        );
+        probe.answers(&["agents", "--json"], &mock, "[]\n");
+        listings += 1;
+    }
+    let gone = service_gone(&probe, service);
+    assert!(listings > 0, "no listing ran while the service ran");
+    assert!(
+        gone.duration_since(stopping) >= Duration::from_secs(5),
+        "the service exited {:?} after the stop",
+        gone.duration_since(stopping)
+    );
+    for file in ["daemon.lock", "daemon.status.json"] {
+        assert!(!probe.exists(file), "{file} is left");
+    }
+    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+    assert_eq!(probe.job(&short)["state"], "stopped");
+    let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
+    let at = |line: &str| {
+        log.find(line)
+            .unwrap_or_else(|| panic!("{line:?} in {log}"))
+    };
+    let settled = at(&format!("bg settled {short} (killed)"));
+    let idle = at("idle 5s with no clients — exiting");
+    let shutdown = at("shutting down (cause=idle_exit, ");
+    assert!(settled < idle && idle < shutdown, "{log}");
+    assert!(
+        !probe.workspace.join("marker").exists(),
+        "the Bash call ran"
+    );
+    assert_eq!(main_requests(&mock).len(), 1, "a request followed the stop");
+
+    let cold = probe.bg(&["--bg"], &mock);
+    owned.record();
+    assert_eq!(cold.stderr, STARTING);
+    assert_eq!(cold.status.code(), Some(0));
+    let next = service_of(&probe);
+    assert_ne!(next, service);
+    let other = short_of(&cold.stdout);
+    registered(&probe, &other);
+    owned.record();
+    probe.answers(&["stop", &other], &mock, &format!("stopped {other}\n"));
+    service_gone(&probe, next);
+    assert!(!probe.exists("daemon.lock"));
+    owned.end();
+}
+
+// A Session's inbox for local peers (ticket f12-background-and-delegated-work/71).
+
+/// `count` random bytes as lowercase hexadecimal digits.
+fn random_hex(count: usize) -> String {
+    use ring::rand::SecureRandom;
+    let mut bytes = vec![0; count];
+    ring::rand::SystemRandom::new().fill(&mut bytes).unwrap();
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The machine's process domain as a registration names it: `win32:` and the DNS host name
+/// (bg-launch-piped.json `expected.profile.session`).
+fn pid_domain() -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
+    }
+    let mut buffer = [0u16; 256];
+    let mut size = buffer.len() as u32;
+    // SAFETY: the buffer and its size in characters are valid for the call.
+    let ok = unsafe { GetComputerNameExW(1, buffer.as_mut_ptr(), &mut size) };
+    assert_ne!(ok, 0, "GetComputerNameExW");
+    format!(
+        "win32:{}",
+        String::from_utf16_lossy(&buffer[..size as usize])
+    )
+}
+
+/// The key file a process `pid` publishes for its inbox at the pipe `path`: its id and the
+/// SHA-256 of the pipe's one spelling, `\\.\pipe\` and the name in lowercase ASCII
+/// (chunk-48dbct1s.js `GPi`, `qk` and `ej`).
+fn key_name(pid: u32, path: &str) -> String {
+    let name = path.strip_prefix(r"\\.\pipe\").expect("a pipe");
+    let canonical = format!(r"\\.\pipe\{}", name.to_ascii_lowercase());
+    let digest = ring::digest::digest(&ring::digest::SHA256, canonical.as_bytes());
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{pid}.{hex}.key")
+}
+
+/// Whether `path` is a default inbox's pipe: `\\.\pipe\LOCAL\ryuzi-msg-` and 32 lowercase
+/// hexadecimal digits (chunk-nve6b5rm.js `ghc`, with Ryuzi's name).
+fn is_default_inbox(path: &str) -> bool {
+    path.strip_prefix(r"\\.\pipe\LOCAL\ryuzi-msg-")
+        .is_some_and(|hex| {
+            hex.len() == 32 && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+        })
+}
+
+/// A pipe server of this test: every connection's lines, read to its end, as one batch each.
+mod served {
+    use super::*;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateNamedPipeW(
+            name: *const u16,
+            open_mode: u32,
+            pipe_mode: u32,
+            instances: u32,
+            out_size: u32,
+            in_size: u32,
+            timeout: u32,
+            attributes: *const c_void,
+        ) -> *mut c_void;
+        fn ConnectNamedPipe(pipe: *mut c_void, overlapped: *mut c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    fn instance(name: &[u16], first: bool) -> fs::File {
+        // PIPE_ACCESS_DUPLEX, FILE_FLAG_FIRST_PIPE_INSTANCE and PIPE_REJECT_REMOTE_CLIENTS.
+        let flags = 3 | if first { 0x0008_0000 } else { 0 };
+        // SAFETY: the name ends with NUL; default security is the caller's.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                flags,
+                8,
+                255,
+                65536,
+                65536,
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_ne!(handle as isize, -1, "the test's pipe");
+        // SAFETY: this new server handle belongs to the file alone.
+        unsafe { fs::File::from_raw_handle(handle) }
+    }
+
+    /// An empty connection from the guard ends the server.
+    pub fn serve(path: &str, batches: mpsc::Sender<Vec<Value>>) -> thread::JoinHandle<()> {
+        let name: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        let mut waiting = instance(&name, true);
+        thread::spawn(move || loop {
+            // SAFETY: the instance is open; without an OVERLAPPED the call waits for a client,
+            // and the last error is this thread's.
+            let connected = unsafe {
+                ConnectNamedPipe(waiting.as_raw_handle(), std::ptr::null_mut()) != 0
+                    // ERROR_PIPE_CONNECTED, or ERROR_NO_DATA when the writer already closed.
+                    || matches!(GetLastError(), 535 | 232)
+            };
+            let next = instance(&name, false);
+            let mut file = std::mem::replace(&mut waiting, next);
+            if !connected {
+                continue;
+            }
+            let mut text = String::new();
+            file.read_to_string(&mut text).unwrap();
+            if text.is_empty() {
+                return;
+            }
+            let batch = text
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if batches.send(batch).is_err() {
+                return;
+            }
+        })
+    }
+}
+
+/// A controlled local peer: an inbox pipe of the default form that this test serves, with its
+/// key published under a process in the profile `profile`, and every connection that reaches
+/// it.
+struct Peer {
+    path: String,
+    token: String,
+    key: PathBuf,
+    batches: mpsc::Receiver<Vec<Value>>,
+    server: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.take() {
+            while !server.is_finished() {
+                match fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&self.path)
+                {
+                    Err(error) if error.raw_os_error() == Some(231) => thread::yield_now(),
+                    _ => break,
+                }
+            }
+            let _ = server.join();
+        }
+        let _ = fs::remove_file(&self.key);
+    }
+}
+
+impl Peer {
+    fn new(profile: &Path) -> Peer {
+        Peer::keyed(profile, std::process::id(), None)
+    }
+
+    /// A peer whose key names the process `pid`, started at `started` or at this test's start.
+    fn keyed(profile: &Path, pid: u32, started: Option<String>) -> Peer {
+        let path = format!(r"\\.\pipe\LOCAL\ryuzi-msg-{}", random_hex(16));
+        let token = random_hex(16);
+        let sessions = profile.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let key = sessions.join(key_name(pid, &path));
+        let started =
+            started.unwrap_or_else(|| processes::started(std::process::id()).unwrap().to_string());
+        let record = json!({"peerToken": token, "procStart": started, "pidDomain": pid_domain()});
+        fs::write(&key, record.to_string()).unwrap();
+        let (send, batches) = mpsc::channel();
+        let server = served::serve(&path, send);
+        Peer {
+            path,
+            token,
+            key,
+            batches,
+            server: Some(server),
+        }
+    }
+
+    /// The address a Session replies to this peer at (chunk-sgwgm3b0.js `Gve`).
+    fn address(&self) -> String {
+        format!("uds:{}", self.path)
+    }
+
+    /// The next connection that reaches this peer within `limit`, as its lines.
+    fn next(&self, limit: Duration) -> Option<Vec<Value>> {
+        self.batches.recv_timeout(limit).ok()
+    }
+
+    /// Every earlier connection is read before this marker, even under load.
+    fn assert_empty(&self, what: &str) {
+        let marker = [json!("end of batch")];
+        post(&self.path, &marker);
+        let batch = self
+            .next(Duration::from_secs(10))
+            .expect("the peer's marker");
+        assert!(batch == marker, "{what}");
+    }
+
+    /// Checks that `batch` is one idle notice to this peer from the inbox at `from` for the
+    /// request `msg_id`, in the state `state`, and returns the notice.
+    fn notice<'a>(&self, batch: &'a [Value], from: &str, msg_id: &str, state: &str) -> &'a Value {
+        assert_eq!(batch.len(), 2);
+        assert!(batch[0] == json!({"type": "auth", "token": self.token}));
+        let notice = &batch[1];
+        assert_eq!(notice["type"], "control", "{notice}");
+        assert_eq!(notice["action"], "peer_idle_notice", "{notice}");
+        assert_eq!(notice["orig_msg_id"], msg_id, "{notice}");
+        assert_eq!(notice["state"], state, "{notice}");
+        assert_eq!(notice["from"], format!("uds:{from}"), "{notice}");
+        assert_eq!(notice["msgV"], 1, "{notice}");
+        assert!(is_uuid(notice["msg_id"].as_str().unwrap()), "{notice}");
+        notice
+    }
+}
+
+/// The authentication line of `token` (chunk-48dbct1s.js `Dol`).
+fn auth(token: &str) -> Value {
+    json!({"type": "auth", "token": token})
+}
+
+#[test]
+fn a_controlled_peer_releases_its_pipe_on_scope_exit() {
+    let probe = Probe::seeded();
+    let path = {
+        let peer = Peer::new(&probe.profile);
+        peer.path.clone()
+    };
+    let opened = fs::OpenOptions::new().read(true).write(true).open(path);
+    assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_controlled_peer_reads_every_notice_even_when_the_sender_closes_first() {
+    let probe = Probe::seeded();
+    let peer = Peer::new(&probe.profile);
+    for i in 0..48 {
+        post(&peer.path, &[json!(i)]);
+    }
+    for i in 0..48 {
+        assert_eq!(peer.next(Duration::from_secs(5)), Some(vec![json!(i)]));
+    }
+}
+
+/// A request to be told at `reply` when the Session is next idle (chunk-nkgzbsyw.js
+/// `notify_when_idle`, chunk-ee1znnv6.js `CQi`).
+fn notify(reply: &str, msg_id: &str) -> Value {
+    json!({"type": "control", "action": "notify_when_idle", "from": reply, "msg_id": msg_id})
+}
+
+/// Writes a batch. Dropping the returned file closes the sending end.
+fn post_text(path: &str, text: &str) -> fs::File {
+    let mut pipe = wait_for(Duration::from_secs(10), "the inbox", || {
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .ok()
+    });
+    pipe.write_all(text.as_bytes()).unwrap();
+    pipe
+}
+
+/// Writes `lines` as JSON lines on a connection to the inbox at `path`, then closes it.
+fn post(path: &str, lines: &[Value]) -> fs::File {
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    post_text(path, &text)
+}
+
+/// A new message id: a UUID (chunk-8kpxvynn.js `mBn`).
+fn message_id() -> String {
+    let hex = random_hex(16);
+    format!(
+        "{}-{}-4{}-8{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[13..16],
+        &hex[17..20],
+        &hex[20..32]
+    )
+}
+
+/// Milliseconds since the epoch.
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// A shell this test hosts in a pseudo-console of its own, as a background Session's worker
+/// does, without a service: the worker, its console and the shell, the shell held open for its
+/// exit code, keys typed into the console, and what the console shows.
+struct Console {
+    tree: Tree,
+    shell: processes::Held,
+    // The worker ends its tree when this closes.
+    _control: std::process::ChildStdin,
+    worker: std::process::Child,
+    input: fs::File,
+    output: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+}
+
+impl Console {
+    /// Hosts `ryuzi` with `args`, with the profile's environment and the variables `env`.
+    fn host(
+        probe: &Probe,
+        mock: &MockProvider,
+        owned: &mut Owned,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Console {
+        use std::os::windows::process::CommandExt;
+        let pipe = format!(
+            r"\\.\pipe\ryuzi-test-{}-{}",
+            std::process::id(),
+            random_hex(4)
+        );
+        let program = env!("CARGO_BIN_EXE_ryuzi");
+        let mut words = vec!["--bg-pty-host", pipe.as_str(), "200", "50", "--", program];
+        words.extend(args);
+        let mut command = probe.command(&probe.workspace, &words, mock);
+        command.env_remove("RYUZI_BACKGROUND_JOB");
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let mut worker = command
+            .creation_flags(8) // DETACHED_PROCESS
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let worker_process = (worker.id(), processes::started(worker.id()).unwrap());
+        owned.recorded.push(worker_process);
+        let mut line = String::new();
+        BufReader::new(worker.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["ready"], true);
+        let tree = Tree::beneath(worker_process, pipe.clone(), owned);
+        let shell = processes::hold(tree.shell.0, tree.shell.1);
+        let mut control = worker.stdin.take().unwrap();
+        control.write_all(b"start\n").unwrap();
+        let key = fs::read_to_string(probe.profile.join("daemon/control.key")).unwrap();
+        let connect = |role: u8| {
+            let mut file = wait_for(Duration::from_secs(10), "the terminal pipe", || {
+                fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&pipe)
+                    .ok()
+            });
+            let mut hello = vec![b'h', 33, 0, 0, 0, role];
+            hello.extend(key.as_bytes());
+            file.write_all(&hello).unwrap();
+            let mut reply = [0; 6];
+            file.read_exact(&mut reply).unwrap();
+            assert_eq!(reply, [b'h', 1, 0, 0, 0, role]);
+            file
+        };
+        let mut reading = connect(b'o');
+        let input = connect(b'i');
+        let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let shown = std::sync::Arc::clone(&output);
+        owned.readers.push(thread::spawn(move || loop {
+            let mut head = [0; 5];
+            if reading.read_exact(&mut head).is_err() {
+                return;
+            }
+            let length = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+            let mut payload = vec![0; length];
+            if reading.read_exact(&mut payload).is_err() {
+                return;
+            }
+            if head[0] == b'o' {
+                shown.lock().unwrap().extend(payload);
+            }
+        }));
+        Console {
+            tree,
+            shell,
+            _control: control,
+            worker,
+            input,
+            output,
+        }
+    }
+
+    /// The text the console shows so far.
+    fn text(&self) -> String {
+        text_of(&String::from_utf8_lossy(&self.output.lock().unwrap()))
+    }
+
+    /// Types `bytes` into the console.
+    fn type_keys(&mut self, bytes: &str) {
+        let mut frame = vec![b'i'];
+        frame.extend((bytes.len() as u32).to_le_bytes());
+        frame.extend(bytes.as_bytes());
+        self.input.write_all(&frame).unwrap();
+    }
+
+    /// Waits until the console shows `text`.
+    fn wait_text(&self, text: &str) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.text().contains(text) {
+            assert!(
+                Instant::now() < deadline,
+                "no {text:?} in {:?}",
+                self.text()
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Waits for the composer, drawn across the console's width.
+    fn composer(&self) {
+        wait_for(Duration::from_secs(60), "the composer", || {
+            (longest_rule(&self.text()) == 200).then_some(())
+        });
+    }
+
+    /// The shell's registration in the profile, once written.
+    fn registration(&self, probe: &Probe) -> Value {
+        let path = (probe.profile).join(format!("sessions/{}.json", self.tree.shell.0));
+        wait_for(Duration::from_secs(60), "the shell's registration", || {
+            serde_json::from_str::<Value>(&fs::read_to_string(&path).ok()?).ok()
+        })
+    }
+
+    /// Types `/exit` and Enter, and waits until the shell, its console and its worker end.
+    fn exit(mut self) -> u32 {
+        self.type_keys("/exit");
+        self.wait_text("/exit");
+        self.type_keys("\r");
+        self.ended()
+    }
+
+    /// Waits until the shell, its console and its worker end, and gives the shell's exit code.
+    fn ended(mut self) -> u32 {
+        let code = (self.shell.code(Duration::from_secs(30))).expect("the shell to end");
+        self.tree.gone();
+        self.worker.wait().unwrap();
+        code
+    }
+}
+
+/// The text of every file below `folder`, with its path.
+fn texts_below(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if let Ok(bytes) = fs::read(&path) {
+                found.push((path, String::from_utf8_lossy(&bytes).into_owned()));
+            }
+        }
+    }
+    found
+}
+
+/// The peer token of the key the shell `shell` published for its inbox at `path`.
+fn token_of(probe: &Probe, shell: u32, path: &str) -> (PathBuf, String) {
+    let key_path = (probe.profile.join("sessions")).join(key_name(shell, path));
+    let key: Value = serde_json::from_str(&fs::read_to_string(&key_path).unwrap()).unwrap();
+    let token = key["peerToken"].as_str().unwrap().to_owned();
+    (key_path, token)
+}
+
+/// AC1 at AS5 against chunk-48dbct1s.js `OPe`, `Rd` and `peerProtocol`, and bg-launch-piped.json
+/// `expected.profile.session` and `afterWorkerStarts`: an ordinary interactive Session, with no
+/// background service, registers its inbox in `sessions/<pid>.json` of the profile with its
+/// process domain, peer support and messaging pipe, a fresh default pipe it serves, and publishes
+/// its key as `sessions/<pid>.<hash>.key`. At exit it retires its registration, its key and its
+/// pipe, and another Session's files stay.
+#[test]
+fn a_session_registers_its_inbox_and_retires_it_at_exit() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    // Another Session of the profile, this test's process: its registration and its key.
+    let peer = Peer::new(&probe.profile);
+    let other = (probe.profile).join(format!("sessions/{}.json", std::process::id()));
+    let ws = probe.workspace.to_string_lossy().into_owned();
+    let record = json!({"pid": std::process::id(), "cwd": ws, "startedAt": 1,
+        "sessionId": "0c12c12c-1111-4222-8333-c12c12c00002", "kind": "interactive",
+        "messagingSocketPath": peer.path});
+    fs::write(&other, record.to_string()).unwrap();
+    let console = Console::host(&probe, &mock, &mut owned, &[], &[]);
+    let record = console.registration(&probe);
+    let shell = console.tree.shell.0;
+    assert_eq!(record["pid"], shell);
+    assert_eq!(record["kind"], "interactive");
+    assert_eq!(record["entrypoint"], "cli");
+    assert_eq!(record["pidDomain"], pid_domain().as_str());
+    assert_eq!(record["peerProtocol"], 1);
+    // The reference's `artifact_yield` names the replies of its hosted artifacts.
+    assert_eq!(record["peerFeatures"], json!(["notify_idle"]));
+    assert_eq!(record["status"], "idle");
+    let path = record["messagingSocketPath"].as_str().unwrap().to_owned();
+    assert!(is_default_inbox(&path), "{path}");
+    let (key_path, token) = token_of(&probe, shell, &path);
+    let key: Value = serde_json::from_str(&fs::read_to_string(&key_path).unwrap()).unwrap();
+    let mut members: Vec<&String> = key.as_object().unwrap().keys().collect();
+    members.sort();
+    assert_eq!(members, ["peerToken", "pidDomain", "procStart"]);
+    assert!(token.len() == 32 && token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+    assert_eq!(key["pidDomain"], pid_domain().as_str());
+    assert_eq!(key["procStart"], console.tree.shell.1.to_string().as_str());
+    // The pipe is served, and only this Session's key names it.
+    post(&path, &[auth(&token)]);
+    let keys: Vec<String> = fs::read_dir(probe.profile.join("sessions"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".key"))
+        .collect();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    console.composer();
+    assert_eq!(console.exit(), 0);
+    let registration = probe.profile.join(format!("sessions/{shell}.json"));
+    assert!(!registration.exists(), "the registration is left");
+    assert!(!key_path.exists(), "the key is left");
+    let opened = fs::OpenOptions::new().read(true).write(true).open(&path);
+    assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert!(
+        other.exists() && peer.key.exists(),
+        "another Session's files went"
+    );
+    owned.end();
+}
+
+/// AC2 at AS5 against chunk-ht86dyvc.js `--messaging-socket-path` and chunk-nve6b5rm.js `ghc`,
+/// `Shc`, `Ie` and `_hc`, in an isolated profile: a valid explicit pipe is bound, registered
+/// and keyed under its own spelling. A second Session asking for the same live pipe is refused
+/// in the reference's words, exit 1, and the first keeps the pipe and answers on it. A path of
+/// another machine, one with extra segments, an empty or relative path and a file path are
+/// refused the same way, before anything is written to the profile.
+#[test]
+fn an_explicit_inbox_path_is_bound_and_a_busy_or_invalid_one_refused() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let peer = Peer::new(&probe.profile);
+    let path = format!(
+        r"\\.\pipe\Ryuzi-Test-{}-{}",
+        std::process::id(),
+        random_hex(4)
+    );
+    let explicit = ["--messaging-socket-path", path.as_str()];
+    let first = Console::host(&probe, &mock, &mut owned, &explicit, &[]);
+    let record = first.registration(&probe);
+    assert_eq!(record["messagingSocketPath"], path.as_str());
+    let (key_path, token) = token_of(&probe, first.tree.shell.0, &path);
+    // Registration precedes the fullscreen boot record. Wait for the first shell to
+    // draw and retire that record before comparing every entry around each refusal.
+    first.composer();
+    let pid = first.tree.shell.0.to_string();
+    wait_for(
+        Duration::from_secs(60),
+        "the first shell's boot write to finish",
+        || {
+            let state = probe.read(".ryuzi.json");
+            (state["fullscreenBootPending"].get(&pid).is_none()
+                && !probe.exists(".ryuzi.json.lock"))
+            .then_some(())
+        },
+    );
+    let before = probe.entries();
+    let not_local = |value: &str| {
+        format!(
+            "--messaging-socket-path {value} is not a usable local socket address (a remote/UNC path, or a pipe name with extra segments or a trailing dot/space)."
+        )
+    };
+    let refusals = [
+        (
+            path.clone(),
+            format!(
+                "--messaging-socket-path points to a live socket: {path}. Another process is listening there. Remove it or choose a different path."
+            ),
+        ),
+        (r"\\server\pipe\inbox".into(), not_local(r"\\server\pipe\inbox")),
+        (r"\\.\pipe\a\b".into(), not_local(r"\\.\pipe\a\b")),
+        (
+            String::new(),
+            "--messaging-socket-path was given an empty value (an unset shell variable?). Pass an absolute socket path.".into(),
+        ),
+        (
+            "inbox".into(),
+            "--messaging-socket-path must be an absolute path, got: inbox".into(),
+        ),
+        (
+            r"C:\inbox.sock".into(),
+            r"--messaging-socket-path on Windows must be a named-pipe path like \\.\pipe\<name>, got: C:\inbox.sock".into(),
+        ),
+    ];
+    for (value, message) in refusals {
+        let args = ["--messaging-socket-path", value.as_str()];
+        let refused = Console::host(&probe, &mock, &mut owned, &args, &[]);
+        let pid = refused.tree.shell.0;
+        refused.wait_text(&message);
+        let text = refused.text();
+        assert_eq!(refused.ended(), 1, "{value:?}: {text}");
+        let registration = format!("sessions/{pid}.json");
+        assert!(!probe.exists(&registration), "{value:?} registered");
+        assert_eq!(probe.entries(), before, "{value:?} left an effect");
+    }
+    // The first Session keeps its pipe and its key, and answers on it.
+    assert!(key_path.exists());
+    let id = message_id();
+    post(&path, &[auth(&token), notify(&peer.address(), &id)]);
+    let batch = peer.next(Duration::from_secs(20)).expect("an idle notice");
+    peer.notice(&batch, &path, &id, "idle");
+    assert_eq!(first.exit(), 0);
+    assert!(!key_path.exists());
+    owned.end();
+}
+
+/// AC3 at AS5 against chunk-48dbct1s.js `jbs`, `LJd` and `$Jd`, and chunk-nve6b5rm.js `Pe`: on
+/// Windows only a connection whose first line authenticates with the key the Session published
+/// in its profile is heard. A connection without that line, with another profile's token, with
+/// another first line, a blank one or one that is no JSON ends unheard. The Session replies
+/// only to a requester whose key names its live process: never to a pipe whose key names an
+/// ended process or the same id started at another time. No token reaches the journal, the
+/// profile's other files or the screen.
+#[test]
+fn only_a_connection_that_authenticates_first_is_heard() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let peer = Peer::new(&probe.profile);
+    let elsewhere = probe.dirs.harness().join("elsewhere");
+    let stranger = Peer::new(&elsewhere);
+    let mut ended = Command::new(r"C:\Windows\System32\cmd.exe")
+        .args(["/d", "/c", "exit"])
+        .spawn()
+        .unwrap();
+    let gone = ended.id();
+    ended.wait().unwrap();
+    let orphan = Peer::keyed(&probe.profile, gone, None);
+    let recycled = Peer::keyed(&probe.profile, std::process::id(), Some("1".into()));
+    let console = Console::host(&probe, &mock, &mut owned, &[], &[]);
+    let record = console.registration(&probe);
+    let path = record["messagingSocketPath"].as_str().unwrap().to_owned();
+    let (_, token) = token_of(&probe, console.tree.shell.0, &path);
+    let request = |peer: &Peer| notify(&peer.address(), &message_id()).to_string();
+    let unheard = [
+        format!("{}\n", request(&peer)),
+        format!("{}\n{}\n", auth(&stranger.token), request(&peer)),
+        format!("{}\n{}\n{}\n", request(&peer), auth(&token), request(&peer)),
+        format!("hello\n{}\n{}\n", auth(&token), request(&peer)),
+        format!("\n{}\n{}\n", auth(&token), request(&peer)),
+        format!("{}\n{}\n", auth(&token), request(&orphan)),
+        format!("{}\n{}\n", auth(&token), request(&recycled)),
+    ];
+    for text in &unheard {
+        post_text(&path, text);
+    }
+    let id = message_id();
+    post(&path, &[auth(&token), notify(&peer.address(), &id)]);
+    let batch = (peer.next(Duration::from_secs(20))).expect("the heard request's notice");
+    peer.notice(&batch, &path, &id, "idle");
+    console.composer();
+    let screen = console.text();
+    assert_eq!(console.exit(), 0);
+    for (name, unanswered) in [
+        ("peer", &peer),
+        ("stranger", &stranger),
+        ("orphan", &orphan),
+        ("recycled", &recycled),
+    ] {
+        unanswered.assert_empty(name);
+    }
+    assert!(!screen.contains(&token), "the token reached the screen");
+    for (file, text) in texts_below(&probe.profile) {
+        assert!(!text.contains(&token), "the token reached {file:?}");
+    }
+    owned.end();
+}
+
+/// AC3 at AS5: an inbox whose key cannot be published is not advertised. The registration
+/// names no pipe and no key is left; with an explicit path the launch is refused in the
+/// reference's words and the pipe is closed (chunk-nve6b5rm.js `Ie`, `unadvertised`).
+#[test]
+fn an_inbox_whose_key_cannot_be_published_is_not_advertised() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let fault = [("RYUZI_TEST_DAEMON_FAULT", "inbox-key")];
+    let console = Console::host(&probe, &mock, &mut owned, &[], &fault);
+    let record = console.registration(&probe);
+    assert!(record.get("messagingSocketPath").is_none(), "{record}");
+    assert_eq!(record["peerProtocol"], 1);
+    let keys = (fs::read_dir(probe.profile.join("sessions"))
+        .unwrap()
+        .flatten())
+    .filter(|entry| entry.file_name().to_string_lossy().ends_with(".key"))
+    .count();
+    assert_eq!(keys, 0);
+    console.composer();
+    assert_eq!(console.exit(), 0);
+    let path = format!(
+        r"\\.\pipe\ryuzi-test-{}-{}",
+        std::process::id(),
+        random_hex(4)
+    );
+    let args = ["--messaging-socket-path", path.as_str()];
+    let refused = Console::host(&probe, &mock, &mut owned, &args, &fault);
+    let message = format!(
+        "--messaging-socket-path: bound {path} but could not publish its auth key (EACCES); peers could not authenticate, so the inbox was closed. Check that the session registry directory is writable by you."
+    );
+    refused.wait_text(&message);
+    assert_eq!(refused.ended(), 1);
+    let opened = fs::OpenOptions::new().read(true).write(true).open(&path);
+    assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    owned.end();
+}
+
+/// AC4 at AS5 against chunk-nve6b5rm.js `notify_when_idle` and `peer_idle_notice`, and
+/// chunk-ee1znnv6.js `AQi`, `czs` and `uzs`: a peer that asks an idle Session is told once it
+/// settles; one that asks during a Turn is told once when the Turn ends, with the Turn's end; a
+/// second idle transition tells nobody again; and a request still pending when the Session exits
+/// is answered before its inbox, key and registration are gone. Each notice comes on a
+/// connection authenticated with the requester's own key.
+#[test]
+fn a_peer_is_told_once_when_the_session_is_next_idle_and_at_exit() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.held_mock();
+    let peer = Peer::new(&probe.profile);
+    let mut console = Console::host(&probe, &mock, &mut owned, &[], &[]);
+    let record = console.registration(&probe);
+    let shell = console.tree.shell.0;
+    let path = record["messagingSocketPath"].as_str().unwrap().to_owned();
+    let (key_path, token) = token_of(&probe, shell, &path);
+    let registration = probe.profile.join(format!("sessions/{shell}.json"));
+    let status = || {
+        serde_json::from_str::<Value>(&fs::read_to_string(&registration).ok()?)
+            .ok()
+            .map(|record| record["status"].clone())
+    };
+    let turn = |console: &mut Console, prompt: &str| {
+        console.type_keys(prompt);
+        console.wait_text(prompt);
+        console.type_keys("\r");
+        wait_for(Duration::from_secs(60), "a busy Session", || {
+            (status()? == "busy").then_some(())
+        });
+    };
+    // Releases the held reply one event at a time until the Session is idle, so that no
+    // release is left over for the next Turn.
+    let release = || {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while status() != Some(json!("idle")) {
+            assert!(Instant::now() < deadline, "the Turn did not end");
+            mock.tick(1);
+            thread::sleep(Duration::from_millis(100));
+        }
+    };
+    console.composer();
+
+    // Idle already: told once it settles, with no Turn's end to report.
+    let idle = message_id();
+    let message = json!({"type": "user", "message": {"role": "user", "content": "hello"},
+        "from": peer.address(), "msg_id": message_id()});
+    let lines = [auth(&token), message, notify(&peer.address(), &idle)];
+    post(&path, &lines);
+    let batch = peer.next(Duration::from_secs(20)).expect("the idle notice");
+    let notice = peer.notice(&batch, &path, &idle, "idle");
+    assert!(notice.get("finished_at").is_none(), "{notice}");
+
+    // Busy: told when the Turn ends.
+    turn(&mut console, "Say hello.");
+    let busy = message_id();
+    // FlushFileBuffers on a pipe waits for the other end to read this request.
+    post(&path, &[auth(&token), notify(&peer.address(), &busy)])
+        .sync_all()
+        .unwrap();
+    peer.assert_empty("told while busy");
+    let released = epoch_ms();
+    release();
+    let batch = peer
+        .next(Duration::from_secs(60))
+        .expect("the Turn's notice");
+    let notice = peer.notice(&batch, &path, &busy, "idle");
+    let finished = notice["finished_at"].as_u64().expect("the Turn's end");
+    assert!(finished >= released && finished <= epoch_ms(), "{notice}");
+
+    // A second Turn tells nobody again.
+    turn(&mut console, "Again.");
+    release();
+    wait_for(Duration::from_secs(60), "an idle Session", || {
+        (status()? == "idle").then_some(())
+    });
+    // An independent request made after this transition must be the very next answer.
+    let next = message_id();
+    post(&path, &[auth(&token), notify(&peer.address(), &next)]);
+    let batch = peer
+        .next(Duration::from_secs(20))
+        .expect("a fresh idle notice");
+    peer.notice(&batch, &path, &next, "idle");
+    peer.assert_empty("told twice");
+
+    // Pending at exit: asked during a Turn that the exit ends.
+    turn(&mut console, "Third.");
+    let pending = message_id();
+    post(&path, &[auth(&token), notify(&peer.address(), &pending)])
+        .sync_all()
+        .unwrap();
+    peer.assert_empty("told while busy");
+    console.type_keys("/exit");
+    console.wait_text("/exit");
+    console.type_keys("\r");
+    let batch = peer
+        .next(Duration::from_secs(30))
+        .expect("the notice at exit");
+    let state = batch[1]["state"].as_str().unwrap_or_default().to_owned();
+    // Exited while busy (chunk-ee1znnv6.js `uzs`), or idle when the exit ended the Turn first.
+    assert!(matches!(state.as_str(), "exited" | "idle"));
+    peer.notice(&batch, &path, &pending, &state);
+    assert_eq!(console.ended(), 0);
+    assert!(!registration.exists() && !key_path.exists());
+    let opened = fs::OpenOptions::new().read(true).write(true).open(&path);
+    assert_eq!(opened.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    peer.assert_empty("extra notice at exit");
     owned.end();
 }

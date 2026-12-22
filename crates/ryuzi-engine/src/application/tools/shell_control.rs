@@ -4,27 +4,39 @@ use super::*;
 
 /// What the call that started the background command `began` gives besides its result text, in
 /// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
-/// monitor's. An Agent call that launched a sub-agent gives, in the stream alone, the launch's
-/// object, with the ID of the Model its requests go to: the one chosen for it, else `model`, the
-/// Turn's (fixtures/background/subagent-model-print.json, x-bg-c).
-pub fn start_record(call: &ToolUse, began: &Background, model: &str) -> Value {
+/// monitor's, with the timeout in force under `entrypoint`. An Agent call that launched a
+/// sub-agent gives, in the stream alone, the launch's object, with the ID of the Model its
+/// requests go to: the one chosen for it, else `model`, the Turn's
+/// (fixtures/background/subagent-model-print.json, x-bg-c).
+pub fn start_record(
+    call: &ToolUse,
+    began: &Background,
+    model: &str,
+    entrypoint: Entrypoint,
+) -> Value {
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
         return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
     }
-    match monitor::input(&call.input) {
+    match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
-        _ => bash::background_record(&task.id, &task.file, &began.shell.command),
+        _ => match &began.shell.moved_at_timeout {
+            Some((output, ms)) => {
+                bash::moved_record(&task.id, &task.file, &began.shell.command, output, *ms)
+            }
+            None => bash::background_record(&task.id, &task.file, &began.shell.command),
+        },
     }
 }
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, the summary
 /// that names the command and how it ended, its exit code, the command with the background
 /// commands still running after it, and whether a sub-agent started it. A monitor's event and
-/// its stop by Ryuzi are told the same way, and `told` says which this is. So is the end of a
-/// sub-agent launched in the background, with 1 as the code of one that failed: `ended` names
-/// it as such ([`Background::launched`]).
+/// its stop by Ryuzi are told the same way, and `told` says which this is, with the event or the
+/// notice of the stop as the monitor gave it in `event`, which the interactive shell's row shows.
+/// So is the end of a sub-agent launched in the background, with 1 as the code of one that
+/// failed: `ended` names it as such ([`Background::launched`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
     pub told: Told,
@@ -34,6 +46,9 @@ pub struct Notification {
     pub code: i32,
     pub ended: Background,
     pub agent: bool,
+    /// A workflow end waits until after the running Turn (workflow-inline-print.json, wf-quick).
+    pub workflow: bool,
+    pub event: Option<String>,
 }
 
 /// What a [`Notification`] tells.
@@ -66,6 +81,8 @@ pub(super) enum Start {
     Asked,
     Moved,
     Monitor(f64, monitor::Shared),
+    /// Print mode moved a command that reached this timeout, after it printed this.
+    TimedOut(Duration, String),
 }
 
 /// A background command that started, that a TaskStop call ended or that ended by itself: its
@@ -81,6 +98,9 @@ pub struct Background {
     pub running: Vec<RunningShell>,
     pub launched: Option<agent::Launched>,
     pub owner: Option<String>,
+    /// For a call to a tool server that print mode moved to the background: the epoch
+    /// milliseconds of the move, which its records name as its start ([`super::mcp_task`]).
+    pub mcp: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +109,9 @@ pub struct RunningShell {
     pub description: String,
     pub command: String,
     pub started: Instant,
+    /// For a command print mode moved at its timeout: what it printed until then, without
+    /// trailing white space, and that timeout in milliseconds.
+    pub moved_at_timeout: Option<(String, u64)>,
 }
 
 impl<E: Effects> Actions<E> {
@@ -122,7 +145,10 @@ impl<E: Effects> Actions<E> {
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
-        self.agents.active.clear();
+        self.discard_agents();
+        self.agents.listed.clear();
+        self.workflows.stop();
+        self.mcp_tasks.stop_all();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -133,7 +159,29 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        !self.tasks.is_empty() || !self.taken.is_empty() || !self.agents.active.is_empty()
+        !self.tasks.is_empty()
+            || !self.taken.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+            || !self.mcp_tasks.is_empty()
+    }
+
+    /// The Session's workflow runs: each one's ID, title and state.
+    pub fn workflow_runs(&self) -> &[workflow::Run] {
+        self.workflows.list()
+    }
+
+    /// Notify the client's debug log once a workflow thread has sent its end.
+    pub fn on_workflow_end(&mut self, log: fn()) {
+        self.workflows.on_end = log;
+    }
+
+    /// Starts the agents of each workflow run on the Session's shared child runner with
+    /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
+    /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
+    /// the script can catch.
+    pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
+        self.workflow_agents = Some((spawner, limit));
     }
 
     pub fn shell_count(&self) -> usize {
@@ -159,15 +207,31 @@ impl<E: Effects> Actions<E> {
             .cloned()
             .chain(agents)
             .chain(started)
+            .chain(self.mcp_running())
             .collect();
         running.sort_by_key(|task| task.started);
         running
     }
 
-    /// Whether a sub-agent launched in the background ended and the Turn its notification
-    /// starts is still to run.
+    /// Whether a sub-agent launched in the background or a workflow ended and the Turn its
+    /// notification starts is still to run.
     pub fn awaits_agent_turn(&self) -> bool {
-        (self.taken.iter()).any(|notification| notification.ended.launched.is_some())
+        (self.taken.iter())
+            .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+    }
+
+    /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
+    /// Turn that ends meanwhile holds its result until that Turn's, as a sub-agent still running
+    /// does (workflow-inline-print.json, wf-quick and wf-args: the first result comes after the
+    /// notification's Turn, even for a script that returns at once).
+    pub fn awaits_workflow(&self) -> bool {
+        self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
+    }
+
+    /// Whether the end of the task `task` was taken up and waits for a Turn of its own: no
+    /// request of a Turn carried it yet ([`Actions::ended_within_turn`]).
+    pub fn holds_end(&self, task: &str) -> bool {
+        self.taken.iter().any(|n| n.ended.task.id == task)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -215,9 +279,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A Bash Task has its own deadline. Print mode's wait ceiling applies
-    /// when the remaining work consists of monitors and background sub-agents.
+    /// when the remaining work consists of monitors, background sub-agents, workflows and moved
+    /// calls to tool servers (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
     pub fn wait_ceiling_applies(&self) -> bool {
-        (!self.tasks.is_empty() || !self.agents.active.is_empty())
+        (!self.tasks.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+            || !self.mcp_tasks.is_empty())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -238,15 +306,34 @@ impl<E: Effects> Actions<E> {
             .collect()
     }
 
-    /// Stop without scheduling another Turn, as for an explicit TaskStop.
-    pub fn stop_monitors(&mut self) -> Vec<Background> {
-        let ids: Vec<_> = self
-            .tasks
+    /// Stops every workflow still running, as print mode's wait ceiling does: their tasks, in the
+    /// order they started, each with the tasks still running after it. Their ends are never told.
+    pub fn stop_workflows(&mut self) -> Vec<Background> {
+        let stopped = self.workflows.stop_running();
+        let running = self.running_tasks();
+        stopped
+            .into_iter()
+            .map(|run| {
+                let mut task = workflow_task(run.task, run.file, run.call, run.description);
+                task.shell.started = run.started;
+                task.running.clone_from(&running);
+                task
+            })
+            .collect()
+    }
+
+    pub(in crate::application) fn monitor_ids(&self) -> Vec<String> {
+        self.tasks
             .iter()
             .filter(|t| t.watch.is_some())
             .map(|t| t.task.id.clone())
-            .collect();
-        ids.iter()
+            .collect()
+    }
+
+    /// Stop without scheduling another Turn, as for an explicit TaskStop.
+    pub fn stop_monitors(&mut self) -> Vec<Background> {
+        self.monitor_ids()
+            .iter()
             .filter_map(|id| self.stop_background(id))
             .collect()
     }
@@ -260,6 +347,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.map(|owner| owner.id),
+            mcp: None,
         })
     }
 
@@ -289,10 +377,18 @@ impl<E: Effects> Actions<E> {
             .find(|started| started.task.id == id && started.owner.is_none())
     }
 
+    /// Whether the Task `id` names a workflow run a TaskStop call may stop
+    /// ([`workflow::Runs::stoppable`]). Every run is the main conversation's, so a sub-agent's
+    /// call reaches none, also where the sub-agent runs on these Actions.
+    pub(super) fn stoppable_run(&self, id: &str) -> bool {
+        !matches!(self.judged().agents, agent::Scope::Child(_)) && self.workflows.stoppable(id)
+    }
+
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
-    /// left as it is and the call gets the error that no task has its ID.
+    /// left as it is and the call gets the error that no task has its ID. A sub-agent or a
+    /// workflow run it names is stopped in its place.
     pub(super) fn run_stop(
         &mut self,
         call: &ToolUse,
@@ -318,6 +414,40 @@ impl<E: Effects> Actions<E> {
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
+        // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the
+        // source, not recorded): only the main conversation reaches it.
+        let stopped = self.mcp_stoppable(id).then(|| self.stop_mcp(id)).flatten();
+        if let Some(stopped) = stopped {
+            let text = super::mcp_task::stopped(id, &stopped.shell.description);
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            return (ToolResult::ran(&call.id, text, None), report, Some(stopped));
+        }
+        let killed = match self.stoppable_run(id) {
+            true => self.workflows.kill(id),
+            false => None,
+        };
+        if let Some(description) = killed {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            // A workflow's task has its description where a command's has its command
+            // (chunk-g4xd0wj3.js, `Z$o`). Its task records are F01's shapes, not written yet, so
+            // the clients are told of no stopped task.
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({description})"),
+                "task_id": id,
+                "task_type": "local_workflow",
+                "command": description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
+        }
         if self.stoppable(id).is_none() {
             return not_found();
         }
@@ -333,15 +463,43 @@ impl<E: Effects> Actions<E> {
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
     }
 
-    /// Agent completions already waiting together form a single notification Turn.
-    /// Do not cross a command notification or wait for an unfinished agent.
+    /// Adjacent sub-agent and workflow completions can share a Turn (chunk-7pst6nva.js,
+    /// p1l and Yp). Do not cross a command notification or wait for unfinished work. In the
+    /// interactive shell, so do the events of monitors that wait together, with the end of a
+    /// monitor whose event is among them (fixtures/background/bg-monitor-tty-120x40.json,
+    /// request 4: three events and the end); print mode gives each its own Turn
+    /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
         let Some(first) = self.notification() else {
             return Vec::new();
         };
         let mut batch = vec![first];
-        if batch[0].ended.launched.is_some() {
-            while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
+        let completion = |n: &Notification| n.workflow || n.ended.launched.is_some();
+        if completion(&batch[0]) {
+            while let Some(end) = self.workflows.next_end() {
+                let told = self.workflow_notification(end);
+                self.taken.push_back(told);
+            }
+            // The reference limits the notices held for a following request to f1l UTF-16
+            // units. Only the task markup counts, before adding the Model's reminder.
+            let mut held = 0;
+            while self.taken.front().is_some_and(completion) {
+                let notice = &batch.last().unwrap().notice;
+                let start = notice.find("<task-notification>").unwrap_or(0);
+                held += bash::utf16_len(&notice[start..]);
+                if held > 100_000 {
+                    break;
+                }
+                batch.push(self.taken.pop_front().unwrap());
+            }
+        } else if batch[0].event.is_some() && self.judged().entrypoint == Entrypoint::Shell {
+            while let Some(next) = self.notification() {
+                let watched = |told: &Notification| told.ended.task.id == next.ended.task.id;
+                let ends = next.told == Told::Ended && batch.iter().any(watched);
+                if next.event.is_none() && !ends {
+                    self.taken.push_front(next);
+                    break;
+                }
                 batch.push(next);
             }
         }
@@ -358,6 +516,12 @@ impl<E: Effects> Actions<E> {
             }
             if self.watch(Instant::now()) {
                 continue;
+            }
+            if let Some(ended) = self.workflows.next_end() {
+                return Some(self.workflow_notification(ended));
+            }
+            if let Some(ended) = self.mcp_ended() {
+                return Some(ended);
             }
             let (id, code) = self.effects.ended_task(None)?;
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
@@ -408,6 +572,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             };
             let notification = Notification {
                 told: Told::Ended,
@@ -417,6 +582,8 @@ impl<E: Effects> Actions<E> {
                 code,
                 ended,
                 agent: started.owner.is_some(),
+                workflow: false,
+                event: None,
             };
             // If the process finished before the foreground owner's cleanup reached
             // it, report the natural end without delivering it to the parent Model.
@@ -462,7 +629,15 @@ impl<E: Effects> Actions<E> {
             }
             match last {
                 Some(text) => {
-                    let mut stopped = self.event(at, &text, Told::Expired, Some(&file));
+                    let guidance = (self.judged().entrypoint == Entrypoint::Shell)
+                        .then(|| monitor::locked(&watch).shell_stop(&file));
+                    let mut stopped = self.event(
+                        at,
+                        guidance.as_deref().unwrap_or(&text),
+                        Told::Expired,
+                        Some(&file),
+                    );
+                    stopped.event = Some(text);
                     self.tasks.remove(at);
                     stopped.ended.running = self.running_tasks();
                     self.taken.push_back(stopped);
@@ -494,8 +669,89 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             },
             agent: started.owner.is_some(),
+            workflow: false,
+            event: Some(text.to_owned()),
+        }
+    }
+
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
+    /// its name found when it was checked, as a background Task, or gives the result of a script
+    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
+    /// agents on the shared child runner the client set, at most the client's limit of them at
+    /// once ([`workflow::agents`]).
+    pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let refused = |text: String| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            (ToolResult::not_run(&call.id, text), Report::Refused)
+        };
+        let Some(runner) = self.effects.workflow_runner() else {
+            return refused(format!("No such tool available: {}", workflow::SPEC.name));
+        };
+        let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
+        let Some((_, catalog)) = reviewed else {
+            return refused("The workflow was not checked before its launch".to_owned());
+        };
+        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let folder = self
+            .tool_results
+            .as_ref()
+            .and_then(|results| results.parent());
+        let folder = folder.map(Path::to_path_buf);
+        let cwd = self.cwd();
+        let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
+            let start = spawner(self.workflow_template(&call.id));
+            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+        });
+        let effects = &mut self.effects;
+        let output = |task: &str| {
+            effects
+                .agent_output(task, &cwd, session.as_deref().unwrap_or_default())
+                .map_err(|error| format!("The workflow could not be launched: {error}"))
+        };
+        let runs = &mut self.workflows;
+        match workflow::launch(
+            call,
+            runner,
+            runs,
+            folder.as_deref(),
+            agents,
+            output,
+            catalog,
+        ) {
+            Ok(launch) => (
+                ToolResult::ran(&call.id, launch.text, Some(launch.error)),
+                Report::Workflow {
+                    grant,
+                    record: launch.record,
+                },
+            ),
+            Err(text) => refused(text),
+        }
+    }
+
+    /// The notification of a workflow run's end: its notice as a system reminder, its summary,
+    /// and the run as a task that runs no command. The Session counts the usage of the run's
+    /// agents once its end is taken up, as a background sub-agent's
+    /// (fixtures/background/workflow-agents-print.json, one: modelUsage).
+    fn workflow_notification(&mut self, ended: workflow::End) -> Notification {
+        let stats = &mut self.agents.stats;
+        stats.usage = std::mem::take(&mut stats.usage) + ended.usage.clone();
+        let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
+        task.shell.started = ended.started;
+        task.running = self.running_tasks();
+        Notification {
+            told: Told::Ended,
+            prompt: bash::notification(&ended.notice),
+            notice: ended.notice,
+            summary: ended.summary,
+            code: i32::from(!ended.completed),
+            ended: task,
+            agent: false,
+            workflow: true,
+            event: None,
         }
     }
 
@@ -506,17 +762,23 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands and sub-agents whose ends were taken up
-    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
-    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
-    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
-    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn).
-    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+    /// The notifications of the background commands, sub-agents and workflows whose ends were
+    /// taken up while a Turn runs ([`Actions::ended_now`] just before), in the order they ended,
+    /// whose notices the Turn's next request carries with the results of `calls` (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19; a sub-agent's:
+    /// fixtures/background/print-concurrency-print.json, in-turn-tool; a workflow's:
+    /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
+    /// told later, however soon it ended: no recorded request carries both a launch's result and
+    /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
+    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        self.taken.drain(..).collect()
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
+            .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
+        self.taken.extend(kept);
+        within
     }
 
     /// Takes up the ends of the background commands that ended by now, as the Turn does between
@@ -533,18 +795,29 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A start reported in print mode: the main conversation's command or launched
-    /// Agent, or a foreground Agent's own command.
+    /// Agent, or a foreground Agent's own command. In the interactive shell, the main
+    /// conversation's monitor, whose start the journal keeps
+    /// (fixtures/background/bg-monitor-tty-120x40.json, expected.journal.toolUseResults[1]).
     pub(super) fn began(&self, call: &str) -> Option<Background> {
         let foreground = self
             .agent_owner
             .as_ref()
             .is_some_and(|owner| owner.foreground);
-        if !(self.takes_up_ends() || foreground && self.judged().entrypoint == Entrypoint::Print) {
+        let shell_monitor = self.judged().entrypoint == Entrypoint::Shell
+            && self.agent_owner.is_none()
+            && (self.tasks.iter()).any(|started| started.call == call && started.watch.is_some());
+        if !(self.takes_up_ends()
+            || foreground && self.judged().entrypoint == Entrypoint::Print
+            || shell_monitor)
+        {
             return None;
         }
         if self.agent_owner.is_none() {
             if let Some(launched) = self.agents.began(call, self.running_tasks()) {
                 return Some(launched);
+            }
+            if let Some(moved) = self.mcp_began(call) {
+                return Some(moved);
             }
         }
         let started = self
@@ -558,6 +831,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+            mcp: None,
         })
     }
 
@@ -578,6 +852,26 @@ impl<E: Effects> Actions<E> {
         }
         taken.extend(ended);
         self.taken = taken;
+    }
+}
+
+/// A workflow run's task `task`, with its output file `file`, started by the call `call` and
+/// summarized by `description`: a task that runs no command, started now.
+fn workflow_task(task: String, file: PathBuf, call: String, description: String) -> Background {
+    Background {
+        shell: RunningShell {
+            id: task.clone(),
+            description,
+            command: String::new(),
+            started: Instant::now(),
+            moved_at_timeout: None,
+        },
+        task: Task { id: task, file },
+        call,
+        running: Vec::new(),
+        launched: None,
+        owner: None,
+        mcp: None,
     }
 }
 
@@ -603,7 +897,7 @@ mod tests {
         assert_eq!(began.shell.description, "m");
         assert_eq!(began.shell.command, command);
         assert_eq!(
-            start_record(&watch, &began, "").to_string(),
+            start_record(&watch, &began, "", Entrypoint::Print).to_string(),
             r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
         );
         assert_eq!(notifications(&mut actions), [], "nothing written yet");
@@ -634,5 +928,81 @@ mod tests {
         assert_eq!((last.summary.as_str(), last.code), (summary, 0));
         assert!(last.ended.running.is_empty());
         assert!(!actions.running());
+    }
+
+    /// In the interactive shell, the main conversation's monitor gives the start the journal
+    /// keeps, and the events and the end that wait together once the Turn is over are one
+    /// notification Turn, in order (fixtures/background/bg-monitor-tty-120x40.json,
+    /// expected.journal.toolUseResults[1] and request 4); the row of each event shows it as the
+    /// monitor gave it.
+    #[test]
+    fn a_shells_monitor_is_journaled_and_what_waits_together_is_one_batch() {
+        let command = "for i in 1 2 3; do echo MON_$i; sleep 1; done";
+        let watch = monitor("m1", command);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        let began = actions
+            .began("m1")
+            .expect("the shell's monitor start is journaled");
+        assert_eq!(
+            start_record(&watch, &began, "", Entrypoint::Shell).to_string(),
+            r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
+        );
+        let lines = [(0, "MON_1\n"), (1_000, "MON_2\n"), (2_000, "a < b\n")];
+        wrote(&mut actions, &task, &lines, Some(3_000));
+        exited(&mut actions, &task, 0);
+        let batch = actions.notification_batch();
+        let told: Vec<(Told, Option<&str>)> = (batch.iter())
+            .map(|told| (told.told, told.event.as_deref()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Told::Event, Some("MON_1")),
+                (Told::Event, Some("MON_2")),
+                (Told::Event, Some("a < b")),
+                (Told::Ended, None)
+            ]
+        );
+        assert_eq!(batch[3].summary, "Monitor \"m\" stream ended");
+        assert!(actions.notification_batch().is_empty());
+    }
+
+    /// Print mode keeps a Turn for each of its monitor's events and one for the end
+    /// (fixtures/background/bg-monitor-print.json): the shell's batching is not print's.
+    #[test]
+    fn print_modes_monitor_events_are_one_notification_each() {
+        let watch = monitor("m1", "for i in 1 2; do echo MON_$i; sleep 1; done");
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::none(), Entrypoint::Print);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        wrote(
+            &mut actions,
+            &task,
+            &[
+                (
+                    0, "MON_1
+",
+                ),
+                (
+                    1_000, "MON_2
+",
+                ),
+            ],
+            Some(2_000),
+        );
+        exited(&mut actions, &task, 0);
+        let batches: Vec<Vec<Told>> = std::iter::from_fn(|| {
+            let batch = actions.notification_batch();
+            (!batch.is_empty()).then(|| batch.iter().map(|told| told.told).collect())
+        })
+        .collect();
+        assert_eq!(
+            batches,
+            [vec![Told::Event], vec![Told::Event], vec![Told::Ended]]
+        );
     }
 }

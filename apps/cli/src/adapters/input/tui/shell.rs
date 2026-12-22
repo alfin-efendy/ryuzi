@@ -124,6 +124,9 @@ pub(super) struct Shell<'a> {
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
+    /// The warning of the workflow folders above the Workspace that were not read, under the
+    /// composer for this launch ([`super::workflow_warning`]).
+    pub(super) workflow_warning: Option<String>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -706,6 +709,7 @@ impl Shell<'_> {
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
                 | Effect::Tasks
+                | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
                 | Effect::Mcp
                 | Effect::Powerup
@@ -1358,6 +1362,9 @@ impl Shell<'_> {
                     ))
                 }
                 Effect::Tasks => self.conversation.show_tasks(now),
+                Effect::ListAgents(line) => {
+                    self.conversation.list_agents(line, &mut self.transcript)
+                }
                 Effect::Subtask { line, task } => {
                     self.conversation.subtask(line, &task, &mut self.transcript)
                 }
@@ -2162,7 +2169,8 @@ impl Shell<'_> {
             }
         }
         if let Some(registration) = &mut self.registration {
-            registration.update(self.conversation.busy());
+            let asking = self.conversation.asking();
+            registration.update(self.conversation.busy(), asking, &self.session);
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2285,6 +2293,7 @@ impl Shell<'_> {
         self.composer.keybindings =
             profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
+        self.workflow_warning = super::workflow_warning::take(&self.workspace);
         self.subagent_line = terminal_settings
             .subagent_status_line
             .map(SubagentLine::new);
@@ -2422,6 +2431,7 @@ impl Shell<'_> {
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Tasks
+                        | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
                         | Effect::Mcp
                         | Effect::Powerup
@@ -2832,12 +2842,16 @@ impl Shell<'_> {
             None => Default::default(),
         };
         let scroll_test = self.conversation.scroll_test();
+        let mut status_rows: Vec<_> = self
+            .status_line
+            .as_ref()
+            .map(|line| line.rows(width, height, self.conversation.colours()))
+            .unwrap_or_default();
+        if let Some(warning) = &self.workflow_warning {
+            status_rows.extend(super::workflow_warning::rows(warning, width));
+        }
         let mut shown = Shown {
-            status_rows: self
-                .status_line
-                .as_ref()
-                .map(|line| line.rows(width, height, self.conversation.colours()))
-                .unwrap_or_default(),
+            status_rows,
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)

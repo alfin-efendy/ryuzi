@@ -493,6 +493,20 @@ impl Running {
             self.call = None;
             return;
         }
+        // ListAgents shows no row, SendMessage only its result's
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if messaging::is_tool(&call.tool) {
+            let ran = match report {
+                Report::Ran { .. } => Some(true),
+                Report::Refused => Some(false),
+                _ => None,
+            };
+            if let Some(rows) = message_rows(&call.tool, ran, content) {
+                transcript.extend(rows.map(Entry::Refusal));
+                self.call = None;
+                return;
+            }
+        }
         if call.tool == tools::plan::ENTER.name {
             match report {
                 Report::Ran { .. } => transcript.push(entry_rows(Entering::Entered)),
@@ -507,6 +521,23 @@ impl Running {
             search_error(content, transcript);
             self.call = None;
             return;
+        }
+        // A monitor that started shows its call and its task with the timeout in force at once
+        // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
+        // started · task {taskId} · timeout 10s').
+        if let (Some(timeout), Report::Ran { .. }, false) = (&call.timeout, report, failed) {
+            let task = content
+                .split_once("task ")
+                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_alphanumeric()).next());
+            if let Some(task) = task.filter(|task| !task.is_empty()) {
+                let description = call.description.as_deref().unwrap_or_default();
+                transcript.push(Entry::SuccessfulCall(vec![
+                    format!("● Monitor({})", web_permission_text(description, false)),
+                    format!("  ⎿ \u{a0}Monitor started · task {task} · timeout {timeout}"),
+                ]));
+                self.call = None;
+                return;
+            }
         }
         let header = call.header();
         match (report, header) {
@@ -616,8 +647,9 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool yet; a worktree call would show as any other.
-            Report::Ran { .. } | Report::Worktree { .. } => {
+            // The shell offers no worktree tool and no Workflow yet; such a call would show as
+            // any other.
+            Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
             }
@@ -785,6 +817,8 @@ pub(super) struct Call {
     tool_path: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
+    /// A Monitor call's timeout in force in the shell, as its start row shows it.
+    timeout: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -903,6 +937,7 @@ impl Call {
             tool_path: None,
             cell_id: None,
             web_target: None,
+            timeout: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -945,6 +980,10 @@ impl Call {
         }
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
+        self.timeout = (call.name == tools::monitor::SPEC.name)
+            .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
+            .flatten()
+            .map(|input| tools::monitor::shown(input.timeout_ms));
         self.pattern = match (mode, call.name.as_str()) {
             (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
                 .text("pattern")
@@ -1004,6 +1043,7 @@ impl Call {
         width: usize,
         batch: bool,
         still: bool,
+        hosted: bool,
     ) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
@@ -1038,13 +1078,11 @@ impl Call {
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
-        let title = match (
-            self.phase,
-            &self.description,
-            reading,
-            changing,
-            &self.pattern,
-        ) {
+        // A background Session has no headline: its only classifier surface is `bg`, whose sink
+        // is the job's state (chunk-zq5ajjkk.js zhc/Ghc). Its active group then shows its count in
+        // every phase (chunk-d6s07s7y.js dR, no `Wf`; bg-worktree-permission.json, attach row 8).
+        let headline = self.description.as_ref().filter(|_| !hosted);
+        let title = match (self.phase, headline, reading, changing, &self.pattern) {
             // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
             (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
                 ("Grep", true) => "Searching".to_owned(),
@@ -1077,7 +1115,8 @@ impl Call {
                 .and_then(|shell| shell.progress(now));
             if let Some((elapsed, lines)) = progress {
                 let time = duration(elapsed);
-                if batch {
+                // The count comes before the time, then the ellipsis (chunk-d6s07s7y.js dR).
+                if batch || hosted {
                     rows[0] = format!("{blink}Running 1 shell command · {time}…");
                 } else {
                     rows[0].push_str(&format!(" · {time}"));
@@ -1527,6 +1566,22 @@ pub(super) const STILL_RUNNING: &str = " · 1 shell still running";
 /// A finished Turn's completion row: how long it ran and the local time it finished.
 pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {
     format!("✻ Worked for {} · done {clock}", duration(elapsed))
+}
+
+/// The rows under a ListAgents or SendMessage call named `tool` that ran (`Some(true)`) or was
+/// refused (`Some(false)`) with `content`: none for a listing, the answer's row for a send that
+/// ran, the error for a refused one; None for any other outcome, drawn as any tool's.
+pub(super) fn message_rows(tool: &str, ran: Option<bool>, content: &str) -> Option<Option<String>> {
+    match ran? {
+        true if tool == messaging::LIST.name => Some(None),
+        true => Some(messaging::shown(content)),
+        false => Some(
+            content
+                .strip_prefix("<tool_use_error>")
+                .and_then(|issue| issue.strip_suffix("</tool_use_error>"))
+                .map(|issue| format!("Error: {issue}")),
+        ),
+    }
 }
 
 // fixtures/context/tool-search-120x40.json: discovery itself draws no row.

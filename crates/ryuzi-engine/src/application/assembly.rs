@@ -572,6 +572,10 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and RYUZI_SUBAGENT_EFFORT: the
     // comparator's CLAUDE_CODE_SUBAGENT_ variables of those names (ADR 0004).
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
+    // RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
+    // RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS: the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
+    // CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
+    actions.set_subagent_limits(super::tools::agent::Limits::from_env(environment));
     let mut context = context;
     match &launch_agents.main {
         Some(MainAgent::Option(name)) => {
@@ -652,6 +656,10 @@ pub fn actions<E: Effects>(
         .with_tool_search(environment)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
+        // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and
+        // RYUZI_DISABLE_BACKGROUND_TASKS: the comparator's CLAUDE_AUTO_BACKGROUND_TASKS,
+        // CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS (ADR 0004).
+        .with_mcp_move(super::tools::mcp_task::auto_background(environment))
 }
 
 #[cfg(test)]
