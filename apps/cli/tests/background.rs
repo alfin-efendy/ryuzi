@@ -309,10 +309,7 @@ fn screen_of(output: &str, folder: &Path) -> String {
     (0..50)
         .map(|index| common::shell::row(&screen, index))
         .collect::<Vec<_>>()
-        .join(
-            "
-",
-        )
+        .join("\n")
 }
 
 /// The longest run of the rule character `─` in `text`: a rule spans the console's width.

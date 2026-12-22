@@ -504,7 +504,7 @@ pub fn attach(words: &[String]) -> ExitCode {
     }
     let mut woken = false;
     loop {
-        match daemon::attach(&profile, &short) {
+        match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
             daemon::Attached::Replaced(notice) => {
                 report(notice);

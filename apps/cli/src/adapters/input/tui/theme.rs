@@ -183,6 +183,11 @@ impl Level {
     }
 }
 
+/// Whether the launch's environment has colours drawn at all.
+pub fn takes_colours() -> bool {
+    Level::of(|name| env::var(name).ok()) != Level::None
+}
+
 /// Whether `~~text~~` is struck through at `level` (colour-levels-120x40.json): with colours, in
 /// Windows Terminal (`WT_SESSION`) or under `RYUZI_FORCE_STRIKETHROUGH`; otherwise the text keeps
 /// its tildes, as under `TERM=linux` and `TERM_PROGRAM=Apple_Terminal`.

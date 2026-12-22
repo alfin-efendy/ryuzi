@@ -822,7 +822,7 @@ mod elsewhere {
         1
     }
 
-    pub fn attach(_: &Profile, _: &str) -> super::Attached {
+    pub fn attach(_: &Profile, _: &str, _: bool) -> super::Attached {
         super::Attached::Failed("background sessions are not available on this platform".into())
     }
 

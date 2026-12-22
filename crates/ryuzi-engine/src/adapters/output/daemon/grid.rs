@@ -8,7 +8,7 @@ use std::fmt::Write;
 use std::mem;
 use std::ops::Range;
 
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// The widest and tallest screen kept, however large a Client asks the console to be.
 const LARGEST: u16 = 1000;
@@ -526,7 +526,19 @@ impl Grid {
             if at > 0 && self.lines[row][at].text.is_empty() {
                 at -= 1;
             }
-            self.lines[row][at].text.push(character);
+            let cell = &mut self.lines[row][at];
+            let narrow = !wide(&cell.text);
+            cell.text.push(character);
+            // U+FE0F can make the character an emoji, which takes two cells.
+            if narrow && wide(&cell.text) && at + 1 < self.columns {
+                let right = Cell {
+                    text: String::new(),
+                    style: cell.style,
+                };
+                self.split(row, at + 2);
+                self.lines[row][at + 1] = right;
+                self.advance(at + 2);
+            }
             return;
         }
         if width > self.columns {
@@ -551,13 +563,14 @@ impl Grid {
                 style,
             };
         }
-        // A full row wraps only when the next character comes.
-        if column + width >= self.columns {
-            self.cursor.column = self.columns - 1;
-            self.cursor.wrap = true;
-        } else {
-            self.cursor.column += width;
-        }
+        self.advance(column + width);
+    }
+
+    /// Leaves the cursor at `column` after a character. A full row wraps only when the next one
+    /// comes.
+    fn advance(&mut self, column: usize) {
+        self.cursor.wrap = column >= self.columns;
+        self.cursor.column = column.min(self.columns - 1);
     }
 
     fn move_to(&mut self, row: usize, column: usize) {
@@ -633,9 +646,9 @@ impl Grid {
     }
 }
 
-/// Whether `text` starts with a character two cells wide.
+/// Whether a cell's `text` takes two cells.
 fn wide(text: &str) -> bool {
-    text.chars().next().and_then(UnicodeWidthChar::width) == Some(2)
+    text.width() == 2
 }
 
 #[cfg(test)]
@@ -797,6 +810,26 @@ mod tests {
         assert_eq!(
             replayed(6, 1, "漢字\x1b[2Gx"),
             drawn("\x1b[1;1H x字\x1b[1;3H")
+        );
+    }
+
+    /// The Windows console moves two cells on after a character that U+FE0F makes an emoji, so
+    /// what it writes later on the row, such as streamed text, stands where it says.
+    #[test]
+    fn an_emoji_made_by_a_variation_selector_takes_two_cells() {
+        let row = "\x1b[1;1HA\x1b[1C⚠\u{fe0f}\x1b[1CCheck";
+        assert_eq!(
+            replayed(20, 1, &format!("{row}\x1b[1;12Hone")),
+            drawn("\x1b[1;1HA ⚠\u{fe0f} Check one\x1b[1;15H")
+        );
+        // A change of its right half clears it, and it fills the last two cells of a row.
+        assert_eq!(
+            replayed(20, 1, &format!("{row}\x1b[1;4Hx")),
+            drawn("\x1b[1;1HA  x Check\x1b[1;5H")
+        );
+        assert_eq!(
+            replayed(4, 2, "ab⚠\u{fe0f}c"),
+            drawn("\x1b[1;1Hab⚠\u{fe0f}\x1b[2;1Hc\x1b[2;2H")
         );
     }
 

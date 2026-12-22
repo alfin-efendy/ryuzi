@@ -590,6 +590,46 @@ fn a_replaced_client_cannot_overwrite_its_successors_size_or_draft() {
     owned.end();
 }
 
+/// The Session's screen has true colours (logs-piped.json), and an attached Client draws them only
+/// in a terminal that takes colours: the reference's Client sends its colour level and the Session
+/// keeps to it (chunk-yw9syv6a.js `colorLevel`, chunk-gsedmfsp.js `clampForAttacher`).
+#[test]
+fn an_attached_client_draws_colours_only_in_a_terminal_that_takes_them() {
+    let (bench, short) = Bench::idle();
+    let steps = [
+        shell::wait_for("attached", "READY_FOR_ATTACH"),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let args = ["attach", short.as_str()];
+    let coloured = |capture: &Capture| -> Vec<String> {
+        assert_eq!(capture.exit_code(), 0);
+        let styles = capture.screen("attached")["styles"].array();
+        let styles = styles.iter().map(|run| run[3].str().to_owned());
+        styles
+            .filter(|style| style.contains("fg=") || style.contains("bg="))
+            .collect()
+    };
+    let plain = bench.launch(&args, &steps);
+    assert_eq!(coloured(&plain), Vec::<String>::new(), "under NO_COLOR");
+    // The attributes stay: the draft's caret is an inverse cell.
+    let screen = plain.screen("attached");
+    assert!((screen["styles"].array().iter())
+        .any(|run| run[0].integer() == 37 && run[3].str().contains("inverse")));
+    let coloured = coloured(&bench.term.launch_coloured(
+        &args,
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &bench.extra(),
+    ));
+    assert!(
+        coloured.iter().any(|style| style.contains("fg=#")),
+        "{coloured:?}"
+    );
+    bench.owned.end();
+}
+
 /// The bytes the Client writes when it detaches, then the console host's repaint of the empty
 /// main screen (attach-120x40.json `launches[0].steps[5].output`), after the modes block when
 /// `resent` says so (either when it is `None`). A repaint of the Session's screen that began just
@@ -682,14 +722,23 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
     let busy = bench.status(&short, "busy");
     let session = busy["sessionId"].as_str().unwrap().to_owned();
 
-    // Launch 1: attach while the first Turn is held, then a second Turn typed into it.
+    // Launch 1: attach while the first Turn is held, then a second Turn typed into it. The keys
+    // travel through the service and back, so the draft's screen is taken once it shows.
+    let draft = [
+        (36, rule()),
+        (37, composer("Second prompt.")),
+        (38, rule()),
+        (39, DRAFT_FOOTER.into()),
+    ];
+    let [typed, drafted] = shell::drawn_rows(text("second", "Second prompt."), &draft, SIZE.1);
     let steps = [
         shell::wait_for("attached", "Say hello."),
         sleep("held", 1500),
         bench.tick("release-1", 9),
         shell::wait_for("replied", "Hello from the mock."),
         sleep("idle", 1500),
-        text("second", "Second prompt."),
+        typed,
+        drafted,
         quick(keys("enter", &["Enter"])),
         sleep("sent", 2500),
         bench.tick("release-2", 10),
@@ -739,11 +788,7 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
         &format!("idle\n{}", rows_of(idle)),
     );
     let typed = capture.screen("second");
-    assert_rows(
-        typed,
-        &[(37, composer("Second prompt.")), (39, DRAFT_FOOTER.into())],
-        &format!("second\n{}", rows_of(typed)),
-    );
+    assert_rows(typed, &draft, &format!("second\n{}", rows_of(typed)));
     let sent = capture.screen("sent");
     assert_rows(
         sent,
@@ -777,12 +822,12 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
     // modeResend: the block before an input more than 5 s after the previous one, or after the
     // Client's start for its first input; none before the Enter that follows the text at once.
     let first_output = capture.output_times()[0];
-    let text_at = *capture.input_times("second").first().unwrap();
+    let text_at = *capture.input_times("second input").first().unwrap();
     let enter_at = *capture.input_times("enter").first().unwrap();
     assert_resend(
         &capture,
-        "second",
-        resend_expected(&capture, "second", first_output),
+        "second input",
+        resend_expected(&capture, "second input", first_output),
     );
     assert_resend(
         &capture,
@@ -1282,6 +1327,7 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
                 sleep("b-joined", 1000),
                 sleep("b-joining-2", 2000),
                 terminate("b-ended"),
+                wait_exit("b-gone"),
             ],
         );
         let a = a.join().unwrap();
