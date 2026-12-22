@@ -18,6 +18,9 @@ mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
+#[cfg(windows)]
+#[path = "print/coordinator.rs"]
+mod coordinator;
 #[path = "print/cron.rs"]
 mod cron;
 #[path = "print/debug.rs"]

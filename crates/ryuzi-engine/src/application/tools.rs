@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod coordinator;
 pub mod cron;
 mod effects;
 use effects::Worker;

@@ -556,7 +556,8 @@ fn calls_share_a_prefix_only_with_the_same_shared_head() {
     let (output, requests, agents) = run.finish_with_agents();
     ends_as_recorded(&same, &output, &requests);
     agents_as_recorded(&same, &agents);
-    // Two gate threads start the siblings, so either may go first: the tasks are a set.
+    // Which of the two siblings asks first is a race between their threads; the hold lets only
+    // one ask before the reply, and the tasks are the recorded ones.
     let mut told = tasks(&requests);
     let mut recorded = recorded_tasks(&same);
     told.sort();

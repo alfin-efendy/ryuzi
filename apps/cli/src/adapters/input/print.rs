@@ -41,7 +41,7 @@ use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
+    agent, coordinator, messaging, monitor, Actions, Answer, Background, Effects, Told,
 };
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
@@ -278,7 +278,13 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         }
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
-        let pending = command(prompt, root.as_deref(), options.slash_commands);
+        let coordinating = self.actions().coordinating();
+        let pending = command(
+            prompt,
+            root.as_deref(),
+            options.slash_commands,
+            coordinating,
+        );
         if let Some(compaction) = self
             .session
             .chat
@@ -630,13 +636,18 @@ const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.
 /// The message `prompt` sends: the bundled `/batch` as the shell sends a command, its tags and
 /// then its prompt, which depends on whether the working directory `cwd` is in a git repository
 /// (fixtures/background/batch-command-print.json); any other prompt as it was typed. Without
-/// slash commands (`commands` false) every prompt is sent as typed.
-fn command(prompt: &str, cwd: Option<&Path>, commands: bool) -> Message {
+/// slash commands (`commands` false) every prompt is sent as typed. A coordinator
+/// (`coordinating`) cannot run `/batch`, so its prompt says so instead
+/// (fixtures/background/coordinator-print.json, coord-batch-slash).
+fn command(prompt: &str, cwd: Option<&Path>, commands: bool, coordinating: bool) -> Message {
     match batch::invoked(prompt).filter(|_| commands) {
         Some(args) => Message::ExpandedPrompt {
             line: prompt.to_owned(),
             metadata: output_commands::tags(batch::NAME, args),
-            body: batch::expansion(args, cwd.and_then(files::repository_root).is_some()),
+            body: match coordinating {
+                true => coordinator::BATCH_UNAVAILABLE.to_owned(),
+                false => batch::expansion(args, cwd.and_then(files::repository_root).is_some()),
+            },
         },
         None => Message::User(prompt.to_owned()),
     }

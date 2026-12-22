@@ -715,8 +715,12 @@ pub fn run_with_hooks<E: Effects>(
                     };
                     skills.push((&call.id, Content::Text(body)));
                     tool_record = Some(ToolRecord::Loaded(name, decision));
+                    let said = match actions.judged().coordinating() {
+                        true => coordinator::loaded(name),
+                        false => format!("Launching skill: {name}"),
+                    };
                     break (
-                        ToolResult::ran(&call.id, format!("Launching skill: {name}"), None),
+                        ToolResult::ran(&call.id, said, None),
                         Report::Ran {
                             grant,
                             shell: None,
