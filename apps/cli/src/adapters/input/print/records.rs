@@ -42,6 +42,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
+use crate::domain::peer;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
 use crate::domain::session::Entrypoint;
@@ -54,9 +55,10 @@ use crate::domain::vcs;
 const SENT_CONTENT: usize = 50;
 
 /// A call's input as the records show it. SendMessage's also says for its observers what it
-/// sends and to whom: the recipient, its kind, an agent ID, the main conversation or a name, and
-/// the message cut to [`SENT_CONTENT`] cells (send-message-delivery-print.json, streamInput;
-/// chunk-nkgzbsyw.js `backfillObservableInput`).
+/// sends and to whom: the recipient, its kind, another Session by its address, an agent ID, the
+/// main conversation or a name, and the message cut to [`SENT_CONTENT`] cells
+/// (send-message-delivery-print.json, streamInput; chunk-nkgzbsyw.js `backfillObservableInput`
+/// and `As`).
 fn observed_input(call: &ToolUse) -> Value {
     let mut input = call.input.clone();
     let to = call
@@ -75,6 +77,7 @@ fn observed_input(call: &ToolUse) -> Value {
         (id.strip_prefix('a')).is_some_and(|digits| digits.len() == 16 && hex(digits))
     };
     let kind = match to {
+        to if to.starts_with("uds:") || peer::pipe_name(to).is_some() => "session",
         messaging::MAIN => messaging::MAIN,
         to if agent(to) => "agent",
         _ => "name",
@@ -122,7 +125,8 @@ pub struct Records {
     holds: bool,
     runs: Arc<Mutex<Vec<(String, String)>>>,
     began: RefCell<Vec<Background>>,
-    ended: RefCell<Vec<String>>,
+    /// The ends told, each as [`told_end`] tells it from another.
+    ended: RefCell<Vec<ToldEnd>>,
     answering: RefCell<String>,
     partial: bool,
     streaming: RefCell<Streaming>,
@@ -641,6 +645,7 @@ impl Records {
         if notification.ended.mcp.is_some() {
             return;
         }
+        let end = told_end(&notification.ended);
         if (notification.agent
             && !self
                 .began
@@ -648,11 +653,11 @@ impl Records {
                 .iter()
                 .any(|began| began.task.id == *task))
             || notification.told == Told::Event
-            || self.ended.borrow().contains(task)
+            || self.ended.borrow().contains(&end)
         {
             return;
         }
-        self.ended.borrow_mut().push(task.clone());
+        self.ended.borrow_mut().push(end);
         // A workflow's task records are F01's shapes, not written yet (R66's gap).
         if notification.workflow {
             self.untold_workflows
@@ -878,10 +883,9 @@ impl Records {
             return;
         }
         // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
-        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        // of its own to tell ([`told_end`]; agent-resume-print.json, p-done, taskRecords).
         if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
             let task = &began.task.id;
-            self.ended.borrow_mut().retain(|ended| ended != task);
             let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
             runs.retain(|(known, _)| known != task);
         }
@@ -2082,6 +2086,27 @@ fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
 }
 
+/// An end as the records tell it apart: its task's ID and, for a sub-agent, the call, the prompt
+/// and the end of the run that ended.
+type ToldEnd = (
+    String,
+    Option<(String, String, Option<Result<agent::Final, String>>)>,
+);
+
+/// [`ToldEnd`] of `ended`. A message resumes a sub-agent under the same ID, so each run has an
+/// end of its own; an end a Turn took up comes again with the notification Turn that delivers it,
+/// after the run it went on with began, and is told once (agent-resume-print.json, p-two).
+fn told_end(ended: &Background) -> ToldEnd {
+    let run = (ended.launched.as_ref()).map(|launched| {
+        (
+            ended.call.clone(),
+            launched.prompt.clone(),
+            launched.end.clone(),
+        )
+    });
+    (ended.task.id.clone(), run)
+}
+
 /// Which system/session_state_changed records a run writes: none, each state, or each state
 /// with `sdk_host_only` when only the host reads them (chunk-3c7cc3zk.js offset 9855). The
 /// comparator's variables are named after Ryuzi (ADR 0004); a set variable is one that is not
@@ -2915,6 +2940,12 @@ mod tests {
         assert_eq!(shown(id, "Go."), of(id, "agent", "Go."));
         assert_eq!(shown("alpha", "Go."), of("alpha", "name", "Go."));
         assert_eq!(shown("main", "Go."), of("main", "main", "Go."));
+        // Another Session by its address: a `uds:` one, or its pipe's path (chunk-nkgzbsyw.js
+        // `As` and chunk-sgwgm3b0.js `Ok`; read from source, unmeasured).
+        let pipe = r"\\.\pipe\LOCAL\ryuzi-msg-beta";
+        for to in [format!("uds:{pipe}"), pipe.to_owned()] {
+            assert_eq!(shown(&to, "Go."), of(&to, "session", "Go."));
+        }
         let long = "x".repeat(51);
         let cut = format!("{}…", "x".repeat(49));
         assert_eq!(shown("alpha", &long), of("alpha", "name", &cut));

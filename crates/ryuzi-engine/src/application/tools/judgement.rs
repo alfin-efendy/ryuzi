@@ -959,6 +959,7 @@ impl<E: Effects> Actions<E> {
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
         self.agents.listed.clear();
+        self.agents.names = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

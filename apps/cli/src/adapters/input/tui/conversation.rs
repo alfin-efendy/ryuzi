@@ -10,6 +10,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod panels;
+mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
@@ -84,11 +85,11 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
-pub(super) use permission_rows::web_permission_text;
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
     preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT, DIFF_INDENT,
 };
+pub(super) use permission_rows::{command_rows, web_permission_text};
 pub(super) use running::MOVE_HINT;
 use running::{
     message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
@@ -232,6 +233,8 @@ pub struct Conversation {
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
+    /// What this Session's inbox for local peers brought, when it has one.
+    peers: Option<peers::Desk>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -437,6 +440,12 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                // The two marks are at the start of the text and exclude each other: another
+                // Session's message is framed, so one that quotes a run's notice stays a message.
+                if let Some(entry) = peers::replayed(prompt) {
+                    entries.extend(entry);
+                    continue;
+                }
                 if let Some(row) = workflows::ended_row(prompt) {
                     entries.push(Entry::Wrapped(row));
                     continue;
@@ -456,7 +465,9 @@ fn transcript(
                 unrecorded(&mut calls, &mut entries);
                 for (i, block) in blocks.iter().enumerate() {
                     if let Content::Text(text) = block {
-                        if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
+                        if let Some(entry) = peers::replayed(text) {
+                            entries.extend(entry);
+                        } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
                             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
                         } else {
                             let line = if i + 1 < blocks.len() {
@@ -533,6 +544,7 @@ fn transcript(
                                 result: Vec::new(),
                             });
                         }
+                        entries.extend(peers::replayed(text).flatten());
                     }
                     let Content::ToolResult(result) = block else {
                         continue;
@@ -1273,6 +1285,8 @@ enum Panel {
         dialog: AddDir,
         line: String,
     },
+    /// The review of a held message from another Session.
+    PeerReview(Box<super::peer_review::Review>),
 }
 
 enum SwitchReason {
@@ -1825,6 +1839,7 @@ impl Conversation {
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
+            peers: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -2134,6 +2149,9 @@ impl Conversation {
         }
         self.usage = SessionUsage::new();
         self.previous = None;
+        if let Some(desk) = &mut self.peers {
+            desk.forget_notices();
+        }
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
@@ -2273,6 +2291,11 @@ impl Conversation {
             self.policy = Some(Editor::new(self.judgement.clone(), files));
         }
         self
+    }
+
+    /// Whether a held message from another Session is reviewed.
+    pub(super) fn reviewing(&self) -> bool {
+        matches!(self.panel, Some(Panel::PeerReview(_)))
     }
 
     /// The places the Actions judge calls against now.
@@ -2448,7 +2471,7 @@ impl Conversation {
     pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
-            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
@@ -2607,6 +2630,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Rewind(picker)) => !picker.drawn,
             Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::PeerReview(review)) => !review.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
             Some(Panel::Plan(dialog)) => !dialog.drawn,
@@ -2664,6 +2688,7 @@ impl Conversation {
     fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
         match panel {
             Some(Panel::Permission(prompt)) => prompt.drawn = value == PromptFrame::Visible,
+            Some(Panel::PeerReview(review)) => review.drawn = value == PromptFrame::Visible,
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
@@ -2718,6 +2743,7 @@ impl Conversation {
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
+            Some(Panel::PeerReview(review)) => review.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
@@ -2794,6 +2820,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
             .chain(self.workflows.deadline())
             .min()
@@ -3058,6 +3085,42 @@ mod tests {
     use crate::adapters::output::plan::render_account_usage;
     use crate::domain::permission::Ask;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_reopened_session_replays_a_peers_rows_and_a_runs_end_row() {
+        use crate::domain::cross_session;
+        let message = "<cross-session-message from-name=\"beta\" from-mode=\"prompting\">\nHi\n\
+                       </cross-session-message>";
+        // Another Session's message that quotes a run's end is still a message.
+        let ended = format!(
+            "<system-reminder>\n{}\n\n<task-notification>\n\
+             <summary>Dynamic workflow \"W\" completed</summary>\n\
+             </task-notification>\n</system-reminder>",
+            tools::workflow::NOTICE
+        );
+        let idle = format!("{}\"beta\" is idle now.", cross_session::NOTICE);
+        let records: Vec<Record> = [
+            cross_session::framed(message, false),
+            idle,
+            ended.clone(),
+            cross_session::framed(&ended, false),
+        ]
+        .into_iter()
+        .map(|prompt| Record::Message(Message::User(prompt)))
+        .collect();
+        let rows = preview(&records);
+        assert_eq!(
+            rows[..2],
+            [
+                Entry::PeerMessage {
+                    name: "beta".into(),
+                    body: "Hi".into()
+                },
+                Entry::Wrapped("● Dynamic workflow \"W\" completed".into()),
+            ]
+        );
+        assert!(matches!(rows[2..], [Entry::PeerMessage { .. }]), "{rows:?}");
+    }
 
     #[test]
     fn leading_rename_does_not_select_the_shell_request_path() {

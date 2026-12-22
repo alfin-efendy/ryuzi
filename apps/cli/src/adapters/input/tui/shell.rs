@@ -255,7 +255,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
-    selection: Option<selection::Highlight>,
+    selection: Option<selection::Placement>,
     opened: Vec<usize>,
     hover: Hover,
 }
@@ -1121,10 +1121,14 @@ impl Shell<'_> {
         let link = frame.reply_link(&view, width, height, mouse);
         let (_, skipped, shown) = &view;
         let cell = Cell {
-            row: skipped + mouse.row.min(height - 1),
+            row: mouse.row.min(height - 1),
             column: mouse.column.min(width - 1),
         };
-        let fixed = mouse.row >= *shown;
+        let at = selection::View {
+            skipped: *skipped,
+            shown: *shown,
+        };
+        let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
             frame.word_row(&view, screen, mouse.row)
@@ -1143,16 +1147,12 @@ impl Shell<'_> {
                     width,
                     height - *shown,
                 );
-                self.selection.start(cell, now, screen, inset, word);
-                self.selection.fixed = fixed;
+                self.selection.start(cell, at, now, screen, inset, word);
             }
-            MouseAction::Drag => {
-                self.selection.motion(cell, word);
-                self.selection.fixed |= fixed;
-            }
+            MouseAction::Drag => self.selection.motion(cell, at, word),
             MouseAction::Release => {
                 let pressed = self.selection.held();
-                if self.selection.release() && self.selection.copy_on_select != Some(false) {
+                if self.selection.release(at) && self.selection.copy_on_select != Some(false) {
                     let text = self.selected_text();
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
@@ -1160,7 +1160,7 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !fixed {
+                if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
                         return;
@@ -2756,7 +2756,13 @@ impl Shell<'_> {
                 }
                 None
             };
-            if let (Some(hint), Some(index)) = (hint, rows.iter().rposition(|row| !row.is_empty()))
+            let title = (rows.iter().position(|row| row == super::peer_review::TITLE))
+                .filter(|_| self.conversation.reviewing());
+            if let (Some(hint), Some(index)) = (hint, title) {
+                let room = width.saturating_sub(1 + super::peer_review::TITLE.len());
+                rows[index].push_str(&format!("{:>room$}", hint.trim_start()));
+            } else if let (Some(hint), Some(index)) =
+                (hint, rows.iter().rposition(|row| !row.is_empty()))
             {
                 rows[index] = hint.to_owned();
                 panel_styles.retain(|(row, ..)| *row != index);
@@ -2934,7 +2940,7 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
-            selection: self.selection.highlight(),
+            selection: self.selection.placement(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
         };

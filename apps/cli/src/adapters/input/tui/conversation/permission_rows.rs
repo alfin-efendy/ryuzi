@@ -720,7 +720,7 @@ pub(super) fn permission_rows_from(
 /// 96 cells have one, and a 131-cell command and two lines have it on every row; 80x24 records
 /// 50 cells without and a 106-cell wrapped command with it). The exact single-line threshold
 /// between 50 and 89 cells and other widths are not measured; 80 cells fits every recorded case.
-pub(super) fn command_rows(command: &str, width: usize) -> Vec<String> {
+pub(in super::super) fn command_rows(command: &str, width: usize) -> Vec<String> {
     let lines: Vec<&str> = command.split('\n').collect();
     let wide = lines.len() > 1
         || lines

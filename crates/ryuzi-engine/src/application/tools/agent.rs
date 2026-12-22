@@ -505,6 +505,9 @@ pub struct Stats {
 
 #[derive(Default)]
 pub struct Runner {
+    /// The other Sessions of this machine, when a client reaches them
+    /// ([`Actions::set_peers`]).
+    pub(super) peers: Option<super::messaging::SharedPeers>,
     context: Context,
     /// The agents of the launch's agent files, in the order of their names.
     file_agents: Vec<Agent>,
@@ -529,6 +532,8 @@ pub struct Runner {
     /// The sub-agents of the main conversation, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
+    /// The names of every sub-agent of the conversation, those that sub-agents started too.
+    pub(super) names: nesting::Names,
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
@@ -3009,27 +3014,34 @@ pub(super) fn run_with_questions<E: Effects>(
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
     announce(&mut child, !background);
+    let listed = Listed::launched(
+        call,
+        &child.turn.id,
+        &child.kind,
+        child.started,
+        child.inbox.clone(),
+    );
+    // Before it runs, since it may send a message at once.
+    let names = actions.agents.names.clone();
+    names.add(&listed.id, listed.name.as_deref());
     if background {
         let description = call.text("description").unwrap_or_default();
-        let listed = Listed::launched(
-            call,
-            &child.turn.id,
-            &child.kind,
-            child.started,
-            child.inbox.clone(),
-        );
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
                 actions.agents.listed.push(listed);
                 Ok((ToolResult::ran(&call.id, text, None), ran))
             }
-            Err(text) => refused(text),
+            Err(text) => {
+                names.remove(&listed.id);
+                refused(text)
+            }
         };
     }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {
+            names.remove(&listed.id);
             actions.agents.stats.failed += 1;
             let text = format!("The sub-agent was not started: {reason}");
             return Ok((ToolResult::ran(&call.id, text, Some(true)), ran));
@@ -3100,13 +3112,6 @@ pub(super) fn run_with_questions<E: Effects>(
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
     if let Some(run) = run {
-        let listed = Listed::launched(
-            call,
-            &child.turn.id,
-            &child.kind,
-            child.started,
-            child.inbox.clone(),
-        );
         actions.agents.listed.push(listed.ended_within(status));
         let left = resume::Left {
             ran: run,

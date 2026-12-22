@@ -154,6 +154,7 @@ impl<E: Effects> Actions<E> {
         self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.names = Default::default();
         self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();

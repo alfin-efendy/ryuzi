@@ -798,7 +798,8 @@ impl<E: Effects> Actions<E> {
             if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
                 return invalid();
             }
-            if let Some(text) = messaging::refusal(call) {
+            let child = matches!(judged.agents, agent::Scope::Child(_));
+            if let Some(text) = messaging::refusal(call, child) {
                 return refused(text);
             }
         }

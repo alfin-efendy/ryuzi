@@ -44,7 +44,8 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_user_shell(now, transcript);
+        let brought = self.receive_peers(transcript);
+        let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
@@ -92,7 +93,10 @@ impl Conversation {
             }
         }
         let Some(running) = &mut self.running else {
-            return self.notify(now, transcript) || took;
+            // Another Session's messages wait for the person's own queued input.
+            let sent = self.notify(now, transcript)
+                || queue.is_empty() && self.submit_peers(now, transcript);
+            return sent || took;
         };
         if let Some(title) = running.titles.as_ref().and_then(TitleRequests::take_title) {
             if self.session_name.is_none() || !self.title_from_rename {
@@ -294,15 +298,21 @@ impl Conversation {
                             self.blocked_draft = Some(Draft::join(&blocked));
                         }
                     }
-                    if prompts.is_empty() {
+                    // Messages from other Sessions join the same request, after the
+                    // person's own words.
+                    let messages = self.peers.as_ref().map(peers::Desk::messages);
+                    let messages = messages.unwrap_or_default();
+                    if prompts.is_empty() && messages.is_empty() {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
                     );
-                    let recorded =
+                    let mut recorded =
                         tools::waiting_blocks(&prompts.iter().map(Draft::text).collect::<Vec<_>>());
+                    let received = peers::waiting_message_blocks(&messages);
+                    recorded.extend(received.iter().map(|prompt| prompt.block.clone()));
                     let written = running
                         .log
                         .lock()
@@ -321,6 +331,7 @@ impl Conversation {
                         block,
                         notes: notes.next().unwrap_or_default(),
                     });
+                    let batch = batch.chain(received);
                     if reply.send(Ok(batch.collect())).is_ok() {
                         if let Some(titles) = &mut running.titles {
                             for prompt in &prompts {
@@ -328,11 +339,16 @@ impl Conversation {
                             }
                         }
                         queue.drain(..prompts.len());
+                        if let Some(desk) = &mut self.peers {
+                            desk.handed_over(messages.len());
+                        }
                         running.collapse_call(transcript);
                         transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
                             line: line.echo(),
                             result: Vec::new(),
                         }));
+                        transcript
+                            .extend(messages.iter().map(|content| peers::message_entry(content)));
                     }
                 }
                 Event::Unrecorded(why) => {

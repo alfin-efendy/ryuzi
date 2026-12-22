@@ -7,12 +7,13 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::cross_session::same_name;
 use crate::domain::session::{Entrypoint, Message};
 use crate::domain::turn::Usage;
 
@@ -107,6 +108,43 @@ impl Drop for Slot {
     }
 }
 
+/// The agent ID and the name of each sub-agent the conversation started, at any depth: the main
+/// conversation's Actions and each sub-agent's share them, so that a message one sends to
+/// another's name goes to no other Session (chunk-xs97k5af.js `me`, `agentNameRegistry`).
+#[derive(Debug, Default, Clone)]
+pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
+
+#[derive(Debug)]
+struct Named {
+    id: String,
+    name: Option<String>,
+}
+
+impl Names {
+    fn all(&self) -> MutexGuard<'_, Vec<Named>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn add(&self, id: &str, name: Option<&str>) {
+        self.all().push(Named {
+            id: id.to_owned(),
+            name: name.map(str::to_owned),
+        });
+    }
+
+    /// The sub-agent `id` was not started after all.
+    pub(super) fn remove(&self, id: &str) {
+        self.all().retain(|named| named.id != id);
+    }
+
+    /// Whether `to` is the agent ID or the name of one.
+    pub(in super::super) fn hold(&self, to: &str) -> bool {
+        self.all().iter().any(|Named { id, name }| {
+            same_name(to, id) || name.as_deref().is_some_and(|name| same_name(to, name))
+        })
+    }
+}
+
 /// Where a sub-agent stands: its depth, the sub-agent that launched it, if one did, and its
 /// place among the sub-agents running.
 #[derive(Debug)]
@@ -152,6 +190,8 @@ impl Runner {
     /// launches sub-agents of its own as these Actions do.
     pub(super) fn for_worker(&self) -> Runner {
         Runner {
+            peers: self.peers.clone(),
+            names: self.names.clone(),
             context: self.context.clone(),
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),

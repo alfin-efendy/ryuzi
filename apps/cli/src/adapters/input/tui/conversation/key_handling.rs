@@ -33,6 +33,12 @@ impl Conversation {
                     self.offer_answer = Some(answer);
                 }
             }
+            Some(Panel::PeerReview(review)) => {
+                let id = review.id;
+                if let Some(deliver) = review.key(key) {
+                    self.reviewed(id, deliver, transcript);
+                }
+            }
             Some(Panel::Status {
                 panel,
                 first_frame,

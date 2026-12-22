@@ -747,6 +747,17 @@ pub(super) fn session<P: Profile>(
     if shell.reader.is_some() {
         shell.conversation.read_flat();
     }
+    // The other Sessions of this machine, and what this Session's inbox brings from them.
+    let (peers, inbox) = match &shell.registration {
+        Some(registration) => (
+            registration.peers(),
+            registration.inbox().map(|inbox| (**inbox).clone()),
+        ),
+        None => Default::default(),
+    };
+    shell
+        .conversation
+        .join_peers(peers, inbox, console.waker(), &shell.workspace);
     shell.run(console, renderer, picked, initial_prompt)
 }
 
