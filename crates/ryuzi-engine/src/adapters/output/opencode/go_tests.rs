@@ -216,6 +216,66 @@ fn chat_stream_uses_the_selected_compatibility_and_final_usage() {
     assert_eq!(body["tools"][0]["function"]["name"], "Read");
 }
 
+/// Iceman Contributor Free declares the structured list, which text must never replace.
+#[test]
+fn chat_reads_structured_reasoning_and_never_replays_it_as_text() {
+    let id = "iceman-contributor-free";
+    let events = [
+        json!({"choices":[{"delta":{"reasoning_details":[
+            {"type":"reasoning.text","text":"pl","index":0},
+            {"type":"reasoning.summary","summary":"an","index":1},
+            {"type":"reasoning.encrypted","data":"opaque","index":2}]}}]}),
+        json!({"choices":[{"delta":{"content":"Go!"},"finish_reason":"stop"}]}),
+    ]
+    .map(|event| {
+        format!(
+            "data: {event}
+
+"
+        )
+    })
+    .concat();
+    let (go, worker) = provider(
+        json!([{"id":id,"cost":{"text":{"input":{"price":0},"output":{"price":0}}},
+        "api":{"chat-completions":{"compatibility":{"reasoning_field":"reasoning_details"}}}}]),
+        vec![sse(&format!(
+            "{events}data: [DONE]
+
+"
+        ))],
+    );
+    let mut request = request(id);
+    request.messages.push(Message::Assistant("Earlier".into()));
+    request.messages.push(Message::User("Next".into()));
+    let mut thinking = String::new();
+    go.stream(
+        &request,
+        &Credential::api_key(KEY),
+        &mut |delta| {
+            if let Delta::Thinking(text) = delta {
+                thinking.push_str(&text)
+            }
+        },
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    let body = &worker.join().unwrap()[1].body;
+    let replayed: Vec<_> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "assistant")
+        .collect();
+    assert_eq!(replayed.len(), 2);
+    for message in replayed {
+        for field in ["reasoning_details", "reasoning_content"] {
+            assert!(message.get(field).is_none(), "{message}");
+        }
+    }
+    assert_eq!(thinking, "plan");
+}
+
 #[test]
 fn chat_defaults_to_completion_tokens_and_honours_disabled_capabilities() {
     let (go, worker) = provider(
