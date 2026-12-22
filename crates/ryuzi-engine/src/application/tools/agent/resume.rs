@@ -15,12 +15,12 @@ use super::super::{
 };
 use super::{Child, Final, Queued};
 use crate::application::chat::USER_INTERRUPT;
-use crate::domain::action::ToolUse;
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::permission::Places;
 use crate::domain::session::Message;
-use crate::domain::turn::Reply;
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Reply, TurnError};
+use serde_json::Value;
 
 /// How long a message waits for the run of a sub-agent that was stopped to end.
 const WINDING_DOWN: Duration = Duration::from_secs(10);
@@ -101,6 +101,7 @@ pub(super) fn keep(mut child: Child, left: Left, apart: Apart) {
         judged(&child.judgement).places = places;
     }
     let inbox = child.inbox.clone();
+    let within = left.foreground;
     inbox.keep(Box::new(Kept {
         child,
         file: left.file,
@@ -109,6 +110,11 @@ pub(super) fn keep(mut child: Child, left: Left, apart: Apart) {
         foreground: left.foreground,
         worktree: left.worktree,
     }));
+    // A background run's worker closes its inbox at the run's end ([`Actions::run_agent`]); one
+    // that ran within its call has no worker, and has ended.
+    if within {
+        inbox.close();
+    }
 }
 
 impl<E: Effects> Actions<E> {
@@ -124,7 +130,13 @@ impl<E: Effects> Actions<E> {
         let listed = self.agents.listed.iter().find(|agent| agent.id == id);
         let inbox = listed.ok_or("nothing was kept of it")?.inbox().clone();
         let kept = inbox.take_kept(WINDING_DOWN);
-        let kept = *kept.ok_or("nothing was kept of its last run to go on from")?;
+        let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
+        // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
+        // from source, unmeasured).
+        if (kept.worktree.as_ref()).is_some_and(|(path, _)| !self.effects.is_dir(path)) {
+            inbox.keep(kept);
+            return Err("the worktree it worked in no longer exists");
+        }
         let Kept {
             mut child,
             file,
@@ -132,7 +144,7 @@ impl<E: Effects> Actions<E> {
             interrupted,
             foreground,
             worktree,
-        } = kept;
+        } = *kept;
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let cwd = self.cwd();
         let session = session.as_deref().unwrap_or_default();
@@ -228,9 +240,28 @@ fn answered(call: &ToolUse, end: &Result<Final, String>) -> ToolResult {
     }
 }
 
+/// The tools the calls of `history` name, each once, in the order they were first used.
+fn tools_used(history: &[Message]) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    let blocks = history.iter().filter_map(|message| match message {
+        Message::AssistantBlocks(blocks) => Some(blocks),
+        _ => None,
+    });
+    for block in blocks.flatten() {
+        if let Content::ToolUse(tool) = block {
+            if !names.contains(&tool.name.as_str()) {
+                names.push(&tool.name);
+            }
+        }
+    }
+    names
+}
+
 /// Runs the sub-agent `queued`, which the SendMessage `call` resumed with background tasks off,
-/// within that call: the call's result and how it is reported. Its records are those of a task
-/// that runs to its end within the call, and it is kept again.
+/// within that call: the call's result, how it is reported and, when it hands a report back, what
+/// the records keep of the call. Its records are those of a task that runs to its end within the
+/// call, and it is kept again. An interruption stops it, and the next message resumes it as one
+/// that was stopped.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn run_within<E: Effects>(
     actions: &mut Actions<E>,
@@ -243,7 +274,7 @@ pub(in super::super) fn run_within<E: Effects>(
     before: &mut super::super::BeforeTool<'_>,
     ask: &mut dyn FnMut(&ToolUse, Inquiry<'_>) -> Answer,
     observe: &mut dyn FnMut(Step<'_>, Meta),
-) -> Result<(ToolResult, Report), TurnError> {
+) -> Result<(ToolResult, Report, Option<Value>), TurnError> {
     let Queued {
         child,
         file,
@@ -267,27 +298,65 @@ pub(in super::super) fn run_within<E: Effects>(
         &mut |_, _| Ok(()),
         observe,
         &mut run,
-    )?;
-    let end = match ended {
-        super::Ended::Stopped => {
-            actions.agents.mark(&child.turn.id, Status::Killed);
-            return Ok((ToolResult::not_run(&call.id, REJECTED), Report::Rejected));
+    );
+    let (end, cut) = match ended {
+        Ok(super::Ended::Completed(text, tokens, calls)) => {
+            let report = Final {
+                text,
+                tokens,
+                tool_uses: calls,
+                duration_ms: child.started.elapsed().as_millis() as u64,
+            };
+            (Some(Ok(report)), None)
         }
-        super::Ended::Completed(text, tokens, calls) => Ok(Final {
-            text,
-            tokens,
-            tool_uses: calls,
-            duration_ms: child.started.elapsed().as_millis() as u64,
-        }),
-        super::Ended::Failed(reason) | super::Ended::Terminated(reason) => Err(reason),
+        Ok(super::Ended::Failed(reason) | super::Ended::Terminated(reason)) => {
+            (Some(Err(reason)), None)
+        }
+        Ok(super::Ended::Stopped) => (None, None),
+        Err(error) => (None, Some(error)),
     };
-    let status = match end {
-        Ok(_) => Status::Completed,
-        Err(_) => Status::Failed,
+    let status = match &end {
+        Some(Ok(_)) => Status::Completed,
+        Some(Err(_)) => Status::Failed,
+        None => Status::Killed,
     };
     actions.agents.mark(&child.turn.id, status);
+    let record = match (&end, &run) {
+        (Some(Ok(report)), Some(ran)) => {
+            let to = call.text("to").unwrap_or_default();
+            let tools = tools_used(&ran.history);
+            let id = &child.turn.id;
+            Some(messaging::handed_back(to, id, &report.text, &tools))
+        }
+        _ => None,
+    };
+    let mut ended = child.task(&call.id, &description, file.clone(), end.clone());
+    if let Some(launched) = &mut ended.launched {
+        launched.handed_back.clone_from(&record);
+    }
+    if let Some(ran) = run {
+        let resumed = child.resumed.as_ref();
+        let left = Left {
+            ran,
+            interrupted: end.is_none(),
+            foreground: true,
+            file: Some(file),
+            worktree: resumed.and_then(|resumed| resumed.worktree.clone()),
+        };
+        keep(child, left, None);
+    }
+    let Some(end) = end else {
+        observe(Step::Stopped(&ended), Meta::Ordinary);
+        return match cut {
+            Some(error) => Err(error),
+            None => Ok((
+                ToolResult::not_run(&call.id, REJECTED),
+                Report::Rejected,
+                None,
+            )),
+        };
+    };
     let result = answered(call, &end);
-    let ended = child.task(&call.id, &description, file.clone(), Some(end.clone()));
     let notification = Notification {
         told: Told::Ended,
         prompt: String::new(),
@@ -300,15 +369,55 @@ pub(in super::super) fn run_within<E: Effects>(
         event: None,
     };
     observe(Step::Ended(&notification), Meta::Ordinary);
-    if let Some(ran) = run {
-        let left = Left {
-            ran,
-            interrupted: false,
-            foreground: true,
-            file: Some(file),
-            worktree: None,
-        };
-        keep(child, left, None);
+    Ok((result, report, record))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::tests::{call, places, reply, Memory};
+    use super::super::super::Grant;
+    use super::*;
+    use crate::domain::permission::Policy;
+
+    /// A sub-agent whose kept worktree was removed since is not resumed into a folder that is
+    /// not there: the send says why. It stays kept, and once the folder is back a send resumes
+    /// it (chunk-r8434nwf.js, worktree_gone; read from source, unmeasured).
+    #[test]
+    fn a_sub_agent_whose_worktree_is_gone_is_not_resumed() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        let input =
+            r#"{"name":"alpha","description":"Work","prompt":"Look.","run_in_background":false}"#;
+        super::super::run(
+            &mut actions,
+            &call("a", "Agent", input),
+            Grant::Mode,
+            &mut |_| Ok(reply(vec![Content::Text("Report.".into())], "end_turn")),
+            &Cancel::default(),
+            &mut Vec::new(),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        let worktree = PathBuf::from(r"D:\p\ws\.ryuzi\worktrees\agent-a");
+        let inbox = actions.agents.listed[0].inbox().clone();
+        let mut kept = inbox.take_kept(Duration::ZERO).unwrap();
+        kept.worktree = Some((worktree.clone(), "worktree-agent-a".into()));
+        inbox.keep(kept);
+        let message = call("s", "SendMessage", r#"{"to":"alpha","message":"Again."}"#);
+        let (refused, _, record) = actions.run_messaging(&message, Grant::Mode);
+        assert!(
+            refused.content.contains("worktree it worked in no longer"),
+            "{}",
+            refused.content
+        );
+        assert!(record.is_none() && !actions.agents.has_launches());
+        actions.effects.folders.push(worktree);
+        let (resumed, _, _) = actions.run_messaging(&message, Grant::Mode);
+        assert!(
+            resumed.content.contains("Resuming agent alpha"),
+            "{}",
+            resumed.content
+        );
     }
-    Ok((result, report))
 }

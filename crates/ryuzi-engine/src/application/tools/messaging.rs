@@ -355,10 +355,10 @@ fn session_identity(root: &Path, seed: &str) -> Identity {
     }
 }
 
-/// The first hexadecimal digits of the SHA-256 of `text`, lowercase.
+/// The first 16 hexadecimal digits of the SHA-256 of `text`, lowercase.
 fn digest(text: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
-    digest.as_ref()[..6]
+    digest.as_ref()[..8]
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -549,17 +549,48 @@ fn changed_hands(to: &str, before: &str, now: &str) -> String {
 /// (agent-resume-print.json, p-done).
 const RESUMING: &str = "Resuming agent ";
 
-/// The answer to a send to `to` that resumed the sub-agent `id`: the recorded members, the
-/// message naming the recipient as it was named, an agent ID by its first seven characters
-/// (agent-resume-print.json, p-done and p-byid; chunk-nkgzbsyw.js `$s` and `At`).
-fn resumed(to: &str, id: &str) -> String {
-    let shown = match to == id {
+/// The sub-agent `id` as the answer to a send to `to` names it: as it was named, an agent ID by
+/// its first seven characters (chunk-nkgzbsyw.js `At`).
+fn displayed<'a>(to: &'a str, id: &str) -> &'a str {
+    match to == id {
         true => to.get(..7).unwrap_or(to),
         false => to,
+    }
+}
+
+fn pin(to: &str, id: &str) -> Value {
+    json!({"id": id, "name": to, "ref": reference(id)})
+}
+
+/// The answer to a send to `to` that resumed the sub-agent `id`: the recorded members
+/// (agent-resume-print.json, p-done and p-byid; chunk-nkgzbsyw.js `$s`).
+fn resumed(to: &str, id: &str) -> String {
+    let message = format!("{RESUMING}{}", displayed(to, id));
+    json!({"success": true, "message": message, "resumedAgentId": id, "pin": pin(to, id)})
+        .to_string()
+}
+
+/// What the records keep of a send to `to` that ran the sub-agent `id` within itself, which
+/// handed `report` back and used `tools` in its runs: the comparator's object, the report apart
+/// from the answer (agent-resume-print.json, p-nobg, toolUseResult; chunk-nkgzbsyw.js `Es`). The
+/// counts are of the comparator's own notes around a report, which Ryuzi writes none of; the hash
+/// is of the report's blocks (chunk-hqqbswma.js `FIt`).
+pub(super) fn handed_back(to: &str, id: &str, report: &str, tools: &[&str]) -> Value {
+    let (content, hashed) = match report {
+        "" => (json!([]), "0".to_owned()),
+        text => {
+            let hashed = format!("1:{}:{text}", text.encode_utf16().count());
+            (json!([{"type": "text", "text": text}]), hashed)
+        }
     };
-    let pin = json!({"id": id, "name": to, "ref": reference(id)});
-    let message = format!("{RESUMING}{shown}");
-    json!({"success": true, "message": message, "resumedAgentId": id, "pin": pin}).to_string()
+    let mut handback = json!({"adviceNotes": [], "displayName": displayed(to, id),
+        "content": content, "harnessNoteCount": 0, "harnessTailCount": 0,
+        "harnessSectionHash": digest(&hashed)});
+    if !tools.is_empty() {
+        handback["toolsUsed"] = json!(tools);
+    }
+    json!({"success": true, "message": "Resumed agent. Its final report is not in this message.",
+        "inlineHandback": handback, "pin": pin(to, id)})
 }
 
 /// The first sentence of the refusal of a send to a sub-agent the person stopped ends with this,

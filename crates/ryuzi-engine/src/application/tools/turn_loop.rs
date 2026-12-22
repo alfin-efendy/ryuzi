@@ -795,18 +795,22 @@ pub fn run_with_hooks<E: Effects>(
                     let (result, report, sent) = actions.run_messaging(call, grant);
                     tool_record = sent.map(ToolRecord::Sent);
                     match actions.agents.within.take() {
-                        Some(resumed) => agent::run_within(
-                            actions,
-                            resumed,
-                            call,
-                            report,
-                            send,
-                            cancel,
-                            &mut denials,
-                            before,
-                            ask,
-                            observe,
-                        )?,
+                        Some(resumed) => {
+                            let (result, report, sent) = agent::run_within(
+                                actions,
+                                resumed,
+                                call,
+                                report,
+                                send,
+                                cancel,
+                                &mut denials,
+                                before,
+                                ask,
+                                observe,
+                            )?;
+                            tool_record = sent.map(ToolRecord::Sent);
+                            (result, report)
+                        }
                         None => (result, report),
                     }
                 } else if call.name == monitor::SPEC.name {

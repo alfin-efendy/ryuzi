@@ -261,7 +261,11 @@ fn run_2() {
     assert_eq!(lines.len(), 6);
     assert_eq!(lines[0],"[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.");
     assert_eq!(lines[1], "  SUB_ALPHA done");
-    let id = lines[2].strip_prefix("agentId: a").unwrap();
+    // Fact beside the ID: SendMessage with it continues the sub-agent (agent-resume-print.json,
+    // p-fg; the comparator's result of the Agent call).
+    let (id, again) = lines[2].split_once(' ').unwrap().1.split_once(' ').unwrap();
+    assert!(again.contains("SendMessage"), "{again}");
+    let id = id.strip_prefix('a').unwrap();
     assert_eq!(id.len(), 16);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_eq!(lines[3], "<usage>subagent_tokens: 17");
@@ -434,7 +438,7 @@ fn run_in_background_as_a_string_is_an_input_error() {
 /// its summary: Ryuzi's own words (ADR 0025). Facts of the second: a message resumes the
 /// sub-agent, the same task then notifies again, and the user has not seen what it wrote.
 const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
-const NOTE: &str = "Send it another message with SendMessage to resume it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
+const NOTE: &str = "A message sent to it with SendMessage resumes it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
 /// A run whose main conversation launches one sub-agent with `input`, ends its Turn with
 /// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies,
 /// the first after the launching Turn has ended.
@@ -468,7 +472,14 @@ fn launch(run: &ToolRun, index: usize, at: usize) -> (String, String) {
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     // A notification reports the result. Continue without waiting, guessing or
     // repeating the work. Neither the task id nor its empty file is for the user.
-    for fact in ["notification", "Go on", "guess", "a second time"] {
+    // SendMessage continues it, while it works and later.
+    for fact in [
+        "notification",
+        "Go on",
+        "guess",
+        "a second time",
+        "SendMessage",
+    ] {
         assert!(lines[2].contains(fact), "{}", lines[2]);
     }
     assert!(!lines[2].contains("after this turn"));

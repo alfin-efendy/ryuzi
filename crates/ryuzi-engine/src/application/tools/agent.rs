@@ -404,8 +404,14 @@ pub(super) const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this n
 /// What the notification says of the sub-agent after its summary. Ryuzi's own words for the
 /// comparator's facts (agent-resume-print.json, p-done): a message resumes it, and the same task
 /// notifies again.
-const NOTE: &str = "Send it another message with SendMessage to resume it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
-/// The same of a sub-agent no message resumes: one a sub-agent launched, or a /subtask fork.
+const NOTE: &str = "A message sent to it with SendMessage resumes it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
+/// The same of one that goes on at once with a message that still waited (the recorded note of
+/// p-race's first notification; facts: the message came too late for this result, the sub-agent
+/// is being resumed with it and notifies again, and the sender waits for that before it sends
+/// again).
+const NOTE_GOES_ON: &str = "A message sent to it came too late for this result. It is being resumed with that message, and the same task ID notifies again when it ends: wait for that notification before you send the message again. The user has not seen what it wrote.";
+/// The same of a sub-agent no message resumes: one a sub-agent launched, a /subtask fork, or
+/// one of a conversation without SendMessage.
 const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// What the reason of a sub-agent that a failed request ended says before the Provider's error:
 /// the comparator's words, the whole text of the call's error result, of the task's error and of
@@ -736,9 +742,12 @@ impl<E: Effects> Actions<E> {
             }
             self.taken.push_back(end);
             if let Some(continued) = self.continue_agent(id) {
-                let end = self.taken.back_mut();
-                if let Some(launched) = end.and_then(|end| end.ended.launched.as_mut()) {
-                    launched.continued = Some(Box::new(continued));
+                if let Some(end) = self.taken.back_mut() {
+                    end.notice = goes_on(&end.notice);
+                    end.prompt = bash::notification(&end.notice);
+                    if let Some(launched) = &mut end.ended.launched {
+                        launched.continued = Some(Box::new(continued));
+                    }
                 }
             }
         }
@@ -839,8 +848,7 @@ struct Child {
     isolated: bool,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
-    /// Whether a message can resume it once it has ended: a sub-agent of the main
-    /// conversation that the Agent tool launched.
+    /// Whether a message can resume it once it has ended ([`resumable`]).
     resumable: bool,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
@@ -882,6 +890,11 @@ pub struct Launched {
     pub stats: Stats,
     /// The messages that wait for its next tool round.
     pub inbox: Inbox,
+    /// Whether a message can continue it (canContinueAgent).
+    pub resumable: bool,
+    /// Once a run within a SendMessage call has handed its report back: what the records keep of
+    /// that call.
+    pub handed_back: Option<Value>,
     /// For a run a message resumed, what it added to the conversation before its first request.
     pub resumed: Option<Vec<Message>>,
     /// Once it ended: the task of the run that goes on at once with a message still waiting.
@@ -1010,6 +1023,8 @@ impl Child {
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
                 inbox: self.inbox.clone(),
+                resumable: self.resumable,
+                handed_back: None,
                 resumed: self
                     .resumed
                     .as_ref()
@@ -1445,9 +1460,10 @@ fn handed_back(text: &str) -> String {
 }
 
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
-/// indented, then its ID, the worktree `kept` for it, and its usage, which a one-shot type leaves
-/// out unless a worktree is kept (subagent-types-print.json, types-fg;
-/// subagent-worktree-print.json, fg-write; chunk-g998fret.js, the completed result).
+/// indented, then its ID, with how to continue it where a message can, the worktree `kept` for
+/// it, and its usage, which a one-shot type leaves out unless a worktree is kept
+/// (subagent-types-print.json, types-fg; subagent-worktree-print.json, fg-write;
+/// chunk-g998fret.js, the completed result).
 fn hand_back(
     text: &str,
     child: &Child,
@@ -1460,23 +1476,31 @@ fn hand_back(
         return head;
     }
     let (id, elapsed) = (&child.turn.id, child.started.elapsed().as_millis());
+    let again = match child.resumable {
+        true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
+        false => "",
+    };
     let worktree = kept.map_or_else(String::new, |(path, branch)| {
         format!(
             "\nworktreePath: {}\nworktreeBranch: {branch}",
             path.display()
         )
     });
-    format!("{head}\nagentId: {id}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
 /// file: the comparator's opening and its two key lines, in its order
 /// (fixtures/background/subagent-run-print.json, run-1, request 2), each followed by Ryuzi's own
-/// guidance (ADR 0025). The comparator's guidance tells of sending the sub-agent a message and of
-/// a transcript in the file, which Ryuzi does not have.
-fn launch_text(id: &str, file: &Path) -> String {
+/// guidance (ADR 0025), which tells of continuing it with a message where that is `resumable`.
+/// The comparator's tells of a transcript in the file, which Ryuzi does not have.
+fn launch_text(id: &str, file: &Path, resumable: bool) -> String {
+    let again = match resumable {
+        true => " To send it more to do, while it works or once it has ended, call SendMessage with the agentId as `to`.",
+        false => "",
+    };
     format!(
-        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
+        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.{again}\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
         file.display()
     )
 }
@@ -1485,8 +1509,14 @@ fn launch_text(id: &str, file: &Path) -> String {
 /// result text, in print mode's stream: the comparator's object, in its order
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent), with the
 /// call's `description` and `prompt` and the ID `model` of the Model its requests go to.
-/// A message continues the sub-agent (canContinueAgent).
-pub(super) fn launch_record(task: &Task, description: &str, model: &str, prompt: &str) -> Value {
+/// Whether a message can continue the sub-agent is canContinueAgent.
+pub(super) fn launch_record(
+    task: &Task,
+    description: &str,
+    model: &str,
+    prompt: &str,
+    resumable: bool,
+) -> Value {
     serde_json::json!({
         "isAsync": true,
         "status": "async_launched",
@@ -1496,7 +1526,7 @@ pub(super) fn launch_record(task: &Task, description: &str, model: &str, prompt:
         "prompt": prompt,
         "outputFile": task.file.display().to_string(),
         "canReadOutputFile": true,
-        "canContinueAgent": true,
+        "canContinueAgent": resumable,
     })
 }
 
@@ -1554,6 +1584,19 @@ fn notice(
     let shown = monitor::escape(&summary);
     let notice = bash::notice(NOTICE, id, call, file, status, &shown, &after);
     (notice, summary)
+}
+
+/// The `notice` of a sub-agent's end ([`notice`]) once the sub-agent goes on at once with a
+/// message that waited.
+fn goes_on(notice: &str) -> String {
+    let note = |note: &str| format!("<note>{note}</note>");
+    notice.replacen(&note(NOTE), &note(NOTE_GOES_ON), 1)
+}
+
+/// Whether a message can resume a sub-agent these Actions launch: the main conversation's, where
+/// it has SendMessage (chunk-qs6kn37k.js `LP`, read from source, unmeasured).
+fn resumable<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.agent_owner.is_none() && actions.available(super::messaging::SEND.name)
 }
 
 impl Runner {
@@ -1672,7 +1715,7 @@ fn prepare<E: Effects>(
             model,
         );
         return Ok(Child {
-            resumable: actions.agent_owner.is_none(),
+            resumable: resumable(actions),
             ..fork
         });
     }
@@ -1748,7 +1791,7 @@ fn prepare<E: Effects>(
         place,
         isolated,
         inbox: Default::default(),
-        resumable: actions.agent_owner.is_none(),
+        resumable: resumable(actions),
         resumed: None,
     })
 }
@@ -2509,7 +2552,7 @@ fn launch<E: Effects>(
         actions.agents.stats.failed += 1;
         format!("The sub-agent could not be launched: {error}")
     })?;
-    let text = launch_text(id, &file);
+    let text = launch_text(id, &file, child.resumable);
     actions.agents.stats.launched += 1;
     actions.agents.queued.push_back(Queued {
         description: description.to_owned(),
@@ -3008,7 +3051,7 @@ mod tests {
     fn a_launch_names_the_sub_agent_and_its_output_file() {
         let file = Path::new(r"D:\t\a1.output");
         // Delivery can happen on a later request of this same Turn (in-turn-tool).
-        let launch = launch_text("a1", file);
+        let launch = launch_text("a1", file, true);
         let specs = [
             SPEC,
             WITHOUT_FORK,
@@ -3034,7 +3077,7 @@ mod tests {
             file: file.to_owned(),
         };
         assert_eq!(
-            launch_record(&task, "Say it", "model-1", "Say <it>.").to_string(),
+            launch_record(&task, "Say it", "model-1", "Say <it>.", true).to_string(),
             r#"{"isAsync":true,"status":"async_launched","agentId":"a1","description":"Say it","resolvedModel":"model-1","prompt":"Say <it>.","outputFile":"D:\\t\\a1.output","canReadOutputFile":true,"canContinueAgent":true}"#
         );
     }

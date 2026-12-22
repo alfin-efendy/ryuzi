@@ -135,6 +135,9 @@ pub struct Records {
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
     /// was counted.
     agent_usage: RefCell<Vec<Usage>>,
+    /// What the records keep of each SendMessage call that ran its recipient within itself, by
+    /// the call's ID ([`agent::Launched::handed_back`]).
+    handed_back: RefCell<Vec<(String, Value)>>,
     /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
     /// request has told them.
     untold_workflows: RefCell<Vec<Notification>>,
@@ -178,6 +181,7 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            handed_back: RefCell::default(),
             untold_workflows: RefCell::default(),
             workflow_calls: RefCell::default(),
         }
@@ -653,6 +657,10 @@ impl Records {
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
             self.agent_usage.borrow_mut().push(launched.usage.clone());
+            if let Some(record) = &launched.handed_back {
+                let kept = (notification.ended.call.clone(), record.clone());
+                self.handed_back.borrow_mut().push(kept);
+            }
         }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
@@ -1070,10 +1078,13 @@ impl Records {
                     }
                     // A queued send's is its answer with the flag: print mode says nothing was
                     // moved, so every queued send has it (send-message-delivery-print.json).
-                    // One that resumed its recipient adds revivedAgentId
-                    // (agent-resume-print.json).
+                    // One that resumed its recipient adds revivedAgentId, and one that ran it
+                    // within itself has the report apart (agent-resume-print.json, p-nobg).
                     None if call.name == messaging::SEND.name => {
-                        messaging::sent_record(&result.content, false)
+                        let handed = self.handed_back.borrow();
+                        (handed.iter().find(|(sent, _)| *sent == call.id))
+                            .map(|(_, record)| record.clone())
+                            .or_else(|| messaging::sent_record(&result.content, false))
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // A stop's result is its object, as the journal keeps it.

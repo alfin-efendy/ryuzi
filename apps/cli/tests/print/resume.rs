@@ -677,6 +677,13 @@ fn with_background_tasks_off_a_resumed_sub_agent_runs_within_the_send() {
     assert!(message.contains("report follows"), "{message}");
     assert!(report.starts_with("[Subagent hand-back]"), "{report}");
     assert!(report.ends_with("\n  ALPHA_REPORT_2"), "{report}");
+    // The records keep the report apart from the answer, in the comparator's object.
+    assert_eq!(
+        replayed.used("toolu_f1257_sm").to_string(),
+        replayed
+            .fill(&replayed.expect()["toolUseResult"][0])
+            .to_string()
+    );
     assert_eq!(
         json!(replayed.requests.len()),
         replayed.expect()["providerRequests"]

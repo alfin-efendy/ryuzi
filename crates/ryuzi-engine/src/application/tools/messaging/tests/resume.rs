@@ -2,8 +2,9 @@
 //! fixtures/background/agent-resume-print.json and agent-resume-120x40.json).
 
 use super::*;
-use crate::application::tools::Notification;
-use crate::domain::turn::TurnError;
+use crate::application::tools::{start_record, Notification, TurnRequest};
+use crate::domain::action::Outcome;
+use crate::domain::turn::{Reply, TurnError};
 
 /// What one run of a sub-agent left: the messages of its requests and its notification.
 struct Run {
@@ -437,4 +438,258 @@ fn a_stopped_runs_late_end_leaves_the_resumed_run_running() {
     assert_eq!(actions.listed_agents()[0].status, Status::Running);
     assert!(!cancel.is_cancelled());
     assert_eq!(actions.agents.active().count(), 1);
+}
+
+/// Runs a foreground sub-agent named alpha to its end, `report` its one reply, for the Agent
+/// call `a`: the call's result.
+fn foreground_alpha(actions: &mut Actions<&mut Memory>, report: &str) -> String {
+    let input = json!({"name": "alpha", "description": "Work", "prompt": "Look.",
+        "run_in_background": false});
+    let (result, _) = agent::run(
+        actions,
+        &call("a", "Agent", &input.to_string()),
+        Grant::Mode,
+        &mut |_| Ok(reply(vec![Content::Text(report.into())], "end_turn")),
+        &Cancel::default(),
+        &mut Vec::new(),
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    result.content
+}
+
+/// How long a send that resumes a sub-agent whose run is over may take: far below the wait for
+/// one that still winds down.
+const AT_ONCE: Duration = Duration::from_secs(5);
+
+/// p-fg: a sub-agent that ran within its call has ended once that call has its result, so a send
+/// resumes it at once.
+#[test]
+fn a_sub_agent_that_ran_within_its_call_is_resumed_without_a_wait() {
+    let mut memory = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    foreground_alpha(&mut actions, "Report.");
+    let sent = Instant::now();
+    let (answer, _) = send(&mut actions, "alpha", "MARKER.");
+    assert_eq!(answer["message"], "Resuming agent alpha", "{answer}");
+    assert!(sent.elapsed() < AT_ONCE, "{:?}", sent.elapsed());
+}
+
+/// Sends `message` to alpha with background tasks off, which runs alpha within the send on
+/// `answered`: the send's result and the messages of alpha's requests.
+fn send_within(
+    actions: &mut Actions<&mut Memory>,
+    message: &str,
+    cancel: &Cancel,
+    mut answered: impl FnMut() -> Result<Reply, TurnError>,
+) -> (Result<ToolResult, TurnError>, Vec<Vec<Message>>) {
+    let input = json!({"to": "alpha", "message": message}).to_string();
+    let sending = call("s", "SendMessage", &input);
+    let (result, report, _) = actions.run_messaging(&sending, Grant::Mode);
+    let Some(resumed) = actions.agents.within.take() else {
+        panic!("nothing to run within the send: {}", result.content);
+    };
+    let mut requests = Vec::new();
+    let ran = agent::run_within(
+        actions,
+        resumed,
+        &sending,
+        report,
+        &mut |request| {
+            if let TurnRequest::Isolated(request, ..) = request {
+                requests.push(request.messages);
+            }
+            answered()
+        },
+        cancel,
+        &mut Vec::new(),
+        &mut |_, _, _| None,
+        &mut |_, _| Answer::No,
+        &mut |_, _| {},
+    );
+    (ran.map(|ran| ran.0), requests)
+}
+
+/// p-nobg: with background tasks off each send runs alpha within itself, on the history of all
+/// its runs, and none waits for a run that is over.
+#[test]
+fn a_sub_agent_resumed_within_a_send_is_resumed_again_at_once() {
+    let mut memory = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    actions.agents.foreground = true;
+    foreground_alpha(&mut actions, "REPORT_1");
+    let cancel = Cancel::default();
+    let sent = Instant::now();
+    for (n, marker) in ["FIRST.", "SECOND."].into_iter().enumerate() {
+        let report = format!("REPORT_{}", n + 2);
+        let (result, requests) = send_within(&mut actions, marker, &cancel, || {
+            Ok(reply(vec![Content::Text(report.clone())], "end_turn"))
+        });
+        let result = result.unwrap().content;
+        assert!(result.ends_with(&format!("\n  {report}")), "{result}");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].len(), 3 + 2 * n, "{:#?}", requests[0]);
+        assert_eq!(prompted(&requests[0], marker).len(), 1);
+    }
+    assert!(sent.elapsed() < AT_ONCE, "{:?}", sent.elapsed());
+}
+
+/// With background tasks off, an interruption of the Turn while alpha runs within a send stops
+/// alpha: it is listed as stopped, so that no later send is queued for a run that goes on no
+/// more, and the next one resumes it after an interruption marker, as one TaskStop stopped
+/// (p-stopped).
+#[test]
+fn an_interrupted_resume_within_a_send_can_be_resumed() {
+    for replied in [false, true] {
+        let mut memory = Memory::default();
+        let mut actions = entered(&mut memory, Entrypoint::Print);
+        actions.agents.foreground = true;
+        foreground_alpha(&mut actions, "REPORT_1");
+        let cancel = Cancel::default();
+        let (result, _) = send_within(&mut actions, "FIRST.", &cancel, || {
+            cancel.stop();
+            match replied {
+                true => Ok(reply(vec![Content::Text("Late.".into())], "end_turn")),
+                false => Err(TurnError::Interrupted),
+            }
+        });
+        assert!(result.map_or(true, |result| result.outcome == Outcome::NotRun));
+        assert_eq!(actions.listed_agents()[0].status, Status::Killed);
+        let sent = Instant::now();
+        let (result, requests) = send_within(&mut actions, "SECOND.", &Cancel::default(), || {
+            Ok(reply(vec![Content::Text("REPORT_2".into())], "end_turn"))
+        });
+        assert!(result.unwrap().content.ends_with("\n  REPORT_2"));
+        assert!(sent.elapsed() < AT_ONCE, "{:?}", sent.elapsed());
+        let resumed = &requests[0];
+        assert_eq!(prompted(resumed, "FIRST.").len(), 1);
+        assert_eq!(prompted(resumed, "SECOND.").len(), 1);
+        assert_eq!(
+            resumed[resumed.len() - 2],
+            Message::User("[Request interrupted by user]\n".into()),
+            "{resumed:#?}"
+        );
+    }
+}
+
+/// AC2 (p-race, the first notification's note): a run that ended with a message waiting does not
+/// ask for a message. Facts, as recorded: a message came too late for this result, the sub-agent
+/// is being resumed with it and notifies again, and the sender waits for that before it sends
+/// again. The next notification says again that a message resumes it.
+#[test]
+fn a_run_that_goes_on_with_a_waiting_message_says_so_in_its_notification() {
+    let (mut memory, mut other, mut again) =
+        (Memory::default(), Memory::default(), Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let id = launch_named(&mut actions, "a", "alpha");
+    let first = run_next(&mut actions, &mut other, None, |actions, _| {
+        send(actions, "alpha", "MARKER.");
+    });
+    actions.finish_agent(&id, first.told);
+    let told = actions.notification_batch().remove(0);
+    for text in [&told.notice, &told.prompt] {
+        for fact in ["too late", "being resumed", "notifies again", "wait for"] {
+            assert!(text.contains(fact), "{fact}: {text}");
+        }
+        assert!(!text.contains("with SendMessage"), "{text}");
+        assert!(text.contains("<result>Report.</result>"), "{text}");
+    }
+    let second = run_next(&mut actions, &mut again, None, |_, _| {});
+    let told = second.told.unwrap().notice;
+    assert!(told.contains("with SendMessage"), "{told}");
+    assert!(!told.contains("too late"), "{told}");
+}
+
+/// What the results of a launch and of a hand-back say of going on with the sub-agent (the
+/// comparator's results of the Agent call in p-done and p-fg; fact: SendMessage with its agent ID
+/// as `to` continues it), and canContinueAgent: only where the conversation has SendMessage
+/// (chunk-qs6kn37k.js `LP`, read from source, unmeasured).
+#[test]
+fn a_launch_and_a_hand_back_say_how_to_continue_the_sub_agent() {
+    for sends in [true, false] {
+        let (mut memory, mut other) = (Memory::default(), Memory::default());
+        let mut actions = entered(&mut memory, Entrypoint::Print);
+        if !sends {
+            actions.judged().agent_exclusions.push("SendMessage");
+        }
+        let input = json!({"name": "beta", "description": "Work", "prompt": "Look."}).to_string();
+        let launching = call("b", "Agent", &input);
+        let (launch, _) = agent::run(
+            &mut actions,
+            &launching,
+            Grant::Mode,
+            &mut |_| panic!("the launch only queues work"),
+            &Cancel::default(),
+            &mut Vec::new(),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        let began = actions.began("b").unwrap();
+        let record = start_record(&launching, &began, "m", Entrypoint::Print);
+        assert_eq!(record["canContinueAgent"], sends);
+        let told = run_next(&mut actions, &mut other, None, |_, _| {}).told;
+        let handed = foreground_alpha(&mut actions, "Report.");
+        for text in [&launch.content, &handed, &told.unwrap().notice] {
+            assert_eq!(text.contains("SendMessage"), sends, "{text}");
+        }
+        let (_, id) = handed.split_once("\nagentId: a").unwrap();
+        assert!(id.contains("\n<usage>"), "{handed}");
+    }
+}
+
+/// A resumed sub-agent has its type's tools and no others, and its calls are judged against the
+/// Session as it is now: a mode the person has left since its launch allows it nothing.
+#[test]
+fn a_resumed_sub_agent_has_no_wider_tools_or_mode_than_before() {
+    let (mut memory, mut other, mut again) =
+        (Memory::default(), Memory::default(), Memory::default());
+    let mut actions = bypassing(&mut memory);
+    let input = json!({"name": "alpha", "description": "Work", "prompt": "Look.",
+        "subagent_type": "Explore"});
+    agent::run(
+        &mut actions,
+        &call("a", "Agent", &input.to_string()),
+        Grant::Mode,
+        &mut |_| panic!("the launch only queues work"),
+        &Cancel::default(),
+        &mut Vec::new(),
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    let id = actions.listed_agents()[0].id.clone();
+    let mut offered = Vec::new();
+    for effects in [&mut other, &mut again] {
+        let (mut worker, cancel) = actions.next_agent(|| effects).expect("a queued sub-agent");
+        let mut asked = false;
+        let told = worker.run_agent(
+            &cancel,
+            &mut |request, _, _| {
+                let names: Vec<&str> = request.tools.iter().map(|tool| tool.name).collect();
+                offered.push(names);
+                if std::mem::replace(&mut asked, true) {
+                    return Ok(reply(vec![Content::Text("Report.".into())], "end_turn"));
+                }
+                let bash = call("toolu_bash", "Bash", r#"{"command":"npm test"}"#);
+                Ok(reply(vec![Content::ToolUse(bash)], "tool_use"))
+            },
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::No,
+            &mut |_, _, _| None,
+        );
+        drop(worker);
+        actions.finish_agent(&id, told);
+        if !actions.agents.has_launches() && actions.judged().policy.mode != Mode::Default {
+            actions.judged().policy.mode = Mode::Default;
+            send(&mut actions, "alpha", "MARKER.");
+        }
+    }
+    drop(actions);
+    assert_eq!(offered.len(), 4);
+    assert!(offered[0].contains(&"Bash") && !offered[0].contains(&"Write"));
+    assert!(
+        offered.iter().all(|names| *names == offered[0]),
+        "{offered:?}"
+    );
+    assert_eq!(other.commands, ["npm test"]);
+    assert!(again.commands.is_empty(), "{:?}", again.commands);
 }

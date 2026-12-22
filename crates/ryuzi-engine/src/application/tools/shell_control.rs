@@ -17,7 +17,9 @@ pub fn start_record(
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
-        return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
+        let description = &began.shell.description;
+        let resumable = launched.resumable;
+        return agent::launch_record(task, description, model, &launched.prompt, resumable);
     }
     match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
