@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the OpenCode Go Provider, its account sign-in and the live lane's fallback, owner 2026-12-20, ADR 0084; R64 step 5 amended twice after the owner's login proofs, 2026-12-20)"
-approved_digest: "sha256:6f43c03a6b6856cc51c3377e35e5edf066c733326b753f4531e6ed2e53e8840c"
+approved: "2026-12-22 by alfin-efendy"
+approved_digest: "sha256:cd11165d1889ab8b57a3d0da9003e4c5d4578988c219fc97732bbc49849134f6"
 language: id
 published: []
 tickets: ""
@@ -208,14 +208,14 @@ The owner's login proof on 2026-12-20 refuted the config-only rule. Device appro
 
 #### Catalog and routing (R59, R60)
 
-The Go base is `https://opencode.ai/inference/go`. The three text API bases and five SDK entrypoints come from `core/src/models-dev/snapshot.txt:1`, under `opencode-go.models.<id>.api`. Core bundles this snapshot and refreshes the catalog from `https://models.opencode.ai/experimental/v2.0/api.json` with type and inclusion filters (`core/src/models-dev.ts L842–845,951–956,1055–1071`). The separate AI package builds its bundled `opencode` list from models.dev. Its literal `/inference` URLs are pay-as-you-go (`ai/script/catalog.ts L13–49`, `ai/src/providers/opencode.ts L24–56`). Never send a Go key there.
+The Go base is `https://opencode.ai/inference/go`. The three text API bases and the SDK entrypoints come from `core/src/models-dev/snapshot.txt:1`, under `opencode-go.models.<id>.api`. The second Responses entrypoint comes from the public Go list of 2026-12-22 and has the same stateless defaults (`ai/src/providers/openai-compatible-responses.ts`, `ai/src/providers/open-responses-options.ts L7–10`). Core bundles this snapshot and refreshes the catalog from `https://models.opencode.ai/experimental/v2.0/api.json` with type and inclusion filters (`core/src/models-dev.ts L842–845,951–956,1055–1071`). The separate AI package builds its bundled `opencode` list from models.dev. Its literal `/inference` URLs are pay-as-you-go (`ai/script/catalog.ts L13–49`, `ai/src/providers/opencode.ts L24–56`). Never send a Go key there.
 
 Ryuzi uses the public Go list directly. Send a keyless `GET /inference/go/v1/models` to `https://opencode.ai` on discovery and reload, with Ryuzi's User-Agent and no Session data (`go.mdx:202–225`, `api/models.mdx:156–196`). The earlier keyless GET on 2026-12-20 returned HTTP 200 and confirmed the list shape. It proves neither entitlement nor inference.
 
 | Field | Meaning for Ryuzi |
 |---|---|
 | `object: "list"`, `data[]` | Preserve the order of the array. Each `object: "model"` carries `id`, `created`, `owned_by` and `name`. Display the name or ID. Use the exact nonblank `id` for selection and inference, never `canonical_id`. |
-| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, explicitly free (`-free` or zero input and output prices), non-chat and non-text entries. Keep sparse rows when optional metadata is missing. |
+| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, non-chat and non-text entries. List free entries (`-free` or zero input and output prices) like any other: the Go list carries them for subscribers (`go.mdx:163–165,368–371`). Keep sparse rows when optional metadata is missing. |
 | `capabilities.tools.supported`, `capabilities.reasoning.effort`, `limit.context/input/output` | Respect advertised support and token limits. Do not infer capabilities from another Provider's same ID. |
 | `cost.text.input.price`, `cost.text.output.price`, `go.monthly_usage` | Base prices per million tokens and separate monthly allowances keyed by plan (`go`, `go-plus`, `go-teams`). Keep missing values unknown. `go.training`, `go.zdr` and `go.limited_regions` describe policy. The allowances do not measure consumption. |
 | `recommended_api`, `api.<protocol>.base_url`, `sdk.opencodeai`, `compatibility`, `capabilities` within each API | Prefer the recommended eligible entry, then the first eligible entry in declaration order. Respect per-API reasoning and token field names. |
@@ -227,12 +227,12 @@ For a declared `api` map check the following pairs against `core/src/models-dev/
 | API | Base suffix | SDK |
 |---|---|---|
 | `chat-completions` | `/openai/v1` | `openai-compatible` |
-| `responses` | `/openai/v1` | `openai/responses` |
+| `responses` | `/openai/v1` | `openai/responses` or `openai-compatible/responses` |
 | `messages` | `/anthropic/v1` | `anthropic` |
 | `generate-content` | `/google/v1beta` | `google` |
 | `interactions` | `/google/v1beta` | `google/interactions` |
 
-For Chat use the chosen API's `compatibility.max_tokens_field` (`max_tokens` or `max_completion_tokens`) and `compatibility.reasoning_field` when present (`core/src/models-dev.ts L88–89,430–435`, `ai/src/protocols/openai-chat.ts L853–855`). Without an override use the protocol defaults.
+For Chat use the chosen API's `compatibility.max_tokens_field` (`max_tokens` or `max_completion_tokens`) and `compatibility.reasoning_field` when present (`core/src/models-dev.ts L88–89,430–435`, `ai/src/protocols/openai-chat.ts L853–855`). Without an override use the protocol defaults. `reasoning_details` is a list of typed entries: show the text of its `reasoning.text` and `reasoning.summary` entries and never write text into it (`ai/src/protocols/openai-chat.ts L539–540,977–988`). Ryuzi does not keep the entries, so an earlier reply of such a Model returns without its reasoning.
 
 #### Requests (R60)
 
@@ -271,7 +271,7 @@ Keep `--json` as an array of `provider`, `label`, `active`, `windows` objects. N
 
 Keep ADR 0080's Free catalog order and format preferences. Only a final Free inference HTTP 429 whose structured error type is `FreeUsageLimitError` qualifies, on any Turn. Message text alone, a generic 429, a 403, a catalog failure or a timeout cannot qualify. Report the refusal and wait. If `RYUZI_LIVE_OPENCODE_GO_KEY` is absent or blank, fail without contacting Go. Pass the owner's key only in memory to the replay. Stop the Free run at the refused Turn. Use a typed test result for the HTTP status and normalized refusal code. Never infer eligibility from rendered text. The terminal harness serializes environment overrides. Inherit only by variable name for the replay child. Keep values out of arguments, steps, scenario files, captures, journals and subprocesses launched by tools. Never use the credential store, another application or a normal sign-in variable for the lane.
 
-Fetch the Go list at that point. Consider only the selected R60 route of each priced, eligible Model. Prefer the requested format even if only a larger Model matches. Within that pool (or all priced Models if none match), prefer small Models. Case-fold family and ID tokens. Use Core's small families (`gpt-luna`, `gemini-flash-lite`, `gemini-flash`, `claude-haiku`, `core/src/model.ts L377–388`) and Flash, Mini, Lite, Haiku or Small family or ID tokens. Rank by the sum of the two nonnegative base token prices, breaking ties in catalog order. Skip unknown prices for live spending. Exclude the first ID when choosing the switch target.
+Fetch the Go list at that point. Consider only the selected R60 route of each priced, eligible Model. Prefer the requested format even if only a larger Model matches. Within that pool (or all priced Models if none match), prefer small Models. Case-fold family and ID tokens. Use Core's small families (`gpt-luna`, `gemini-flash-lite`, `gemini-flash`, `claude-haiku`, `core/src/model.ts L377–388`) and Flash, Mini, Lite, Haiku or Small family or ID tokens. Rank by the sum of the two nonnegative base token prices, breaking ties in catalog order. Skip unknown prices and free Models (a sum of zero) for live spending. Exclude the first ID when choosing the switch target.
 
 Restart once in a clean profile and Session with the identical prompts, including the full three-prompt sequence on Models A, A, B. Never forward Free replies. Preserve screen and journal checks. Print each attempted Provider, Model and format, including missing formats. Fail with both causes if Go lacks enough eligible Models or fails. This exception belongs only to `apps/cli/tests/terminal_live.rs`. The other live callers and product routing remain unchanged.
 
@@ -321,7 +321,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D14 | The `/login` row (R6) and the two `/model` rows (R24, R25) cite the deviation of ADR 0013 and state it in their capability, because the records of those commands never reach a Provider request; F06 has no row on what a request carries after a command | state and mark them; leave them at ADR 0061 and `in` | state and mark them | agent's call |
 | D15 | Offer a separate Go Provider with a personal key or account device sign-in and replay a refused live terminal scenario only on the owner's opt-in (R58 to R67, ADR 0084) | explicit paid opt-in or fail on Free | explicit paid opt-in | owner, 2026-12-20 |
 | D16 | Use the personal-key usage endpoint because the Console reader requires workspace metadata. Preserve the existing CLI JSON shape and show limited status in the text views | key-only endpoint or require Console login | key-only endpoint | agent's call |
-| D17 | Keep the catalog keyless, fix each API to the Go origin and exclude free-only and unsupported rows | public listing or account-filtered listing | public listing | agent's call |
+| D17 | Keep the catalog keyless, fix each API to the Go origin, list free rows and exclude unsupported ones. Paid live proof (R63) still picks a priced Model | public listing or account-filtered listing; free rows listed or left out | public listing, free rows listed | agent's call (listing), owner, 2026-12-22 (free rows) |
 | D18 | Restart the entire live scenario to preserve consent. Use small-family hints and equal input and output weights to compare base prices, with catalog order for ties | fresh Session or transfer prior replies | fresh Session | agent's call |
 | D19 | Use OpenCode's device client ID only for Go, with local removal and the subscription warning of ADR 0084 | device login alongside keys or keys only | both | owner, 2026-12-20 (device login), agent's call (warning and removal) |
 | D20 | Require org membership and intersect the Console Go grant with the public list. Reconnect on a changed organization. Restrict links and wire headers to the documented contract | bound grant or unrestricted config | bound grant | agent's call |

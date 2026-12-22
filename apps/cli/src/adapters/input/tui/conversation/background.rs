@@ -2,7 +2,10 @@ use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
 use super::*;
-use crate::application::driver::launcher::{Asked, ChildRequest, Keep, Nesting, Transcript};
+use crate::adapters::input::print;
+use crate::application::driver::launcher::{
+    Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
+};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -208,12 +211,19 @@ pub(super) struct Agents {
     /// What the last agents were launched on, which one a message resumes outside a Turn is
     /// launched on too.
     outgoing: Option<Arc<Outgoing>>,
+    /// The background agents a Turn hands over at the calls that launch them, to launch at once
+    /// ([`Conversation::take_handed_agents`]).
+    handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
+    /// The description of each agent launched since their launch rows were last drawn.
+    launched: Vec<String>,
 }
 
 impl Default for Agents {
     fn default() -> Self {
         let (send, events) = mpsc::channel();
         Self {
+            handed: None,
+            launched: Vec::new(),
             factory: None,
             active: Vec::new(),
             managed: false,
@@ -602,12 +612,40 @@ impl Conversation {
             .count()
     }
 
+    /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
+    /// print mode's is, among the Session's Providers, on the Provider of the Turn's Model (spec
+    /// f12-background-and-delegated-work R12). Without it the Model went out as named, and a
+    /// Provider that does not serve it failed the sub-agent's first request (dogfood finding
+    /// 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
+    pub(super) fn resolve_agent_models(&self, outgoing: &Outgoing) {
+        let Some((shared, _)) = &self.actions else {
+            return;
+        };
+        let models = print::subagent_models(&self.chat, &outgoing.model());
+        match shared.try_lock() {
+            Ok(mut actions) => actions.resolve_subagent_models(models),
+            Err(TryLockError::Poisoned(poisoned)) => {
+                poisoned.into_inner().resolve_subagent_models(models);
+            }
+            Err(TryLockError::WouldBlock) => {}
+        }
+    }
+
     pub(in super::super) fn background_agents(
         &mut self,
         effects: impl Fn() -> Box<dyn Effects + Send> + Send + Sync + 'static,
     ) {
         tools::judged(&self.judgement).background_agents = true;
-        self.agents.factory = Some(Arc::new(effects));
+        let factory: AgentEffects = Arc::new(effects);
+        // Each background agent starts at the call that launches it, beside the Turn, as the
+        // comparator's does (fixtures/background/subagent-escape-120x40.json, run-1: its request
+        // is answered while the main conversation's follow-up is held).
+        let (hand, handed) = mpsc::channel();
+        let effects = factory.clone();
+        self.turns
+            .hand_over_agents_at_launch(move || effects(), hand);
+        self.agents.handed = Some(handed);
+        self.agents.factory = Some(factory);
     }
 
     /// What the shell keeps of each background agent a Turn on `outgoing` launched, its own
@@ -659,64 +697,114 @@ impl Conversation {
         }))
     }
 
+    /// Launches each background agent the running Turn handed over at its call, on the
+    /// `Outgoing` it came with: it runs from now on, beside the Turn, and the footer lists it.
+    /// Reports whether it launched any.
+    pub(super) fn take_handed_agents(&mut self) -> bool {
+        let handed: Vec<_> = (self.agents.handed.iter())
+            .flat_map(Receiver::try_iter)
+            .collect();
+        let took = !handed.is_empty();
+        for Handed {
+            child,
+            cancel,
+            outgoing,
+        } in handed
+        {
+            self.launch_agent(child, cancel, &outgoing);
+        }
+        took
+    }
+
+    /// Launches each background agent handed over or still queued, as /subtask's fork is, on
+    /// `outgoing`, then draws the launch rows of the agents launched since they were last drawn.
     pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
+        let handed: Vec<_> = (self.agents.handed.iter())
+            .flat_map(Receiver::try_iter)
+            .map(|handed| (handed.child, handed.cancel))
+            .collect();
+        let queued = match (&self.actions, &self.agents.factory) {
+            (Some((shared, _)), Some(factory)) => {
+                let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
+                std::iter::from_fn(|| ChildRequest::next(&mut actions, || factory())).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (child, cancel) in handed.into_iter().chain(queued) {
+            self.launch_agent(child, cancel, &outgoing);
+        }
+        self.draw_launches(transcript);
+    }
+
+    /// Launches `child`, stopped by `cancel`, whose requests go out on `outgoing`: the footer lists
+    /// it as running from now on. A message that resumes an agent outside a Turn launches it on
+    /// the same `outgoing`.
+    fn launch_agent(
+        &mut self,
+        child: ChildRequest<Box<dyn Effects + Send>>,
+        cancel: tools::Cancel,
+        outgoing: &Arc<Outgoing>,
+    ) {
         let (Some((shared, _)), Some(factory)) = (&self.actions, self.agents.factory.clone())
         else {
             return;
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
-        let keep = self.agent_keeper(&outgoing);
+        let keep = self.agent_keeper(outgoing);
         self.agents.outgoing = Some(outgoing.clone());
-        let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
         self.agents.stopped.clear();
-        let mut titles = Vec::new();
-        while let Some((child, cancel)) = ChildRequest::next(&mut actions, || factory()) {
-            let task = child.task.clone();
-            let id = task.task.id.clone();
-            let journal = keep.as_ref().and_then(|keep| keep(&task));
-            // A sub-agent a message resumed has no launch row of its own.
-            let launched = task.launched.as_ref();
-            if launched.is_some_and(|agent| agent.resumed.is_some()) {
-                self.agents.runs_again(&id);
-            } else {
-                titles.push(web_permission_text(&task.shell.description, false).into_owned());
-            }
-            // The sub-agent starts now: Ryuzi launches it once the Turn that called it ends.
-            let start = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64);
-            if let Some(agent) = &task.launched {
-                let row = AgentTask {
-                    id: id.clone(),
-                    kind: agent.kind.clone(),
-                    status: "running",
-                    description: task.shell.description.clone(),
-                    start,
-                    model: Some(outgoing.model().id),
-                    context_window: self.chat.context_window(),
-                    tokens: 0,
-                };
-                match self.agents.known.iter_mut().find(|known| known.id == id) {
-                    Some(known) => *known = row,
-                    None => self.agents.known.push(row),
-                }
-            }
-            self.agents.active.push(task);
-            self.agents.cancels.insert(id.clone(), cancel.clone());
-            // Its own sub-agents' ends come back to it, and it waits for them
-            // (nested-agents-120x40.json).
-            let nesting = Nesting {
-                effects: factory.clone(),
-                main: None,
-                keep: keep.clone(),
-                ask: Some(self.agents.send.clone()),
-            };
-            let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
-            if let Some(journal) = journal {
-                child = child.with_transcript(journal);
-            }
-            launcher.launch(child, self.agents.send.clone(), cancel);
+        let task = child.task.clone();
+        let id = task.task.id.clone();
+        let journal = keep.as_ref().and_then(|keep| keep(&task));
+        // A sub-agent a message resumed has no launch row of its own.
+        let launched = task.launched.as_ref();
+        if launched.is_some_and(|agent| agent.resumed.is_some()) {
+            self.agents.runs_again(&id);
+        } else {
+            let title = web_permission_text(&task.shell.description, false).into_owned();
+            self.agents.launched.push(title);
         }
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        if let Some(agent) = &task.launched {
+            let row = AgentTask {
+                id: id.clone(),
+                kind: agent.kind.clone(),
+                status: "running",
+                description: task.shell.description.clone(),
+                start,
+                model: Some(outgoing.model().id),
+                context_window: self.chat.context_window(),
+                tokens: 0,
+            };
+            match self.agents.known.iter_mut().find(|known| known.id == id) {
+                Some(known) => *known = row,
+                None => self.agents.known.push(row),
+            }
+        }
+        self.agents.active.push(task);
+        self.agents.cancels.insert(id.clone(), cancel.clone());
+        // Its own sub-agents' ends come back to it, and it waits for them
+        // (nested-agents-120x40.json).
+        let nesting = Nesting {
+            effects: factory.clone(),
+            main: None,
+            keep: keep.clone(),
+            ask: Some(self.agents.send.clone()),
+        };
+        let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
+        if let Some(journal) = journal {
+            child = child.with_transcript(journal);
+        }
+        launcher.launch(child, self.agents.send.clone(), cancel);
+    }
+
+    /// Once the Turn that launched them has ended, or at /subtask: the rows of the background
+    /// agents launched since they were last drawn say how to manage them, and a run of more than
+    /// one becomes one row that names them all.
+    pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
+        let titles = std::mem::take(&mut self.agents.launched);
         let mut remaining = titles.len();
         let mut end = transcript.len();
         while remaining > 0 && end > 0 {

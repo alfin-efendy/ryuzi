@@ -997,6 +997,54 @@ pub(super) fn start<E: Effects + Send + 'static>(
     }
 }
 
+/// A background sub-agent handed over at the Agent call that launched it, for its Client to
+/// launch at once ([`Launcher::launch`]): the child, the handle that stops it, and the `Outgoing`
+/// of the Provider, account and Model that answer the Turn then ([`Outgoing::launching`]).
+pub struct Handed<E: Effects> {
+    pub child: ChildRequest<E>,
+    pub cancel: Cancel,
+    pub outgoing: Arc<Outgoing>,
+}
+
+/// What hands the shell's background sub-agents over at their calls ([`hand_over`]): the
+/// Session, the Effects of each one's Actions, and where its Client takes it.
+pub(super) struct HandingOver<E: Effects> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) to: Sender<Handed<E>>,
+}
+
+/// Hands each background sub-agent queued in `parent` over to its Client at the call that
+/// launched it, on Actions of its own on the Effects of `with` ([`HandingOver`]), with what the
+/// Session's running Turn launches with ([`SessionState::launching`]): the shell launches it at
+/// once, beside the Turn, as the comparator does. Before the Session's first Turn a launch stays
+/// queued for its Client.
+pub(super) fn hand_over<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(handing) = with.downcast_mut::<HandingOver<E>>() else {
+        return;
+    };
+    let Some(outgoing) =
+        (lock(&handing.session.launching).as_ref()).map(|launching| launching.outgoing.clone())
+    else {
+        return;
+    };
+    let effects = handing.effects.clone();
+    while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
+        let handed = Handed {
+            child,
+            cancel,
+            outgoing: outgoing.clone(),
+        };
+        if let Err(mpsc::SendError(gone)) = handing.to.send(handed) {
+            // No Client takes it up: it never runs.
+            gone.cancel.stop();
+        }
+    }
+}
+
 /// The Session owns every worker even after TaskStop removes its task from Actions.
 #[derive(Default)]
 pub(super) struct Workers {

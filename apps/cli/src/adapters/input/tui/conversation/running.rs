@@ -309,7 +309,6 @@ impl McpTool {
 pub(super) struct CallContext<'a> {
     pub(super) model: Option<&'a str>,
     pub(super) places: Option<&'a Places>,
-    pub(super) mode: Mode,
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the Turn ([`Call::flat`]).
     pub(super) flat: bool,
@@ -347,7 +346,7 @@ impl Running {
                     .call
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
-                shown.describe(&call, context.places, context.mode);
+                shown.describe(&call, context.places);
                 shown.flat = context.flat;
                 if call.name == "Agent" {
                     let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
@@ -994,7 +993,7 @@ impl Call {
         self.execution_started = Some(now);
     }
 
-    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
+    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>) {
         self.id.clone_from(&call.id);
         self.tool.clone_from(&call.name);
         if self.tool.starts_with("mcp__") {
@@ -1022,8 +1021,10 @@ impl Call {
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
             .map(|input| tools::monitor::shown(input.timeout_ms));
-        self.pattern = match (mode, call.name.as_str()) {
-            (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
+        // A search shows its pattern, and groups as one, in every permission mode: the comparator
+        // groups calls by tool (chunk-xghz0rbr.js, `isSearchOrReadCommand`).
+        self.pattern = match call.name.as_str() {
+            "Grep" | "Glob" => call
                 .text("pattern")
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
