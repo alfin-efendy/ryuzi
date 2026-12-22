@@ -77,6 +77,8 @@ pub struct Writer {
     pub(super) last_mode: Option<(Mode, ModeOrigin)>,
     /// Common recipient of every valid record. A mixed or unbound history has none.
     pub recipient: Option<String>,
+    /// Keep the journal's shell marker when print resumes it by title.
+    shell_binding: bool,
     pub(super) journal: PathBuf,
     pub(super) lock: PathBuf,
     pub(super) session: String,
@@ -126,6 +128,7 @@ impl Writer {
             saved_context: ContextAnchor::default(),
             last_mode: None,
             recipient: None,
+            shell_binding: entrypoint == Entrypoint::Shell,
             lock: journal.with_extension("lock"),
             session: session_of(&journal),
             cwd: cwd.to_string_lossy().into_owned(),
@@ -197,6 +200,10 @@ impl Writer {
         writer.saved_mode = decoded.mode;
         writer.saved_context = decoded.context_anchor;
         writer.last_mode = decoded.last_mode;
+        writer.shell_binding |= decoded
+            .recipient
+            .as_deref()
+            .is_some_and(|r| r.starts_with("shell:"));
         writer.recipient = decoded.recipient;
         writer.leaf = decoded.leaf;
         writer.open_line = bytes.last().is_some_and(|byte| *byte != b'\n');
@@ -253,9 +260,10 @@ impl Writer {
         }
         self.recipient = recipient.map(|recipient| {
             let binding = bound_recipient(recipient, &self.session);
-            match self.entrypoint {
-                Entrypoint::Shell => format!("shell:{binding}"),
-                Entrypoint::Print => binding,
+            if self.shell_binding {
+                format!("shell:{binding}")
+            } else {
+                binding
             }
         });
     }
@@ -361,6 +369,7 @@ impl Writer {
                     ),
                 ],
             ),
+            Record::AiTitle(title) => ("ai-title", vec![("aiTitle", json!(title))]),
             Record::Title(title) if self.entrypoint == Entrypoint::Shell => {
                 ("custom-title", vec![("customTitle", json!(title))])
             }

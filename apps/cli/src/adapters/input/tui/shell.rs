@@ -118,6 +118,7 @@ pub(super) struct Shell<'a> {
     pub(super) registration: Option<daemon::Registration>,
     /// The transcript text selected with the mouse.
     pub(super) selection: Selection,
+    pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
@@ -254,7 +255,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
-    selection: Option<(Cell, Cell)>,
+    selection: Option<selection::Highlight>,
     opened: Vec<usize>,
     hover: Hover,
 }
@@ -1094,67 +1095,73 @@ impl Shell<'_> {
         })
     }
 
-    /// A motion with no button tracks hover. In the fullscreen transcript a press starts a
-    /// selection, or selects a word or a row as a second or third press, a motion moves its end,
-    /// and the release copies it unless `copyOnSelect` is false. A click on the draft's text moves
-    /// its cursor ([`Self::draft_mouse`]). Reports elsewhere, and all of them while
-    /// `RYUZI_DISABLE_MOUSE_CLICKS` leaves the wheel's only, do nothing
-    /// (fixtures/terminal/mouse-selection-120x40.json).
+    /// A plain click still belongs to the draft, a result or the jump pill.
+    /// Text selection spans the entire fullscreen frame, even under a dialog.
     fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
         if self.composer.classic
             || terminal::mouse_mode() == terminal::MouseMode::Scroll
-            || !self.focused_contexts().contains(&Context::Scroll)
+            || width == 0
+            || height == 0
         {
             return;
         }
         let frame = self.mouse_frame(width, height);
-        let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
-        // Under a panel no report selects: the reference's drag under the question dialog
-        // (scroll-bindings-120x40.json, under-false) is not built.
-        let view = frame
-            .panel
-            .is_none()
-            .then(|| frame.transcript_view(width, height))
-            .flatten();
-        let target = view
-            .as_ref()
-            .and_then(|view| frame.target(view, width, height, mouse));
+        let Some(view) = frame.transcript_view(width, height) else {
+            return;
+        };
+        let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
             self.expanded.hover.update(target);
             return;
         }
-        self.draft_mouse(mouse, draft, width);
-        let Some((above, skipped, shown)) = view.filter(|view| view.2 > 0) else {
-            return;
-        };
-        let rows = &above.rows;
+        let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
+        let link = frame.reply_link(&view, width, height, mouse);
+        let (_, skipped, shown) = &view;
         let cell = Cell {
-            row: skipped + mouse.row.min(shown - 1),
-            column: mouse.column.min(width.saturating_sub(1)),
+            row: skipped + mouse.row.min(height - 1),
+            column: mouse.column.min(width - 1),
         };
+        let fixed = mouse.row >= *shown;
+        let screen = (width, height);
+        let word = if self.selection.needs_word(mouse.action, cell, now) {
+            frame.word_row(&view, screen, mouse.row)
+        } else {
+            Default::default()
+        };
+        self.draft_mouse(mouse, draft, width);
         match mouse.action {
             MouseAction::Move => unreachable!(),
-            MouseAction::Press if mouse.row < shown => {
+            MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
-                self.selection.press(cell, now, rows, (width, height));
-                if matches!(target, Some(Target::Result(_))) {
-                    self.selection.select_padding(cell, &rows[cell.row]);
-                }
+                let inset = self.conversation.selection_inset(
+                    mouse.row.saturating_sub(*shown),
+                    mouse.column,
+                    width,
+                    height - *shown,
+                );
+                self.selection.start(cell, now, screen, inset, word);
+                self.selection.fixed = fixed;
             }
-            MouseAction::Press => self.selection.clear(),
-            MouseAction::Drag => self.selection.drag(cell),
+            MouseAction::Drag => {
+                self.selection.motion(cell, word);
+                self.selection.fixed |= fixed;
+            }
             MouseAction::Release => {
                 let pressed = self.selection.held();
                 if self.selection.release() && self.selection.copy_on_select != Some(false) {
-                    let text = self.selection.text(rows);
+                    let text = self.selected_text();
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
                         self.selection.copied = Some(text);
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && mouse.row < shown {
+                if pressed && !self.selection.shown() && !fixed {
+                    if let Some(url) = link {
+                        self.links.click(url, now);
+                        return;
+                    }
                     match target {
                         Some(Target::Result(entry)) => {
                             self.click_result(entry, now, (width, height))
@@ -1169,6 +1176,7 @@ impl Shell<'_> {
             }
         }
         if self.selection.shown() {
+            self.links.cancel();
             self.expanded.cancel();
         }
     }
@@ -1176,8 +1184,7 @@ impl Shell<'_> {
     /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
     /// there and a release on the same cell are a click, which puts the cursor at the character
     /// under it; a press moved off its cell is a drag and moves nothing
-    /// (fixtures/terminal/draft-clicks-120x40.json, drag). Every report also goes on to the
-    /// transcript's selection, which a press on the draft clears.
+    /// (fixtures/terminal/draft-clicks-120x40.json, drag). A drag selects text without moving the cursor.
     fn draft_mouse(&mut self, mouse: Mouse, draft: Option<(usize, usize)>, width: usize) {
         let cell = Some((mouse.row, mouse.column));
         match mouse.action {
@@ -1193,13 +1200,12 @@ impl Shell<'_> {
         }
     }
 
-    /// The selected text, from the transcript as the screen the selection was made on shows it.
-    fn selected_text(&self) -> String {
+    /// A double click can open a result before the next draw. Copy from
+    /// the layout that supplied the selected word (result-clicks, seq and mixed).
+    pub(super) fn selected_text(&self) -> String {
         let (width, height) = self.selection.screen;
-        let (_, frame) = self.frame(None, width, height);
-        frame
-            .transcript_view(width, height)
-            .map_or_else(String::new, |(above, ..)| self.selection.text(&above.rows))
+        self.mouse_frame(width, height)
+            .selected_text((width, height))
     }
 
     /// Copies the selection and clears it: Ctrl+Shift+C and Cmd+C (`selection:copy`).
@@ -1852,6 +1858,7 @@ impl Shell<'_> {
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        self.links.expire(now);
         self.expire_results(now);
         let expired = !input_pending && self.cancellation.expire(now);
         let running = self.conversation.turn_running();
@@ -2184,6 +2191,7 @@ impl Shell<'_> {
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
+            self.links.deadline(),
             self.expanded.deadline(),
         ]
         .into_iter()
@@ -2896,7 +2904,7 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
-            selection: self.selection.range(),
+            selection: self.selection.highlight(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
         };
@@ -3085,6 +3093,10 @@ impl Shell<'_> {
                     }
                     rendered = rendering.elapsed();
                 })?;
+                let links = frame.reply_links(drawn.buffer);
+                if !links.is_empty() {
+                    terminal::write(&format!("\x1b7{links}\x1b8"))?;
+                }
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
                 if shown

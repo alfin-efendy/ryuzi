@@ -144,9 +144,7 @@ impl Colours {
     /// colours (nocolor).
     pub fn error(&self) -> Option<Color> {
         let palette = self.panel_palette()?;
-        palette
-            .custom_error
-            .or_else(|| custom::colour(custom::preset(palette.name, custom::token("error")?)))
+        palette.error()
     }
 }
 
@@ -371,6 +369,8 @@ fn custom_palette(theme: &Custom) -> Palette {
             "userMessageBackgroundHover" => palette.opened = colour,
             "success" => palette.success = colour,
             "error" => palette.custom_error = Some(colour),
+            "bashBorder" => palette.shell_border = Some(colour),
+            "bashMessageBackgroundColor" => palette.shell_background = Some(colour),
             "suggestion" => palette.suggestion = colour,
             "permission" if palette.code.is_some() => palette.code = Some(colour),
             "promptBorder" => palette.border = colour,
@@ -479,6 +479,8 @@ pub struct Palette {
     success: Color,
     /// The override of the base theme's error colour for misspelled words.
     custom_error: Option<Color>,
+    shell_border: Option<Color>,
+    shell_background: Option<Color>,
     /// The picker's highlighted row.
     suggestion: Color,
     /// The composer's rules.
@@ -664,6 +666,8 @@ const DARK: Palette = Palette {
     opened: rgb(0x464646),
     success: rgb(0x4eba65),
     custom_error: None,
+    shell_border: None,
+    shell_background: None,
     suggestion: rgb(0xb1b9f9),
     border: rgb(0x888888),
     session: SESSION_TRUE,
@@ -692,6 +696,8 @@ const LIGHT: Palette = Palette {
     opened: rgb(0xfcfcfc),
     success: rgb(0x2c7a39),
     custom_error: None,
+    shell_border: None,
+    shell_background: None,
     suggestion: rgb(0x5769f7),
     border: rgb(0x8a8a8a),
     session: SESSION_TRUE,
@@ -791,6 +797,8 @@ const DARK_ANSI: Palette = Palette {
     opened: Color::Indexed(0),
     success: Color::Indexed(10),
     custom_error: None,
+    shell_border: None,
+    shell_background: None,
     suggestion: Color::Indexed(12),
     border: Color::Indexed(7),
     session: indexed([9, 12, 10, 11, 13, 9, 13, 14]),
@@ -812,6 +820,8 @@ const LIGHT_ANSI: Palette = Palette {
     opened: Color::Indexed(15),
     success: Color::Indexed(2),
     custom_error: None,
+    shell_border: None,
+    shell_background: None,
     suggestion: Color::Indexed(4),
     border: Color::Indexed(7),
     session: indexed([1, 4, 2, 3, 5, 9, 13, 6]),
@@ -1359,8 +1369,15 @@ pub(super) enum Role {
     Group(usize),
     HoveredGroup,
     LeftGroup,
-    Write(usize),
-    HoveredWrite,
+    FoldedResult(usize),
+    OpenedFile,
+    ShellInput,
+    ShellMore(usize),
+    HoveredResult,
+    /// Click target, if any, and whether the error is on an opened background.
+    Failed(Option<usize>, bool),
+    HoveredFailure,
+    OpenedEdit(usize),
     Opened(usize),
     Jump(usize, usize, bool),
     /// A possible diff row, by transcript entry and offset, before clipping the frame.
@@ -1379,6 +1396,12 @@ pub(super) enum Role {
 const MARK: usize = 11;
 
 impl Palette {
+    fn token(&self, name: &str) -> Option<Color> {
+        custom::colour(custom::preset(self.name, custom::token(name)?))
+    }
+    fn error(&self) -> Option<Color> {
+        self.custom_error.or_else(|| self.token("error"))
+    }
     /// The colour of the composer's rules under the Session colour `name`, the theme's own for
     /// none or `default`.
     fn rule(&self, name: Option<&str>) -> Color {
@@ -1477,14 +1500,15 @@ pub(super) fn edit_marks(
 /// Paints the rows of Edit results by their marks.
 fn paint_edits(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marked>]) {
     for (y, role) in roles.iter().enumerate() {
-        let (Role::Edit(index), Ok(row)) = (role, u16::try_from(y)) else {
+        let (Role::Edit(index) | Role::OpenedEdit(index), Ok(row)) = (role, u16::try_from(y))
+        else {
             continue;
         };
         if row >= area.height {
             break;
         }
-        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
-            let Mark::Edit(style) = mark else { continue };
+        for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
+            let &Mark::Edit(style) = mark else { continue };
             for x in from..to.min(usize::from(area.width)) {
                 if let Ok(x) = u16::try_from(x) {
                     buf[(area.x + x, area.y + row)].set_style(style);
@@ -1506,8 +1530,8 @@ fn paint_hidden(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marke
         if row >= area.height {
             break;
         }
-        for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
-            if mark != Mark::Hidden {
+        for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
+            if *mark != Mark::Hidden {
                 continue;
             }
             for x in from..to.min(usize::from(area.width)) {
@@ -1528,6 +1552,7 @@ fn paint_roles(
     palette: &Palette,
     bar: Option<&str>,
 ) {
+    let error = palette.error();
     let mut written = false;
     for (y, role) in roles.iter().enumerate() {
         let Ok(row) = u16::try_from(y) else { break };
@@ -1551,7 +1576,11 @@ fn paint_roles(
             .map_or(0, |at| at + 1);
         if !matches!(
             role,
-            Role::Calls | Role::Write(_) | Role::HoveredWrite | Role::Opened(_)
+            Role::Calls
+                | Role::FoldedResult(_)
+                | Role::HoveredResult
+                | Role::Opened(_)
+                | Role::OpenedFile
         ) {
             written = false;
         }
@@ -1575,7 +1604,20 @@ fn paint_roles(
                     };
                     set(2, to, palette.secondary);
                 }
-                for (x, cell) in cells.iter().enumerate() {
+                let failed = text
+                    .trim_end()
+                    .strip_suffix(" failed")
+                    .and_then(|s| s.rsplit_once(" · "));
+                let count_end = if let Some((before, _)) = failed {
+                    let at = before.chars().count() + 3;
+                    if let Some(colour) = error {
+                        set(at, end, fg(colour));
+                    }
+                    at
+                } else {
+                    end
+                };
+                for (x, cell) in cells.iter().enumerate().take(count_end) {
                     if cell.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                         set(x, x + 1, Style::new().add_modifier(Modifier::BOLD));
                     }
@@ -1602,6 +1644,21 @@ fn paint_roles(
                     _ => set(MARK, end, palette.secondary),
                 }
             }
+            Role::ShellInput => {
+                let bg = palette
+                    .shell_background
+                    .or_else(|| palette.token("bashMessageBackgroundColor"))
+                    .unwrap_or(palette.submitted);
+                set(0, cells.len(), fg(palette.text).bg(bg));
+                if text.starts_with("! ") {
+                    if let Some(border) =
+                        palette.shell_border.or_else(|| palette.token("bashBorder"))
+                    {
+                        set(0, 2, fg(border));
+                    }
+                }
+            }
+            Role::ShellMore(_) => set(5, end, DIM),
             Role::Submitted | Role::Command(_) => {
                 let width = match role {
                     Role::Command(end) => (*end).min(cells.len()),
@@ -1623,12 +1680,13 @@ fn paint_roles(
                 if let Role::Reply(_) = role {
                     set(0, 1, fg(palette.text));
                 }
-                for &(from, to, mark) in marks.get(*index).into_iter().flatten() {
+                for &(from, to, ref mark) in marks.get(*index).into_iter().flatten() {
                     match (mark, palette.code) {
                         (Mark::Code, Some(code)) => set(from, to, fg(code)),
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
-                        (Mark::Syntax(style), _) => set(from, to, style),
+                        (Mark::Syntax(style), _) => set(from, to, *style),
+                        (Mark::Link(_), _) => set(from, to, fg(Color::Indexed(12))),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));
                         }
@@ -1641,25 +1699,26 @@ fn paint_roles(
             Role::SuccessfulCall
             | Role::Calls
             | Role::CallResult(..)
+            | Role::OpenedFile
             | Role::Opened(_)
-            | Role::Write(_)
-            | Role::HoveredWrite => {
-                if matches!(role, Role::Opened(_)) {
+            | Role::FoldedResult(_)
+            | Role::HoveredResult => {
+                if matches!(role, Role::Opened(_) | Role::OpenedFile) {
                     set(0, cells.len(), Style::new().bg(palette.opened));
                 }
                 if let Some(name) = call_name(&text) {
                     set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
-                    if matches!(role, Role::Opened(_)) {
+                    if matches!(role, Role::Opened(_) | Role::OpenedFile) {
                         set(0, 2, fg(palette.success));
                     } else if *role == Role::SuccessfulCall {
                         set(0, 1, fg(palette.success));
                     }
                 } else if let Some(rest) = text.strip_prefix("  ⎿ \u{a0}") {
-                    if *role != Role::HoveredWrite {
+                    if *role != Role::HoveredResult {
                         set(0, 5, palette.secondary);
                     }
                     written = false;
-                    if matches!(role, Role::Opened(_)) {
+                    if matches!(role, Role::Opened(_) | Role::OpenedFile) {
                         if let Some(count) = rest
                             .strip_prefix("Read ")
                             .and_then(|r| r.split_whitespace().next())
@@ -1679,16 +1738,22 @@ fn paint_roles(
                         set(end - file, end, bold);
                         written = true;
                     }
-                } else if matches!(role, Role::Write(_) | Role::HoveredWrite)
+                } else if matches!(role, Role::FoldedResult(_) | Role::HoveredResult)
                     && text.starts_with("     … +")
                 {
-                    if *role != Role::HoveredWrite {
+                    if *role != Role::HoveredResult {
                         set(5, end + 1, palette.secondary);
                     }
-                } else if written {
+                } else if written || *role == Role::OpenedFile {
                     if let Some(digits) = content_row(&text) {
-                        if matches!(role, Role::Write(_) | Role::HoveredWrite | Role::Opened(_)) {
-                            if matches!(role, Role::Opened(_)) {
+                        if matches!(
+                            role,
+                            Role::FoldedResult(_)
+                                | Role::HoveredResult
+                                | Role::Opened(_)
+                                | Role::OpenedFile
+                        ) {
+                            if matches!(role, Role::Opened(_) | Role::OpenedFile) {
                                 if let Some(colour) = palette.preview.added.fg {
                                     set(5, cells.len(), fg(colour));
                                 }
@@ -1703,6 +1768,26 @@ fn paint_roles(
                     }
                 } else if text.starts_with("✻ ") && text.contains(" · done ") {
                     set(0, end, palette.secondary);
+                }
+            }
+            Role::OpenedEdit(_) => set(0, cells.len(), Style::new().bg(palette.opened)),
+            Role::Failed(..) | Role::HoveredFailure => {
+                let opened = matches!(role, Role::Failed(_, true));
+                if opened {
+                    set(0, cells.len(), Style::new().bg(palette.opened));
+                }
+                if let Some(name) = call_name(&text) {
+                    set(2, 2 + name, Style::new().add_modifier(Modifier::BOLD));
+                    if let Some(error) = error {
+                        set(0, if opened { 2 } else { 1 }, fg(error));
+                    }
+                } else {
+                    if *role != Role::HoveredFailure && text.starts_with("  ⎿ ") {
+                        set(0, 5, palette.secondary);
+                    }
+                    if let Some(error) = error {
+                        set(5, cells.len(), fg(error));
+                    }
                 }
             }
             Role::Edit(_) => {}
@@ -2582,8 +2667,8 @@ mod tests {
                         "{context}: row {index}"
                     );
                     let mut actual = vec![Vec::new(); 120];
-                    for &(from, to, mark) in &marks[offset + 2] {
-                        let Mark::Edit(style) = mark else { panic!() };
+                    for &(from, to, ref mark) in &marks[offset + 2] {
+                        let &Mark::Edit(style) = mark else { panic!() };
                         for cell in &mut actual[from..to] {
                             *cell = attributes(style);
                         }

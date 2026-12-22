@@ -717,6 +717,12 @@ fn a_drawing_holds_at_most_400000_cells() {
     assert_eq!(fits.len(), 100);
     assert_eq!(text::width(&fits[0]), 3992);
     assert_eq!(drawn(&["graph LR", &tall(3989)], 100_000), None);
+
+    // One box, seven rows by 57,143 columns, is exactly 400,001 cells even
+    // at compact spacing. Exercise the parser directly, outside the fence limit.
+    let wide = |n| format!("A[{}<br>x<br>x<br>x<br>x]", "Z".repeat(n));
+    assert!(drawn(&["graph LR", &wide(57_138)], 57_143).is_some());
+    assert_eq!(drawn(&["graph LR", &wide(57_139)], 57_143), None);
 }
 
 #[test]

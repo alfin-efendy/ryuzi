@@ -4,7 +4,9 @@
 mod common;
 
 use common::mock::MockProvider;
-use common::shell::{exit_by_ctrl_c_twice, keys, text, tree, wait_for, wait_gone, Capture, Probe};
+use common::shell::{
+    exit_by_ctrl_c_twice, keys, post, text, tree, wait_for, wait_gone, Capture, Probe,
+};
 use ryuzi_engine::adapters::output::credentials::{Change, Dpapi, Protected};
 use ryuzi_engine::application::chat::Credential;
 use serde_json::json;
@@ -58,9 +60,46 @@ fn console<T>(listener: &TcpListener, task: &thread::ScopedJoinHandle<'_, T>) ->
 fn console_with<T>(
     listener: &TcpListener,
     task: &thread::ScopedJoinHandle<'_, T>,
-    mut respond: impl FnMut(&str, &[u8]) -> Option<(u16, serde_json::Value)>,
+    respond: impl FnMut(&str, &[u8]) -> Option<(u16, serde_json::Value)>,
 ) -> Vec<String> {
+    console_split(listener, task, respond).0
+}
+
+const CHAT: &str = "/inference/go/openai/v1/chat/completions";
+const TOKEN: &str = "/console/auth/device/token";
+const USAGE: &str = "/zen/go/v1/usage";
+const CONFIG: &str = "/console/api/v2/config";
+const MODELS: &str = "/inference/go/v1/models";
+const SECOND: &str = "/second-prompt";
+
+/// The body of a title request, which a typed prompt sends beside its Turn: the Active Model,
+/// without tools. `None` for any other request.
+fn title_request(path: &str, bytes: &[u8]) -> Option<serde_json::Value> {
+    if path != CHAT {
+        return None;
+    }
+    let body: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(bytes)).unwrap();
+    body.get("tools").is_none().then_some(body)
+}
+
+/// What a title request the Console was given must be: for `model`, with the prompt's text.
+fn assert_title_request(body: &serde_json::Value, model: &str, prompt: &str) {
+    assert_eq!(body["model"], model, "{body}");
+    assert!(body["messages"].to_string().contains(prompt), "{body}");
+}
+
+/// As [`console_with`], but the title requests of the shell's Turns are kept apart. Whether one
+/// reaches the Console before its Turn ends depends on the threads, so a test lists the main
+/// requests exactly and checks the title requests it is given. `respond` never sees a title
+/// request: it gets the default reply, which carries no title and so refuses nothing.
+fn console_split<T>(
+    listener: &TcpListener,
+    task: &thread::ScopedJoinHandle<'_, T>,
+    mut respond: impl FnMut(&str, &[u8]) -> Option<(u16, serde_json::Value)>,
+) -> (Vec<String>, Vec<serde_json::Value>) {
     let mut paths = vec![];
+    let mut titles = vec![];
     while !task.is_finished() {
         let (mut socket, _) = match listener.accept() {
             Ok(pair) => pair,
@@ -83,11 +122,18 @@ fn console_with<T>(
         let mut bytes = vec![0; length];
         reader.read_exact(&mut bytes).unwrap();
         let path = head.split_whitespace().nth(1).unwrap();
-        paths.push(path.to_string());
-        if let Some((status, reply)) = respond(path, &bytes) {
-            let reply = reply.to_string();
-            write!(socket,"HTTP/1.1 {status} reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
-            continue;
+        match title_request(path, &bytes) {
+            Some(body) => titles.push(body),
+            None => {
+                paths.push(path.to_string());
+                if let Some((status, reply)) = respond(path, &bytes) {
+                    let reply = reply.to_string();
+                    // One write: a step's POST stops reading after the status line.
+                    let response = format!("HTTP/1.1 {status} reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len());
+                    socket.write_all(response.as_bytes()).unwrap();
+                    continue;
+                }
+            }
         }
         if path == "/inference/go/openai/v1/chat/completions" {
             assert!(head.contains(&format!("Authorization: Bearer {}\r\n", PRIVATE[1])));
@@ -108,7 +154,7 @@ fn console_with<T>(
         }.to_string();
         write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",reply.len()).unwrap();
     }
-    paths
+    (paths, titles)
 }
 
 fn login(probe: &Probe, suppressed: bool) -> Capture {
@@ -518,18 +564,18 @@ fn go_signed_out_challenge_unsets_the_model_and_keeps_local_logout() {
         wait_for("removed", LOGGED_OUT),
     ];
     steps.extend(exit_by_ctrl_c_twice());
-    let (paths, capture) = thread::scope(|scope| {
+    let (paths, titles, capture) = thread::scope(|scope| {
         let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
         let mut challenged = false;
-        let paths = console_with(&listener, &task, |path, _| match path {
-            "/inference/go/openai/v1/chat/completions" => {
+        let (paths, titles) = console_split(&listener, &task, |path, _| match path {
+            CHAT => {
                 challenged = true;
                 Some((403, json!({})))
             }
             "/console/api/v2/config" if challenged => Some((401, json!({"_tag":"Unauthorized"}))),
             _ => None,
         });
-        (paths, task.join().unwrap())
+        (paths, titles, task.join().unwrap())
     });
     assert_eq!(
         paths,
@@ -537,10 +583,14 @@ fn go_signed_out_challenge_unsets_the_model_and_keeps_local_logout() {
             "/zen/go/v1/usage",
             "/console/api/v2/config",
             "/inference/go/v1/models",
-            "/inference/go/openai/v1/chat/completions",
+            CHAT,
             "/console/api/v2/config"
         ]
     );
+    // The Turn can end on the refusal before the title thread sends its request.
+    for title in &titles {
+        assert_title_request(title, "m1", "First synthetic prompt");
+    }
     assert!(screen(&capture, "failed").contains(RECONNECT));
     let status = screen(&capture, "diagnostics");
     assert!(
@@ -612,15 +662,17 @@ fn go_renewal_failure_keeps_history_until_a_new_prompt() {
     let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
     let extra = [
         ("ANTHROPIC_BASE_URL", mock.base_url()),
         ("HTTPS_PROXY", proxy.base_url()),
-        (
-            "RYUZI_TEST_GO_PORT",
-            listener.local_addr().unwrap().port().to_string(),
-        ),
+        ("RYUZI_TEST_GO_PORT", port.to_string()),
         ("ANTHROPIC_MODEL", CURRENT.into()),
     ];
+    // Each prompt starts a title request beside its Turn, and the two threads renew the same
+    // grant. The Console cannot tell their renewals apart, so it fails every renewal up to this
+    // marker, which a step sends once the first prompt's failure shows.
+    let second = format!("http://127.0.0.1:{port}{SECOND}");
     let mut steps = vec![
         wait_for("composer", CURRENT),
         text("list", "/model"),
@@ -634,32 +686,39 @@ fn go_renewal_failure_keeps_history_until_a_new_prompt() {
         text("first", "First synthetic prompt"),
         keys("send", &["Enter"]),
         wait_for("failed", "Could not renew OpenCode Go access"),
+        post("renewable", &second),
         text("second", "Next synthetic prompt"),
         keys("retry", &["Enter"]),
         wait_for("reply", "Hello from Go"),
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let mut refreshes = 0;
+    let mut refused = 0;
+    let mut renewable = false;
     let mut prompts = Vec::new();
-    let (paths, capture) = thread::scope(|scope| {
+    let (paths, titles, capture) = thread::scope(|scope| {
         let task = scope.spawn(|| probe.launch_with(&[], &workspace, (120, 40), &steps, &extra));
-        let paths = console_with(&listener, &task, |path, bytes| {
+        let (paths, titles) = console_split(&listener, &task, |path, bytes| {
             match path {
-                "/console/auth/device/token" => {
+                TOKEN => {
                     refreshes += 1;
                     // Discovery gets a short-lived grant. Renewal at the first prompt fails.
-                    match refreshes {
-                        1 => {
-                            return Some((
-                                200,
-                                json!({"access_token":"test-go-short","refresh_token":PRIVATE[2],"expires_in":120}),
-                            ))
-                        }
-                        2 => return Some((503, json!({"error":PRIVATE[2]}))),
-                        _ => {}
+                    if refreshes == 1 {
+                        return Some((
+                            200,
+                            json!({"access_token":"test-go-short","refresh_token":PRIVATE[2],"expires_in":120}),
+                        ));
+                    }
+                    if !renewable {
+                        refused += 1;
+                        return Some((503, json!({"error":PRIVATE[2]})));
                     }
                 }
-                "/inference/go/openai/v1/chat/completions" => {
+                SECOND => {
+                    renewable = true;
+                    return Some((200, json!({})));
+                }
+                CHAT => {
                     let body: serde_json::Value =
                         serde_json::from_reader(flate2::read::GzDecoder::new(bytes)).unwrap();
                     prompts.push(body["messages"].to_string());
@@ -668,23 +727,36 @@ fn go_renewal_failure_keeps_history_until_a_new_prompt() {
             }
             None
         });
-        (paths, task.join())
+        (paths, titles, task.join())
     });
-    assert_eq!(
-        paths,
-        [
-            "/console/auth/device/token",
-            "/zen/go/v1/usage",
-            "/console/api/v2/config",
-            "/inference/go/v1/models",
-            "/console/auth/device/token",
-            "/console/auth/device/token",
-            "/zen/go/v1/usage",
-            "/console/api/v2/config",
-            "/inference/go/v1/models",
-            "/inference/go/openai/v1/chat/completions",
-        ]
-    );
+    // After the launch's discovery, the first prompt's Turn fails to renew, and so may its title
+    // thread: one or two refused renewals.
+    assert!((1..=2).contains(&refused), "{paths:?}");
+    assert!(paths.len() > 5 + refused, "{paths:?}");
+    let launch = [TOKEN, USAGE, CONFIG, MODELS];
+    assert_eq!(paths[..4], launch, "{paths:?}");
+    assert_eq!(paths[4..4 + refused], vec![TOKEN; refused], "{paths:?}");
+    assert_eq!(paths[4 + refused], SECOND, "{paths:?}");
+    // The second prompt renews once, whichever thread asks first. Its Turn and its title thread
+    // may each discover the catalog again for the new grant, and their requests interleave.
+    let mut renewed = paths[5 + refused..].to_vec();
+    assert_eq!(renewed.remove(0), TOKEN, "{paths:?}");
+    let discoveries = renewed.iter().filter(|path| **path == USAGE).count();
+    assert!((1..=2).contains(&discoveries), "{paths:?}");
+    renewed.sort();
+    let mut expected = [
+        vec![CHAT],
+        vec![USAGE; discoveries],
+        vec![CONFIG; discoveries],
+        vec![MODELS; discoveries],
+    ]
+    .concat();
+    expected.sort();
+    assert_eq!(renewed, expected, "{paths:?}");
+    // The first prompt's title thread never gets a renewed grant.
+    for title in &titles {
+        assert_title_request(title, "m1", "Next synthetic prompt");
+    }
     let capture = capture.unwrap();
     assert_eq!(capture.exit_code(), 0);
     assert_eq!(prompts.len(), 1);
