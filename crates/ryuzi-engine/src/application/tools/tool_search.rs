@@ -337,8 +337,12 @@ fn score(tool: &ToolSpec, terms: &[&str]) -> usize {
     let parts = split.split('_').collect::<Vec<_>>();
     let description = tool.description.to_lowercase();
     // BFn scores whole words in the search hint separately from the description.
-    // Built-in hints in chunk-706v46py.js, chunk-apeq4vjx.js and chunk-gdz2eg6a.js.
+    // Built-in hints in chunk-706v46py.js, chunk-apeq4vjx.js and chunk-gdz2eg6a.js; the Cron
+    // tools' in chunk-rz4hgjf2.js, chunk-5pzn55q5.js and chunk-ct7s4x2p.js.
     let hint = match tool.name {
+        "CronCreate" => "schedule a recurring or one-shot prompt",
+        "CronDelete" => "cancel a scheduled cron job",
+        "CronList" => "list active cron jobs",
         "WebSearch" => "search the web for current information",
         "WebFetch" => "fetch and extract content from a url",
         "NotebookEdit" => "edit jupyter notebook cells (.ipynb)",
@@ -492,25 +496,15 @@ mod tests {
         );
     }
 
-    /// fixtures/context/tool-search-queries-print.json. Cron tools are test data only.
-    /// Only the description words that can score in these queries are needed.
+    /// fixtures/context/tool-search-queries-print.json, on Ryuzi's own deferred tools, the Cron
+    /// tools among them, in the order a request's pool holds them.
     #[test]
     fn tool_search_queries() {
         let mut pool = TOOLS
             .into_iter()
             .filter(|t| deferred(t.name))
             .collect::<Vec<_>>();
-        for (name, description) in [
-            ("CronCreate", "Schedule a prompt"),
-            ("CronDelete", "Cancel a cron job"),
-            ("CronList", "List cron jobs"),
-        ] {
-            pool.push(ToolSpec {
-                name,
-                description,
-                schema: "{}",
-            });
-        }
+        pool.sort_by_key(|t| t.name);
         let two = "CronDelete,CronList";
         let issue = "InputValidationError: ToolSearch failed due to the following issue:\n";
         let cases = [
