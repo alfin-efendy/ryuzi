@@ -30,7 +30,7 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::commands as output_commands;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
-use crate::adapters::output::{files, journal, profile, temporary};
+use crate::adapters::output::{daemon, files, journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
@@ -833,7 +833,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
     if is_list_agents(&options, prompt) {
         let cwd = env::current_dir().unwrap_or_default();
-        let text = messaging::command_text(&messaging::identity(&cwd), &[], Instant::now());
+        let peers = messaging::sessions(&daemon::LocalPeers::default());
+        let identity = messaging::identity(&cwd);
+        let text = messaging::command_text(&identity, &[], &peers, Instant::now());
         return cli::answer(&format!("{text}\n"));
     }
     // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
@@ -873,6 +875,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 actions.set_structured_output(schema.clone());
             }
             actions.set_plan_profile(profile::data_dir());
+            // A print run reaches the machine's other Sessions, with no inbox of its own.
+            actions.set_peers(std::sync::Arc::new(daemon::LocalPeers::default()));
             actions.reopen_tools(reopened);
         }
         if let Err(refusal) = run.session.chat.reopen_headless(reopened) {

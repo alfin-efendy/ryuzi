@@ -780,6 +780,13 @@ pub enum Entry {
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
+    /// A message another Session sent, under the name it gives: one row with its first line,
+    /// and in the detailed transcript the whole body (chunk-507xrg0c.js `RVe`,
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    PeerMessage {
+        name: String,
+        body: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -941,6 +948,32 @@ impl Entry {
             }
             Entry::Row(row) => vec![row.clone()],
             Entry::Cut(row) => vec![cut(row, width)],
+            Entry::PeerMessage { name, body } if verbose => {
+                let mut rows = vec![format!("@ {name}❯")];
+                for line in body.lines() {
+                    let lines = wrap::hard(line, width.saturating_sub(2));
+                    rows.extend(lines.into_iter().map(|line| format!("  {line}")));
+                }
+                rows
+            }
+            Entry::PeerMessage { name, body } => {
+                let line = body.lines().find(|line| !line.trim().is_empty());
+                let line = line.unwrap_or_default().split_whitespace();
+                let preview: String = line
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(120)
+                    .collect();
+                let preview = match preview.is_empty() {
+                    true => preview,
+                    false => format!(": {preview}"),
+                };
+                vec![cut(
+                    &format!("› Message from @{name}{preview} (ctrl+o to expand)"),
+                    width,
+                )]
+            }
             Entry::Wrapped(row) => {
                 let mut rows = wrap::words(row, width);
                 if rows.len() > 1 {
@@ -1131,6 +1164,10 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+                name: redact(name),
+                body: redact(body),
+            },
             Entry::Rows(rows)
             | Entry::SuccessfulCall(rows)
             | Entry::FileError { rows, .. }

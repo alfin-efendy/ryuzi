@@ -156,7 +156,7 @@ pub fn address(path: &str) -> String {
 
 /// The text of `encoded` with each `%XX` decoded, or `encoded` itself when that is not UTF-8
 /// (`decodeURIComponent` with its fallback, chunk-sgwgm3b0.js `_r`).
-fn decoded(encoded: &str) -> String {
+pub fn decoded(encoded: &str) -> String {
     let bytes = encoded.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -397,6 +397,8 @@ pub struct IdleReply {
     pub orig_msg_id: String,
     pub state: String,
     pub finished_at: Option<u64>,
+    /// The permission-mode class the other Session says it is of.
+    pub from_mode: Option<String>,
 }
 
 /// The `peer_idle_notice` frame `frame`.
@@ -409,6 +411,7 @@ pub fn idle_reply(frame: &Value, session: &str) -> Result<IdleReply, Dropped> {
         orig_msg_id: orig.to_owned(),
         state: state.to_owned(),
         finished_at: frame["finished_at"].as_u64(),
+        from_mode: frame["from_mode"].as_str().map(str::to_owned),
     })
 }
 
@@ -611,6 +614,9 @@ pub struct IdleNotice {
     pub kind: &'static str,
     pub label: String,
     pub finished_at: Option<u64>,
+    /// The class of the Session that sent it; None for this Session's own notice, that its
+    /// request expired.
+    pub from_mode: Option<String>,
 }
 
 struct Expected {
@@ -689,7 +695,13 @@ impl Outstanding {
             kind,
             label: expected.label,
             finished_at: reply.finished_at.filter(|_| kind != "unavailable"),
+            from_mode: reply.from_mode.clone(),
         })
+    }
+
+    /// Withdraws the request `msg_id`, which could not be sent.
+    pub fn forget(&mut self, msg_id: &str) {
+        self.expected.retain(|expected| expected.msg_id != msg_id);
     }
 
     /// The requests no notice answered within their time at `now`, each Session's once.
@@ -710,6 +722,7 @@ impl Outstanding {
                 kind: "expired",
                 label: expected.label,
                 finished_at: None,
+                from_mode: None,
             });
         }
         notices
@@ -1058,6 +1071,7 @@ mod tests {
             orig_msg_id: id.into(),
             state: state.into(),
             finished_at: Some(5),
+            from_mode: None,
         };
         assert_eq!(outstanding.admit(&reply("nope", "idle"), 2), None);
         assert_eq!(
@@ -1066,6 +1080,7 @@ mod tests {
                 kind: "idle",
                 label: "worker one".into(),
                 finished_at: Some(5),
+                from_mode: None,
             })
         );
         assert_eq!(

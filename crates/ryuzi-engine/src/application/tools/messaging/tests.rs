@@ -25,7 +25,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
 #[test]
 fn the_empty_command_listing_names_the_session_and_no_agent() {
     assert_eq!(
-        command_text(&identity(), &[], Instant::now()),
+        command_text(&identity(), &[], &[], Instant::now()),
         "This session: ws-19 [58f3fc] (the name other sessions use to message it)\n\nNo \
          subagents, teammates or other Ryuzi sessions — no other session is running on this \
          machine right now; peer messaging itself is available."
@@ -41,14 +41,14 @@ fn the_command_lists_each_sub_agent_with_its_state_and_age() {
     let alpha = agent("a0b587c1ae62db6d3", Some("alpha"), Status::Running, three);
     let own = "This session: ws-19 [58f3fc] (the name other sessions use to message it)";
     assert_eq!(
-        command_text(&identity(), std::slice::from_ref(&alpha), now),
+        command_text(&identity(), std::slice::from_ref(&alpha), &[], now),
         format!(
             "{own}\n\nSubagents (1):\n  [running]  ·  alpha  ·  general-purpose  ·  started 3s ago"
         )
     );
     let unnamed = agent("a1", None, Status::Completed, now - Duration::from_secs(32));
     assert_eq!(
-        command_text(&identity(), &[unnamed], now),
+        command_text(&identity(), &[unnamed], &[], now),
         format!("{own}\n\nSubagents (1):\n  [completed]  ·  general-purpose  ·  started 32s ago")
     );
 }
@@ -61,7 +61,7 @@ fn the_command_lists_each_sub_agent_with_its_state_and_age() {
 fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
     let now = Instant::now();
     let unnamed = agent("ab12", None, Status::Completed, now);
-    let text = tool_text(&identity(), &[unnamed], now);
+    let text = tool_text(&identity(), &[unnamed], &[], now);
     assert!(text.ends_with(
         "\n\nSubagents (1):\n  ab12  ·  general-purpose  ·  completed  ·  started 0s ago"
     ));
@@ -71,7 +71,7 @@ fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
         Status::Completed,
         now - Duration::from_secs(36),
     );
-    let text = tool_text(&identity(), &[named], now);
+    let text = tool_text(&identity(), &[named], &[], now);
     assert!(text.ends_with(
         "\n\nSubagents (1):\n  alpha [877857]  ·  general-purpose  ·  completed  ·  started 36s ago"
     ));
@@ -93,7 +93,7 @@ fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
 /// agent is reachable because no other session runs on this machine.
 #[test]
 fn the_empty_tool_listing_reports_no_reachable_agent() {
-    let text = tool_text(&identity(), &[], Instant::now());
+    let text = tool_text(&identity(), &[], &[], Instant::now());
     let (own, rest) = text.split_once("\n\n").unwrap();
     assert!(own.starts_with("This session is ws-19 [58f3fc]"));
     assert!(rest.starts_with("No agent is reachable"), "{rest}");
@@ -126,18 +126,18 @@ fn a_broadcast_and_a_team_address_are_refused() {
         )
     };
     assert_eq!(
-        refusal(&send("*")).unwrap(),
+        refusal(&send("*"), false).unwrap(),
         r#"broadcast (to: "*") is no longer supported — send a message per recipient"#
     );
     assert_eq!(
-        refusal(&send("@general-purpose")).unwrap(),
+        refusal(&send("@general-purpose"), false).unwrap(),
         "to must be a bare teammate name — there is only one team per session"
     );
     assert_eq!(
-        refusal(&send("alpha@team")).unwrap(),
+        refusal(&send("alpha@team"), false).unwrap(),
         "to must be a bare teammate name — there is only one team per session"
     );
-    assert_eq!(refusal(&send("nobody")), None);
+    assert_eq!(refusal(&send("nobody"), false), None);
 }
 
 /// A recipient nobody answers to: the recorded JSON's members and first sentence, Ryuzi's

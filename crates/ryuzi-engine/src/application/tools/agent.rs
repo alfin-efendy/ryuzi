@@ -435,6 +435,9 @@ pub struct Stats {
 
 #[derive(Default)]
 pub struct Runner {
+    /// The other Sessions of this machine, when a client reaches them
+    /// ([`Actions::set_peers`]).
+    pub(super) peers: Option<super::messaging::SharedPeers>,
     context: Context,
     /// The agents of the launch's agent files, in the order of their names.
     file_agents: Vec<Agent>,

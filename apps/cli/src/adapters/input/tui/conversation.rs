@@ -10,6 +10,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod panels;
+mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
@@ -228,6 +229,8 @@ pub struct Conversation {
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
+    /// What this Session's inbox for local peers brought, when it has one.
+    peers: Option<peers::Desk>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -424,6 +427,10 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                if let Some(entry) = peers::replayed(prompt) {
+                    entries.extend(entry);
+                    continue;
+                }
                 entries.push(match bash::summary_of(prompt) {
                     Some(summary) => Entry::Row(format!("● {summary}")),
                     None => Entry::Submitted {
@@ -439,7 +446,9 @@ fn transcript(
                 unrecorded(&mut calls, &mut entries);
                 for (i, block) in blocks.iter().enumerate() {
                     if let Content::Text(text) = block {
-                        if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
+                        if let Some(entry) = peers::replayed(text) {
+                            entries.extend(entry);
+                        } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
                             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
                         } else {
                             let line = if i + 1 < blocks.len() {
@@ -516,6 +525,7 @@ fn transcript(
                                 result: Vec::new(),
                             });
                         }
+                        entries.extend(peers::replayed(text).flatten());
                     }
                     let Content::ToolResult(result) = block else {
                         continue;
@@ -1229,6 +1239,8 @@ enum Panel {
         dialog: AddDir,
         line: String,
     },
+    /// The review of a held message from another Session.
+    PeerReview(Box<super::peer_review::Review>),
 }
 
 enum SwitchReason {
@@ -1776,6 +1788,7 @@ impl Conversation {
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
+            peers: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -2388,7 +2401,7 @@ impl Conversation {
     pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
-            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
@@ -2547,6 +2560,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Rewind(picker)) => !picker.drawn,
             Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::PeerReview(review)) => !review.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
             Some(Panel::Plan(dialog)) => !dialog.drawn,
@@ -2604,6 +2618,7 @@ impl Conversation {
     fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
         match panel {
             Some(Panel::Permission(prompt)) => prompt.drawn = value == PromptFrame::Visible,
+            Some(Panel::PeerReview(review)) => review.drawn = value == PromptFrame::Visible,
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
@@ -2658,6 +2673,7 @@ impl Conversation {
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
+            Some(Panel::PeerReview(review)) => review.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
@@ -2734,6 +2750,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.peers_deadline(now))
             .min()
     }
 

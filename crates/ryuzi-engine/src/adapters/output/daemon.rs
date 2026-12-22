@@ -30,12 +30,14 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{files, history, process};
+use crate::application::tools::messaging::{Own, Peers};
+use crate::domain::cross_session::{self, PeerSession};
 use crate::domain::{background, peer};
 
 #[cfg(windows)]
 pub use client::{attach, wake};
 #[cfg(windows)]
-pub use inbox::{pid_domain, send, Inbox};
+pub use inbox::{pid_domain, send, Handle as InboxHandle, Inbox};
 #[cfg(windows)]
 pub use windows::{dispatch, host, running, start, supervise};
 #[cfg(windows)]
@@ -318,6 +320,70 @@ fn inbox_present(path: &str) -> bool {
 #[cfg(not(windows))]
 fn inbox_present(_: &str) -> bool {
     false
+}
+
+/// The other Session a live registration with an inbox names (chunk-cappy2yf.js `q`); its ref
+/// is the reader's to fill in.
+fn peer_session(record: &Value) -> Option<PeerSession> {
+    let text = |key: &str| record[key].as_str().map(str::to_owned);
+    let cwd = text("cwd").unwrap_or_default();
+    Some(PeerSession {
+        name: cross_session::listed_name(record["name"].as_str(), &cwd),
+        reference: String::new(),
+        path: text("messagingSocketPath")?,
+        kind: text("kind"),
+        status: text("status"),
+        started_ms: record["startedAt"].as_u64().unwrap_or_default(),
+        idle_notices: record["peerFeatures"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|feature| feature == "notify_idle")),
+        cwd,
+    })
+}
+
+/// The other Sessions of the current profile as this process reaches them, with this Session's
+/// own registered name and inbox when it has one.
+#[derive(Default)]
+pub struct LocalPeers {
+    own: Option<(String, InboxHandle)>,
+}
+
+impl Peers for LocalPeers {
+    fn sessions(&self) -> Vec<PeerSession> {
+        Profile::current()
+            .map(|profile| peers(&profile))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(peer_session)
+            .collect()
+    }
+
+    fn own(&self) -> Option<Own> {
+        self.own.as_ref().map(|(name, inbox)| Own {
+            name: name.clone(),
+            path: inbox.path().to_owned(),
+        })
+    }
+
+    fn send(&self, path: &str, frame: &Value) -> Result<(), String> {
+        let profile = Profile::current().ok_or("no profile directory")?;
+        send(&profile.sessions(), path, frame)
+    }
+
+    fn expect_idle(&self, msg_id: &str, label: &str, path: &str) -> Result<(), &'static str> {
+        let (_, inbox) = self.own.as_ref().ok_or("inbox")?;
+        inbox.expect_idle(msg_id, label, path)
+    }
+
+    fn forget_idle(&self, msg_id: &str) {
+        if let Some((_, inbox)) = &self.own {
+            inbox.forget_idle(msg_id);
+        }
+    }
+
+    fn message_id(&self) -> String {
+        history::new_session_id()
+    }
 }
 
 /// What `stop <id>` did.
@@ -667,6 +733,14 @@ impl Registration {
         self.inbox.as_ref()
     }
 
+    /// The profile's other Sessions as this Session reaches them.
+    pub fn peers(&self) -> LocalPeers {
+        let name = self.record["name"].as_str().unwrap_or_default();
+        LocalPeers {
+            own: (self.inbox.as_deref()).map(|inbox| (name.to_owned(), inbox.clone())),
+        }
+    }
+
     /// Records whether the Session is `busy`, or `asking` at its permission prompt, and which
     /// Session it is, when that changed. A Session that asks is `waiting`, for its permission
     /// prompt (fixtures/background/bg-worktree-permission.json, `waitingOnPermission`).
@@ -769,16 +843,43 @@ mod elsewhere {
     /// No inbox for local peers is served on this platform yet.
     pub struct Inbox;
 
+    impl std::ops::Deref for Inbox {
+        type Target = InboxHandle;
+
+        fn deref(&self) -> &InboxHandle {
+            &InboxHandle
+        }
+    }
+
+    /// No inbox is bound here, so nothing arrives and nothing waits.
+    #[derive(Clone)]
+    pub struct InboxHandle;
+
+    impl InboxHandle {
+        pub fn path(&self) -> &str {
+            ""
+        }
+        pub fn update(&self, _: bool, _: &str) {}
+        pub fn take_deliveries(&self) -> Vec<crate::domain::peer::Delivery> {
+            Vec::new()
+        }
+        pub fn take_notices(&self) -> Vec<crate::domain::peer::IdleNotice> {
+            Vec::new()
+        }
+        pub fn expect_idle(&self, _: &str, _: &str, _: &str) -> Result<(), &'static str> {
+            Err("inbox")
+        }
+        pub fn forget_idle(&self, _: &str) {}
+        pub fn set_waiting(&self, _: bool) {}
+        pub fn set_class(&self, _: crate::domain::cross_session::Class) {}
+        pub fn on_arrival(&self, _: impl Fn() + Send + 'static) {}
+        pub fn refuse_when(&self, _: impl Fn() -> bool + Send + 'static) {}
+    }
+
     impl Inbox {
         pub fn bind(_: Option<&str>) -> Result<Option<Inbox>, String> {
             Ok(None)
         }
-
-        pub fn path(&self) -> &str {
-            ""
-        }
-
-        pub fn update(&self, _: bool, _: &str) {}
     }
 
     pub fn send(_: &Path, _: &str, _: &Value) -> Result<(), String> {
@@ -828,7 +929,7 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, running, send, start, supervise, wake, Inbox,
+    attach, dispatch, host, pid_domain, running, send, start, supervise, wake, Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
 use elsewhere::{held, kill};

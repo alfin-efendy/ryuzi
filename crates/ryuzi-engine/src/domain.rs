@@ -7,7 +7,7 @@
 //! reading a Session back from its journal, of what a shell command did to a Git repository, and
 //! of the terminal the shell runs in and what `/terminal-setup` does there, of naming a
 //! Session's git worktree, of launching a background Session, of what `/batch` asks for, and of
-//! a Session's inbox for local peers.
+//! a Session's inbox for local peers, and of the messages between the Sessions of a machine.
 
 pub mod action;
 pub mod agent;
@@ -15,6 +15,7 @@ pub mod background;
 pub mod batch;
 pub mod command;
 pub mod context;
+pub mod cross_session;
 pub mod fuzzy;
 pub mod instructions;
 pub mod journal;

@@ -60,6 +60,7 @@ impl Conversation {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
+            Panel::PeerReview(review) => Some(review.rows(width)),
             Panel::Status {
                 picker: Some(picker),
                 plans,

@@ -3,6 +3,7 @@
 //! (fixtures/background/list-agents-command-120x40.json; chunk-p24nzdnr.js, chunk-07twfa50.js).
 
 use super::*;
+use crate::adapters::output::daemon::LocalPeers;
 use crate::application::tools::messaging;
 use std::path::Path;
 
@@ -34,7 +35,9 @@ impl Conversation {
             None => {
                 let root = self.places.as_ref().and_then(|places| places.root());
                 let root = root.map(Path::to_path_buf).unwrap_or_default();
-                messaging::command_text(&messaging::identity(&root), &[], Instant::now())
+                let peers = messaging::sessions(&LocalPeers::default());
+                let identity = messaging::identity(&root);
+                messaging::command_text(&identity, &[], &peers, Instant::now())
             }
         };
         let result: Vec<String> = text.lines().map(str::to_owned).collect();

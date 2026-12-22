@@ -129,6 +129,7 @@ impl Runner {
     /// launches sub-agents of its own as these Actions do.
     pub(super) fn for_worker(&self) -> Runner {
         Runner {
+            peers: self.peers.clone(),
             context: self.context.clone(),
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),
