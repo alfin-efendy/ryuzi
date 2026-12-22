@@ -362,19 +362,8 @@ fn notification(finished: &Finished) -> String {
         .expect("a notification")
 }
 
-/// The run ended well, sent as many requests as recorded, agents' and main conversation's, wrote
-/// the recorded record kinds, told the recorded result and counts, and left the recorded
-/// repository and Session folder.
-fn check(case: &Value, finished: &Finished) {
-    let name = case["case"].as_str().unwrap();
-    let stderr = String::from_utf8_lossy(&finished.output.stderr);
-    assert_eq!(finished.output.status.code(), Some(0), "{name}: {stderr}");
-    assert_eq!(stderr, "", "{name}");
-    let agents = finished.bodies.iter().filter(|body| agent(body)).count();
-    assert_eq!(agents, recorded_requests(case, "agent").len(), "{name}");
-    let requests = finished.bodies.len() as u64;
-    assert_eq!(requests, case["expect"]["providerRequests"], "{name}");
-
+/// The run wrote the recorded record kinds, but for those Ryuzi does not write yet.
+fn check_records(case: &Value, finished: &Finished) {
     let stdout = std::str::from_utf8(&finished.output.stdout).unwrap();
     let kinds: Vec<String> = (stdout.lines())
         .map(|line| {
@@ -390,7 +379,23 @@ fn check(case: &Value, finished: &Finished) {
         .map(|kind| kind.as_str().unwrap())
         .filter(|kind| !NOT_WRITTEN.contains(kind))
         .collect();
-    assert_eq!(kinds, recorded, "{name}");
+    assert_eq!(kinds, recorded, "{}", case["case"]);
+}
+
+/// The run ended well, sent as many requests as recorded, agents' and main conversation's, wrote
+/// the recorded record kinds, told the recorded result and counts, and left the recorded
+/// repository and Session folder.
+fn check(case: &Value, finished: &Finished) {
+    let name = case["case"].as_str().unwrap();
+    let stderr = String::from_utf8_lossy(&finished.output.stderr);
+    assert_eq!(finished.output.status.code(), Some(0), "{name}: {stderr}");
+    assert_eq!(stderr, "", "{name}");
+    let agents = finished.bodies.iter().filter(|body| agent(body)).count();
+    assert_eq!(agents, recorded_requests(case, "agent").len(), "{name}");
+    let requests = finished.bodies.len() as u64;
+    assert_eq!(requests, case["expect"]["providerRequests"], "{name}");
+
+    check_records(case, finished);
 
     let note = notification(finished);
     let main = recorded_requests(case, "main");
@@ -705,34 +710,28 @@ fn the_runs_end_stops_an_isolated_agent_and_settles_its_worktree() {
     }
 }
 
-/// The print wait ceiling stops the run while its isolated agent waits. Ryuzi waits for the
-/// agent to end and settles its worktree as after any stop: an unchanged one is removed, a
-/// changed one stays, unlocked. The comparator ends its process before its cleanup runs and
-/// leaves the worktree locked (workflow-isolation-print.json, iso-ceiling, expect.repository).
-/// The ceiling is 8 s here, 3 s in the recording, so that the agent has asked by then also on a
-/// loaded machine.
+/// The print wait ceiling stops the run while its isolated agent waits, and the agent's
+/// worktree stays with its branch, locked, unchanged or changed, as recorded: the comparator's
+/// process ends before it cleans up. The ceiling is 8 s here, 3 s in the recording, so that the
+/// agent has asked by then also on a loaded machine.
 #[test]
-fn the_print_wait_ceiling_settles_an_isolated_agents_worktree() {
-    for (name, changed) in [("iso-ceiling", false), ("iso-ceiling-write", true)] {
+fn the_print_wait_ceiling_leaves_an_isolated_agents_worktree_locked() {
+    for name in ["iso-ceiling", "iso-ceiling-write"] {
         let case = case(name);
         let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "8000")];
         let finished = Running::start(&case, &replies(&case), &ceiling).finish();
         let stderr = String::from_utf8_lossy(&finished.output.stderr);
         assert_eq!(finished.output.status.code(), Some(0), "{name}: {stderr}");
         assert!(stderr.contains("); stopping them."), "{name}: {stderr}");
-        let asked = finished.bodies.iter().filter(|body| agent(body)).count();
-        assert_eq!(asked, recorded_requests(&case, "agent").len(), "{name}");
+        let requests = finished.bodies.len() as u64;
+        assert_eq!(requests, case["expect"]["providerRequests"], "{name}");
+        check_records(&case, &finished);
         check_ran_isolated(&case, &finished);
-        let after = finished.run.repository();
-        let kept = after["kept"].as_object().unwrap();
-        if changed {
-            let worktree = &kept["{runId}-1"];
-            assert_eq!(worktree["note.txt"], "NOTE-50\n", "{after}");
-            assert!(worktree.get("locked").is_none(), "{after}");
-        } else {
-            assert!(kept.is_empty(), "{after}");
-            assert_eq!(after["branches"], json!(["main"]));
-        }
+        assert_eq!(
+            finished.run.repository(),
+            ryuzi_value(&case["expect"]["repository"]),
+            "{name}: the repository"
+        );
     }
 }
 

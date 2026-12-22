@@ -213,6 +213,30 @@ fn stopping_the_run_settles_an_interrupted_agents_worktree_once() {
     assert!(attempts.try_recv().is_err());
 }
 
+/// Told to leave its worktrees, as the print wait ceiling tells a run, a stop leaves the
+/// stopped agent's worktree as it is, and an agent that completed before still settles its own
+/// (workflow-isolation-print.json, iso-ceiling and iso-ceiling-write).
+#[test]
+fn a_run_told_to_leave_its_worktrees_keeps_a_stopped_agents_worktree() {
+    let (isolate, log) = worktrees(|_| {});
+    let (agents, attempts) = isolating(1, isolate);
+    let done = call(&agents, "a", isolated(), None);
+    let held = call(&agents, "b", isolated(), None);
+    let (.., end) = attempts.recv_timeout(WAIT).unwrap();
+    end.send(completed("A", 1, 0)).unwrap();
+    done.answer();
+    let (.., _end) = attempts.recv_timeout(WAIT).unwrap();
+    agents.leave_worktrees();
+    agents.stop();
+    let left = [
+        "made wf_0123abcd-456-1",
+        "settled wf_0123abcd-456-1",
+        "made wf_0123abcd-456-2",
+    ];
+    assert_eq!(*lock(&log), left);
+    assert!(held.unanswered());
+}
+
 /// A run stopped while its worktree is made settles it and starts no agent in it: the agent
 /// had its slot, so it counts as stopped, as one that was asked.
 #[test]

@@ -8,7 +8,8 @@
 //!
 //! A call with `isolation` `worktree` gets a git worktree of its own ([`Isolation`]), made once
 //! it has its slot, worked in by each of its attempts and settled before the call answers or the
-//! run ends; `remote` is not available (fixtures/background/workflow-isolation-print.json).
+//! run ends, but for what print mode's wait ceiling stops; `remote` is not available
+//! (fixtures/background/workflow-isolation-print.json).
 //!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
@@ -306,6 +307,8 @@ struct Crew {
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
     stopped: AtomicBool,
+    /// Whether a stopped agent leaves its worktree ([`Agents::leave_worktrees`]).
+    leaving: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
     /// The run's ID, which names its worktrees: set by its launch.
@@ -337,6 +340,7 @@ impl Agents {
             tally: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
             children: OnceLock::new(),
             run: OnceLock::new(),
             isolate: OnceLock::new(),
@@ -357,6 +361,13 @@ impl Agents {
     /// Makes the worktree of each isolated call with `isolate`. The client sets it, once.
     pub fn isolate_with(&self, isolate: Isolate) {
         let _ = self.0.isolate.set(isolate);
+    }
+
+    /// From now on a stopped agent's worktree stays as it is, locked, with its branch: at print
+    /// mode's wait ceiling the comparator's process ends before it cleans up
+    /// (workflow-isolation-print.json, iso-ceiling). Set before the run is stopped.
+    pub(super) fn leave_worktrees(&self) {
+        self.0.leaving.store(true, Ordering::SeqCst);
     }
 
     /// What the notification counts.
@@ -436,7 +447,8 @@ impl Crew {
     }
 
     /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The
-    /// worktree of an `isolated` call is settled before the script hears of the call.
+    /// worktree of an `isolated` call is settled before the script hears of the call, unless a
+    /// stopped call leaves it ([`Agents::leave_worktrees`]).
     fn run(
         &self,
         index: usize,
@@ -448,7 +460,8 @@ impl Crew {
     ) {
         let mut worktree = None;
         let outcome = self.attempts(index, prompt, label, stall, isolated, &mut worktree);
-        if let Some(worktree) = worktree {
+        let left = outcome.is_none() && self.leaving.load(Ordering::SeqCst);
+        if let Some(worktree) = worktree.filter(|_| !left) {
             worktree.settle();
         }
         if let Some(outcome) = outcome {

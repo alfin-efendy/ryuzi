@@ -519,11 +519,15 @@ pub(super) struct Stopped {
 
 impl Runs {
     /// Stops the runs that still run, as print mode's wait ceiling does, and waits for their
-    /// threads; each keeps its place in the list. Their ends are never told. The runs stopped, in
-    /// launch order.
+    /// threads; each keeps its place in the list. Their ends are never told, and their isolated
+    /// agents leave their worktrees. The runs stopped, in launch order.
     pub(super) fn stop_running(&mut self) -> Vec<Stopped> {
         let running = |run: &&mut Run| run.state == State::Running;
         for run in self.list.iter_mut().filter(running) {
+            // Before the script stops: its end stops the agents too.
+            if let Some(agents) = &run.agents {
+                agents.leave_worktrees();
+            }
             run.stop.stop();
         }
         for run in self.list.iter_mut().filter(running) {
