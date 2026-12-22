@@ -50,6 +50,9 @@ mod progress;
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
 #[cfg(windows)]
+#[path = "print/resume.rs"]
+mod resume;
+#[cfg(windows)]
 #[path = "print/stdin.rs"]
 mod stdin;
 #[path = "print/structured_output.rs"]

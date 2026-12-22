@@ -59,7 +59,7 @@ fn config() -> Value {
 }
 
 fn catalog() -> Value {
-    json!({"object":"list","data":[{"id":"m2"},{"id":"alias"},{"id":"m3"},{"id":"m1"},{"id":"hidden-free"}]})
+    json!({"object":"list","data":[{"id":"m2"},{"id":"alias"},{"id":"m3"},{"id":"m1"},{"id":"hidden-free","status":"deprecated"}]})
 }
 
 fn run(replies: Vec<(u16, Value)>) -> Run {

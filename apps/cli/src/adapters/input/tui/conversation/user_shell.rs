@@ -246,6 +246,7 @@ impl Conversation {
         });
         self.prompts += 1;
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = super::submit::start(
             &mut self.turns,
