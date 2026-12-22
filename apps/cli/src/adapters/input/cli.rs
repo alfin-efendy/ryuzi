@@ -168,6 +168,10 @@ pub enum Invocation {
     Attach {
         words: Vec<String>,
     },
+    /// `logs`, with the words that follow it.
+    Logs {
+        words: Vec<String>,
+    },
     /// Not implemented yet; it must not report success.
     Unsupported,
 }

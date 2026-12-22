@@ -9,7 +9,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -203,6 +203,30 @@ pub fn kill(profile: &Profile, short: &str) -> Option<Value> {
     request(&keys, &holder, message, LINE_WAIT).ok()
 }
 
+/// The replay of the screen of the Session `short`, from the profile's service, or why there is
+/// none. For a service that does not run these are the reference's words, its pipe's nonce
+/// printed as `*` (logs-piped.json, `expected.afterStop.serviceExited`).
+pub fn screen(profile: &Profile, short: &str) -> Result<String, String> {
+    const NO_SERVICE: &str = r"connect ENOENT \\.\pipe\ryuzi-daemon-*-control";
+    let holder = Holder::read(profile)
+        .filter(Holder::alive)
+        .ok_or(NO_SERVICE)?;
+    let keys = Keys::load(profile).map_err(|error| error.to_string())?;
+    let message = json!({"proto": 1, "op": "screen", "short": short});
+    let answer =
+        request(&keys, &holder, message, LINE_WAIT).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => NO_SERVICE.to_owned(),
+            _ => error.to_string(),
+        })?;
+    match answer["replay"].as_str().filter(|_| answer["ok"] == true) {
+        Some(replay) => Ok(replay.to_owned()),
+        None => Err(answer["error"]
+            .as_str()
+            .unwrap_or("the background service refused it")
+            .to_owned()),
+    }
+}
+
 /// `daemon run`: the profile's service. It takes the lock, or exits with status 0 when another
 /// service holds it, then serves its control pipe until it has been without a Session for a
 /// while: five seconds once it had one, and fifty when it never had one (chunk-ff125bag.js).
@@ -350,6 +374,8 @@ struct Service {
     started: u64,
     log: Log,
     workers: Mutex<BTreeMap<String, Worker>>,
+    /// The replay of each Session whose process failed on its own, by its short id.
+    crashed: Mutex<BTreeMap<String, String>>,
     /// Wakes every Client waiting for a worker to leave the roster.
     unregistered: Condvar,
     /// The lock, removed when the service exits on its own.
@@ -409,6 +435,7 @@ impl Service {
             started,
             log,
             workers: Mutex::new(BTreeMap::new()),
+            crashed: Mutex::new(BTreeMap::new()),
             unregistered: Condvar::new(),
             lock: Mutex::new(lock),
             activity: Mutex::new(Activity::default()),
@@ -421,6 +448,10 @@ impl Service {
 
     fn workers(&self) -> MutexGuard<'_, BTreeMap<String, Worker>> {
         self.workers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn crashed(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.crashed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn activity(&self) -> MutexGuard<'_, Activity> {
@@ -514,6 +545,7 @@ impl Service {
             }
             Some("dispatch") => self.dispatch(connection, &request["d"]),
             Some("resize") => self.resize(&mut connection, &request),
+            Some("screen") => self.screen(&mut connection, &request),
             Some("attach") => self.attach(connection, &request),
             Some("wake") => self.wake(connection, &request),
             Some("list") => self.list(&mut connection),
@@ -656,7 +688,10 @@ impl Service {
     fn run(&self, short: &str, child: &mut Child) {
         self.start(short);
         match self.wait(short, child) {
-            Ok(()) => {
+            Ok(status) => {
+                if !status.success() {
+                    self.keep_screen(short, status.code().unwrap_or(1));
+                }
                 if self.unregister(short, true) {
                     self.log.line(&format!("bg settled {short} (killed)"));
                 }
@@ -666,6 +701,44 @@ impl Service {
                 end(child);
                 self.unregister(short, false);
             }
+        }
+    }
+
+    /// Keeps the screen of a Session whose process failed on its own, with a notice of it, for
+    /// `logs` to replay until the Session is woken or the service exits. It does not keep the
+    /// service running. The reference restarts such a worker (ticket 64).
+    fn keep_screen(&self, short: &str, status: i32) {
+        let terminal = match self.workers().get(short) {
+            Some(worker) if worker.killed.is_none() => Arc::clone(&worker.terminal),
+            _ => return,
+        };
+        let replay = terminal.crashed(status);
+        self.crashed().insert(short.to_owned(), replay);
+        self.log
+            .line(&format!("bg {short} crashed (exit {status})"));
+    }
+
+    /// `screen`: what draws the screen of the Session `short` names, as its console has it, or
+    /// had it when its process failed (chunk-1wrt1neb.js, `subscribe`).
+    fn screen(&self, connection: &mut Connection, request: &Value) {
+        let Some(short) = requested_short(request) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        let crashed = self.crashed().get(short).cloned();
+        let replay = crashed.or_else(|| {
+            let terminal = (self.workers().get(short)).map(|worker| Arc::clone(&worker.terminal));
+            terminal.map(|terminal| terminal.replay())
+        });
+        match replay {
+            Some(replay) => {
+                let answer = json!({"ok": true, "op": "screen", "replay": replay});
+                let _ = reply(connection, &answer);
+            }
+            None => refuse(connection, "ENOJOB", ENDED),
         }
     }
 
@@ -834,6 +907,7 @@ impl Service {
             .and_then(|()| {
                 let mut workers = self.workers();
                 workers.insert(short.clone(), worker);
+                self.crashed().remove(&short);
                 self.write_registrations(&workers)?;
                 write_json(&path, &background::woken(&job, process::now_ms()))
             });
@@ -859,10 +933,10 @@ impl Service {
 
     /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
     /// not within [`KILL_WAIT`].
-    fn wait(&self, short: &str, child: &mut Child) -> io::Result<()> {
+    fn wait(&self, short: &str, child: &mut Child) -> io::Result<ExitStatus> {
         loop {
-            if child.try_wait()?.is_some() {
-                return Ok(());
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
             }
             let killed = self.workers().get(short).and_then(|worker| worker.killed);
             if killed.is_some_and(|at| at.elapsed() >= KILL_WAIT) {
@@ -1117,7 +1191,7 @@ impl Service {
             ));
         };
         let pid = child.id();
-        let console = match Terminal::connect(&terminal, pid, &self.keys.control) {
+        let console = match Terminal::connect(&terminal, pid, &self.keys.control, (columns, rows)) {
             Ok(console) => Arc::new(console),
             Err(error) => {
                 let _ = child.kill();
@@ -1345,8 +1419,9 @@ mod tests {
                 frames.send(frame).unwrap();
             }
         });
-        let terminal =
-            Arc::new(Terminal::connect(&name, std::process::id(), &keys.control).unwrap());
+        let terminal = Arc::new(
+            Terminal::connect(&name, std::process::id(), &keys.control, (200, 50)).unwrap(),
+        );
         let control = keys.pipe("control");
         let auth = keys.control.clone();
         let log = Log(profile.log());

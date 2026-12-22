@@ -42,22 +42,22 @@ const RESEND: &str = "\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1004h\x1b[?2004h\x1b[?2031h
 
 /// A temporary profile and Workspace seeded as the recordings seed theirs, a mock Provider, and
 /// the processes the profile records, ended when the test leaves.
-struct Bench {
-    owned: Owned,
-    mock: MockProvider,
-    workspace: PathBuf,
-    term: shell::Probe,
+pub(super) struct Bench {
+    pub(super) owned: Owned,
+    pub(super) mock: MockProvider,
+    pub(super) workspace: PathBuf,
+    pub(super) term: shell::Probe,
 }
 
 impl Bench {
-    fn new(mock: &[&str]) -> Bench {
+    pub(super) fn new(mock: &[&str]) -> Bench {
         let mock: Vec<String> = mock.iter().map(|arg| (*arg).to_owned()).collect();
         Bench::with(|_, _| mock)
     }
 
     /// A bench whose mock takes the options `mock` gives for the Workspace and the mock's own
     /// folder, where it may write its scripts.
-    fn with(mock: impl FnOnce(&Path, &Path) -> Vec<String>) -> Bench {
+    pub(super) fn with(mock: impl FnOnce(&Path, &Path) -> Vec<String>) -> Bench {
         let term = shell::Probe::new();
         let workspace = term.dir("ws");
         term.seed_profile(&[&workspace]);
@@ -78,7 +78,7 @@ impl Bench {
     }
 
     /// The Provider at the mock, and the Model the recordings' Turns name.
-    fn extra(&self) -> Vec<(&'static str, String)> {
+    pub(super) fn extra(&self) -> Vec<(&'static str, String)> {
         vec![
             ("ANTHROPIC_BASE_URL", self.mock.base_url()),
             ("ANTHROPIC_MODEL", MAIN_MODEL.to_owned()),
@@ -86,7 +86,7 @@ impl Bench {
     }
 
     /// Runs Ryuzi in the Workspace with stdin a closed pipe and both streams piped.
-    fn piped(&self, args: &[&str]) -> std::process::Output {
+    pub(super) fn piped(&self, args: &[&str]) -> std::process::Output {
         self.term
             .run_piped_with(args, &self.workspace, &self.extra())
     }
@@ -98,7 +98,7 @@ impl Bench {
     }
 
     /// `--bg <prompt>`: the short id of the acknowledged Session.
-    fn bg(&mut self, prompt: &str) -> String {
+    pub(super) fn bg(&mut self, prompt: &str) -> String {
         let run = self.piped(&["--bg", prompt]);
         self.owned.record();
         let stdout = String::from_utf8(run.stdout).unwrap();
@@ -128,12 +128,12 @@ impl Bench {
         serde_json::from_str(&text).unwrap()
     }
 
-    fn job(&self, short: &str) -> Value {
+    pub(super) fn job(&self, short: &str) -> Value {
         self.read(&format!("jobs/{short}/state.json"))
     }
 
     /// The registration of the Session of the job `short`, once its process wrote it.
-    fn session(&self, short: &str) -> Option<Value> {
+    pub(super) fn session(&self, short: &str) -> Option<Value> {
         let entries = fs::read_dir(self.term.profile.join("sessions")).ok()?;
         entries
             .flatten()
@@ -143,7 +143,7 @@ impl Bench {
     }
 
     /// Waits for the Session of `short` to register with `status`.
-    fn status(&mut self, short: &str, status: &str) -> Value {
+    pub(super) fn status(&mut self, short: &str, status: &str) -> Value {
         let record = wait_for(Duration::from_secs(60), status, || {
             self.session(short)
                 .filter(|record| record["status"] == status)
@@ -153,7 +153,7 @@ impl Bench {
     }
 
     /// The journal of the Session `session` and its path, once written.
-    fn journal(&self, session: &str) -> Option<(PathBuf, String)> {
+    pub(super) fn journal(&self, session: &str) -> Option<(PathBuf, String)> {
         let projects = fs::read_dir(self.term.profile.join("projects")).ok()?;
         projects
             .flatten()
@@ -177,7 +177,7 @@ impl Bench {
     }
 
     /// Sends `request` with the control key on the profile's control pipe and returns the answer.
-    fn control(&self, mut request: Value) -> Value {
+    pub(super) fn control(&self, mut request: Value) -> Value {
         let key =
             |name: &str| fs::read_to_string(self.term.profile.join("daemon").join(name)).unwrap();
         let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
@@ -202,7 +202,7 @@ impl Bench {
     }
 
     /// Writes `name` into the job of `short`, as the label request of ticket 21 will.
-    fn seed_name(&self, short: &str, name: &str) {
+    pub(super) fn seed_name(&self, short: &str, name: &str) {
         let path = self.term.profile.join(format!("jobs/{short}/state.json"));
         let mut job = self.job(short);
         job["name"] = name.into();
@@ -218,7 +218,7 @@ impl Bench {
 }
 
 /// A recorded text.
-fn s(value: &Value) -> &str {
+pub(super) fn s(value: &Value) -> &str {
     value
         .as_str()
         .unwrap_or_else(|| panic!("not text: {value}"))
@@ -231,7 +231,7 @@ fn n(value: &Value) -> i64 {
         .unwrap_or_else(|| panic!("not a number: {value}"))
 }
 
-fn utf8(bytes: &[u8]) -> String {
+pub(super) fn utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -240,7 +240,7 @@ fn rule() -> String {
 }
 
 /// Whether `text` is a spinner row: a glyph of the spinner, a word and an ellipsis.
-fn spinner(text: &str) -> bool {
+pub(super) fn spinner(text: &str) -> bool {
     let mut chars = text.chars();
     matches!(chars.next(), Some('·' | '✢' | '*' | '✶' | '✻' | '✽'))
         && chars.next() == Some(' ')

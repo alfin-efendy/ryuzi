@@ -11,6 +11,8 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/logs.rs"]
+mod logs;
 #[path = "background/worktree.rs"]
 mod worktree;
 
@@ -590,6 +592,11 @@ mod processes {
     /// Ends the process that `pid` named when it started at `started`, if it still runs, and
     /// waits up to 10 s for it to be gone. True once it is gone.
     pub fn end(pid: u32, started: u64) -> bool {
+        end_with(pid, started, 1)
+    }
+
+    /// [`end`] with the exit status `code`.
+    pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
         };
@@ -599,7 +606,7 @@ mod processes {
         // SAFETY: the handle is open with terminate and synchronize access.
         unsafe {
             if WaitForSingleObject(handle.0, 0) != WAIT_OBJECT_0 {
-                TerminateProcess(handle.0, 1);
+                TerminateProcess(handle.0, code);
             }
             WaitForSingleObject(handle.0, 10_000) == WAIT_OBJECT_0
         }

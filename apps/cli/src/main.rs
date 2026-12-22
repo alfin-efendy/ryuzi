@@ -733,6 +733,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
+        Ok(Invocation::Logs { words }) => cli::background::logs(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,

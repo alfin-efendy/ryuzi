@@ -2268,6 +2268,11 @@ impl Conversation {
         self.theme.colours(preview)
     }
 
+    /// A background Session's own screen has true colours (Theme::of_background_session).
+    pub(super) fn draw_as_background_session(&mut self) {
+        self.theme = std::mem::take(&mut self.theme).of_background_session();
+    }
+
     /// Draws the frame in `theme`.
     pub fn with_theme(mut self, theme: Theme) -> Conversation {
         self.theme = theme;

@@ -570,6 +570,9 @@ pub(super) fn session<P: Profile>(
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
+    if conversation.hosted {
+        conversation.draw_as_background_session();
+    }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));

@@ -218,6 +218,20 @@ impl Theme {
         }
     }
 
+    /// In a background Session's own shell: the colours of `FORCE_COLOR=3`, which the reference
+    /// gives that process (chunk-dmyq58fg.js), so that its screen has true colours under
+    /// `NO_COLOR` too (fixtures/background/logs-piped.json). The processes it starts keep the
+    /// environment they were given.
+    pub fn of_background_session(mut self) -> Theme {
+        let var = |name: &str| match name {
+            "FORCE_COLOR" => Some("3".to_owned()),
+            name => env::var(name).ok(),
+        };
+        self.level = Level::of(var);
+        self.struck = struck(self.level, var);
+        self
+    }
+
     /// With the `syntaxHighlightingDisabled` setting.
     pub fn with_syntax_setting(mut self, disabled: bool) -> Theme {
         self.syntax.disabled = disabled;
