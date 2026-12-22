@@ -4,8 +4,9 @@
 //! and in what form, is the script's side (`globals.js`), as it writes them with JSON.
 //!
 //! A key is chained: it holds the key before it in its chain, so a call whose prompt or options
-//! changed, or whose chain changed before it, gets another key. The run's chain is followed by
-//! each parallel() and pipeline() slot's own, so the order calls end in changes no key.
+//! changed, or whose chain changed before it, gets another key. Each parallel() and pipeline()
+//! slot has a chain of its own that starts from the caller's, so the order calls end in changes no
+//! key. A child workflow's calls extend the chain its workflow() was called in.
 
 use std::collections::{HashMap, HashSet};
 

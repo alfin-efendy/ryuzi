@@ -200,12 +200,22 @@ enum Item {
     Call(usize),
 }
 
+/// A phase of a run.
+#[derive(Debug)]
+struct Phase {
+    title: String,
+    /// A child workflow's, which its agents run in.
+    child: bool,
+    /// It is an entry of the progress: a child's is one once an agent ran in it.
+    told: bool,
+}
+
 /// What a run's snapshot tells as it went: each phase as it was first named and each call as it
 /// was made, as they stand, and the lines of the run's log.
 #[derive(Debug, Default)]
 pub struct Progressed {
-    /// The phases' titles; a phase's index is its place here, from 1.
-    phases: Vec<String>,
+    /// The phases; a phase's index is its place here, from 1.
+    phases: Vec<Phase>,
     /// The last phase was named by phase() past [`PHASES`], and no call ran in it yet.
     spare: bool,
     items: Vec<Item>,
@@ -216,28 +226,46 @@ pub struct Progressed {
 impl Progressed {
     /// Names the phase `title` of the run's `meta` or of a call, the first time it is named.
     pub fn phase(&mut self, title: &str) {
-        self.spare = false;
-        if !self.knows(title) {
-            self.phases.push(title.to_owned());
-            self.items.push(Item::Phase(self.phases.len()));
+        let at = self.numbered(title, false);
+        if !std::mem::replace(&mut self.phases[at].told, true) {
+            self.items.push(Item::Phase(at + 1));
         }
+    }
+
+    /// Keeps the next number for the phase `title` of a child workflow (chunk-dy1shxyf.js
+    /// `reservePhase`).
+    pub fn reserve(&mut self, title: &str) {
+        self.numbered(title, true);
+    }
+
+    /// The place of the phase `title`, a new one at the end the first time.
+    fn numbered(&mut self, title: &str, child: bool) -> usize {
+        self.spare = false;
+        self.place(title).unwrap_or_else(|| {
+            self.phases.push(Phase {
+                title: title.to_owned(),
+                child,
+                told: false,
+            });
+            self.phases.len() - 1
+        })
+    }
+
+    fn place(&self, title: &str) -> Option<usize> {
+        self.phases.iter().position(|phase| phase.title == title)
     }
 
     /// Names the phase `title` as phase() does: past [`PHASES`] in the place of the last one it
     /// named, unless a call ran in that (chunk-dy1shxyf.js `ni`).
     pub fn named(&mut self, title: &str) {
-        let past = self.phases.len() >= PHASES && !self.knows(title);
+        let past = self.phases.len() >= PHASES && self.place(title).is_none();
         match self.phases.last_mut() {
-            Some(last) if past && self.spare => title.clone_into(last),
+            Some(last) if past && self.spare => title.clone_into(&mut last.title),
             _ => {
                 self.phase(title);
                 self.spare = past;
             }
         }
-    }
-
-    fn knows(&self, title: &str) -> bool {
-        self.phases.iter().any(|known| known == title)
     }
 
     /// Adds the next call, numbered as the run numbers it.
@@ -258,8 +286,15 @@ impl Progressed {
     fn entries(&self) -> Vec<Value> {
         (self.items.iter())
             .map(|item| match *item {
-                Item::Phase(index) => json!({"type": "workflow_phase", "index": index,
-                    "title": self.phases[index - 1]}),
+                Item::Phase(index) => {
+                    let phase = &self.phases[index - 1];
+                    let mut entry = json!({"type": "workflow_phase", "index": index,
+                        "title": phase.title});
+                    if phase.child {
+                        entry["kind"] = "child".into();
+                    }
+                    entry
+                }
                 Item::Call(at) => self.entry(at),
             })
             .collect()
@@ -279,8 +314,7 @@ impl Progressed {
         put("index", json!(at + 1));
         put("label", json!(call.label));
         if let Some(phase) = &call.phase {
-            let index = self.phases.iter().position(|known| known == phase);
-            put("phaseIndex", json!(index.map(|index| index + 1)));
+            put("phaseIndex", json!(self.place(phase).map(|at| at + 1)));
             put("phaseTitle", json!(phase));
         }
         put("agentId", json!(call.agent));

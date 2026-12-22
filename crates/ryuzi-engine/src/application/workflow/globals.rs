@@ -9,8 +9,8 @@
 //! slot holds `null` and is reported. Each agent() call carries its replay key
 //! ([`super::journal`]); the prelude keeps the chain a call extends, and the host hashes it.
 //! `workflow()` runs the child workflow the application resolves in a run of its own, with the
-//! same callbacks, clock and budget; the child gets no `workflow()`, so workflows nest one level
-//! deep, as in the reference. At most [`RUNNING_CHILDREN`] children of a run execute at once,
+//! same callbacks, clock and budget, and in the chain of replay keys it was called in; the child
+//! gets no `workflow()`, so workflows nest one level deep, as in the reference. At most [`RUNNING_CHILDREN`] children of a run execute at once,
 //! each on a thread of the run; a further call waits for one of them, in the order of the calls,
 //! and at most [`OUTSTANDING_CHILDREN`] calls are outstanding. A timer is the [`Clock`]'s. When a
 //! run ends, its host is dropped: its timers are released, its waiting children dropped, and its
@@ -283,6 +283,14 @@ pub struct Globals {
     timers: HashMap<u64, Timer>,
     /// The replay key of the agent() call that follows, which the prelude asked for.
     key: String,
+    /// The chains the run shares with its children, by the number its prelude knows each by. A
+    /// child's is its caller's, under [`CALLERS`].
+    chains: HashMap<u64, Chain>,
+    /// The number of the next chain the run shares.
+    next_chain: u64,
+    /// The chain each `workflow()` call was made in, by its lookup's call number, until its
+    /// child waits for a thread.
+    callers: HashMap<u64, Chain>,
     /// A resolved child awaiting the parent's copy of its arguments, by lookup call number, with
     /// its place.
     scripts: Arc<Mutex<HashMap<u64, (ChildScript, Place)>>>,
@@ -291,6 +299,12 @@ pub struct Globals {
     /// The threads that run children, at most [`RUNNING_CHILDREN`] at once.
     threads: Vec<JoinHandle<()>>,
 }
+
+/// A chain of replay keys that calls of several runs extend: its last key.
+type Chain = Arc<Mutex<String>>;
+
+/// The number a child workflow's prelude knows its caller's chain by.
+const CALLERS: u64 = 0;
 
 /// The `workflow()` calls of a run.
 #[derive(Default)]
@@ -316,6 +330,8 @@ struct Line {
 struct Queued {
     script: ChildScript,
     args: Option<Value>,
+    /// The chain the call was made in.
+    chain: Chain,
     answer: Answer,
     place: Place,
 }
@@ -365,6 +381,8 @@ struct Shared {
 struct Child {
     name: String,
     label: Arc<Mutex<Option<String>>>,
+    /// The chain it was called in.
+    chain: Chain,
 }
 
 impl Globals {
@@ -392,6 +410,11 @@ impl Globals {
     fn of(shared: Arc<Shared>, child: Option<Child>) -> Self {
         Globals {
             shared,
+            chains: (child.iter())
+                .map(|child| (CALLERS, child.chain.clone()))
+                .collect(),
+            next_chain: CALLERS + 1,
+            callers: HashMap::new(),
             child,
             timers: HashMap::new(),
             key: String::new(),
@@ -425,7 +448,36 @@ impl Globals {
                 name: child.name.clone(),
             });
         }
-        json!({ "total": self.shared.total, "items": ITEMS })
+        let mut started = json!({ "total": self.shared.total, "items": ITEMS });
+        if self.child.is_some() {
+            started["chain"] = CALLERS.into();
+        }
+        started
+    }
+
+    /// Moves the chain `chain` stands for on by `by`, and gives its last key before and after:
+    /// a chain the run shares, by its number, or one its prelude keeps, by its last key.
+    fn extend(&self, chain: Value, by: impl FnOnce(&str) -> String) -> (String, String) {
+        match chain.as_u64().and_then(|chain| self.chains.get(&chain)) {
+            Some(chain) => {
+                let mut last = lock(chain);
+                let next = by(&last);
+                (std::mem::replace(&mut *last, next.clone()), next)
+            }
+            None => {
+                let last = text(chain);
+                let next = by(&last);
+                (last, next)
+            }
+        }
+    }
+
+    /// The last key of the chain `chain` stands for, as [`Globals::extend`] takes it.
+    fn last(&self, chain: Value) -> String {
+        match chain.as_u64().and_then(|chain| self.chains.get(&chain)) {
+            Some(chain) => lock(chain).clone(),
+            None => text(chain),
+        }
     }
 
     fn agent(&mut self, prompt: Value, options: Value, answer: Answer) {
@@ -536,6 +588,7 @@ impl Globals {
         let Some(id) = id.as_u64() else {
             return answer.error("workflow() needs a resolved child");
         };
+        let chain = self.callers.remove(&id).unwrap_or_default();
         let Some((script, place)) = lock(&self.scripts).remove(&id) else {
             return answer.error("workflow() needs a resolved child");
         };
@@ -550,6 +603,7 @@ impl Globals {
             Queued {
                 script,
                 args,
+                chain,
                 answer,
                 place,
             },
@@ -598,6 +652,8 @@ impl Host for Globals {
             functions.push(("resolve", Returns::Deferred));
             functions.push(("discard", Returns::Value));
             functions.push(("workflow", Returns::Promise));
+            functions.push(("share", Returns::Value));
+            functions.push(("unshare", Returns::Value));
         }
         functions
             .into_iter()
@@ -631,13 +687,48 @@ impl Host for Globals {
             }
             "agent" => self.agent(next(), next(), answer),
             "key" => {
-                let (previous, prompt, options) = (text(next()), text(next()), text(next()));
-                self.key = journal::key(&previous, &prompt, &options);
+                let (chain, prompt, options) = (next(), text(next()), text(next()));
+                let key = |last: &str| journal::key(last, &prompt, &options);
+                (_, self.key) = self.extend(chain, key);
                 answer.value(Some(json!(self.key)));
             }
             "link" => {
-                let (previous, helper) = (text(next()), text(next()));
-                answer.value(Some(json!(linked(&previous, &helper, next()))));
+                let (chain, helper, by) = (next(), text(next()), next());
+                let (from, to) = match by {
+                    Value::Array(ends) => {
+                        let ends = ends.into_iter().map(|end| self.last(end));
+                        let ends: Vec<String> = ends.collect();
+                        self.extend(chain, |last| {
+                            journal::link(last, &helper, Link::Join(&ends))
+                        })
+                    }
+                    by => {
+                        let link = by.as_u64().map_or(Link::Fork, Link::Slot);
+                        self.extend(chain, |last| journal::link(last, &helper, link))
+                    }
+                };
+                answer.value(Some(json!({ "from": from, "to": to })));
+            }
+            "share" => {
+                let (id, chain) = (next().as_u64().unwrap_or_default(), next());
+                let shared = chain.as_u64().unwrap_or_else(|| {
+                    let last = Arc::new(Mutex::new(text(chain)));
+                    self.chains.insert(self.next_chain, last);
+                    self.next_chain += 1;
+                    self.next_chain - 1
+                });
+                if let Some(chain) = self.chains.get(&shared) {
+                    self.callers.insert(id, chain.clone());
+                }
+                answer.value(Some(json!(shared)));
+            }
+            "unshare" => {
+                let shared = next();
+                let last = self.last(shared.clone());
+                shared
+                    .as_u64()
+                    .and_then(|shared| self.chains.remove(&shared));
+                answer.value(Some(json!(last)));
             }
             "resolve" | "workflow" if self.child.is_some() => {
                 answer.error("workflow() can nest only one level")
@@ -646,6 +737,7 @@ impl Host for Globals {
             "discard" => {
                 if let Some(id) = next().as_u64() {
                     lock(&self.scripts).remove(&id);
+                    self.callers.remove(&id);
                 }
                 answer.value(None);
             }
@@ -709,10 +801,11 @@ fn serve(shared: &Arc<Shared>, lineup: &Lineup) {
         let Queued {
             script,
             args,
+            chain,
             answer,
             place,
         } = next;
-        let ended = run_child(shared, script, args, &lineup.stop);
+        let ended = run_child(shared, script, args, chain, &lineup.stop);
         drop(place);
         if let Some(ended) = ended {
             answer.value(Some(ended));
@@ -726,6 +819,7 @@ fn run_child(
     shared: &Arc<Shared>,
     script: ChildScript,
     args: Option<Value>,
+    chain: Chain,
     stop: &Stop,
 ) -> Option<Value> {
     if stop.is_stopped() {
@@ -735,6 +829,7 @@ fn run_child(
     let child = Child {
         name: script.name.clone(),
         label: label.clone(),
+        chain,
     };
     let host = Globals::of(shared.clone(), Some(child));
     let run = Script {
@@ -809,22 +904,6 @@ fn thrown(error: String, is_error: bool) -> (String, String) {
         }
     } else {
         ("Error".to_owned(), error)
-    }
-}
-
-/// The chain value the prelude's `by` derives from `previous` for `helper`: the fork for a text,
-/// the slot for its index, the join for the last keys of the slots.
-fn linked(previous: &str, helper: &str, by: Value) -> String {
-    match by {
-        Value::Number(index) => {
-            let index = index.as_u64().unwrap_or_default();
-            journal::link(previous, helper, Link::Slot(index))
-        }
-        Value::Array(ends) => {
-            let ends: Vec<String> = ends.into_iter().map(text).collect();
-            journal::link(previous, helper, Link::Join(&ends))
-        }
-        _ => journal::link(previous, helper, Link::Fork),
     }
 }
 

@@ -25,12 +25,12 @@
   const host = create(null);
   for (const name of [
     'start', 'turn', 'count', 'agent', 'resolve', 'workflow', 'discard',
-    'log', 'phase', 'failed', 'spent', 'timer', 'release', 'key', 'link',
+    'log', 'phase', 'failed', 'spent', 'timer', 'release', 'key', 'link', 'share', 'unshare',
   ]) {
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
   }
-  const { total, items: ITEMS } = host.start();
+  const { total, items: ITEMS, chain: CALLERS } = host.start();
 
   // A value as log(), phase() and agent() take it (chunk-t2cfn2f4.js `I8t`).
   const text = (value) =>
@@ -56,11 +56,18 @@
   // engine reads `constructor` of a promise an await or then() subscribes to, which is where the
   // accessor below follows it; the runner tells of the promises an await makes for a value that
   // is no promise, and of those then() makes, whose parent the code waits for.
-  const chained = (prev) => {
-    const chain = { __proto__: null, prev, enter() { current = chain; } };
+  //
+  // A chain is its last key, `prev`. While child workflows extend it too, which run on threads of
+  // their own, the host keeps that key under the number `shared`; a child's run starts in its
+  // caller's chain.
+  const chained = (prev, shared) => {
+    const chain = {
+      __proto__: null, prev, shared, children: 0, enter() { current = chain; },
+    };
     return chain;
   };
-  let current = chained('');
+  const held = (chain) => chain.shared ?? chain.prev;
+  let current = chained('', CALLERS);
   const Native = Promise;
   const subscribe = Native.prototype.then;
   // The chain each promise was made in, for the job that runs a thenable's own then().
@@ -116,20 +123,21 @@
   // key of each once all of them ended.
   const fork = (helper) => {
     const parent = current;
-    const base = parent.prev;
-    parent.prev = host.link(base, helper, 'fork');
+    const forked = host.link(held(parent), helper, 'fork');
+    const base = forked.from;
+    parent.prev = forked.to;
     const slots = setPrototypeOf([], null);
     return {
       __proto__: null,
       slot(index) {
-        return (slots[index] = chained(host.link(base, helper, index)));
+        return (slots[index] = chained(host.link(base, helper, index).to));
       },
       join() {
         const ends = setPrototypeOf([], null);
         for (let index = 0; index < slots.length; index++) {
-          ends[index] = slots[index] === undefined ? '' : slots[index].prev;
+          ends[index] = held(slots[index]);
         }
-        parent.prev = host.link(parent.prev, helper, ends);
+        parent.prev = host.link(held(parent), helper, ends).to;
       },
     };
   };
@@ -232,7 +240,7 @@
   globalThis.agent = async function agent(prompt, opts) {
     const words = text(prompt);
     const options = plainly(opts, new Seen(), 'agent');
-    current.prev = host.key(current.prev, words, keyed(options));
+    current.prev = host.key(held(current), words, keyed(options));
     return await host.agent(words, options);
   };
 
@@ -303,6 +311,7 @@
           );
         }
       : async function workflow(nameOrRef, args) {
+          const chain = current;
           let reference;
           if (typeof nameOrRef === 'string') {
             reference = { __proto__: null, name: nameOrRef };
@@ -314,18 +323,30 @@
             reference = { __proto__: null, scriptPath: path };
           }
           const id = await host.resolve(reference);
-          let pending;
+          let end;
+          let sharing = false;
           try {
-            pending = host.workflow(id, {
-              __proto__: null,
-              args: plainly(args, new Seen(), 'workflow'),
-            });
-          } catch (error) {
-            // A JSON conversion error before dispatch leaves the lookup unclaimed.
-            host.discard(id);
-            throw error;
+            let pending;
+            try {
+              chain.shared = host.share(id, held(chain));
+              chain.children++;
+              sharing = true;
+              pending = host.workflow(id, {
+                __proto__: null,
+                args: plainly(args, new Seen(), 'workflow'),
+              });
+            } catch (error) {
+              // A JSON conversion error before dispatch leaves the lookup unclaimed.
+              host.discard(id);
+              throw error;
+            }
+            end = await pending;
+          } finally {
+            if (sharing && --chain.children === 0) {
+              chain.prev = host.unshare(chain.shared);
+              chain.shared = undefined;
+            }
           }
-          const end = await pending;
           // The answer's own members only: the body may have added others to Object.prototype.
           if (hasOwn(end, 'threw')) {
             const error = new Failure(end.threw.message);

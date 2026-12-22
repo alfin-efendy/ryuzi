@@ -105,6 +105,8 @@ The prelude (`globals.js`) therefore puts a job of its own right before each job
 
 No script is rewritten ([decision D20](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log)), the engine is not patched, an `await` takes as many jobs as the language gives it, and following a chain runs no code of the script. What a script sees of it is the accessor in place of a data property. The reference freezes `Promise` and its prototype. Here `constructor` cannot be changed either, and the other members can, as other built-ins can: a script that replaces `then` changes its own `then()` calls and neither its `await`s nor the chain. `queueMicrotask` and `FinalizationRegistry`, whose jobs would belong to no chain, are taken from the context, as the reference takes them (chunk-t2cfn2f4.js `uFi`).
 
+A child workflow's calls extend the chain its `workflow()` was called in (recorded: workflow-journal-print.json, child). Its run has a context and a thread of its own, so the host keeps a chain's last key while children extend it, and their calls and the caller's take turns on it. Children that run at once in one chain, outside `parallel()` and `pipeline()`, take their turns in the order their threads reach the host, where the reference's take them on one thread: a resumed run may then run such calls again.
+
 ## Options not chosen
 
 - **The highlighter's engine.** One engine per thread would carry state between the shell's blocks and a workflow. Its wrapper exposes only highlight.js calls. ADR 0085 keeps it in the terminal adapter.

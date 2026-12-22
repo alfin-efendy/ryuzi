@@ -405,6 +405,61 @@ fn past_a_thousand_phases_a_new_one_replaces_the_last_no_call_ran_in() {
     assert_eq!(entry(1002), ("last".to_owned(), 1002));
 }
 
+/// A child workflow leaves lines in the run's log, and its phase in the progress once an agent of
+/// it runs there (workflow-journal-print.json, child); a phase no agent ran in keeps its number
+/// (chunk-dy1shxyf.js `reservePhase`), and a child that failed is one of the run's failures and
+/// its reason a line of the log (`As`).
+#[test]
+fn a_child_workflow_leaves_its_phase_and_its_log_lines() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let child = |label: &str, done: bool| {
+        let (label, name) = (label.to_owned(), "inner".to_owned());
+        agents.progress(Progress::ChildStarted {
+            label: label.clone(),
+            name: name.clone(),
+        });
+        if done {
+            agents.progress(Progress::ChildDone { label, name });
+        }
+    };
+    child("▸ inner", true);
+    child("▸ inner #2", false);
+    let options = json!({"phase": "▸ inner #2"});
+    let one = call(&agents, "one", Some(options), None);
+    settled(&agents, 1);
+    drop(one);
+    agents.progress(Progress::ChildFailed {
+        label: "▸ inner #2".into(),
+        name: "inner".into(),
+        error: "TypeError: no input".into(),
+    });
+    agents.progress(Progress::Phase("Own".into()));
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+    let snapshot = memory.snapshot();
+    assert_eq!(
+        snapshot["logs"],
+        json!([
+            "▸ running dynamic workflow inner",
+            "▸ inner done",
+            "▸ running dynamic workflow inner",
+            "▸ inner failed: TypeError: no input"
+        ])
+    );
+    let progress = &snapshot["workflowProgress"];
+    assert_eq!(
+        progress[0].to_string(),
+        r#"{"type":"workflow_phase","index":2,"title":"▸ inner #2","kind":"child"}"#
+    );
+    assert_eq!(progress[1]["phaseIndex"], 2);
+    assert_eq!(
+        progress[2],
+        json!({"type": "workflow_phase", "index": 3, "title": "Own"})
+    );
+    let failures = agents.failures();
+    assert_eq!(failures.as_deref(), Some("▸ inner #2: TypeError: no input"));
+}
+
 /// The failures the notification lists: each failed slot and each agent that answered null for a
 /// failure, in the order they failed, not the script's own log lines. Past 40,000 characters
 /// (chunk-j66yfj5v.js `te`) the rest are counted (Ryuzi's words).

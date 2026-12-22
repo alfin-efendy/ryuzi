@@ -853,8 +853,8 @@ impl Callbacks for Agents {
         answer.complete(Err(super::NO_CHILDREN.into()));
     }
 
-    /// The run's log keeps its lines and its failed slots, which its failures list too; its
-    /// progress, the phases it names.
+    /// The run's log keeps its lines, its failed slots and how its child workflows went; its
+    /// failures list the failed ones too, and its progress the phases it names.
     fn progress(&self, event: Progress) {
         match event {
             Progress::Log(line) => self.0.log(line),
@@ -873,7 +873,16 @@ impl Callbacks for Agents {
                 };
                 self.0.fail(format!("{helper}[{index}] failed: {error}"));
             }
-            _ => {}
+            Progress::ChildStarted { label, name } => {
+                lock(&self.0.tally).progressed.reserve(&label);
+                self.0.log(format!("▸ running dynamic workflow {name}"));
+            }
+            Progress::ChildDone { name, .. } => self.0.log(format!("▸ {name} done")),
+            Progress::ChildFailed { label, name, error } => {
+                let failure = cut_middle(format!("{label}: {error}"));
+                lock(&self.0.tally).failures.add(failure);
+                self.0.log(format!("▸ {name} failed: {error}"));
+            }
         }
     }
 

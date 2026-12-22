@@ -684,7 +684,8 @@ fn stopping_the_agents_stops_the_running_attempts_and_drops_the_waiting_calls() 
     let agents = Agents::new(start, 1, None, None);
     let running = call(&agents, "runs", None, None);
     let waiting = call(&agents, "waits", None, None);
-    let (.., cancel) = workers.attempts.recv_timeout(WAIT).unwrap();
+    // The attempt runs as long as the test holds its end.
+    let (_, _, _, _end, cancel) = workers.attempts.recv_timeout(WAIT).unwrap();
     agents.stop();
     // The stop joined every attempt and dropped the waiting call: nothing comes after it.
     assert!(cancel.is_cancelled(), "the running attempt was stopped");

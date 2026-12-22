@@ -433,3 +433,47 @@ fn a_later_run_takes_saved_results_up_to_the_first_changed_call() {
         up_to(2, 4)
     );
 }
+
+/// The recorded `child` script: a child workflow's calls extend the chain its workflow() was
+/// called in, the caller's or a slot's, and the call after it goes on from there. So two runs of
+/// one child with the same prompts have keys of their own.
+#[test]
+fn a_childs_calls_extend_the_chain_it_was_called_in() {
+    let case = recorded("child");
+    let file = &case["files"][0]["text"];
+    let (_, inner) = file.as_str().unwrap().split_once('\n').unwrap();
+    let reference = Reference::Name("journal-inner".into());
+    let recorder = Recorder::echoing().child(reference, "journal-inner", inner);
+    returned(&recorder, &body(&case));
+    let sorted = |mut keys: Vec<(String, String)>| {
+        keys.sort();
+        keys
+    };
+    assert_eq!(sorted(recorder.keys()), sorted(recorded_keys(&case)));
+}
+
+/// Children that run at once in one chain take turns on it, as the caller's own calls do beside
+/// them: no two of their calls get the same key.
+#[test]
+fn children_at_once_in_one_chain_share_no_key() {
+    let reference = Reference::Name("inner".into());
+    let inner = "await agent('p'); await parallel([() => agent('p'), () => agent('p')]);
+                 return await agent('p');";
+    let recorder = Recorder::echoing().child(reference, "inner", inner);
+    let mut run = Run::launch(
+        &recorder,
+        "const children = Array.from({ length: 8 }, () => workflow('inner'));
+         for (let n = 0; n < 8; n++) await agent('p');
+         await Promise.all(children);
+         return await agent('p');",
+        None,
+        BOUNDS,
+        Stop::default(),
+    );
+    run.returned();
+    let mut keys: Vec<String> = recorder.keys().into_iter().map(|(_, key)| key).collect();
+    assert_eq!(keys.len(), 8 * 4 + 9);
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), 8 * 4 + 9);
+}
