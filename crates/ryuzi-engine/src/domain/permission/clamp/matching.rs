@@ -27,16 +27,19 @@ macro_rules! pattern {
 // A backslash before a blank, before a line break that no blank precedes, or at the end.
 pattern!(ESCAPE, r"\\[ \t]|(?:^|[^ \t])\\\n|\\$");
 
-// Arithmetic on numbers alone, but not at the start of a quoted text.
+// Arithmetic on numbers alone, but not at the start of a quoted text. The parentheses inside it
+// close in their order: Bash runs `$((a)|(b))` as a substitution.
 pattern!(
     ARITHMETIC,
-    r#"(^|[^"])\$\(\((?:0[xX][0-9a-fA-F]+|[0-9 \t()+*/%<>&|^~!,-])*?\)\)"#
+    r#"(^|[^"])\$\(\((?:0[xX][0-9a-fA-F]+|[0-9 \t+*/%<>&|^~!,-]"#,
+    r"|\((?:0[xX][0-9a-fA-F]+|[0-9 \t+*/%<>&|^~!,-])*\))*\)\)"
 );
 
-// A line that ends with a here-document whose delimiter is quoted, so that its body is text.
+// A line that ends with a here-document whose delimiter is quoted, so that its body is text. The
+// delimiter holds no tab: behind `<<-` two different lines could end the body.
 pattern!(
     DOCUMENT,
-    r#"^([^#\\]*?)<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"$`\\\n]*)"|\\([0-9A-Za-z_]+))[ \t]*$"#
+    r#"^([^#\\]*?)<<(-?)[ \t]*(?:'([^'\n\t]*)'|"([^"$`\\\n\t]*)"|\\([0-9A-Za-z_]+))[ \t]*$"#
 );
 
 // The redirections that end a part whose quoted characters stand as `x`; a here-string is input
@@ -45,6 +48,13 @@ pattern!(
     TARGETS,
     r"^(?:[^<>]|<<<)*?(?P<end>(?:(?:[ \t]*&>>?|(?:[ \t]+[0-9]+|[ \t]*)(?:>[>|&]?|<&?))",
     r"[ \t]*[^ \t<>$&-][^ \t<>$&]*)*[ \t]*)$"
+);
+
+// What follows the brace of `{name}>`, a redirection that gives the variable its descriptor's
+// number; one without a subscript may stand apart from its sign (chunk-10hp9tet.js `$n`).
+pattern!(
+    VARIABLE,
+    r"^(?:\w|[^\x00-\x7F])+(?:(?:\[(?s:.*)\])?\}|\}[ \t]+)(?:[<>]|&>)"
 );
 
 // The variables that only shape what a command prints, with a value that names no path outside
@@ -146,8 +156,8 @@ fn plain_lines(text: &str) -> String {
 }
 
 /// Whether `text` does something its parts do not show: an expansion other than `$HOME`, a
-/// substitution, a group, a list in braces, a here-document, a control word, a declaration or an
-/// open quote.
+/// substitution, a group, a list in braces, a redirection that sets a variable, a here-document, a
+/// control word, a declaration or an open quote.
 pub(super) fn unverifiable(text: &str) -> bool {
     let (read, closed) = lex(text);
     let structure = read.iter().enumerate().any(|(at, &(c, kind))| {
@@ -167,7 +177,15 @@ pub(super) fn unverifiable(text: &str) -> bool {
             '{' => {
                 let word = after.iter().take_while(|entry| !word_space(entry));
                 let word: String = word.map(|(c, _)| c).collect();
-                bare && (word.contains(',') || word.contains(".."))
+                let rest = || after.iter().map(|(c, _)| c).collect::<String>();
+                let starts_word = at == 0
+                    || matches!(
+                        read[at - 1],
+                        (' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>', Read::Bare)
+                    );
+                bare && (word.contains(',')
+                    || word.contains("..")
+                    || starts_word && VARIABLE.is_match(&rest()))
             }
             _ => false,
         }
@@ -221,7 +239,12 @@ pub(super) fn admits(content: &str, part: &str, command: &str) -> bool {
         }
         None => {
             let named = same_command(content, &plain);
-            named && forms.any(|form| bash_matches(content, form) && before_home(content, form))
+            named
+                && forms.any(|form| {
+                    bash_matches(content, form)
+                        && before_home(content, form)
+                        && !in_assignment(content, form)
+                })
         }
     }
 }
@@ -238,9 +261,22 @@ fn before_home(content: &str, form: &str) -> bool {
     })
 }
 
+/// Whether the first wildcard of `content`, when it ends the name of a command, stands in the
+/// name of a variable that `form`, which `content` matches, gives a value before its command.
+fn in_assignment(content: &str, form: &str) -> bool {
+    let head = content.split('*').next().unwrap_or_default();
+    let (at, word) = match head.rfind(' ') {
+        Some(blank) => (blank + 1, &head[blank + 1..]),
+        None => (0, head),
+    };
+    let name = !word.is_empty() && !word.contains('=') && !unwrapped(head).contains(' ');
+    name && (form.get(at..)).is_some_and(|rest| ASSIGNMENT.is_match(rest))
+}
+
 /// Whether the first wildcard of `content`, when it ends the name of the command `plain`, leads
-/// to no other command: by a folder above, a pattern or an assignment (chunk-apeq4vjx.js `gUr`).
-/// `plain` is the command [`unwrapped`] gives.
+/// to no other command: by a folder above, a pattern or an assignment (chunk-apeq4vjx.js `gUr`),
+/// or by a quoted blank, behind which one of them may stand. `plain` is the command
+/// [`unwrapped`] gives, whose name keeps its quotes only around a blank.
 fn same_command(content: &str, plain: &str) -> bool {
     let head = content.split('*').next().unwrap_or_default();
     let start = unwrapped(head);
@@ -253,7 +289,8 @@ fn same_command(content: &str, plain: &str) -> bool {
     let name = behind.as_deref().unwrap_or(&plain).split(' ').next();
     let name = name.unwrap_or_default();
     let last = start.rfind('/').map_or(0, |slash| slash + 1);
-    NAME.is_match(name) && !name.get(last..).is_some_and(|rest| ABOVE.is_match(rest))
+    let read = NAME.is_match(name) && !name.contains(['\'', '"']);
+    read && !name.get(last..).is_some_and(|rest| ABOVE.is_match(rest))
 }
 
 /// `command` without the assignments and the wrappers before it, its name as the shell reads it.

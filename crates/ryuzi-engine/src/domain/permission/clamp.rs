@@ -338,12 +338,96 @@ mod tests {
             clamp.refuses("cat <<'E\r'\nx\nE\nls"),
             Some(Outside::Unverifiable)
         );
+        // After `<<-` Bash ends the body at a line with the delimiter's own tab too.
+        assert_eq!(
+            clamp.refuses("cat <<-'\tE'\nx\n\tE\nls"),
+            Some(Outside::Unverifiable)
+        );
         for command in [
             "cat <<'E'\nx\nE\nls",
             "cat <<-'E'\n\tx\n\tE\nls",
             "cat <<'0'\n$((1))\ncat <<'Z'\n0\nls\nZ",
         ] {
             assert_eq!(clamp.refuses(command), part("ls"), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_substitution_in_the_shape_of_arithmetic_is_refused() {
+        let clamp = clamp(&["Bash(echo:*)"]);
+        for command in [
+            "echo $((1/2)||(0))",
+            "echo $((*/*)|(1))",
+            "echo \"a $((1/2)||(0))\"",
+        ] {
+            assert_eq!(
+                clamp.refuses(command),
+                Some(Outside::Unverifiable),
+                "{command}"
+            );
+        }
+        for command in ["echo $(((1+2)*3))", "echo $(((1)+(2)))", "echo $((1+2))"] {
+            assert_eq!(clamp.refuses(command), None, "{command}");
+        }
+    }
+
+    /// The folder above behind a quoted blank is part of the command's name.
+    #[test]
+    fn a_quoted_blank_does_not_end_a_name() {
+        let clamp = clamp(&["Bash(./bin/*)"]);
+        for command in [
+            "./bin/\"a b\"/../../x",
+            "./bin/' '/../../x",
+            "xargs ./bin/\"a b\"/../../x",
+        ] {
+            assert_eq!(clamp.refuses(command), part(command), "{command}");
+        }
+        assert_eq!(clamp.refuses("./bin/x \"a b\"/../../x"), None);
+    }
+
+    /// A wildcard in a command's name takes no assignment before another command, as recorded for
+    /// `gith=1 ls`; nor one that a rule also admits its command behind, such as `LANG=C`
+    /// (chunk-apeq4vjx.js `gUr`).
+    #[test]
+    fn a_wildcard_in_a_name_takes_no_assignment() {
+        for (rule, command) in [
+            ("Bash(TERM*)", "TERM=x ls"),
+            ("Bash(L*)", "LANG=C ls"),
+            ("Bash(LANG=C TERM*)", "LANG=C TERM=x ls"),
+        ] {
+            assert_eq!(clamp(&[rule]).refuses(command), part(command), "{command}");
+        }
+        for (rule, command) in [
+            ("Bash(TERM*)", "TERMINAL a"),
+            ("Bash(L*)", "LANG=C Ls"),
+            ("Bash(TERM=*)", "TERM=x ls"),
+            ("Bash(echo TERM*)", "echo TERM=x ls"),
+        ] {
+            assert_eq!(clamp(&[rule]).refuses(command), None, "{command}");
+        }
+    }
+
+    /// `{name}>` gives the variable the descriptor's number, so `{PATH}>` moves where the
+    /// commands after it are found (chunk-10hp9tet.js `Sn` and `$n`, which also takes blanks
+    /// before the sign).
+    #[test]
+    fn a_redirection_that_sets_a_variable_is_refused() {
+        let clamp = clamp(&["Bash(echo:*)", "Bash(cat:*)"]);
+        for command in [
+            "echo a {PATH}>f; cat",
+            "echo a {x}<f",
+            "echo a {x}>&2",
+            "echo {x[1]}>f",
+            "echo {x} >f",
+        ] {
+            assert_eq!(
+                clamp.refuses(command),
+                Some(Outside::Unverifiable),
+                "{command}"
+            );
+        }
+        for command in ["echo a{x}>f", "echo {x[1]} >f", "echo {x} a >f"] {
+            assert_eq!(clamp.refuses(command), None, "{command}");
         }
     }
 
