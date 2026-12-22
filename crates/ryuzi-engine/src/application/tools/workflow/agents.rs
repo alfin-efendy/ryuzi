@@ -685,7 +685,6 @@ impl Crew {
         prompt: &str,
         label: &str,
         stall: Option<Duration>,
-        narrowing: Arc<Narrowing>,
         answer: Answer,
     ) {
         let key = &*call.key;
@@ -726,7 +725,7 @@ impl Crew {
                 label: named,
                 stall,
                 cancel,
-                narrowing: narrowing.clone(),
+                narrowing: call.narrowing.clone(),
                 begin: self.begin(index, key, label),
             });
             let spawned = waiting();
@@ -846,9 +845,10 @@ impl Crew {
     }
 }
 
-/// A call as the journal knows it.
+/// A call as its attempts and the journal know it.
 struct Keyed {
     key: String,
+    narrowing: Arc<Narrowing>,
     /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
     refused: Vec<String>,
 }
@@ -929,11 +929,12 @@ impl Callbacks for Agents {
         let prompt = call.prompt;
         let call = Keyed {
             key: call.key,
+            narrowing,
             refused,
         };
         let running = crew.clone();
         let job: Job = Box::new(move || {
-            running.run(index, &call, &prompt, &label, stall, narrowing, answer);
+            running.run(index, &call, &prompt, &label, stall, answer);
         });
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
