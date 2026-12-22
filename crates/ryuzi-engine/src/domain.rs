@@ -15,6 +15,7 @@ pub mod background;
 pub mod batch;
 pub mod command;
 pub mod context;
+pub mod cron;
 pub mod fuzzy;
 pub mod instructions;
 pub mod journal;

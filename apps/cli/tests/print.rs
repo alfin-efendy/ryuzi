@@ -18,6 +18,8 @@ mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
+#[path = "print/cron.rs"]
+mod cron;
 #[path = "print/debug.rs"]
 mod debug;
 #[path = "print/hooks.rs"]
@@ -4273,6 +4275,9 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                     let tools = [
                         "Agent",
                         "Bash",
+                        "CronCreate",
+                        "CronDelete",
+                        "CronList",
                         "Edit",
                         "EnterWorktree",
                         "ExitWorktree",

@@ -23,7 +23,7 @@ use super::{
     fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
     COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
 };
-use crate::adapters::output::process;
+use crate::adapters::output::{journal, process};
 use crate::domain::background::{self, Launch};
 use crate::identity::VERSION;
 
@@ -542,27 +542,64 @@ impl Service {
             {}
             return;
         }
-        let launch = match requested_launch(request) {
+        let mut launch = match requested_launch(request) {
             Ok(launch) => launch,
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
         let short = launch.short().to_owned();
         let job = self.profile.job(&short);
-        let made =
-            fs::create_dir_all(job.parent().unwrap_or(&job)).and_then(|()| fs::create_dir(&job));
-        if let Err(error) = made {
-            let error = match error.kind() {
-                io::ErrorKind::AlreadyExists => format!("the id {short} belongs to an earlier job"),
-                _ => format!("its job could not be written: {error}"),
-            };
-            return refuse(&mut connection, "ETAKEN", &error);
+        // A conversation that goes on takes its earlier job again (chunk-06334fgv.js `Pn`),
+        // while no attaching Client wakes it and no other launch takes it.
+        let goes_on = (launch.resumed.as_ref()).is_some_and(|resumed| !resumed.copy);
+        let waking = goes_on.then(|| (self.waking.lock()).unwrap_or_else(PoisonError::into_inner));
+        if goes_on && self.workers().contains_key(&short) {
+            return refuse(&mut connection, "ETAKEN", "its session is already running");
+        }
+        let earlier = goes_on
+            .then(|| self.profile.job_record(&short))
+            .flatten()
+            .filter(|record| record["sessionId"] == launch.session_id);
+        if let Some(record) = &earlier {
+            // It goes on where its job ran, which must still be trusted (ADR 0089).
+            launch.created_at = record["createdAt"].as_u64().unwrap_or_default();
+            launch.workspace = record["cwd"].as_str().unwrap_or_default().to_owned();
+            if journal::find(&self.profile.root, &launch.session_id).is_none() {
+                launch.start_anew(record);
+            }
+            if let Err(error) = requested_launch(&launch.to_json()) {
+                return refuse(&mut connection, "EPROTO", &error);
+            }
+        } else {
+            let made = fs::create_dir_all(job.parent().unwrap_or(&job))
+                .and_then(|()| fs::create_dir(&job));
+            // A folder without a record is no job (chunk-06334fgv.js `Dn`): the conversation
+            // that goes on takes it.
+            let empty = goes_on && job.is_dir() && !job.join("state.json").exists();
+            if let Err(error) = made.or_else(|error| if empty { Ok(()) } else { Err(error) }) {
+                let error = match error.kind() {
+                    io::ErrorKind::AlreadyExists => {
+                        format!("the id {short} belongs to an earlier job")
+                    }
+                    _ => format!("its job could not be written: {error}"),
+                };
+                return refuse(&mut connection, "ETAKEN", &error);
+            }
         }
         let arguments = launch.arguments();
-        let mode = json!({"mode": "prompt", "args": arguments});
+        let mode = match &launch.resumed {
+            Some(resumed) => resume_mode(&resumed.from, resumed.copy),
+            None => json!({"mode": "prompt", "args": arguments}),
+        };
+        // A test holds the start of the Session while `hold-start-<short>` exists.
+        #[cfg(feature = "testing")]
+        held_while(|| {
+            let hold = self.profile.root.join(format!("hold-start-{short}"));
+            hold.exists()
+        });
         let (worker, mut child) = match self.start_worker(&launch, &arguments, (200, 50), mode) {
             Ok(worker) => worker,
             Err(error) => {
-                let _ = fs::remove_dir_all(&job);
+                self.give_up_job(&short, earlier.as_ref());
                 self.log
                     .line(&format!("bg dispatch {short} failed: {error}"));
                 return refuse(
@@ -573,13 +610,18 @@ impl Service {
             }
         };
         let worker_pid = child.id();
-        let written = write_json(&job.join("state.json"), &launch.job(process::now_ms()))
+        let now = process::now_ms();
+        let record = match &earlier {
+            Some(record) => background::continued(record, launch.prompt.as_deref(), now),
+            None => launch.job(now),
+        };
+        let written = write_json(&job.join("state.json"), &record)
             .and_then(|()| write_text(&self.profile.pid_file(&short), &worker_pid.to_string()));
         if let Err(error) = written {
             drop(worker);
             end(&mut child);
             let _ = fs::remove_file(self.profile.pid_file(&short));
-            let _ = fs::remove_dir_all(&job);
+            self.give_up_job(&short, earlier.as_ref());
             return refuse(
                 &mut connection,
                 "EJOB",
@@ -591,7 +633,7 @@ impl Service {
             workers.insert(short.clone(), worker);
             if let Err(error) = self.write_registrations(&workers) {
                 drop(workers);
-                self.withdraw(&short, &mut child);
+                self.withdraw(&short, &mut child, earlier.as_ref());
                 return refuse(
                     &mut connection,
                     "EREGISTER",
@@ -599,6 +641,7 @@ impl Service {
                 );
             }
         }
+        drop(waking);
         self.log
             .line(&format!("bg dispatched {short} (worker {worker_pid})"));
         let answer = json!({
@@ -616,7 +659,7 @@ impl Service {
         }
         let client = connection.client();
         if client.is_err() || reply(&mut connection, &answer).is_err() {
-            self.withdraw(&short, &mut child);
+            self.withdraw(&short, &mut child, earlier.as_ref());
             self.log.line(&format!(
                 "bg dispatch {short} was not acknowledged; withdrawn"
             ));
@@ -810,12 +853,7 @@ impl Service {
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
         let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
-        let mode = json!({
-            "mode": "resume",
-            "sessionId": launch.session_id,
-            "fork": false,
-            "flagArgs": [],
-        });
+        let mode = resume_mode(&launch.session_id, false);
         let (worker, mut child) = match self.start_worker(&launch, &arguments, size, mode) {
             Ok(worker) => worker,
             Err(error) => {
@@ -1012,11 +1050,28 @@ impl Service {
         }
     }
 
-    /// Ends the worker of `short` and removes its job and registration.
-    fn withdraw(&self, short: &str, child: &mut Child) {
+    /// Ends the worker of `short`, removes its registration and gives up its job.
+    fn withdraw(&self, short: &str, child: &mut Child, earlier: Option<&Value>) {
         self.unregister(short, false);
         end(child);
-        let _ = fs::remove_dir_all(self.profile.job(short));
+        self.give_up_job(short, earlier);
+    }
+
+    /// Undoes the job of a dispatch that failed: removed, or put back as the `earlier` one a
+    /// conversation was to go on in.
+    fn give_up_job(&self, short: &str, earlier: Option<&Value>) {
+        let job = self.profile.job(short);
+        match earlier {
+            Some(record) => {
+                if let Err(error) = write_json(&job.join("state.json"), record) {
+                    self.log
+                        .line(&format!("bg {short} job not restored: {error}"));
+                }
+            }
+            None => {
+                let _ = fs::remove_dir_all(job);
+            }
+        }
     }
 
     /// Removes the worker of `short`; whether a client had asked to stop it.
@@ -1183,6 +1238,16 @@ impl Service {
     }
 }
 
+/// How the roster records the start of a Session that takes the conversation `session_id`.
+fn resume_mode(session_id: &str, fork: bool) -> Value {
+    json!({
+        "mode": "resume",
+        "sessionId": session_id,
+        "fork": fork,
+        "flagArgs": [],
+    })
+}
+
 /// The short id a request names: 8 lowercase hexadecimal digits (chunk-fhsb242g.js `sOa`).
 fn requested_short(request: &Value) -> Option<&str> {
     request["short"]
@@ -1273,6 +1338,7 @@ mod tests {
             options: vec![],
             created_at: 7,
             source: crate::domain::background::Source::Shell,
+            resumed: None,
         }
     }
 

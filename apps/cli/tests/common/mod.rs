@@ -75,7 +75,7 @@ pub const SHELL_OFFERED: [&str; 11] = [
 
 /// Print mode's deferred tools in fixtures/context/tool-search-select-print.json, restricted to
 /// Ryuzi; EnterWorktree and ExitWorktree are print mode's alone (worktree-tools-print.json).
-pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
+pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
 /// fixtures/background/subagent-{offer-print,run-120x40}.json list agent types in the
 /// environment. Ryuzi lists its built-in types before the deferred tools, in the recorded order
 /// without the comparator's `claude` (fixtures/background/subagent-types-print.json), each with
@@ -93,7 +93,7 @@ pub fn agent_type_line(name: &str) -> &'static str {
 /// Deferred paragraph in fixtures/context/tool-search-120x40.json, restricted to Ryuzi.
 /// EnterPlanMode and ExitPlanMode are deferred even in fixtures/authorization/plan-mode-120x40.json.
 /// Monitor is the shell's too (fixtures/background/bg-monitor-tty-120x40.json, ADR 0092).
-pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nExitPlanMode\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
 /// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.

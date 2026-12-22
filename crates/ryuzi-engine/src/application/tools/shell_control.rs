@@ -145,8 +145,9 @@ impl<E: Effects> Actions<E> {
 
     /// Ends the Session's part of the Actions. A notification still queued
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
-    /// is dropped, never delivered into the next one.
+    /// is dropped, never delivered into the next one. So are its Cron jobs, but for durable ones.
     pub fn leave_session(&mut self) {
+        self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
         self.agents.reached.clear();
