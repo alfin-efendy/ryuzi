@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod coordinator;
 mod effects;
 use effects::Worker;
 pub use effects::{

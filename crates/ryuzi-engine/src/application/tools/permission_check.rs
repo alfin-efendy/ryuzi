@@ -687,6 +687,17 @@ impl<E: Effects> Actions<E> {
             let withheld = judged.withheld_by_agent(name);
             judged.agent_tools = None;
             judged.agent_exclusions.clear();
+            // A tool that coordinator mode alone keeps from the coordinator is its workers'
+            // (fixtures/background/coordinator-print.json, coord-direct and coord-direct-more).
+            if judged.kept_from_coordinator(name) {
+                let mode = judged.coordinator.take();
+                let workers = self.available_in(name, &judged, model);
+                judged.coordinator = mode;
+                if workers {
+                    let result = ToolResult::not_run(&call.id, coordinator::refused(name));
+                    return Check::Refuse(result, Report::Refused);
+                }
+            }
             let undeclared =
                 withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
             // So is Monitor where only a deny rule for the whole Bash tool takes it away.
@@ -914,6 +925,14 @@ impl<E: Effects> Actions<E> {
                     .map(|prompt| (command, prompt))
             });
             let (error, disabled) = match loaded {
+                // The coordinator's load only reads: it runs nothing and grants nothing, so
+                // nothing is asked (fixtures/background/coordinator-print.json,
+                // coord-skill-call).
+                Ok((_, prompt)) if judged.coordinating() => {
+                    drop(judged);
+                    self.skill_body = Some(coordinator::read_only(&prompt.body));
+                    return Check::Run(Grant::Mode);
+                }
                 Ok((command, prompt)) => {
                     if one_call && !prompt.declares_tools {
                         judged.policy.allow(

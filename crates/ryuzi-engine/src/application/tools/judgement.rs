@@ -101,6 +101,8 @@ pub struct Judgement {
     workflows: bool,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
     pub(super) structured: Option<structured_output::Structured>,
+    /// Coordinator mode, which narrows the tools of the main conversation alone.
+    pub(super) coordinator: Option<coordinator::Coordinator>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -245,6 +247,17 @@ impl Judgement {
             || self.agent_exclusions.contains(&name)
     }
 
+    /// Whether this conversation is a coordinator's: the main one, in coordinator mode.
+    pub(super) fn coordinating(&self) -> bool {
+        !matches!(self.agents, agent::Scope::Child(_)) && self.coordinator.is_some()
+    }
+
+    /// Whether coordinator mode keeps `name` from this conversation, the main one: a worker's
+    /// offer stays what it is without the mode.
+    pub(super) fn kept_from_coordinator(&self, name: &str) -> bool {
+        self.coordinating() && (self.coordinator.as_ref()).is_some_and(|mode| !mode.keeps(name))
+    }
+
     pub(super) fn disabled_for(
         &self,
         name: &str,
@@ -256,6 +269,7 @@ impl Judgement {
             false => model,
         };
         self.withheld_by_agent(name)
+            || self.kept_from_coordinator(name)
             // A sub-agent is offered Agent below the spawn depth limit, which its agent
             // exclusions keep (subagent-limits-print.json, nested-fg and depth-fg).
             || (name == agent::SPEC.name && self.agents == agent::Scope::Disabled)
@@ -404,6 +418,12 @@ impl Judgement {
             .find(|tool| tool.name == question::SPEC.name)
         {
             *question = self.question_format.spec();
+        }
+        // In coordinator mode the Skill tool says that the coordinator's own call only reads.
+        if let Some(skill) =
+            (tools.iter_mut()).find(|tool| tool.name == "Skill" && self.coordinator.is_some())
+        {
+            *skill = coordinator::skill_spec(*skill);
         }
         // The shell's Monitor states the shell's cap (ADR 0092).
         if let Some(watch) = (tools.iter_mut())
@@ -645,6 +665,7 @@ impl<E: Effects> Actions<E> {
                 shell_missing,
                 workflows,
                 structured: None,
+                coordinator: None,
             })),
             effects,
             mcp: None,
@@ -1044,6 +1065,11 @@ impl<E: Effects> Actions<E> {
             .skills
             .as_ref()
             .map(|(catalog, _)| catalog.clone())
+    }
+
+    /// Whether the main conversation is a coordinator's.
+    pub fn coordinating(&self) -> bool {
+        self.judged().coordinating()
     }
 
     /// The built-in tools an init record lists, independent of any request's Model.
