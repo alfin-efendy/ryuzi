@@ -5,7 +5,8 @@
 //! then compilation at launch ([`validation::compile`]); a failure at any of them starts no run.
 //! A run executes on a thread of its own with the workflow globals ([`Globals`]); its end is the
 //! prompt of a later Turn, possibly with other completions. The Session's run list
-//! holds each run's ID, title and state.
+//! holds each run's ID, title and state. TaskStop stops a run by its Task ID ([`Runs::kill`];
+//! ticket 59) without waiting for its agents: the run has exited once they ended.
 //!
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
@@ -23,7 +24,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -363,7 +364,8 @@ pub enum State {
     Running,
     Completed,
     Failed,
-    /// Stopped by print mode's wait ceiling ([`Runs::stop_running`]).
+    /// Stopped by TaskStop ([`Runs::kill`]) or by print mode's wait ceiling
+    /// ([`Runs::stop_running`]): the reference's `killed`.
     Stopped,
 }
 
@@ -384,12 +386,20 @@ pub struct Run {
     transcripts: Option<PathBuf>,
     started: Instant,
     stop: Stop,
+    /// Set once the run's outcome is decided: by its script's end, or by a TaskStop before it.
+    decided: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// The run's agents, where the client set a shared child runner.
     agents: Option<Agents>,
 }
 
 impl Run {
+    /// Whether the run's script and every agent it started have ended: the script's thread waits
+    /// for them before it ends. A stopped run has not exited while one of them still ends.
+    pub fn exited(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// The usage of every reply the run's agents got.
     pub fn usage(&self) -> Usage {
         self.agents.as_ref().map(Agents::usage).unwrap_or_default()
@@ -482,7 +492,10 @@ impl Runs {
         let started = run.started;
         let on_end = self.on_end;
         let agents = run.agents.clone();
+        let decided = run.decided.clone();
         let ended = move |outcome| {
+            // From here on TaskStop finds no run to stop.
+            decided.store(true, Ordering::SeqCst);
             let took = started.elapsed();
             // An agent the script did not wait for ends with the run, before the end is sent:
             // not once the main conversation takes it up, which may be much later
@@ -503,10 +516,46 @@ impl Runs {
         Ok(())
     }
 
-    /// The next run that ended, with how it ended, or none yet. Its state changes in the list.
+    /// Whether TaskStop can stop a run of the Task `task`: one that runs and whose script has not
+    /// ended. A run whose script has ended is decided, though its agents may still be ending.
+    pub(super) fn stoppable(&self, task: &str) -> bool {
+        self.list.iter().any(|run| {
+            run.task == task && run.state == State::Running && !run.decided.load(Ordering::SeqCst)
+        })
+    }
+
+    /// Stops the [`Runs::stoppable`] run of the Task `task` for TaskStop, without waiting for its
+    /// workers (chunk-j66yfj5v.js, `g$r`: the task is killed and its controllers are aborted):
+    /// the script is stopped, its agents are cancelled and its waiting calls never start. Its end
+    /// is never told. Its description, or none when there is no such run.
+    pub(super) fn kill(&mut self, task: &str) -> Option<String> {
+        let mut running = self
+            .list
+            .iter_mut()
+            .filter(|run| run.state == State::Running);
+        let run = running.find(|run| run.task == task)?;
+        // The script may end at any moment: the first of the two decides the run.
+        if run.decided.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        run.stop.stop();
+        if let Some(agents) = &run.agents {
+            agents.cancel();
+        }
+        run.state = State::Stopped;
+        Some(run.description.clone())
+    }
+
+    /// The next run that ended, with how it ended, or none yet. Its state changes in the list. A
+    /// stopped run's end is passed over.
     fn ended(&mut self) -> Option<(&Run, Outcome, Duration)> {
-        let ended = self.ends.try_recv().ok()?;
-        let run = self.list.iter_mut().find(|run| run.id == ended.id)?;
+        let (run, ended) = loop {
+            let ended = self.ends.try_recv().ok()?;
+            let at = self.list.iter().position(|run| run.id == ended.id)?;
+            if self.list[at].state == State::Running {
+                break (&mut self.list[at], ended);
+            }
+        };
         run.state = match ended.outcome {
             Outcome::Returned(_) => State::Completed,
             _ => State::Failed,
@@ -570,7 +619,8 @@ impl Runs {
                 started: run.started,
             });
         }
-        // An end not taken up yet is a run's that was still running: all of them were joined.
+        // An end not taken up yet is a run's that was still running, all of them joined now, or a
+        // run's that TaskStop stopped, which is never told.
         self.ends.try_iter().for_each(drop);
         stopped
     }
@@ -720,6 +770,7 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
         transcripts,
         started: Instant::now(),
         stop: Stop::default(),
+        decided: Arc::default(),
         thread: None,
         agents: None,
     }

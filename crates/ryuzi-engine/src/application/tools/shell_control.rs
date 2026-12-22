@@ -372,10 +372,18 @@ impl<E: Effects> Actions<E> {
             .find(|started| started.task.id == id && started.owner.is_none())
     }
 
+    /// Whether the Task `id` names a workflow run a TaskStop call may stop
+    /// ([`workflow::Runs::stoppable`]). Every run is the main conversation's, so a sub-agent's
+    /// call reaches none, also where the sub-agent runs on these Actions.
+    pub(super) fn stoppable_run(&self, id: &str) -> bool {
+        !matches!(self.judged().agents, agent::Scope::Child(_)) && self.workflows.stoppable(id)
+    }
+
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
-    /// left as it is and the call gets the error that no task has its ID.
+    /// left as it is and the call gets the error that no task has its ID. A sub-agent or a
+    /// workflow run it names is stopped in its place.
     pub(super) fn run_stop(
         &mut self,
         call: &ToolUse,
@@ -400,6 +408,28 @@ impl<E: Effects> Actions<E> {
             })
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
+        let killed = match self.stoppable_run(id) {
+            true => self.workflows.kill(id),
+            false => None,
+        };
+        if let Some(description) = killed {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            // A workflow's task has its description where a command's has its command
+            // (chunk-g4xd0wj3.js, `Z$o`). Its task records are F01's shapes, not written yet, so
+            // the clients are told of no stopped task.
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({description})"),
+                "task_id": id,
+                "task_type": "local_workflow",
+                "command": description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
         }
         if self.stoppable(id).is_none() {
             return not_found();

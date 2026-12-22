@@ -779,7 +779,10 @@ impl<E: Effects> Actions<E> {
                 Err(None) => return invalid(),
             };
             self.take_up_ends();
-            if self.stoppable(id).is_none() && !self.agents.active().any(|a| a.task.id == id) {
+            if self.stoppable(id).is_none()
+                && !self.agents.active().any(|a| a.task.id == id)
+                && !self.stoppable_run(id)
+            {
                 return refused(bash::no_task(id));
             }
         }
