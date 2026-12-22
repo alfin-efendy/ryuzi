@@ -729,11 +729,10 @@ impl Crew {
         prompt: &str,
         label: &str,
         stall: Option<Duration>,
-        isolated: bool,
         answer: Answer,
     ) {
         let mut worktree = None;
-        let outcome = self.attempts(index, call, prompt, label, stall, isolated, &mut worktree);
+        let outcome = self.attempts(index, call, prompt, label, stall, &mut worktree);
         let left = outcome.is_none() && self.leaving.load(Ordering::SeqCst);
         if let Some(worktree) = worktree.filter(|_| !left) {
             worktree.settle();
@@ -748,7 +747,7 @@ impl Crew {
     /// or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
     /// `if(A.apiError){...return null}`), or an error when it stalled on every attempt, the
     /// budget was spent before it could start or its worktree could not be made. A stopped run
-    /// answers nothing. The worktree of an `isolated` call is made once, into `worktree`, when
+    /// answers nothing. The worktree of an isolated call is made once, into `worktree`, when
     /// the call starts, and every attempt works in it. Every attempt's tokens and tool uses
     /// count, however it ended (chunk-j66yfj5v.js `R6l`).
     fn attempts(
@@ -758,7 +757,6 @@ impl Crew {
         prompt: &str,
         label: &str,
         stall: Option<Duration>,
-        isolated: bool,
         worktree: &mut Option<Box<dyn Isolation>>,
     ) -> Option<Settlement> {
         let key = &*call.key;
@@ -779,7 +777,7 @@ impl Crew {
                 return Some(Settlement::Error(message));
             }
             self.set(index, State::Running, attempt);
-            if isolated && worktree.is_none() {
+            if call.isolated && worktree.is_none() {
                 match self.worktree(index) {
                     Some(Ok(made)) => *worktree = Some(made),
                     Some(Err(why)) => {
@@ -938,8 +936,9 @@ impl Crew {
     }
 }
 
-/// A call as the journal knows it.
+/// A call as the journal knows it, and whether it works in a worktree of its own.
 struct Keyed {
+    isolated: bool,
     key: String,
     /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
     refused: Vec<String>,
@@ -1025,12 +1024,12 @@ impl Callbacks for Agents {
         };
         let prompt = call.prompt;
         let call = Keyed {
+            isolated,
             key: call.key,
             refused,
         };
         let running = crew.clone();
-        let job: Job =
-            Box::new(move || running.run(index, &call, &prompt, &label, stall, isolated, answer));
+        let job: Job = Box::new(move || running.run(index, &call, &prompt, &label, stall, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
