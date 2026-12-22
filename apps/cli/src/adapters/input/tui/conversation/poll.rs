@@ -373,7 +373,7 @@ impl Conversation {
                         &mut self.usage,
                     );
                     if stop {
-                        self.agents.mates.refresh(now);
+                        self.agents.refresh_mates(now);
                         transcript.extend(self.agents.mates.completion(&self.preferences));
                     }
                 }
@@ -484,7 +484,7 @@ impl Conversation {
             }
             // With teammates on the roster the row comes once they are gone
             // (team-in-process-120x40.json, t-life and t-kill).
-            if !conversation.agents.mates.is_empty() {
+            if !conversation.agents.mates.team.is_empty() {
                 let since = now.checked_sub(elapsed).unwrap_or(now);
                 conversation.agents.mates.worked_since.get_or_insert(since);
                 return None;

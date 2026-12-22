@@ -1,4 +1,4 @@
-//! Teammates in the shell (F12 R62; ADR 0094): their rows under the footer beside the
+//! Teammates in the shell (F12 R62; ADR 0093): their rows under the footer beside the
 //! sub-agents', the messages and idle notices that start the lead's Turns, the view of one
 //! teammate and the line typed to it (fixtures/background/team-in-process-120x40.json).
 
@@ -14,18 +14,44 @@ const STOPPED_ROW: Duration = Duration::from_secs(3);
 /// shows at `noted`, after the effort notice).
 const NOTICE: Duration = Duration::from_secs(5);
 
+/// A teammate stopped here, as its row tells it.
+pub(super) struct Stopped {
+    at: Instant,
+    idle: bool,
+    /// How long its last Turn had run.
+    elapsed: Duration,
+}
+
+impl Stopped {
+    pub(super) fn now(member: &Teammate) -> Stopped {
+        Stopped {
+            at: Instant::now(),
+            idle: member.idle,
+            elapsed: member.turn_started.elapsed(),
+        }
+    }
+
+    pub(super) fn word(&self) -> String {
+        match self.idle {
+            true => "stopped".to_owned(),
+            false => format!("stopped \u{b7} {}", duration(self.elapsed)),
+        }
+    }
+}
+
 /// The Session's teammates as the shell last saw them.
 #[derive(Default)]
 pub(super) struct Mates {
     pub(super) team: Team,
     shown: Vec<Teammate>,
-    /// The teammates in the form the footer lists a sub-agent.
+    /// The teammates in the form the footer lists a sub-agent, a stopped one in its place until
+    /// its row goes.
     pub(super) rows: Vec<tools::Background>,
     /// How many teammates the notice counts, and since when it shows.
     started: usize,
     shown_since: Cell<Option<Instant>>,
-    /// The teammates stopped here whose rows stay for a moment: when, and whether it was idle.
-    pub(super) stopped: HashMap<String, (Instant, bool)>,
+    /// The teammates stopped here whose rows stay for a moment, by agent ID.
+    pub(super) stopped: HashMap<String, Stopped>,
     /// When the first Turn began whose completion row waits for the roster to empty.
     pub(super) worked_since: Option<Instant>,
 }
@@ -52,12 +78,42 @@ impl Mates {
             self.started += new;
             self.shown_since.set(None);
         }
-        if members == self.shown {
+        let stopped = self.stopped.len();
+        (self.stopped).retain(|_, row| now.saturating_duration_since(row.at) < STOPPED_ROW);
+        if members == self.shown && stopped == self.stopped.len() {
             return false;
         }
-        self.rows = members.iter().map(Teammate::listed).collect();
+        let member = |id: &str| members.iter().find(|member| member.id == id);
+        let mut rows = Vec::new();
+        for row in std::mem::take(&mut self.rows) {
+            match member(&row.task.id) {
+                Some(member) => rows.push(member.listed()),
+                None if self.stopped.contains_key(&row.task.id) => rows.push(row),
+                None => {}
+            }
+        }
+        for member in &members {
+            if !rows.iter().any(|row| row.task.id == member.id) {
+                rows.push(member.listed());
+            }
+        }
+        self.rows = rows;
         self.shown = members;
         true
+    }
+
+    /// Whether agent `id` has a row here, as a teammate or a stopped one.
+    pub(super) fn lists(&self, id: &str) -> bool {
+        self.rows.iter().any(|row| row.task.id == id)
+    }
+
+    /// Takes the row of the stopped teammate `id` away: whether it was one.
+    pub(super) fn clear(&mut self, id: &str) -> bool {
+        let stopped = self.stopped.remove(id).is_some();
+        if stopped {
+            self.rows.retain(|row| row.task.id != id);
+        }
+        stopped
     }
 
     pub(super) fn member(&self, id: &str) -> Option<&Teammate> {
@@ -104,22 +160,10 @@ impl Mates {
         })
     }
 
-    /// The stopped rows whose time is up.
-    pub(super) fn expired(&mut self, now: Instant) -> Vec<String> {
-        let expired: Vec<String> = (self.stopped.iter())
-            .filter(|(_, (at, _))| now.saturating_duration_since(*at) >= STOPPED_ROW)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in &expired {
-            self.stopped.remove(id);
-        }
-        expired
-    }
-
     /// When the screen next changes on its own for the teammates.
     pub(super) fn deadline(&self, now: Instant) -> Option<Instant> {
         let notice = self.shown_since.get().map(|since| since + NOTICE);
-        let stopped = self.stopped.values().map(|(at, _)| *at + STOPPED_ROW);
+        let stopped = self.stopped.values().map(|row| row.at + STOPPED_ROW);
         notice
             .into_iter()
             .chain(stopped)
@@ -153,7 +197,7 @@ impl Conversation {
             return false;
         };
         // The roster the rows speak of is the one the footer shows with them.
-        self.agents.mates.refresh(now);
+        self.agents.refresh_mates(now);
         let at = transcript.len();
         for row in team::mail_rows(&prompt).into_iter().flatten() {
             transcript.push(Entry::Wrapped(web_permission_text(&row, true).into_owned()));

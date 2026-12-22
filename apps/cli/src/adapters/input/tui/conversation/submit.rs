@@ -370,17 +370,19 @@ impl Conversation {
     }
 
     /// Whether a background command's notification is still to come: a command the Actions
-    /// run, or one that ended with its notification queued ([`tools::Actions::running`]). While a
-    /// Turn's thread holds the Actions it is not known, and the shell looks again.
+    /// run, or one that ended with its notification queued ([`tools::Actions::running`]), or
+    /// something a teammate sent the lead. While a Turn's thread holds the Actions it is not
+    /// known, and the shell looks again.
     pub(super) fn notification_pending(&self) -> Option<bool> {
         let Some((actions, _)) = &self.actions else {
             return Some(false);
         };
-        match actions.try_lock() {
-            Ok(actions) => Some(actions.running() || actions.agents.team.has_mail()),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().running()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+        let actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(actions.running() || actions.agents.team.has_mail())
     }
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
