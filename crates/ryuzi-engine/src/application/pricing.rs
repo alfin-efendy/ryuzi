@@ -33,6 +33,12 @@ impl Usd {
     }
 }
 
+impl std::iter::Sum for Usd {
+    fn sum<I: Iterator<Item = Usd>>(costs: I) -> Self {
+        Usd(costs.fold(0, |total, cost| total.saturating_add(cost.0)))
+    }
+}
+
 impl fmt::Display for Usd {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const SCALE: u128 = 1_000_000_000_000;

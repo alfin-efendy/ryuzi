@@ -741,10 +741,12 @@ impl<E: Effects> Actions<E> {
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,
     /// and the run as a task that runs no command. The Session counts the usage of the run's
     /// agents once its end is taken up, as a background sub-agent's
-    /// (fixtures/background/workflow-agents-print.json, one: modelUsage).
+    /// (fixtures/background/workflow-agents-print.json, one: modelUsage), each under the Model it
+    /// ran on (workflow-model-print.json).
     fn workflow_notification(&mut self, ended: workflow::End) -> Notification {
-        let stats = &mut self.agents.stats;
-        stats.usage = std::mem::take(&mut stats.usage) + ended.usage.clone();
+        for (model, usage) in &ended.usage {
+            self.agents.stats.spent(model.as_deref(), usage);
+        }
         let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
         task.shell.started = ended.started;
         task.running = self.running_tasks();

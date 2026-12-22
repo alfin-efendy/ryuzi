@@ -315,7 +315,7 @@ fn a_call_starts_one_attempt_with_its_framed_prompt_and_answers_with_the_final_m
         (1, 1, 0, 0)
     );
     assert_eq!((counts.tokens, counts.tool_uses), (13, 0));
-    assert_eq!(agents.usage(), usage(12, 5));
+    assert_eq!(agents.usage_by_model(), [(None, usage(12, 5))]);
     assert_eq!(agents.spent(), 5);
     agents.stop();
 }

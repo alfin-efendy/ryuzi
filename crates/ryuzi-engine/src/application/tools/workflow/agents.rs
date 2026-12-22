@@ -458,13 +458,8 @@ impl Agents {
         lock(&self.0.tally).rows.clone()
     }
 
-    /// The usage of every reply the run's agents got.
-    pub fn usage(&self) -> Usage {
-        lock(&self.0.tally).usage.clone()
-    }
-
-    /// That usage by the Model ID the calls chose, `None` for the Turn's Model
-    /// (workflow-model-print.json, modelUsage).
+    /// The usage of every reply the run's agents got, by the Model ID the calls chose, `None` for
+    /// the Turn's Model (workflow-model-print.json, modelUsage).
     pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
         lock(&self.0.tally).models.clone()
     }

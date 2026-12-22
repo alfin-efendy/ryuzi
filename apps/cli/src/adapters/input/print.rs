@@ -1062,11 +1062,6 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     };
     match outcome {
         Ok(turn) => {
-            let spent = turn.spent() + turn.stats.usage.clone();
-            let cost = run
-                .session
-                .turns
-                .cost(&run.model.provider, &turn.reply.model, &spent);
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
@@ -1079,7 +1074,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
                     &run.model.provider,
-                    cost,
+                    &run.session.turns,
                     started,
                     &session.id,
                 )),
@@ -2228,24 +2223,53 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
+/// The usage by Model and the cost, as `prices` price it, of a run on `provider` whose last Turn
+/// was `turn`, after Turns that spent `earlier`: what its Turns and its background sub-agents
+/// spent (ADR 0091) under the Model that answered, then what a workflow's agents spent under the
+/// Models their calls chose, as stream-json's last result counts them (chunk-jweyq8hm.js,
+/// `modelUsage:o.modelUsage`; fixtures/background/workflow-model-print.json, modelUsage).
+fn run_totals(
+    turn: &Printed,
+    provider: &str,
+    earlier: Usage,
+    prices: &dyn Priced,
+) -> (String, Usd) {
+    let main = &turn.reply.model;
+    let mut spent = earlier + turn.spent() + turn.stats.usage.clone();
+    let mut models: Vec<(&str, Usage)> = Vec::new();
+    for (model, usage) in &turn.stats.models {
+        match model == main {
+            true => spent = spent + usage.clone(),
+            false => models.push((model, usage.clone())),
+        }
+    }
+    models.insert(0, (main, spent));
+    let costs: Vec<_> = (models.iter())
+        .map(|(model, usage)| prices.cost(provider, model, usage))
+        .collect();
+    let counts: Vec<_> = (models.iter().zip(&costs))
+        .map(|((model, usage), cost)| (*model, model_counts(model, provider, usage, *cost)))
+        .collect();
+    (object(&counts), costs.into_iter().flatten().sum())
+}
+
 /// The compact JSON result of a Turn in Session `session` whose requests went to the Provider
-/// `provider`, its keys in the characterized order.
+/// `provider`, priced as the Session's `prices` price them, its keys in the characterized order.
 fn result(
     turn: &Printed,
     provider: &str,
-    cost: Option<Usd>,
+    prices: &dyn Priced,
     started: Instant,
     session: &str,
 ) -> String {
     let reply = &turn.reply;
-    // The run's usage counts the background sub-agents' replies (ADR 0091).
-    let spent = turn.spent() + turn.stats.usage.clone();
+    let (model_usage, total) = run_totals(turn, provider, Usage::default(), prices);
     let result = Turn {
         stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
-        model_usage: model_usage(&reply.model, provider, &spent, cost),
-        total: cost.unwrap_or_default(),
+        model_usage,
+        total,
         index: 0,
         started,
         denials: &turn.denials,
@@ -2268,14 +2292,13 @@ fn notification_result(
     (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
-    let total = earlier.clone() + turn.spent() + turn.stats.usage.clone();
-    let cost = prices.cost(provider, &reply.model, &total);
+    let (model_usage, total) = run_totals(turn, provider, earlier.clone(), prices);
     let result = Turn {
         stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
-        model_usage: model_usage(&reply.model, provider, &total, cost),
-        total: cost.unwrap_or_default(),
+        model_usage,
+        total,
         index,
         started,
         denials: &turn.denials,

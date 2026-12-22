@@ -427,8 +427,11 @@ pub struct Stats {
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
     /// The usage of the replies of the sub-agents that ran on threads of their own and whose
-    /// ends were taken up ([`Launched::usage`]).
+    /// ends were taken up ([`Launched::usage`]), and of a workflow's agents on the main Model.
     pub usage: Usage,
+    /// The usage of the workflow agents whose calls chose a Model, by its ID, in the order the
+    /// runs' ends were taken up.
+    pub models: Vec<(String, Usage)>,
 }
 
 #[derive(Default)]

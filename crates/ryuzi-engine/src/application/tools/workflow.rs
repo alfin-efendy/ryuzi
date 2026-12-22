@@ -400,12 +400,8 @@ impl Run {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// The usage of every reply the run's agents got.
-    pub fn usage(&self) -> Usage {
-        self.agents.as_ref().map(Agents::usage).unwrap_or_default()
-    }
-
-    /// That usage by the Model ID the agents' calls chose, `None` for the Turn's Model.
+    /// The usage of every reply the run's agents got, by the Model ID their calls chose, `None`
+    /// for the Turn's Model.
     pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
         (self.agents.as_ref())
             .map(Agents::usage_by_model)
@@ -845,8 +841,8 @@ pub(super) struct End {
     pub notice: String,
     pub summary: String,
     pub completed: bool,
-    /// The usage of every reply the run's agents got.
-    pub usage: Usage,
+    /// The usage of every reply the run's agents got ([`Run::usage_by_model`]).
+    pub usage: Vec<(Option<String>, Usage)>,
 }
 
 impl Runs {
@@ -872,7 +868,7 @@ impl Runs {
             notice,
             summary,
             completed: status == "completed",
-            usage: run.usage(),
+            usage: run.usage_by_model(),
         })
     }
 }

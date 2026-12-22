@@ -356,7 +356,6 @@ impl Records {
         // Also when the Turn fails.
         self.workflows_told_within(&run.actions());
         let launched = self.workflow_calls.take();
-        self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
@@ -394,7 +393,8 @@ impl Records {
                 End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => {
-                return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
+                self.count_agents(&run.model);
+                return Err(self.failed(error, started, (&mut run.actions(), prices), origin));
             }
             Err(TurnError::Interrupted) => {
                 if let Some(part) = aborted {
@@ -409,9 +409,11 @@ impl Records {
                         self.count(&run.model, &usage);
                     }
                 }
+                self.count_agents(&run.model);
                 return Err(self.interrupted(started, (&mut run.actions(), prices), origin));
             }
             Err(error) => {
+                self.count_agents(&run.model);
                 self.release(prices, &run.actions().agents.stats);
                 return Err(fail(error));
             }
@@ -436,7 +438,7 @@ impl Records {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
         }
-        // With the ends told just now.
+        // After the Turn's own Model, which answered first, and with the ends told just now.
         self.count_agents(model);
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
