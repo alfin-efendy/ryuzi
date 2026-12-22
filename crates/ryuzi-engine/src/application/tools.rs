@@ -3441,6 +3441,8 @@ mod tests {
     #[derive(Default)]
     pub(super) struct Memory {
         pub(super) workflows: bool,
+        /// The custom workflows a Workflow call's name can run.
+        pub(super) named: crate::application::workflow::lookup::Found,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3468,6 +3470,14 @@ mod tests {
         ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
             self.workflows
                 .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
+        fn workflows(
+            &self,
+            _cwd: &Path,
+            _print: bool,
+        ) -> crate::application::workflow::lookup::Found {
+            self.named.clone()
         }
 
         fn has_shell(&self) -> bool {

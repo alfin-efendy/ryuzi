@@ -10,6 +10,7 @@ use serde_json::json;
 use super::super::tests::call;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
+use crate::application::workflow::lookup::{self, Definition};
 
 /// A bound for a test that never gets what it waits for, not a measure of anything.
 const WATCHDOG: Duration = Duration::from_secs(60);
@@ -24,9 +25,50 @@ fn runner() -> Arc<dyn Runner + Send + Sync> {
 
 /// Launches `input` in `runs` with its output file in `folder`.
 fn launched(runs: &mut Runs, input: serde_json::Value) -> Launch {
+    launched_with(runs, input, Catalog::default())
+}
+
+/// Launches `input` in `runs`, its names and its children's found in `catalog`.
+fn launched_with(runs: &mut Runs, input: serde_json::Value, catalog: Catalog) -> Launch {
     let folder = PathBuf::from(r"D:\s\session");
     let output = |task: &str| Ok(PathBuf::from(format!(r"D:\t\tasks\{task}.output")));
-    launch(&workflow(input), runner(), runs, Some(&folder), output).unwrap()
+    launch(
+        &workflow(input),
+        runner(),
+        runs,
+        Some(&folder),
+        output,
+        catalog,
+    )
+    .unwrap()
+}
+
+/// A project definition of `name` whose script's body is `body`.
+fn defined(name: &str, body: &str) -> Definition {
+    Definition {
+        source: lookup::Source::Project,
+        name: name.to_owned(),
+        description: format!("Marker {name}"),
+        script: format!(
+            "export const meta = {{ name: '{name}', description: 'Marker {name}' }};\n{body}"
+        ),
+        file: None,
+    }
+}
+
+/// The catalog of `definitions`, all in one project folder.
+fn named(definitions: Vec<Definition>) -> Catalog {
+    let found = Found {
+        user: Vec::new(),
+        projects: vec![definitions],
+    };
+    catalog(found, &QuickJs::default())
+}
+
+/// The `<result>` of a notice.
+fn told(notice: &str) -> &str {
+    let (_, rest) = notice.split_once("<result>").expect(notice);
+    rest.split_once("</result>").unwrap().0
 }
 
 /// The end of the run `runs` holds, once it came.
@@ -210,7 +252,8 @@ fn agent_and_workflow_calls_fail_at_once_and_can_be_caught() {
                return said;"}),
     );
     let end = end_of(&mut runs);
-    let expected = json!([NO_AGENTS, NO_CHILDREN]).to_string();
+    let missing = "workflow('y'): no workflow with that name. Available: (none)";
+    let expected = json!([NO_AGENTS, missing]).to_string();
     assert!(
         end.notice.contains(&format!("<result>{expected}</result>")),
         "{}",
@@ -252,20 +295,167 @@ fn a_long_result_is_cut_at_eight_thousand_units() {
     );
 }
 
-/// The inputs later tickets build are refused at validation with Ryuzi's own words.
+/// The inputs later tickets build are refused at validation with Ryuzi's own words; a name no
+/// workflow has, with the recorded text and the names there are (workflow-names-print.json,
+/// n-repo-trusted; the built-in deep-research is ticket 55's).
 #[test]
-fn names_files_and_resume_are_refused_until_built() {
+fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names() {
     let runner = QuickJs::default();
-    let check = |given| validate(&input(&workflow(given)).unwrap(), &runner).map(|_| ());
+    let catalog = named(vec![
+        defined("marker", "return 1;"),
+        defined("broken", "return (;"),
+    ]);
+    let check = |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog).map(|_| ());
     assert_eq!(
         check(json!({"name": "deep-research"})),
-        Err(NO_NAMES.into())
+        Err("Workflow \"deep-research\" not found. Available: broken, marker".into())
+    );
+    assert_eq!(
+        validate(
+            &input(&workflow(json!({"name": "x"}))).unwrap(),
+            &runner,
+            &Catalog::default()
+        )
+        .map(|_| ()),
+        Err("Workflow \"x\" not found. Available: (none)".into())
     );
     assert_eq!(check(json!({"scriptPath": "a.js"})), Err(NO_FILES.into()));
     assert_eq!(
         check(json!({"script": "s", "resumeFromRunId": "wf_12345678-abc"})),
         Err(NO_RESUME.into())
     );
+}
+
+/// A named workflow's file is validated when it is called: a body that does not parse is an
+/// invalid script, a control character an approval cannot show is refused with the recorded first
+/// sentence (code 17), and a clock read passes, as only an inline script is checked for one
+/// (workflow-names-print.json, n-repo-trusted: broken, ctl and random). Beside an inline script,
+/// the inline one is validated, for the clock too.
+#[test]
+fn a_named_file_is_validated_at_the_call() {
+    let runner = QuickJs::default();
+    let catalog = named(vec![
+        defined("broken", "return (;\n"),
+        defined("ctl", "return 'a\u{1b}b';\n"),
+        defined(
+            "random",
+            "return Math.random() < 2 ? 'random-ran' : 'no';\n",
+        ),
+    ]);
+    let check = |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog).map(|_| ());
+    let broken = check(json!({"name": "broken"})).unwrap_err();
+    assert!(broken.starts_with(validation::INVALID), "{broken}");
+    let control = check(json!({"name": "ctl"})).unwrap_err();
+    assert!(
+        control.starts_with(
+            "The file of workflow \"ctl\" contains a control character that an approval \
+             prompt cannot show"
+        ),
+        "{control}"
+    );
+    assert_eq!(check(json!({"name": "random"})), Ok(()));
+    let inline = json!({"name": "random", "script": "export const meta = {name:'i', description:'d'};\nreturn Date.now();"});
+    let clock = check(inline).unwrap_err();
+    assert!(
+        clock.starts_with("Workflow scripts must be deterministic: "),
+        "{clock}"
+    );
+}
+
+/// A call by name runs its definition's script, also beside an inline script of another name
+/// (workflow-names-print.json, p-name-allow, p-mismatch-rule and p-mismatch-whole): the run's
+/// summary and name are the definition's, and its value is the definition's marker.
+#[test]
+fn a_name_runs_its_definition_even_beside_an_inline_script() {
+    for input in [
+        json!({"name": "marker"}),
+        json!({"name": "marker", "script": "export const meta = { name: 'inline-other', description: 'Marker inline-other' };\nreturn 'inline-marker';\n"}),
+    ] {
+        let mut runs = Runs::default();
+        let catalog = named(vec![defined("marker", "return 'named-marker';\n")]);
+        let launch = launched_with(&mut runs, input.clone(), catalog);
+        assert!(!launch.error, "{input}");
+        assert_eq!(launch.record["workflowName"], "marker");
+        assert_eq!(launch.record["summary"], "Marker marker");
+        let end = end_of(&mut runs);
+        assert!(end.completed);
+        assert_eq!(told(&end.notice), "\"named-marker\"");
+    }
+}
+
+/// One level of child workflows (workflow-names-print.json, c-child): a child returns its value
+/// to the parent with the arguments it was given; an unknown name rejects with the recorded text
+/// and the names there are; a child's own workflow() call rejects, caught there or passed on as
+/// the child's error; a named workflow run at the top level may call a child.
+#[test]
+fn a_script_runs_named_children_one_level_deep() {
+    let children = || {
+        named(vec![
+            defined(
+                "child-a",
+                "log('child says');\nphase('Child phase');\nreturn { child: args };\n",
+            ),
+            defined(
+                "deep",
+                "try { await workflow('child-a', { from: 'deep' }); return 'nested-ran'; }\n\
+                 catch (e) { return 'nested-refused: ' + e.message; }\n",
+            ),
+            defined("deep-throw", "return await workflow('child-a');\n"),
+        ])
+    };
+    let parent = "export const meta = { name: 'parent', description: 'Run children' };\n\
+                  phase('Parent phase');\n\
+                  const a = await workflow('child-a', { n: 1 });\n\
+                  let unknown;\n\
+                  try { await workflow('nope'); unknown = 'ran'; } catch (e) { unknown = e.message; }\n\
+                  let deep;\n\
+                  try { deep = await workflow('deep'); } catch (e) { deep = 'threw: ' + e.message; }\n\
+                  let deepThrow;\n\
+                  try { deepThrow = await workflow('deep-throw'); } catch (e) { deepThrow = 'threw: ' + e.message; }\n\
+                  return { a, unknown, deep, deepThrow };\n";
+    let mut runs = Runs::default();
+    launched_with(&mut runs, json!({"script": parent}), children());
+    let end = end_of(&mut runs);
+    assert!(end.completed, "{}", end.notice);
+    let value: Value = serde_json::from_str(told(&end.notice)).unwrap();
+    assert_eq!(value["a"], json!({"child": {"n": 1}}));
+    assert_eq!(
+        value["unknown"],
+        "workflow('nope'): no workflow with that name. Available: child-a, deep, deep-throw"
+    );
+    for (key, start) in [("deep", "nested-refused: "), ("deepThrow", "threw: ")] {
+        let text = value[key].as_str().unwrap();
+        assert!(text.starts_with(start), "{key}: {text}");
+        for fact in ["workflow()", "child workflow", "one level"] {
+            assert!(text.contains(fact), "{key}: {fact:?} in {text}");
+        }
+    }
+    let mut runs = Runs::default();
+    launched_with(&mut runs, json!({"name": "deep"}), children());
+    let end = end_of(&mut runs);
+    assert_eq!(told(&end.notice), "\"nested-ran\"");
+}
+
+/// A child whose file does not pass validation or compilation rejects the call, naming the
+/// child, as the comparator's errors start (chunk-dy1shxyf.js `Zr` and `As`).
+#[test]
+fn a_child_that_does_not_validate_or_compile_rejects_the_call() {
+    let catalog = named(vec![
+        defined("broken", "return (;\n"),
+        defined("reserved", "const __wRg$x = 1;\nreturn __wRg$x;\n"),
+    ]);
+    let runner = QuickJs::default();
+    let reference = |name: &str| Reference::Name(name.into());
+    let broken = child(&catalog, &runner, &reference("broken")).unwrap_err();
+    assert!(broken.starts_with("workflow('broken'): "), "{broken}");
+    assert!(!broken.contains(validation::INVALID), "{broken}");
+    let reserved = child(&catalog, &runner, &reference("reserved")).unwrap_err();
+    assert!(
+        reserved.starts_with("workflow('reserved'): SyntaxError: "),
+        "{reserved}"
+    );
+    let path = child(&catalog, &runner, &Reference::ScriptPath("a.js".into())).unwrap_err();
+    assert_eq!(path, NO_CHILD_FILES);
 }
 
 #[test]
@@ -498,4 +688,86 @@ fn only_an_approved_valid_script_adds_a_run_to_the_session() {
             "{name}"
         );
     }
+}
+
+/// The permission cases of fixtures/background/workflow-names-print.json, replayed on the
+/// Actions with the case's rules and workflow files: each refused call lists one denial and
+/// starts no run, and each allowed call starts one, as recorded.
+#[test]
+fn the_rules_for_a_name_decide_its_run_as_recorded() {
+    use super::super::tests::{places, reply, run_turn, Memory};
+    use super::super::{Actions, Answer, Cancel, Content, Message, Policy, Rule, Source};
+    use crate::domain::permission::Kind;
+
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../../tests/fixtures/background/workflow-names-print.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let permission = cases
+        .iter()
+        .filter(|case| case["case"].as_str().unwrap().starts_with("p-"));
+    let mut replayed = 0;
+    for case in permission {
+        let name = case["case"].as_str().unwrap();
+        let mut policy = Policy::default();
+        for kind in [Kind::Allow, Kind::Ask, Kind::Deny] {
+            let rules = &case["localSettings"]["permissions"][kind.name()];
+            for rule in rules.as_array().into_iter().flatten() {
+                let rule = Rule::parse(rule.as_str().unwrap()).unwrap();
+                policy.add(kind, rule, Source::Local);
+            }
+        }
+        let files = case["files"].as_array().unwrap();
+        let definitions = files
+            .iter()
+            .map(|file| file["text"].as_str().unwrap())
+            .map(|script| {
+                let meta = validation::read(script).unwrap();
+                Definition {
+                    source: lookup::Source::Project,
+                    name: meta.name,
+                    description: meta.description,
+                    script: script.to_owned(),
+                    file: None,
+                }
+            })
+            .collect();
+        let mut memory = Memory::default();
+        memory.workflows = true;
+        memory.named = Found {
+            user: Vec::new(),
+            projects: vec![definitions],
+        };
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let queued = &case["queuedToolUses"][0];
+        let call = call(
+            queued["id"].as_str().unwrap(),
+            "Workflow",
+            &queued["input"].to_string(),
+        );
+        let mut replies = vec![
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+            reply(vec![Content::ToolUse(call)], "tool_use"),
+        ];
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Run the workflows.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let expected = &case["expect"];
+        let denials = expected["resultRecords"][0]["permission_denials"]
+            .as_array()
+            .unwrap();
+        assert_eq!(turn.denials.len(), denials.len(), "{name}");
+        let notified = expected["notifications"].as_array().unwrap().len();
+        assert_eq!(actions.workflow_runs().len(), notified, "{name}");
+        replayed += 1;
+    }
+    assert_eq!(replayed, 10);
 }

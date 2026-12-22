@@ -622,13 +622,16 @@ impl<E: Effects> Actions<E> {
             .and_then(|results| results.parent());
         let folder = folder.map(Path::to_path_buf);
         let cwd = self.cwd();
+        let print = self.judged().entrypoint == Entrypoint::Print;
+        let catalog = workflow::catalog(self.effects.workflows(&cwd, print), runner.as_ref());
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
                 .agent_output(task, &cwd, session.as_deref().unwrap_or_default())
                 .map_err(|error| format!("The workflow could not be launched: {error}"))
         };
-        match workflow::launch(call, runner, &mut self.workflows, folder.as_deref(), output) {
+        let runs = &mut self.workflows;
+        match workflow::launch(call, runner, runs, folder.as_deref(), output, catalog) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
