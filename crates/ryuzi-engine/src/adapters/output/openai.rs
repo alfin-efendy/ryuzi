@@ -10,7 +10,6 @@ pub(super) mod responses;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
-use std::net::{Shutdown, TcpStream};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -204,14 +203,7 @@ impl OpenAi {
         };
         let target = endpoint.target(identity::CHAT_PATH);
         let sent = Instant::now();
-        let mut connected = |stream: &TcpStream| {
-            if let Ok(stream) = stream.try_clone() {
-                interrupt.on_set(Box::new(move || {
-                    let _ = stream.shutdown(Shutdown::Both);
-                }));
-            }
-        };
-        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
+        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), interrupt)
             .map_err(http::unreached)
             .and_then(|response| {
                 let model_limit =
@@ -252,7 +244,6 @@ impl OpenAi {
                 }
                 stream.finish(&request.model)
             });
-        interrupt.clear_close();
         match outcome {
             _ if interrupt.is_set() => Err(TurnError::Interrupted),
             Err(TurnError::Failed(reason)) => Err(failed(redact(reason, api_key))),

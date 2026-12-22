@@ -307,7 +307,7 @@ fn codex_limit_windows() {
         ),
     ]);
     let read = || {
-        let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+        let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
         Limits::parse(&reply)
     };
     let normal = read();
@@ -377,7 +377,7 @@ fn codex_window_bounds() {
             X-Codex-Primary-Window-Minutes: {minutes}"
         );
         let (endpoint, worker) = super::tests::mock(vec![(&head, String::new())]);
-        let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+        let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
         let limits = Limits::parse(&reply);
         assert_eq!(limits.primary.is_some(), valid, "{head}");
         if !valid {
@@ -426,7 +426,7 @@ fn codex_reset_bounds() {
             X-Codex-Primary-Window-Minutes: 300\r\nX-Codex-Primary-Reset-At: {reset}\r\nRetry-After: 90");
         let error = serde_json::json!({"error":{"type":"usage_limit_reached","resets_at":reset}});
         let (endpoint, worker) = super::tests::mock(vec![(&head, error.to_string())]);
-        let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+        let reply = http::post(&endpoint, "/responses", &[], b"{}", &Default::default()).unwrap();
         let key = super::Credential::api_key("fixture");
         let super::TurnError::Answered(answer) =
             super::answered(reply, None, Access::Codex(&key, None), "fixture-model")
