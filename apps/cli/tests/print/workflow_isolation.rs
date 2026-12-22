@@ -823,6 +823,36 @@ fn isolated_siblings_do_not_wait_for_each_others_first_reply() {
     check(&case, &finished);
 }
 
+/// An isolated agent and one without isolation share no prefix either, though both have the same
+/// task: neither waits for the other's first reply (chunk-dy1shxyf.js `mi`, `To??Ys()`). Not
+/// recorded. Two without isolation do wait (workflow_stagger.rs).
+#[test]
+fn an_isolated_agent_and_one_without_isolation_do_not_wait_for_each_other() {
+    let mut case = case("iso-two");
+    let script = &mut case["queue"][0]["toolUse"]["input"]["script"];
+    let recorded = script.as_str().unwrap();
+    let mixed = recorded.replace("Thunk ZERO", "Thunk ONE").replacen(
+        ", { isolation: 'worktree' }",
+        "",
+        1,
+    );
+    assert_eq!(mixed.matches("isolation: 'worktree'").count(), 1, "{mixed}");
+    *script = json!(mixed);
+    let queue: Vec<String> = (replies(&case).iter())
+        .map(|script| script.replace("@delay 1500", "@hold {gate}"))
+        .collect();
+    let hold = [("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "600000")];
+    let running = Running::start(&case, &queue, &hold);
+    let held = running.agents(2);
+    assert_eq!(task(&held[0]).0, task(&held[1]).0, "one task");
+    let kept = running.repository()["kept"].as_object().unwrap().len();
+    assert_eq!(kept, 1, "one of the two works in a worktree");
+    running.release();
+    let finished = running.finish();
+    assert_eq!(finished.output.status.code(), Some(0));
+    assert_eq!(returned(&finished), recorded_return(&case));
+}
+
 /// Two isolated agents held at once each write a file of their own: each worktree holds its
 /// agent's file alone, on a branch of its own, and the main checkout holds neither.
 #[test]

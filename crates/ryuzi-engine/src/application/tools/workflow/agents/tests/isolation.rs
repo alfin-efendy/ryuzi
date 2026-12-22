@@ -237,8 +237,10 @@ fn a_run_told_to_leave_its_worktrees_keeps_a_stopped_agents_worktree() {
     assert!(held.unanswered());
 }
 
-/// A run stopped while its worktree is made settles it and starts no agent in it: the agent
-/// had its slot, so it counts as stopped, as one that was asked.
+/// A run stopped while a worktree is made settles it and starts no agent in it: the agent never
+/// started, so it is not counted among the agents the stop ended, as one that waits for a
+/// sibling's reply (source only, chunk-0e2z8v2d.js `ijo`, chunk-j66yfj5v.js `G`: its entry has
+/// no start yet).
 #[test]
 fn a_run_stopped_while_a_worktree_is_made_starts_no_agent() {
     let (making, made) = mpsc::channel();
@@ -259,7 +261,7 @@ fn a_run_stopped_while_a_worktree_is_made_starts_no_agent() {
     assert!(attempts.try_recv().is_err(), "no agent started");
     assert!(pending.unanswered());
     let counts = agents.counts();
-    assert_eq!((counts.agents, counts.errors, counts.stopped), (1, 0, 1));
+    assert_eq!((counts.agents, counts.errors, counts.stopped), (1, 0, 0));
 }
 
 /// The calls that wait to make their worktree when the run stops make none.
@@ -287,7 +289,7 @@ fn a_stopped_run_makes_no_further_worktree() {
     let log = lock(&log).clone();
     assert_eq!(log.len(), 2, "one made and settled: {log:?}");
     assert!(calls.iter().all(Pending::unanswered) && attempts.try_recv().is_err());
-    assert_eq!(agents.counts().stopped, 3);
+    assert_eq!(agents.counts().stopped, 0);
 }
 
 /// A worktree that cannot be made fails the call with an Error named WorktreeIsolationError

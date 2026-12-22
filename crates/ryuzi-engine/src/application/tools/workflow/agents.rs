@@ -877,9 +877,8 @@ impl Crew {
                     None => {}
                 }
                 // A stop may have come while the worktree was made or waited for: the agent
-                // had its slot, so the run stopped it.
+                // never started (chunk-0e2z8v2d.js `ijo`), so the run's end stopped none.
                 if self.stopped() {
-                    lock(&self.tally).counts.stopped += 1;
                     self.set(index, State::Failed, attempt);
                     return None;
                 }
