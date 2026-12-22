@@ -657,6 +657,10 @@ pub fn actions<E: Effects>(
         .with_tool_search(environment)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
+        // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and
+        // RYUZI_DISABLE_BACKGROUND_TASKS: the comparator's CLAUDE_AUTO_BACKGROUND_TASKS,
+        // CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS (ADR 0004).
+        .with_mcp_move(super::tools::mcp_task::auto_background(environment))
 }
 
 #[cfg(test)]

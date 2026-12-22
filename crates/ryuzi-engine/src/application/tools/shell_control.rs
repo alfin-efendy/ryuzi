@@ -98,6 +98,9 @@ pub struct Background {
     pub running: Vec<RunningShell>,
     pub launched: Option<agent::Launched>,
     pub owner: Option<String>,
+    /// For a call to a tool server that print mode moved to the background: the epoch
+    /// milliseconds of the move, which its records name as its start ([`super::mcp_task`]).
+    pub mcp: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +148,7 @@ impl<E: Effects> Actions<E> {
         self.discard_agents();
         self.agents.listed.clear();
         self.workflows.stop();
+        self.mcp_tasks.stop_all();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -159,6 +163,7 @@ impl<E: Effects> Actions<E> {
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
+            || !self.mcp_tasks.is_empty()
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -207,6 +212,7 @@ impl<E: Effects> Actions<E> {
             .cloned()
             .chain(agents)
             .chain(started)
+            .chain(self.mcp_running())
             .collect();
         running.sort_by_key(|task| task.started);
         running
@@ -278,10 +284,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A Bash Task has its own deadline. Print mode's wait ceiling applies
-    /// when the remaining work consists of monitors, background sub-agents and workflows
-    /// (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
+    /// when the remaining work consists of monitors, background sub-agents, workflows and moved
+    /// calls to tool servers (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
     pub fn wait_ceiling_applies(&self) -> bool {
-        (!self.tasks.is_empty() || !self.agents.active.is_empty() || self.workflows.running())
+        (!self.tasks.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+            || !self.mcp_tasks.is_empty())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -343,6 +352,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.map(|owner| owner.id),
+            mcp: None,
         })
     }
 
@@ -408,6 +418,18 @@ impl<E: Effects> Actions<E> {
             })
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
+        // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the
+        // source, not recorded): only the main conversation reaches it.
+        let stopped = self.mcp_stoppable(id).then(|| self.stop_mcp(id)).flatten();
+        if let Some(stopped) = stopped {
+            let text = super::mcp_task::stopped(id, &stopped.shell.description);
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            return (ToolResult::ran(&call.id, text, None), report, Some(stopped));
         }
         let killed = match self.stoppable_run(id) {
             true => self.workflows.kill(id),
@@ -503,6 +525,9 @@ impl<E: Effects> Actions<E> {
             if let Some(ended) = self.workflows.next_end() {
                 return Some(self.workflow_notification(ended));
             }
+            if let Some(ended) = self.mcp_ended() {
+                return Some(ended);
+            }
             let (id, code) = self.effects.ended_task(None)?;
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
@@ -552,6 +577,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             };
             let notification = Notification {
                 told: Told::Ended,
@@ -648,6 +674,7 @@ impl<E: Effects> Actions<E> {
                 running: self.running_tasks(),
                 launched: None,
                 owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+                mcp: None,
             },
             agent: started.owner.is_some(),
             workflow: false,
@@ -795,6 +822,9 @@ impl<E: Effects> Actions<E> {
             if let Some(launched) = self.agents.began(call, self.running_tasks()) {
                 return Some(launched);
             }
+            if let Some(moved) = self.mcp_began(call) {
+                return Some(moved);
+            }
         }
         let started = self
             .tasks
@@ -807,6 +837,7 @@ impl<E: Effects> Actions<E> {
             running: self.running_tasks(),
             launched: None,
             owner: started.owner.as_ref().map(|owner| owner.id.clone()),
+            mcp: None,
         })
     }
 
@@ -846,6 +877,7 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
         running: Vec::new(),
         launched: None,
         owner: None,
+        mcp: None,
     }
 }
 

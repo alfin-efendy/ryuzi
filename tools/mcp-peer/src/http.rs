@@ -508,6 +508,8 @@ impl Server {
         for action in actions {
             match action {
                 Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
+                // parse_args refuses --hold with --listen.
+                Action::Hold(_) => {}
                 Action::Send(line) => lines.push(line),
                 Action::Exit(code) => self.exit(code),
                 Action::Status(code) => return self.status(seq, w, code),
