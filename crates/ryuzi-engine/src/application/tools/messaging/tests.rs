@@ -839,3 +839,23 @@ fn an_empty_message_is_refused() {
     let idle = json!({"to": "alpha", "message": "", "notify_when_idle": true});
     assert_eq!(refusal(&send(idle)), None);
 }
+
+/// A message that is no text is an invalid input, as the schema says, and never delivered as an
+/// empty one: a program can send a structured message, which only a team takes.
+#[test]
+fn a_message_that_is_no_text_is_an_invalid_input() {
+    use super::super::Check;
+    let mut memory = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    launch_named(&mut actions, "a", "alpha");
+    let input = json!({"to": "alpha", "message": {"type": "shutdown_request"}});
+    let Check::Refuse(result, _) = actions.check(&call("s", "SendMessage", &input.to_string()))
+    else {
+        panic!("the send is refused");
+    };
+    assert_eq!(
+        result.content,
+        "<tool_use_error>InputValidationError: SendMessage failed due to missing or invalid \
+         input</tool_use_error>"
+    );
+}
