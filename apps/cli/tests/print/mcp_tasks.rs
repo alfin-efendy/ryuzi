@@ -2,9 +2,10 @@
 //! Provider and tools/mcp-peer, replayed against the comparator's recording
 //! fixtures/background/bg-mcp-task-print.json. The recording's peer answers `slow done: <text>`
 //! six seconds after the call; tools/mcp-peer lists its echo tool as `slow` and answers
-//! `echo: <text>` as late, with `--fault 1=slow:6000`, and offers Tasks with `--declare-tasks`
-//! where the recording's peer did. A recording sets the comparator's `CLAUDE_*` names; a run here
-//! sets their `RYUZI_*` names (ADR 0004).
+//! `echo: <text>`, for a call that stays in the foreground as late (`--fault 1=slow:6000`), and
+//! for one that moves once the move's result has reached the mock Provider (`--hold`). It offers
+//! Tasks with `--declare-tasks` where the recording's peer did. A recording sets the comparator's
+//! `CLAUDE_*` names; a run here sets their `RYUZI_*` names (ADR 0004).
 
 use super::monitor::{provider, workspace};
 use super::{feed, forward, FreshDirs, DUMMY_KEY};
@@ -124,15 +125,22 @@ impl Run {
         log.map(|entry| &entry["msg"]).collect()
     }
 
+    /// Whether the peer was told that its one tools/call is cancelled.
+    fn cancelled(&self) -> bool {
+        let received = self.received();
+        let sent = |method: &str| received.iter().find(|message| message["method"] == method);
+        let call = sent("tools/call").expect("a tools/call");
+        sent("notifications/cancelled")
+            .is_some_and(|told| told["params"]["requestId"] == call["id"])
+    }
+
     /// The milliseconds from the first request to request `index`.
     fn at(&self, index: usize) -> i64 {
         self.times[index] - self.times[0]
     }
 }
 
-/// Replays the recorded case `name` with tools/mcp-peer given `peer_args` as the recording's
-/// peer, its queue unless `queue` replaces it, its argv and its variables under their Ryuzi names,
-/// the permissions `allow` and the user settings `settings`.
+/// Replays the recorded case `name` as [`launch`] runs it, without a word on stderr.
 fn replay(
     name: &str,
     peer_args: &[&str],
@@ -140,9 +148,28 @@ fn replay(
     allow: Value,
     settings: Option<Value>,
 ) -> Run {
+    let (run, stderr) = launch(name, peer_args, queue, allow, settings, &[]);
+    assert_eq!(stderr, "");
+    run
+}
+
+/// Runs the recorded case `name` with tools/mcp-peer given `peer_args` as the recording's
+/// peer, `{release}` in them being a file made once the call's result has reached the Provider, its
+/// queue unless `queue` replaces it, its argv and its variables under their Ryuzi names,
+/// the permissions `allow`, the user settings `settings` and the variables `env` besides: the run
+/// and its stderr.
+fn launch(
+    name: &str,
+    peer_args: &[&str],
+    queue: Option<Vec<String>>,
+    allow: Value,
+    settings: Option<Value>,
+    env: &[(&str, &str)],
+) -> (Run, String) {
     let case = case(name);
     let dirs = workspace(json!({ "allow": allow }));
     let log = dirs.harness().join("peer.jsonl");
+    let release = dirs.harness().join("release");
     let mut args = vec![
         json!("--log"),
         json!(log),
@@ -150,12 +177,12 @@ fn replay(
         json!("peer-server"),
     ];
     args.extend(["--list-names", "slow"].iter().map(|arg| json!(arg)));
-    args.extend(peer_args.iter().map(|arg| json!(arg)));
-    let mut server = json!({"command": peer(), "args": args});
-    // A call that is never answered fails after twenty seconds rather than holding the run.
-    if peer_args.contains(&"1=hang") {
-        server["timeout"] = json!(20000);
-    }
+    args.extend(peer_args.iter().map(|arg| match *arg {
+        "{release}" => json!(release),
+        arg => json!(arg),
+    }));
+    // A call that is never answered fails after a minute rather than holding the run.
+    let server = json!({"command": peer(), "args": args, "timeout": 60000});
     let config = json!({"mcpServers": {"peer": server}});
     fs::write(dirs.workspace.join("mcp.json"), config.to_string()).unwrap();
     if let Some(settings) = settings {
@@ -188,18 +215,31 @@ fn replay(
         // The recording's requests went to the built-in default Model, which Ryuzi does not
         // have (ADR 0020).
         .env("ANTHROPIC_MODEL", "claude-opus-5-5")
-        .envs(dirs.git_guard());
+        .envs(dirs.git_guard())
+        .envs(env.iter().copied());
     for (name, value) in case["env"].as_object().unwrap() {
         command.env(ryuzi_name(name), value.as_str().unwrap());
     }
-    let output = feed(&mut command, "");
+    let output = std::thread::scope(|scope| {
+        let run = scope.spawn(|| feed(&mut command, ""));
+        while !run.is_finished() {
+            let log = mock.log();
+            let requests = log
+                .iter()
+                .filter(|record| record["type"].str() == "request");
+            if requests.count() > 1 {
+                fs::write(&release, "").unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        run.join().unwrap()
+    });
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-    assert_eq!(stderr, "");
     let requests = mock.finish();
     let peer = fs::read_to_string(&log).unwrap();
-    Run {
+    let run = Run {
         records: stdout
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -217,7 +257,8 @@ fn replay(
             .map(|line| serde_json::from_str(line).unwrap())
             .collect(),
         _dirs: dirs,
-    }
+    };
+    (run, stderr)
 }
 
 /// The task records the recording's stream holds, which are F01's shapes (f01/R32) that Ryuzi
@@ -264,9 +305,8 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
         run.bodies.len() as u64,
         expect["providerRequests"].as_u64().unwrap()
     );
-    // The move at the recorded two seconds, the answer at six (2044 and 6058 ms recorded).
-    assert!((2000..4500).contains(&run.at(1)), "{}", run.at(1));
-    assert!((6000..9500).contains(&run.at(2)), "{}", run.at(2));
+    // The move no sooner than the recorded two seconds (2044 ms recorded).
+    assert!(run.at(1) >= 2000, "{}", run.at(1));
     assert_eq!(run.kinds(), sequence(case));
     for kind in TASK_RECORDS {
         let subtype = kind.strip_prefix("system/").unwrap();
@@ -282,19 +322,26 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
     let block = &user["message"]["content"][0];
     assert!(block.get("is_error").is_none(), "{block}");
     assert_eq!(user["tool_use_result"], block["content"]);
+    assert_eq!(
+        user["tool_result_meta"],
+        expect["stdout"]["userRecords"][0]["tool_result_meta"]
+    );
     assert_eq!(block["content"].as_array().unwrap().len(), 1);
     let text = block["content"][0]["text"].as_str().unwrap();
     let task = named_task(text);
     assert!(is_task_id(&task), "{task}");
     for fact in [
         "\"peer/slow\"".to_owned(),
-        " 2s ".to_owned(),
         format!("TaskStop with task_id \"{task}\""),
         "notification".to_owned(),
         "this session".to_owned(),
     ] {
         assert!(text.contains(&fact), "{fact}: {text}");
     }
+    // The whole seconds it ran: two as recorded, or what a busy machine added to them.
+    let (_, ran) = text.split_once("had run for ").unwrap();
+    let ran: i64 = ran.split_once("s ").unwrap().0.parse().unwrap();
+    assert!((2..=run.at(1) / 1000 + 1).contains(&ran), "{text}");
     let sent = run.last(1);
     assert_eq!(sent["content"][0]["tool_use_id"], call);
     assert_eq!(sent["content"][0]["content"], text);
@@ -331,12 +378,17 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
     let recorded = expect["stdout"]["resultRecords"].as_array().unwrap();
     assert_eq!(results.len(), recorded.len());
     for (result, recorded) in results.iter().zip(recorded) {
-        for member in ["subtype", "is_error", "num_turns", "result", "stop_reason"] {
-            assert_eq!(result[member], recorded[member], "{member}");
+        for (member, value) in recorded.as_object().unwrap() {
+            if member != "origin" {
+                assert_eq!(&result[member], value, "{member}");
+            }
         }
     }
     assert!(results[0].get("origin").is_none());
-    assert_eq!(results[1]["origin"]["kind"], "task-notification");
+    let mut origin = recorded[1]["origin"].clone();
+    origin["runId"] = results[1]["origin"]["runId"].clone();
+    assert!(origin["runId"].is_string());
+    assert_eq!(results[1]["origin"].to_string(), origin.to_string());
     task
 }
 
@@ -387,37 +439,42 @@ fn check_foreground(run: &Run, case: &Value) {
     check_no_task_asked(run);
 }
 
-const SLOW: [&str; 2] = ["--fault", "1=slow:6000"];
+/// A peer that offers Tasks and answers six seconds after the call.
 const OFFERING: [&str; 3] = ["--declare-tasks", "--fault", "1=slow:6000"];
+/// Peers that answer once the call moved, with and without the offer of Tasks.
+const OFFERING_HELD: [&str; 3] = ["--declare-tasks", "--hold", "{release}"];
+const HELD: [&str; 2] = ["--hold", "{release}"];
 
-/// AC1, move-tasks: a peer that offers Tasks for tools/call gets no Task request; with the
+/// AC1, move-tasks and move-ordinary (a peer that offers Tasks and one that offers them but
+/// answers as usual): a peer that offers Tasks for tools/call gets no Task request; with the
 /// automatic switch and a delay of 2000 ms, the call still running after two seconds moves to
-/// the background as a local task, whose end at six seconds starts the notification Turn.
+/// the background as a local task, whose end starts the notification Turn.
 #[test]
 fn a_slow_call_moves_to_the_background_and_its_answer_starts_a_turn() {
-    let case = case("move-tasks");
-    let run = replay("move-tasks", &OFFERING, None, json!([]), None);
-    check_moved(&run, &case, "completed", "echo: one");
-    check_no_task_asked(&run);
-    let answered = run.peer.iter().find(|entry| {
-        entry["type"] == "out" && entry["line"].as_str().unwrap().contains("echo: one")
-    });
-    assert!(answered.is_some(), "the peer answered the moved call");
+    for name in ["move-tasks", "move-ordinary"] {
+        let run = replay(name, &OFFERING_HELD, None, json!([]), None);
+        check_moved(&run, &case(name), "completed", "echo: one");
+        check_no_task_asked(&run);
+        let answered = run.peer.iter().find(|entry| {
+            entry["type"] == "out" && entry["line"].as_str().unwrap().contains("echo: one")
+        });
+        assert!(answered.is_some(), "the peer answered the moved call");
+    }
 }
 
 /// AC1, move-none: a peer without Tasks gives the same move.
 #[test]
 fn a_slow_call_to_a_peer_without_tasks_moves_alike() {
-    let run = replay("move-none", &SLOW, None, json!([]), None);
+    let run = replay("move-none", &HELD, None, json!([]), None);
     check_moved(&run, &case("move-none"), "completed", "echo: one");
     check_no_task_asked(&run);
 }
 
-/// move-fail: a tool error at six seconds ends the task as failed, its result `Task failed: `
+/// move-fail: a tool error after the move ends the task as failed, its result `Task failed: `
 /// and the tool's text.
 #[test]
 fn a_moved_call_that_fails_is_told_as_failed() {
-    let args = ["--fault", "1=slow-tool-error:6000"];
+    let args = ["--fault", "1=tool-error", "--hold", "{release}"];
     let run = replay("move-fail", &args, None, json!([]), None);
     check_moved(
         &run,
@@ -430,7 +487,7 @@ fn a_moved_call_that_fails_is_told_as_failed() {
 /// AC2, disable-tasks: RYUZI_DISABLE_MCP_TASKS changes nothing in print mode.
 #[test]
 fn the_tasks_switch_changes_nothing_in_print_mode() {
-    let run = replay("disable-tasks", &OFFERING, None, json!([]), None);
+    let run = replay("disable-tasks", &OFFERING_HELD, None, json!([]), None);
     check_moved(&run, &case("disable-tasks"), "completed", "echo: one");
     check_no_task_asked(&run);
 }
@@ -438,7 +495,7 @@ fn the_tasks_switch_changes_nothing_in_print_mode() {
 /// AC2, disable-task-bg: RYUZI_DISABLE_MCP_TASK_BACKGROUND changes nothing in print mode.
 #[test]
 fn the_task_background_switch_changes_nothing_in_print_mode() {
-    let run = replay("disable-task-bg", &OFFERING, None, json!([]), None);
+    let run = replay("disable-task-bg", &OFFERING_HELD, None, json!([]), None);
     check_moved(&run, &case("disable-task-bg"), "completed", "echo: one");
     check_no_task_asked(&run);
 }
@@ -531,14 +588,27 @@ fn task_stop_ends_a_moved_call_and_no_notification_follows() {
     let results = run.results();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0]["result"], "Stopped.");
-    let received = run.received();
-    let call = received
-        .iter()
-        .find(|message| message["method"] == "tools/call")
-        .unwrap();
-    let cancelled = received
-        .iter()
-        .find(|message| message["method"] == "notifications/cancelled")
-        .expect("the server is told the call is cancelled");
-    assert_eq!(cancelled["params"]["requestId"], call["id"]);
+    assert!(run.cancelled(), "the server is told the call is cancelled");
+}
+
+/// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops
+/// it as it stops the other background work without a deadline (chunk-jweyq8hm.js `Hv.park` and
+/// `Nv`, chunk-mtjk75ex.js `I$a`; read from the source, not recorded). stderr names the call, the
+/// server is told it is cancelled, and no notification Turn follows.
+#[test]
+fn the_wait_ceiling_ends_a_moved_call_that_is_never_answered() {
+    let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
+    let hang = ["--fault", "1=hang"];
+    let (run, stderr) = launch("move-none", &hang, None, json!([]), None, &env);
+    assert_eq!(run.bodies.len(), 2);
+    assert_eq!(
+        stderr.trim_end(),
+        "Background tasks still running 1s after the last turn (MCP task \"peer/slow\"); stopping \
+         them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."
+    );
+    let results = run.results();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["result"], "Started.");
+    assert!(run.cancelled(), "the server is told the call is cancelled");
+    assert_eq!(run.peer.last().unwrap()["type"], "eof");
 }

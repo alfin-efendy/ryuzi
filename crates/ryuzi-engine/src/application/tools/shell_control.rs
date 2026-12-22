@@ -264,10 +264,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A Bash Task has its own deadline. Print mode's wait ceiling applies
-    /// when the remaining work consists of monitors, background sub-agents and workflows
-    /// (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
+    /// when the remaining work consists of monitors, background sub-agents, workflows and moved
+    /// calls to tool servers (chunk-jweyq8hm.js, `Hv.park`: every running task but a script's).
     pub fn wait_ceiling_applies(&self) -> bool {
-        (!self.tasks.is_empty() || !self.agents.active.is_empty() || self.workflows.running())
+        (!self.tasks.is_empty()
+            || !self.agents.active.is_empty()
+            || self.workflows.running()
+            || !self.mcp_tasks.is_empty())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 

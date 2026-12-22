@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 const USAGE: &str = "usage: mcp-peer [--log FILE] [--name NAME] [--server-version V] \
 [--protocol-version V] [--tools echo,approve] [--decision allow|deny|invalid] [--fault N=KIND]... \
-[--faults-once FILE] [--stall-list] [--echo-title TITLE] [--echo-description TEXT] \
+[--faults-once FILE] [--hold FILE] [--stall-list] [--echo-title TITLE] [--echo-description TEXT] \
 [--declare-list-changed] [--declare-tasks] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
 [--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST] \
 [--method-status METHOD=CODE]... [--status-header 'NAME: VALUE']...]";
@@ -183,6 +183,11 @@ fn serve_stdio(mut peer: Peer, mut log: Log) -> ExitCode {
                     process::exit(code);
                 }
                 Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
+                Action::Hold(file) => {
+                    while !file.exists() {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                }
                 // parse_args refuses the HTTP-only faults without --listen.
                 Action::Status(_) | Action::Expire | Action::Drop => {}
             }
@@ -227,6 +232,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 options.faults.push((n, Fault::parse(kind)?));
             }
             "--faults-once" => faults_once = Some(value()?),
+            "--hold" => options.hold = Some(value()?.into()),
             "--declare-list-changed" => options.list_changed = true,
             "--declare-tasks" => options.declare_tasks = true,
             "--listen" => {
@@ -263,6 +269,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             http: None,
         });
     };
+    if options.hold.is_some() {
+        return Err("--hold does not go with --listen".to_owned());
+    }
     let mut http = HttpOptions::new(addr);
     for (arg, value) in http_args {
         let value = value.unwrap_or_default();

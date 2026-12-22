@@ -3,6 +3,8 @@
 //! [`Peer::handle`] takes one received line and returns what to do: lines to
 //! write and, for the `exit` fault, the status to exit with.
 
+use std::path::PathBuf;
+
 use serde_json::{json, Value};
 
 /// A tool the peer offers in `tools/list`.
@@ -100,8 +102,6 @@ pub enum Fault {
     Hang,
     /// The normal result, this many milliseconds late.
     Slow(u64),
-    /// A result with `isError: true`, this many milliseconds late.
-    SlowToolError(u64),
     /// HTTP only: this status instead of an answer.
     Status(u16),
     /// HTTP only: 404 for an expired session, which is forgotten.
@@ -117,12 +117,6 @@ impl Fault {
                 .parse()
                 .map(Self::Slow)
                 .map_err(|_| format!("slow:MS needs milliseconds, got '{ms}'"));
-        }
-        if let Some(ms) = value.strip_prefix("slow-tool-error:") {
-            return ms
-                .parse()
-                .map(Self::SlowToolError)
-                .map_err(|_| format!("slow-tool-error:MS needs milliseconds, got '{ms}'"));
         }
         if let Some(code) = value.strip_prefix("status:") {
             return code
@@ -142,7 +136,7 @@ impl Fault {
             "expire" => Ok(Self::Expire),
             "drop" => Ok(Self::Drop),
             _ => Err(format!(
-                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, slow-tool-error:MS, status:CODE, expire or drop)"
+                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, status:CODE, expire or drop)"
             )),
         }
     }
@@ -171,6 +165,8 @@ pub struct Options {
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
     pub faults: Vec<(u64, Fault)>,
+    /// Answer no `tools/call` before this file exists.
+    pub hold: Option<PathBuf>,
     /// `capabilities.tools.listChanged` in the `initialize` result.
     pub list_changed: bool,
     /// Offer MCP Tasks: `capabilities.tasks` for `tools/call` in the `initialize` result, and
@@ -192,6 +188,7 @@ impl Default for Options {
             echo_description: None,
             decision: Decision::Allow,
             faults: Vec::new(),
+            hold: None,
             list_changed: false,
             declare_tasks: false,
         }
@@ -206,6 +203,8 @@ pub enum Action {
     Exit(i32),
     /// Wait this many milliseconds before the next action.
     Delay(u64),
+    /// Wait until this file exists before the next action.
+    Hold(PathBuf),
     /// HTTP only: answer the request with this status and no JSON-RPC answer.
     Status(u16),
     /// HTTP only: forget the request's session and answer 404.
@@ -334,6 +333,14 @@ impl Peer {
     }
 
     fn call(&mut self, id: &Value, params: &Value) -> Vec<Action> {
+        let mut actions = self.call_answer(id, params);
+        if let Some(file) = &self.options.hold {
+            actions.insert(0, Action::Hold(file.clone()));
+        }
+        actions
+    }
+
+    fn call_answer(&mut self, id: &Value, params: &Value) -> Vec<Action> {
         self.calls += 1;
         let fault = self
             .options
@@ -357,13 +364,6 @@ impl Peer {
             Some(Fault::Exit) => vec![Action::Exit(FAULT_EXIT_STATUS)],
             Some(Fault::Hang) => Vec::new(),
             Some(Fault::Slow(ms)) => vec![Action::Delay(ms), send(normal())],
-            Some(Fault::SlowToolError(ms)) => vec![
-                Action::Delay(ms),
-                send(result(
-                    id,
-                    json!({"content": [{"type": "text", "text": "mcp-peer tool error"}], "isError": true}),
-                )),
-            ],
             Some(Fault::Status(code)) => vec![Action::Status(code)],
             Some(Fault::Expire) => vec![Action::Expire],
             Some(Fault::Drop) => vec![Action::Drop],
@@ -683,12 +683,6 @@ mod tests {
         assert!(Fault::parse("status:600").is_err());
         assert!(Fault::Status(500).http_only());
         assert!(!Fault::Slow(1).http_only());
-        assert_eq!(
-            Fault::parse("slow-tool-error:6000"),
-            Ok(Fault::SlowToolError(6000))
-        );
-        assert!(Fault::parse("slow-tool-error:soon").is_err());
-        assert!(!Fault::SlowToolError(1).http_only());
     }
 
     #[test]
@@ -718,15 +712,18 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_tool_error_comes_late() {
+    fn a_held_call_waits_for_its_file_before_any_answer() {
         let options = Options {
-            faults: vec![(1, Fault::SlowToolError(250))],
+            hold: Some("release".into()),
+            faults: vec![(2, Fault::ToolError)],
             ..Options::default()
         };
-        let (_, actions) = peer(options).handle(&call_line(1, "echo", json!({"text": "a"})));
-        assert_eq!(actions[0], Action::Delay(250));
-        let reply = &sent(&actions[1..])[0];
-        assert_eq!(reply["result"]["isError"], true);
-        assert_eq!(reply["result"]["content"][0]["text"], "mcp-peer tool error");
+        let mut p = peer(options);
+        for (id, text) in [(1, "echo: a"), (2, "mcp-peer tool error")] {
+            let (_, actions) = p.handle(&call_line(id, "echo", json!({"text": "a"})));
+            assert_eq!(actions[0], Action::Hold("release".into()));
+            let reply = &sent(&actions[1..])[0];
+            assert_eq!(reply["result"]["content"][0]["text"], text);
+        }
     }
 }

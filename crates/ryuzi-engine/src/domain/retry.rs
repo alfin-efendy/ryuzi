@@ -196,6 +196,65 @@ pub fn parse_int(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
+/// The number the comparator's `k_` reads from `value` (chunk-71qygjwr.js, `k_` and `DRl`): the
+/// text trimmed of JavaScript's white space; of at most 32 UTF-16 units, one in exponent form
+/// gives its number when it is whole and NaN otherwise, and digits grouped by threes with one
+/// separator (`_`, `,`, a space or a no-break space) give their number; anything else gives
+/// what a decimal parseInt reads at its start.
+pub fn js_integer(value: &str) -> f64 {
+    let parsed = |text: &str| parse_int(text).map_or(f64::NAN, |number| number as f64);
+    let text = value.trim_matches(is_whitespace);
+    if text.encode_utf16().count() <= 32 {
+        if exponent_form(text) {
+            let number: f64 = text.parse().unwrap_or(f64::NAN);
+            return match number.is_finite() && number.fract() == 0.0 {
+                true => number,
+                false => f64::NAN,
+            };
+        }
+        if grouped_form(text) {
+            return parsed(&text.replace(['_', ',', '\u{a0}', '\u{202f}', ' '], ""));
+        }
+    }
+    parsed(text)
+}
+
+/// Whether `text` is `[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+`, whole.
+fn exponent_form(text: &str) -> bool {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
+        return false;
+    };
+    let mantissa = match mantissa.split_once('.') {
+        Some((whole, part)) => {
+            digits(whole) == whole.len()
+                && digits(part) == part.len()
+                && (!whole.is_empty() || !part.is_empty())
+        }
+        None => !mantissa.is_empty() && digits(mantissa) == mantissa.len(),
+    };
+    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    mantissa && !exponent.is_empty() && digits(exponent) == exponent.len()
+}
+
+/// Whether `text` is `[+-]?\d{1,3}(S\d{3})+` for one separator S of `_`, `,`, a no-break space,
+/// a narrow no-break space or a space.
+fn grouped_form(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let lead = text.bytes().take_while(u8::is_ascii_digit).count();
+    let Some(separator) = text[lead..].chars().next() else {
+        return false;
+    };
+    if !(1..=3).contains(&lead) || !['_', ',', '\u{a0}', '\u{202f}', ' '].contains(&separator) {
+        return false;
+    }
+    text[lead..]
+        .split(separator)
+        .skip(1)
+        .all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
