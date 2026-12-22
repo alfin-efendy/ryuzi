@@ -17,6 +17,7 @@
   const get = Function.prototype.call.bind(Seen.prototype.get);
   const put = Function.prototype.call.bind(Seen.prototype.set);
   const { max, min } = Math;
+  const { isSafeInteger } = Number;
   const { apply } = Reflect;
   const order = Function.prototype.call.bind(Array.prototype.sort);
 
@@ -279,6 +280,14 @@
     const options = plainly(opts, new Seen(), 'agent');
     // A call refused here is not keyed: no later key holds it (workflow-journal-print.json, keys).
     host.admit(options);
+    // Refused before the call is keyed, as the reference refuses it (chunk-dy1shxyf.js, `_`).
+    const head = options?.sharedHeadLength;
+    if (head !== undefined && !(isSafeInteger(head) && head >= 0)) {
+      throw new Failure(
+        'agent() did not start an agent: opts.sharedHeadLength takes a whole number of ' +
+          'characters, 0 or more, such as head.length. Pass that, or leave the option out.',
+      );
+    }
     current.prev = host.key(held(current), words, keyed(options));
     return await host.agent(words, options);
   };

@@ -518,6 +518,13 @@ fn main() -> ExitCode {
                 processors,
                 env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
             );
+            // Agents of the same prompt prefix wait for the first one's reply, so that they
+            // read its cache.
+            let hold = application::tools::workflow::stagger::hold(
+                env::var("RYUZI_WORKFLOW_PREFIX_STAGGER_MS").ok().as_deref(),
+            );
+            (assembled.actions.lock().unwrap_or_else(PoisonError::into_inner))
+                .hold_workflow_agents_for(hold);
             // Each run's journal, its agents' transcripts and its snapshot go to the
             // Session's folder.
             (assembled.turns).start_workflow_agents(

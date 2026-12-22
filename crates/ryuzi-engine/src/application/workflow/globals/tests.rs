@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 mod chains;
+mod heads;
 
 use super::{
     AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Lineup, Progress, Reference,

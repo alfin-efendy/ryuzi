@@ -146,7 +146,7 @@ impl Template {
     }
 
     /// The names of the Session's tools, those no workflow agent has among them.
-    fn names(&self) -> Vec<&'static str> {
+    pub fn names(&self) -> Vec<&'static str> {
         let mut session = self.judgement.clone();
         session.agents = Scope::Main;
         (session.offered(self.shell).iter())

@@ -763,6 +763,9 @@ impl<E: Effects> Actions<E> {
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
+            if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
+                return invalid();
+            }
             if let Some(text) = messaging::refusal(call) {
                 return refused(text);
             }

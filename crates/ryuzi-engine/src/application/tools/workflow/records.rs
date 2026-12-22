@@ -178,8 +178,12 @@ pub struct Told {
     pub agent: Option<String>,
     pub stage: Stage,
     pub queued: u64,
-    /// When the call's first attempt started.
+    /// When the call's first attempt started, once its agent had waited `held`.
     pub started: Option<u64>,
+    /// How many milliseconds the agent waited for a sibling's reply before it started
+    /// ([`super::stagger`]): its entry starts before the wait, and its duration leaves the wait
+    /// out (chunk-dy1shxyf.js `Ln` and `Zt`; workflow-stagger-print.json, agents).
+    pub held: u64,
     /// When the call last changed.
     pub changed: u64,
     pub attempt: usize,
@@ -335,7 +339,8 @@ impl Progressed {
         if unstarted {
             put("error", json!(call.error));
         }
-        put("startedAt", json!(call.started));
+        let started = call.started.map(|at| at.saturating_sub(call.held));
+        put("startedAt", json!(started));
         put("queuedAt", json!(call.queued));
         if !unstarted {
             put("attempt", json!(call.attempt));
