@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod globals;
+pub mod lookup;
 pub mod validation;
 
 /// The script limit (chunk-xs8qwraz.js `qP`), in bytes for a file and UTF-16 code units for text.

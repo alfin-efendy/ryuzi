@@ -500,6 +500,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         selection: Default::default(),
         expanded: Default::default(),
         draft_press: None,
+        workflow_warning: None,
     }
 }
 

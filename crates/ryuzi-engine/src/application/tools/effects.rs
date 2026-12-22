@@ -310,6 +310,11 @@ pub trait Effects {
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         None
     }
+    /// The custom workflows a Workflow call's `name` can run from `cwd`, as print mode (`print`)
+    /// or the shell reads them (F12 R66, ticket 45): none without a file system.
+    fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
+        Default::default()
+    }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
     fn agent_output_path(&self, _id: &str, _cwd: &Path, _session: &str) -> Option<PathBuf> {
@@ -684,6 +689,10 @@ impl Effects for Box<dyn Effects + Send> {
         &self,
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         (**self).workflow_runner()
+    }
+
+    fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
+        (**self).workflows(cwd, print)
     }
 
     fn shell_home(&self) -> Option<&str> {

@@ -1,0 +1,2410 @@
+{
+ "case": "workflow-names-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/45, case file driver/f12_45_names.py of the comparator harness, normalized by driver/f12_45_fixture.py",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model. Request n gets queue entry n."
+ },
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name and claude in the warning's text (ryuzi in Ryuzi, ADR 0001 and ADR 0003).",
+   "paths": "CLAUDE_ environment names and .claude folders, read as RYUZI_ and .ryuzi in Ryuzi (ADR 0004, 0005); the profile's .claude.json is Ryuzi's .ryuzi.json."
+  }
+ },
+ "layouts": {
+  "repo": "HOME is {run}\\home, not an ancestor of the workspace. {run} holds a .git folder (HEAD, config, objects and refs, as git init leaves them; no git command ran), so the repository root is {run} and the workspace {ws} a folder inside it. Workflow files sit in {ws}\\.claude\\workflows (the nearest project), {run}\\.claude\\workflows (the repository root), {case}\\.claude\\workflows (above the root) and {profile}\\workflows (the user's).",
+  "repo-profile-in-root": "repo, with CLAUDE_CONFIG_DIR {run}\\.claude: the profile's workflows folder is also the untrusted root's project folder. The trust records were copied there.",
+  "worktree": "{run}\\main is a repository; the workspace is its linked worktree wt ({ws}\\.git is a file naming {run}\\main\\.git\\worktrees\\wt). A workflow in the main checkout's .claude\\workflows only.",
+  "home": "HOME is {run}, the workspace's parent (the harness's default); a workflow in {run}\\.claude\\workflows, the home folder's own.",
+  "folders": "No repository. HOME is {run}\\home. The workspace's parent {run} and the folder above it, {case}, each hold a workflow in .claude\\workflows; neither is trusted.",
+  "plain": "Only {ws}\\.claude\\workflows. HOME is {run}."
+ },
+ "normalizations": [
+  "{run} is the run's folder, {case} the folder above it; {ws}, {profile} and {temp} are the run's ws, profile and temp folders. {projectKey} is the workspace path with every character but letters and digits as '-'.",
+  "{sessionId} is the Session's ID, {taskId} a Task ID (w and eight characters of a-z and 0-9), {runId} a run ID (wf_, eight hexadecimal digits, '-', three), {recordRunId} the run_id of the stream records, {hex16} the temporary folder's key; {epochMs} and {durationMs} are times.",
+  "Texts with backslashes keep the comparator's Windows spelling of the paths; the screen showed the D:\\ spelling."
+ ],
+ "host": "print mode with separate stdout and stderr captures",
+ "conditions": [
+  "Each case is one print-mode run, stream-json, with a fresh run folder; the trusted workspace {ws} is the working directory and holds the case's .claude/settings.local.json (localSettings). The files listed under files were written before the launch; trustRecords are the folders whose trust record the profile's .claude.json holds.",
+  "The mock answers the main conversation in queue order: the Workflow calls (queuedToolUses), then AFTER-FORTY-FIVE, then the NOTIFIED texts for later notification Turns. A run's end that arrives while the Turn still calls tools is told in that Turn, after the next tool result, in a message of role system (notifications[].request and role).",
+  "PATH holds the Windows system folders and Git's cmd folder; the proxies name an unused loopback port."
+ ],
+ "summary": "The Workflow tool's name input in print mode: which workflow files are found from the workspace, its ancestors up to the repository root, the profile and the built-in set; which name wins; trust of the folders above the workspace; a script's one level of workflow() calls; and the permission rules for Workflow(<name>).",
+ "coverage": "Recorded: discovery with conflicting names, malformed bodies, an invalid meta, a missing leading meta, a nested file, .mjs, .cjs and .ts files, a control character in a named file (code 17), a named script that calls Math.random(), a repository root and the folder above it, a linked worktree with a main-checkout-only file, a home folder, trusted and untrusted ancestors, the profile in an untrusted ancestor; child workflows; the permission rules. Not recorded (the trusted harness cannot produce them): an untrusted workspace, the trust check failing, a feature flag that skips folders in another repository (chunk-e3zbgx9h.js Fe), plugin workflows (F10) and a symbolic link.",
+ "cases": [
+  {
+   "case": "n-repo-trusted",
+   "layout": "repo",
+   "trustRecords": [
+    "{ws}",
+    "{run}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [
+    "{run}\\.git (folder)"
+   ],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\parent-only.js",
+     "text": "export const meta = { name: 'parent-only', description: 'Marker parent-only' };\nreturn 'parent-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\marker-user.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'user-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-only.js",
+     "text": "export const meta = { name: 'user-only', description: 'Marker user-only' };\nreturn 'user-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-ws.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'user-ws-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'root-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\root-only.js",
+     "text": "export const meta = { name: 'root-only', description: 'Marker root-only' };\nreturn 'root-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn 'root-shadow-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\bad-meta.js",
+     "text": "export const meta = { description: 'No name' };\nreturn 'bad';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\broken.js",
+     "text": "export const meta = { name: 'broken', description: 'Marker broken' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ctl.js",
+     "text": "export const meta = { name: 'ctl', description: 'Marker ctl' };\nreturn 'a\u001bb';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-c.cjs",
+     "text": "export const meta = { name: 'ext-cjs', description: 'Marker ext-cjs' };\nreturn 'cjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-m.mjs",
+     "text": "export const meta = { name: 'ext-mjs', description: 'Marker ext-mjs' };\nreturn 'mjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-t.ts",
+     "text": "export const meta = { name: 'ext-ts', description: 'Marker ext-ts' };\nreturn 'ts-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'ws-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\no-meta.js",
+     "text": "const first = 1;\nexport const meta = { name: 'no-meta-first', description: 'Marker no-meta-first' };\nreturn 'no-meta-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\random.js",
+     "text": "export const meta = { name: 'random', description: 'Marker random' };\nreturn Math.random() < 2 ? 'random-ran' : 'no';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\sub\\nested.js",
+     "text": "export const meta = { name: 'nested', description: 'Marker nested' };\nreturn 'nested-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    },
+    {
+     "id": "toolu_wf45_3",
+     "name": "Workflow",
+     "input": {
+      "name": "shadow"
+     }
+    },
+    {
+     "id": "toolu_wf45_4",
+     "name": "Workflow",
+     "input": {
+      "name": "ws-only"
+     }
+    },
+    {
+     "id": "toolu_wf45_5",
+     "name": "Workflow",
+     "input": {
+      "name": "broken"
+     }
+    },
+    {
+     "id": "toolu_wf45_6",
+     "name": "Workflow",
+     "input": {
+      "name": "ctl"
+     }
+    },
+    {
+     "id": "toolu_wf45_7",
+     "name": "Workflow",
+     "input": {
+      "name": "random"
+     }
+    },
+    {
+     "id": "toolu_wf45_8",
+     "name": "Workflow",
+     "input": {
+      "name": "root-only"
+     }
+    },
+    {
+     "id": "toolu_wf45_9",
+     "name": "Workflow",
+     "input": {
+      "name": "user-only"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2",
+    "NOTIFIED-FORTY-FIVE-3",
+    "NOTIFIED-FORTY-FIVE-4",
+    "NOTIFIED-FORTY-FIVE-5",
+    "NOTIFIED-FORTY-FIVE-6"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 11,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, broken, ctl, marker, random, root-only, shadow, user-only, ws-only</tool_use_error>"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_wf45_3",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker shadow\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\shadow-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\shadow-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\shadow-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 5,
+      "tool_use_id": "toolu_wf45_4",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker ws-only\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 6,
+      "tool_use_id": "toolu_wf45_5",
+      "is_error": true,
+      "content": "<tool_use_error>Invalid workflow script: Script parse error: Unexpected token (2:8)\n\nreturn (;\n        ^\n\nWorkflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics) and broken string quoting or escaping.</tool_use_error>"
+     },
+     {
+      "request": 7,
+      "tool_use_id": "toolu_wf45_6",
+      "is_error": true,
+      "content": "<tool_use_error>The file of workflow \"ctl\" contains a control character that an approval prompt cannot show, such as an escape byte or a carriage return that is not part of a CRLF line ending. Remove it from the file and try again.</tool_use_error>"
+     },
+     {
+      "request": 8,
+      "tool_use_id": "toolu_wf45_7",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker random\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\random-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\random-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\random-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 9,
+      "tool_use_id": "toolu_wf45_8",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker root-only\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\root-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\root-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\root-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 10,
+      "tool_use_id": "toolu_wf45_9",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker user-only\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 6,
+      "role": "system",
+      "tool-use-id": "toolu_wf45_2",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"ws-marker\""
+     },
+     {
+      "request": 7,
+      "role": "system",
+      "tool-use-id": "toolu_wf45_3",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker shadow\" completed",
+      "result": "\"root-shadow-marker\""
+     },
+     {
+      "request": 7,
+      "role": "system",
+      "tool-use-id": "toolu_wf45_4",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker ws-only\" completed",
+      "result": "\"ws-only-marker\""
+     },
+     {
+      "request": 9,
+      "role": "system",
+      "tool-use-id": "toolu_wf45_7",
+      "status": "failed",
+      "summary": "Dynamic workflow \"Marker random\" failed: Error: Math.random() is unavailable in workflow scripts (breaks resume). For N independent samples, include the index in the agent label or prompt.\n    at random (evalmachine.&lt;anonymous&gt;:5:47)\n    at &lt;anonymous&gt; (workflow.js:2:28)\n    at workflow.js:4:1271\n    at runInContext (native)\n    at s$r (B:/~BUN/root/chunk-dy1shxyf.js:111:8646)",
+      "result": null
+     },
+     {
+      "request": 10,
+      "role": "system",
+      "tool-use-id": "toolu_wf45_8",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker root-only\" completed",
+      "result": "\"root-only-marker\""
+     },
+     {
+      "request": 11,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_9",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker user-only\" completed",
+      "result": "\"user-only-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "result/success",
+     "system/init",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 10,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "n-repo-untrusted",
+   "layout": "repo",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [
+    "{run}\\.git (folder)"
+   ],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\parent-only.js",
+     "text": "export const meta = { name: 'parent-only', description: 'Marker parent-only' };\nreturn 'parent-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\marker-user.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'user-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-only.js",
+     "text": "export const meta = { name: 'user-only', description: 'Marker user-only' };\nreturn 'user-only-marker';\n"
+    },
+    {
+     "path": "{profile}\\workflows\\user-ws.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'user-ws-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'root-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\root-only.js",
+     "text": "export const meta = { name: 'root-only', description: 'Marker root-only' };\nreturn 'root-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn 'root-shadow-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\bad-meta.js",
+     "text": "export const meta = { description: 'No name' };\nreturn 'bad';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\broken.js",
+     "text": "export const meta = { name: 'broken', description: 'Marker broken' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ctl.js",
+     "text": "export const meta = { name: 'ctl', description: 'Marker ctl' };\nreturn 'a\u001bb';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-c.cjs",
+     "text": "export const meta = { name: 'ext-cjs', description: 'Marker ext-cjs' };\nreturn 'cjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-m.mjs",
+     "text": "export const meta = { name: 'ext-mjs', description: 'Marker ext-mjs' };\nreturn 'mjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-t.ts",
+     "text": "export const meta = { name: 'ext-ts', description: 'Marker ext-ts' };\nreturn 'ts-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'ws-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\no-meta.js",
+     "text": "const first = 1;\nexport const meta = { name: 'no-meta-first', description: 'Marker no-meta-first' };\nreturn 'no-meta-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\random.js",
+     "text": "export const meta = { name: 'random', description: 'Marker random' };\nreturn Math.random() < 2 ? 'random-ran' : 'no';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\sub\\nested.js",
+     "text": "export const meta = { name: 'nested', description: 'Marker nested' };\nreturn 'nested-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    },
+    {
+     "id": "toolu_wf45_3",
+     "name": "Workflow",
+     "input": {
+      "name": "root-only"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, broken, ctl, marker, random, shadow, user-only, ws-only</tool_use_error>"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_wf45_3",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"root-only\" not found. Available: deep-research, broken, ctl, marker, random, shadow, user-only, ws-only</tool_use_error>"
+     }
+    ],
+    "notifications": [
+     {
+      "request": 5,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_2",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"ws-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "result/success",
+     "system/init",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 4,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "n-profile-ancestor",
+   "layout": "repo-profile-in-root",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{run}\\.claude",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [
+    "{run}\\.git (folder)"
+   ],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\parent-only.js",
+     "text": "export const meta = { name: 'parent-only', description: 'Marker parent-only' };\nreturn 'parent-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'root-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\root-only.js",
+     "text": "export const meta = { name: 'root-only', description: 'Marker root-only' };\nreturn 'root-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn 'root-shadow-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\user-only.js",
+     "text": "export const meta = { name: 'user-only', description: 'Marker user-only' };\nreturn 'user-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\user-ws.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'user-ws-only-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\bad-meta.js",
+     "text": "export const meta = { description: 'No name' };\nreturn 'bad';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\broken.js",
+     "text": "export const meta = { name: 'broken', description: 'Marker broken' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ctl.js",
+     "text": "export const meta = { name: 'ctl', description: 'Marker ctl' };\nreturn 'a\u001bb';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-c.cjs",
+     "text": "export const meta = { name: 'ext-cjs', description: 'Marker ext-cjs' };\nreturn 'cjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-m.mjs",
+     "text": "export const meta = { name: 'ext-mjs', description: 'Marker ext-mjs' };\nreturn 'mjs-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ext-t.ts",
+     "text": "export const meta = { name: 'ext-ts', description: 'Marker ext-ts' };\nreturn 'ts-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'ws-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\no-meta.js",
+     "text": "const first = 1;\nexport const meta = { name: 'no-meta-first', description: 'Marker no-meta-first' };\nreturn 'no-meta-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\random.js",
+     "text": "export const meta = { name: 'random', description: 'Marker random' };\nreturn Math.random() < 2 ? 'random-ran' : 'no';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\shadow.js",
+     "text": "export const meta = { name: 'shadow', description: 'Marker shadow' };\nreturn (;\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\sub\\nested.js",
+     "text": "export const meta = { name: 'nested', description: 'Marker nested' };\nreturn 'nested-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    },
+    {
+     "id": "toolu_wf45_3",
+     "name": "Workflow",
+     "input": {
+      "name": "user-only"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2",
+    "NOTIFIED-FORTY-FIVE-3"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, broken, ctl, marker, random, root-only, shadow, user-only, ws-only</tool_use_error>"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {run}\\.claude\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_wf45_3",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker user-only\nTranscript dir: {run}\\.claude\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{run}\\.claude\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\user-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 5,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_2",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"ws-marker\""
+     },
+     {
+      "request": 6,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_3",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker user-only\" completed",
+      "result": "\"user-only-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "system/init",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "result/success",
+     "result/success",
+     "system/init",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 4,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-2",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "n-worktree",
+   "layout": "worktree",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [
+    "{run}\\main\\.git (folder)",
+    "{ws}\\.git (file)"
+   ],
+   "files": [
+    {
+     "path": "{run}\\main\\.claude\\workflows\\main-only.js",
+     "text": "export const meta = { name: 'main-only', description: 'Marker main-only' };\nreturn 'main-only-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\wt-only.js",
+     "text": "export const meta = { name: 'wt-only', description: 'Marker wt-only' };\nreturn 'wt-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "main-only"
+     }
+    },
+    {
+     "id": "toolu_wf45_3",
+     "name": "Workflow",
+     "input": {
+      "name": "wt-only"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, wt-only</tool_use_error>"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"main-only\" not found. Available: deep-research, wt-only</tool_use_error>"
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_wf45_3",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker wt-only\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\wt-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\wt-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\wt-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 5,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_3",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker wt-only\" completed",
+      "result": "\"wt-only-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "assistant",
+     "result/success",
+     "system/init",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 4,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "n-home",
+   "layout": "home",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{run}\\.claude\\workflows\\home-only.js",
+     "text": "export const meta = { name: 'home-only', description: 'Marker home-only' };\nreturn 'home-only-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "home-only"
+     }
+    },
+    {
+     "id": "toolu_wf45_3",
+     "name": "Workflow",
+     "input": {
+      "name": "ws-only"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, ws-only</tool_use_error>"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"home-only\" not found. Available: deep-research, ws-only</tool_use_error>"
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_wf45_3",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker ws-only\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\ws-only-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 5,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_3",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker ws-only\" completed",
+      "result": "\"ws-only-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 4,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "c-child",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\child-a.js",
+     "text": "export const meta = { name: 'child-a', description: 'Marker child-a' };\nlog('child says');\nphase('Child phase');\nreturn { child: args };\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\deep-throw.js",
+     "text": "export const meta = { name: 'deep-throw', description: 'Marker deep-throw' };\nreturn await workflow('child-a');\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\deep.js",
+     "text": "export const meta = { name: 'deep', description: 'Marker deep' };\ntry { await workflow('child-a', { from: 'deep' }); return 'nested-ran'; }\ncatch (e) { return 'nested-refused: ' + e.message; }\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "script": "export const meta = { name: 'parent', description: 'Run children' };\nphase('Parent phase');\nlog('P1');\nconst a = await workflow('child-a', { n: 1 });\nlog('P2');\nlet unknown;\ntry { await workflow('nope'); unknown = 'ran'; } catch (e) { unknown = e.message; }\nlet deep;\ntry { deep = await workflow('deep'); } catch (e) { deep = 'threw: ' + e.message; }\nlet deepThrow;\ntry { deepThrow = await workflow('deep-throw'); } catch (e) { deepThrow = 'threw: ' + e.message; }\nlog('P3');\nreturn { a, unknown, deep, deepThrow };\n"
+     }
+    },
+    {
+     "id": "toolu_wf45_2",
+     "name": "Workflow",
+     "input": {
+      "name": "deep"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1",
+    "NOTIFIED-FORTY-FIVE-2",
+    "NOTIFIED-FORTY-FIVE-3"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Run children\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\parent-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\parent-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\parent-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_wf45_2",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker deep\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\deep-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\deep-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\deep-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 4,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_2",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker deep\" completed",
+      "result": "\"nested-ran\""
+     },
+     {
+      "request": 4,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_1",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Run children\" completed",
+      "result": "{\"a\":{\"child\":{\"n\":1}},\"unknown\":\"workflow('nope'): no workflow with that name. Available: deep-research, child-a, deep, deep-throw\",\"deep\":\"nested-refused: workflow() cannot be called from within a child workflow — nesting is limited to one level. Inline the inner script or call its agents directly.\",\"deepThrow\":\"threw: workflow() cannot be called from within a child workflow — nesting is limited to one level. Inline the inner script or call its agents directly.\"}"
+     }
+    ],
+    "taskProgress": [
+     {
+      "type": "system",
+      "subtype": "task_progress",
+      "task_id": "{taskId}",
+      "run_id": "{recordRunId}",
+      "tool_use_id": "toolu_wf45_1",
+      "description": "Run children",
+      "usage": {
+       "total_tokens": 0,
+       "tool_uses": 0,
+       "duration_ms": "{durationMs}"
+      },
+      "summary": "Run children",
+      "workflow_progress": [
+       {
+        "type": "workflow_phase",
+        "index": 1,
+        "title": "Parent phase"
+       }
+      ]
+     }
+    ],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_progress",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "result/success",
+     "result/success",
+     "system/init",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 3,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "",
+      "num_turns": 0,
+      "stop_reason": null,
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-name-none",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": null,
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Review dynamic workflow before running"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-name-allow",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 3,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_1",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"named-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-name-ask",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "ask": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Review dynamic workflow before running"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-name-deny",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "deny": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Workflow marker blocked by permission rules"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-name-other",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow(other)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Review dynamic workflow before running"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-deny-whole-allow",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "deny": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Workflow marker blocked by permission rules"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-ask-whole-allow",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "ask": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "Review dynamic workflow before running"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/permission_denied",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [
+       {
+        "tool_name": "Workflow",
+        "tool_use_id": "toolu_wf45_1",
+        "tool_input": {
+         "name": "marker"
+        }
+       }
+      ]
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-mismatch-rule",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow(marker)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker",
+      "script": "export const meta = { name: 'inline-other', description: 'Marker inline-other' };\nreturn 'inline-marker';\n"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 3,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_1",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"named-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-mismatch-whole",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "marker",
+      "script": "export const meta = { name: 'inline-other', description: 'Marker inline-other' };\nreturn 'inline-marker';\n"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE",
+    "NOTIFIED-FORTY-FIVE-1"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": false,
+      "content": "Workflow launched in background. Task ID: {taskId}\nSummary: Marker marker\nTranscript dir: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\marker-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress."
+     }
+    ],
+    "notifications": [
+     {
+      "request": 3,
+      "role": "user",
+      "tool-use-id": "toolu_wf45_1",
+      "status": "completed",
+      "summary": "Dynamic workflow \"Marker marker\" completed",
+      "result": "\"named-marker\""
+     }
+    ],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user",
+     "assistant",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant",
+     "result/success",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "NOTIFIED-FORTY-FIVE-1",
+      "num_turns": 1,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "p-unknown-allow",
+   "layout": "plain",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow(nope)"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker.js",
+     "text": "export const meta = { name: 'marker', description: 'Marker marker' };\nreturn 'named-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\other.js",
+     "text": "export const meta = { name: 'other', description: 'Marker other' };\nreturn 'other-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, marker, other</tool_use_error>"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "n-folders-untrusted",
+   "layout": "folders",
+   "trustRecords": [
+    "{ws}"
+   ],
+   "argv": [
+    "-p",
+    "Run the workflows.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "HOME": "{run}\\home",
+    "USERPROFILE": "{run}\\home",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "PATH": "the Windows system folders, then C:\\Program Files\\Git\\cmd"
+   },
+   "repositories": [],
+   "files": [
+    {
+     "path": "{case}\\.claude\\workflows\\case-only.js",
+     "text": "export const meta = { name: 'case-only', description: 'Marker case-only' };\nreturn 'case-only-marker';\n"
+    },
+    {
+     "path": "{run}\\.claude\\workflows\\run-only.js",
+     "text": "export const meta = { name: 'run-only', description: 'Marker run-only' };\nreturn 'run-only-marker';\n"
+    },
+    {
+     "path": "{ws}\\.claude\\workflows\\ws-only.js",
+     "text": "export const meta = { name: 'ws-only', description: 'Marker ws-only' };\nreturn 'ws-only-marker';\n"
+    }
+   ],
+   "queuedToolUses": [
+    {
+     "id": "toolu_wf45_1",
+     "name": "Workflow",
+     "input": {
+      "name": "nope"
+     }
+    }
+   ],
+   "queuedTexts": [
+    "AFTER-FORTY-FIVE"
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_wf45_1",
+      "is_error": true,
+      "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research, ws-only</tool_use_error>"
+     }
+    ],
+    "notifications": [],
+    "taskProgress": [],
+    "stdoutSequence": [
+     "system/init",
+     "assistant",
+     "user",
+     "assistant",
+     "result/success"
+    ],
+    "resultRecords": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "result": "AFTER-FORTY-FIVE",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  }
+ ]
+}

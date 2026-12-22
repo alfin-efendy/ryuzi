@@ -923,6 +923,11 @@ impl Effects for Local {
         Some(std::sync::Arc::new(super::workflow::QuickJs::default()))
     }
 
+    /// The workflow files of the profile and the projects (ticket 45).
+    fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
+        super::workflows::discover(cwd, print).found
+    }
+
     fn make_worktree(
         &mut self,
         working: &Path,
