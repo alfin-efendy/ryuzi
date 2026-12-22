@@ -1888,6 +1888,26 @@ impl Chat {
         }
     }
 
+    /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
+    /// (a Combo's target in use): a Model family the Agent tool offers names a Model of `main`'s
+    /// Provider ([`ModelRef::family_member`]); without one, the selection resolves as an ID and
+    /// gets the refusal it got before (spec f12-background-and-delegated-work R12).
+    pub fn subagent_resolver(
+        &self,
+        main: &ModelRef,
+    ) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
+        let resolve = self.resolver();
+        let main = main.clone();
+        let offers = self.offers();
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        let listed = offer.map(|offer| offer.models.map(<[String]>::to_vec));
+        move |selected| {
+            let member = (listed.as_ref())
+                .and_then(|models| main.family_member(selected, models.as_deref()));
+            member.map_or_else(|| resolve(selected), Ok)
+        }
+    }
+
     /// Before restoring history, reuse a prompt's qualified Model only while its Provider
     /// is connected and still offers it. A stale route leaves the launch unchanged.
     pub fn recorded_available(&self, route: &str) -> bool {
