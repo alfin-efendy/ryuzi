@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/66
 type: story
 title: "Continue or copy a conversation with --bg --resume"
-status: ready-for-agent
+status: done
 blocked_by: [18]
 covers: [R47]
 areas: [background-resume]
