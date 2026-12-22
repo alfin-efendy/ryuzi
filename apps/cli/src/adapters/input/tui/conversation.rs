@@ -3773,6 +3773,49 @@ mod tests {
         assert_eq!(row(&call, 24), "  Calling probe · 12s…");
     }
 
+    /// A background Session has no headline, while its call waits or runs: its only classifier
+    /// surface is `bg` (chunk-zq5ajjkk.js `zhc`, `Ghc`), so the active group shows its count and
+    /// then its time (chunk-d6s07s7y.js `dR`, no `Wf`; bg-worktree-permission.json attach row 8:
+    /// '{blinkGlyph} Running 1 shell command…'). An interactive Session keeps the description's
+    /// -ing form (fixtures/authorization/bash-prompt-deny-120x40.json).
+    #[test]
+    fn a_hosted_sessions_bash_row_shows_its_count() {
+        let start = Instant::now();
+        let mut call = Call::streaming("Bash".into(), start, &McpTools::new());
+        let input = serde_json::json!({
+            "command": "mkdir marker",
+            "description": "Create a marker directory"
+        });
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let id = "toolu_c12_bash01";
+        let use_ = ToolUse {
+            id: id.into(),
+            name: "Bash".into(),
+            input,
+        };
+        call.describe(&use_, None, Mode::Default);
+        let cancel = Cancel::default();
+        let row = |call: &Call, hosted| {
+            let now = start + Duration::from_secs(3);
+            call.rows(now, &cancel, 120, false, true, hosted)[0].clone()
+        };
+        for phase in [Phase::Asking, Phase::Running] {
+            call.phase = phase;
+            assert_eq!(row(&call, false), "● Creating a marker directory");
+            assert_eq!(row(&call, true), "● Running 1 shell command…", "{phase:?}");
+        }
+        *cancel.foreground() = Some(crate::application::tools::bash::Foreground {
+            call: id.to_owned(),
+            started: start,
+            lines: 0,
+            requested: None,
+        });
+        assert_eq!(row(&call, false), "● Creating a marker directory · 3s");
+        assert_eq!(row(&call, true), "● Running 1 shell command · 3s…");
+    }
+
     fn check_mcp_rows(keys: usize, value_size: usize, description_size: usize) {
         let name = "mcp__probe__echo";
         let mut prompt = prompt("", Offer::Rule(Rule::parse(name).unwrap()), 0);
