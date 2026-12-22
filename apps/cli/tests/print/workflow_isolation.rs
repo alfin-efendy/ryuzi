@@ -592,6 +592,32 @@ fn outside_a_repository_worktree_isolation_is_refused_before_an_agent_starts() {
     }
 }
 
+/// The Workflow tool tells the Model of the option, in Ryuzi's words, with the facts of the
+/// comparator's workflow guidance (chunk-tczzfxcc.js, `opts.isolation`): 'worktree' gives an
+/// agent a git worktree of its own; each costs time and disk space; it is for agents that change
+/// files at the same time and would conflict; an unchanged one is removed. It offers no 'remote'.
+#[test]
+fn the_workflow_tool_tells_the_model_of_worktree_isolation() {
+    let case = case("iso-norepo");
+    let finished = Running::start(&case, &replies(&case), &[]).finish();
+    let tools = finished.bodies[0]["tools"].as_array().unwrap();
+    let workflow = tools.iter().find(|tool| tool["name"] == "Workflow");
+    let description = workflow.unwrap()["description"].as_str().unwrap();
+    for fact in [
+        "agent(prompt, opts)",
+        "`opts.isolation`",
+        "'worktree'",
+        "git worktree of its own",
+        "time and disk space",
+        "at the same time",
+        "conflict",
+        "changed nothing in is removed",
+    ] {
+        assert!(description.contains(fact), "{fact:?} in {description}");
+    }
+    assert!(!description.contains("'remote'"), "{description}");
+}
+
 // AC2: concurrent children, and a child the run stops.
 
 /// Two isolated agents run at once, each in a worktree and on a branch of its own, both locked
@@ -688,22 +714,35 @@ fn a_stalled_isolated_agent_starts_again_in_the_same_worktree() {
     assert_eq!(returned(&finished), recorded_return(&case));
 }
 
+/// Replays the recorded `name` with `run`, which ends the agent's run after the milliseconds it is
+/// given: the 3 s of the recording first, then twice as long each time, until the isolated agent
+/// asked as often as recorded before that end. A try that ended earlier, on a loaded machine, shows
+/// nothing. The agent's last reply is held 30 s, so no try outlasts it.
+fn replay_ended(name: &str, run: impl Fn(&Value, u64) -> Finished) -> (Value, Finished) {
+    let case = case(name);
+    let recorded = recorded_requests(&case, "agent").len();
+    let finished = [3_000, 6_000, 12_000, 24_000]
+        .into_iter()
+        .map(|ms| run(&case, ms))
+        .find(|finished| finished.bodies.iter().filter(|body| agent(body)).count() >= recorded);
+    let finished = finished.unwrap_or_else(|| panic!("{name}: the agent asked too rarely in 24 s"));
+    (case, finished)
+}
+
 /// When the script returns while its isolated agent waits for a reply, the run's end stops the
 /// agent and settles its worktree before the run is told: an unchanged one is removed with its
-/// branch, a changed one stays, unlocked. The stopped agent counts as failed. The script's last
-/// timer is 6 s here, 3 s in the recording, so that the agent asks before the script returns also
-/// on a loaded machine.
+/// branch, a changed one stays, unlocked. The stopped agent counts as failed.
 #[test]
 fn the_runs_end_stops_an_isolated_agent_and_settles_its_worktree() {
     for name in ["iso-abandon", "iso-abandon-write"] {
-        let mut case = case(name);
-        let script = case["queue"][0]["toolUse"]["input"]["script"]
-            .as_str()
-            .unwrap();
-        assert!(script.contains("done, 3000"), "{script}");
-        case["queue"][0]["toolUse"]["input"]["script"] =
-            json!(script.replace("done, 3000", "done, 6000"));
-        let finished = Running::start(&case, &replies(&case), &[]).finish();
+        let (case, finished) = replay_ended(name, |case, ms| {
+            let mut case = case.clone();
+            let script = &mut case["queue"][0]["toolUse"]["input"]["script"];
+            let recorded = script.as_str().unwrap();
+            assert!(recorded.contains("done, 3000"), "{recorded}");
+            *script = json!(recorded.replace("done, 3000", &format!("done, {ms}")));
+            Running::start(&case, &replies(&case), &[]).finish()
+        });
         check(&case, &finished);
         check_ran_isolated(&case, &finished);
         assert_eq!(returned(&finished), recorded_return(&case), "{name}");
@@ -712,14 +751,15 @@ fn the_runs_end_stops_an_isolated_agent_and_settles_its_worktree() {
 
 /// The print wait ceiling stops the run while its isolated agent waits, and the agent's
 /// worktree stays with its branch, locked, unchanged or changed, as recorded: the comparator's
-/// process ends before it cleans up. The ceiling is 8 s here, 3 s in the recording, so that the
-/// agent has asked by then also on a loaded machine.
+/// process ends before it cleans up.
 #[test]
 fn the_print_wait_ceiling_leaves_an_isolated_agents_worktree_locked() {
     for name in ["iso-ceiling", "iso-ceiling-write"] {
-        let case = case(name);
-        let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "8000")];
-        let finished = Running::start(&case, &replies(&case), &ceiling).finish();
+        let (case, finished) = replay_ended(name, |case, ms| {
+            let ms = ms.to_string();
+            let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", ms.as_str())];
+            Running::start(case, &replies(case), &ceiling).finish()
+        });
         let stderr = String::from_utf8_lossy(&finished.output.stderr);
         assert_eq!(finished.output.status.code(), Some(0), "{name}: {stderr}");
         assert!(stderr.contains("); stopping them."), "{name}: {stderr}");
