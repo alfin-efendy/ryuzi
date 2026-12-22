@@ -1405,12 +1405,12 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
 
 /// Why a clamped agent's command is denied: the opening a deny rule's refusal has, then Ryuzi's
 /// own words for the clamp, the part no rule admits and the forms that are allowed
-/// (chunk-apeq4vjx.js `kjr`; read from source, not recorded).
+/// (fixtures/background/workflow-agent-types-print.json, clamp and clamp-forms).
 fn clamp_text(command: &str, clamp: &permission::Clamp, outside: &permission::Outside) -> String {
     let why = match outside {
-        permission::Outside::Unverifiable => "Ryuzi cannot check this command's structure (an \
-             expansion, a substitution, a group, a here-document or a control word), so no rule \
-             can admit it. Run plain commands of the allowed forms"
+        permission::Outside::Unverifiable => "Ryuzi cannot check this command's structure (such \
+             as an expansion, a substitution, a group, a control word or a declaration), so no \
+             rule can admit it. Run plain commands of the allowed forms"
             .to_owned(),
         permission::Outside::Part(part) => {
             format!(

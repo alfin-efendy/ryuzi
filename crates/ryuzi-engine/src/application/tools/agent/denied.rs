@@ -1,6 +1,7 @@
 //! The agent types the Session's rules take away: from the lists of types, from the Agent tool
 //! and from a workflow script's agent() (F12 R66; ticket 49; chunk-apeq4vjx.js `FQs`;
-//! fixtures/background/workflow-agent-types-print.json, denied-types and denied-flag).
+//! fixtures/background/workflow-agent-types-print.json, denied-types, denied-flag,
+//! builtin-denied and agentCases).
 
 use super::{tool_name, Kind, Tools};
 use crate::domain::permission::{self, Policy, Source};
@@ -11,7 +12,7 @@ pub(super) enum Denied {
     /// A deny rule `Agent(<type>)` of this source names it.
     Rule(Source),
     /// It is a built-in type with a list of tools, each of them denied (chunk-apeq4vjx.js `pmt`
-    /// and `$4`; read from source, not recorded).
+    /// and `$4`; builtin-denied and agent-tools).
     Tools,
 }
 
@@ -60,7 +61,7 @@ pub(super) fn without_tools(name: &str) -> String {
 }
 
 /// Why the Agent tool starts no sub-agent of the type `name` that a deny rule of `source` names
-/// (chunk-g998fret.js `dn`; read from source, not recorded).
+/// (chunk-g998fret.js `dn`; agent-denied).
 pub(super) fn by_rule(name: &str, source: Source) -> String {
     format!(
         "Agent type '{name}' has been denied by permission rule 'Agent({name})' from {}.",

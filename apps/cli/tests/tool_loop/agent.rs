@@ -2127,79 +2127,80 @@ fn tools_that_resolve_to_nothing_in_the_background() {
     assert_eq!(stats["started_in_background"], 0);
 }
 
-/// A deny rule `Agent(<type>)` takes the type from the Agent tool: the list of types leaves it out
-/// (fixtures/background/workflow-agent-types-print.json, denied-types and denied-flag,
-/// agentTypesListed), and a call of it, by its exact name, by another spelling of it or as the
-/// type a call without one gets, is refused with the rule and its source. A built-in type whose
-/// listed tools are all denied is unavailable. No refusal starts or counts a sub-agent. The texts
-/// are read from the source (chunk-g998fret.js `dn`, chunk-apeq4vjx.js `xon`), not recorded.
+/// The Agent tool beside deny rules that take types away (fixtures/background/
+/// workflow-agent-types-print.json, agentCases): the list of types leaves them out, and a call of
+/// one, by its exact name, by another spelling of it or as the type a call without one gets, is
+/// refused with the rule and its source, a rule under the tool's older name included. A built-in
+/// type whose listed tools are all denied is unavailable. Beside a rule for the fork type the
+/// tool does not describe it. No refusal starts or counts a sub-agent. The recording also lists
+/// the type `claude`, which Ryuzi does not offer.
 #[test]
 fn a_type_the_rules_deny_is_not_listed_and_its_call_is_refused() {
-    let denied = |name: &str| {
-        format!(
-            "Agent type '{name}' has been denied by permission rule 'Agent({name})' from cliArg."
-        )
-    };
-    let mut untyped = typed("");
-    untyped.as_object_mut().unwrap().remove("subagent_type");
-    let without_explore = "general-purpose, Plan, statusline-setup";
-    for (rules, input, listed, message) in [
-        (
-            "Agent(Explore)",
-            typed("Explore"),
-            without_explore,
-            denied("Explore"),
-        ),
-        (
-            "Agent(Explore)",
-            typed("explore"),
-            without_explore,
-            denied("Explore"),
-        ),
-        (
-            "Agent(Explore)",
-            typed("nope"),
-            without_explore,
-            format!("Agent type 'nope' not found. Available agents: {without_explore}"),
-        ),
-        (
-            "Agent(general-purpose)",
-            untyped,
-            "Explore, Plan, statusline-setup",
-            denied("general-purpose"),
-        ),
-        (
-            "Agent(fork)",
-            typed("fork"),
-            "Explore, general-purpose, Plan, statusline-setup",
-            denied("fork"),
-        ),
-        (
-            "Read,Edit",
-            typed("statusline-setup"),
-            "Explore, general-purpose, Plan",
-            "Agent type 'statusline-setup' is unavailable because every tool it may use is \
-             denied by the current permission settings."
-                .to_owned(),
-        ),
-    ] {
-        let argv = [ARGS, &["--disallowedTools", rules]].concat();
-        let (run, text) = refused(&Setup::default(), &argv, input);
-        assert_eq!(text, message, "{rules}");
+    let recorded = common::fixture("background/workflow-agent-types-print.json");
+    let fixture: Value = serde_json::from_str(&recorded.to_text()).unwrap();
+    let agents = fixture["cases"][0]["agents"].to_string();
+    let argv = [ARGS, &["--agents", &agents]].concat();
+    let cases = fixture["agentCases"].as_array().unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let name = case["case"].as_str().unwrap();
+        let setup = Setup {
+            trusted: true,
+            settings: vec![("local", case["localSettings"].to_string())],
+            ..Setup::default()
+        };
+        let calls = case["calls"].as_array().unwrap();
+        let id = |n: usize| format!("toolu_denied_{n}");
+        let run = ToolRun::new(&argv, &setup, |_| {
+            let calls = calls.iter().enumerate();
+            calls
+                .map(|(n, call)| {
+                    let input = call["input"].to_string();
+                    tool_use_script(&format!("msg_{n}"), &id(n), "Agent", &input)
+                })
+                .collect()
+        });
+        assert_eq!(run.requests.len(), calls.len() + 1, "{name}");
+        for (n, call) in calls.iter().enumerate() {
+            let results = run.tool_results(n + 1);
+            let result = results.last().unwrap();
+            assert_eq!(result["tool_use_id"].str(), id(n), "{name}");
+            assert!(result["is_error"].bool(), "{name} {n}");
+            let recorded = call["content"].as_str().unwrap().replace("claude, ", "");
+            assert_eq!(result["content"].str(), recorded, "{name} {n}");
+        }
         let request = body(&run, 0);
-        let names: Vec<&str> = environment(&request)
+        let recorded = case["agentTypesListed"].as_array().unwrap().iter();
+        let recorded: Vec<&str> = recorded.map(|kind| kind.as_str().unwrap()).collect();
+        let listed: Vec<&str> = environment(&request)
             .lines()
             .filter_map(|line| line.strip_prefix("- ")?.split_once(": "))
-            .map(|(name, _)| name)
-            .filter(|name| {
-                ["Explore", "general-purpose", "Plan", "statusline-setup"].contains(name)
-            })
+            .map(|(kind, _)| kind)
+            .filter(|kind| fixture_types().contains(kind))
             .collect();
-        assert_eq!(names.join(", "), listed, "{rules}");
+        assert_eq!(listed, recorded[1..], "{name}");
+        let tools = request["tools"].as_array().unwrap();
+        let agent = tools.iter().find(|tool| tool["name"] == "Agent").unwrap();
+        let described = agent["description"].as_str().unwrap().contains("fork");
+        assert_eq!(described, case["agentToolDescribesFork"] == true, "{name}");
         let stats = stats(&run);
-        assert_eq!(stats["spawned"], 0, "{rules}");
-        assert_eq!(stats["by_type"], json!({}), "{rules}");
+        assert_eq!(stats["spawned"], 0, "{name}");
+        assert_eq!(stats["by_type"], json!({}), "{name}");
     }
+}
+
+/// The types the recording's launches have, without `claude`.
+fn fixture_types() -> [&'static str; 8] {
+    [
+        "Explore",
+        "general-purpose",
+        "modeled",
+        "Plan",
+        "reader",
+        "reviewer",
+        "shellonly",
+        "statusline-setup",
+    ]
 }
 
 /// The type is looked up before the background member is read.

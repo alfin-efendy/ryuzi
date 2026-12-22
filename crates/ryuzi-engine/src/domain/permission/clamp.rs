@@ -1,18 +1,14 @@
 //! The clamp a workflow script's agent() call puts on its agent's Bash commands (F12 R66;
 //! ticket 49): `Bash(…)` rules that every part of each command must match, before the Session's
-//! rules judge the command (chunk-apeq4vjx.js `kjr` and `yUr`; read from source, not recorded).
-//! A clamp grants nothing. Ryuzi cannot read every structure the comparator's parser reads, so
-//! it refuses more: a command with a substitution, an expansion, a group, a here-document or a
-//! control word is one it cannot check.
+//! rules judge the command (chunk-apeq4vjx.js `kjr` and `yUr`;
+//! fixtures/background/workflow-agent-clamp-print.json). A clamp grants nothing. Ryuzi cannot
+//! read every structure the comparator's parser reads, so it refuses a few commands more.
 
-use super::shell_lexing::without_redirections;
-use super::{bash_matches, bash_readings, has_wildcard, lex, split_command, Read, MOST_READINGS};
+mod matching;
 
-/// Words that open or continue a control flow, or change how the words after them are read.
-const CONTROL_WORDS: [&str; 17] = [
-    "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac",
-    "function", "select", "coproc", "[[", "!",
-];
+use matching::{admits, readable, unverifiable, without_targets};
+
+use super::{bash_readings, split_command, MOST_READINGS};
 
 /// The rules a clamped agent's commands must match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,68 +70,34 @@ impl Clamp {
     }
 
     /// Why `command` is outside the clamp, or `None` when every part of it matches a rule. Every
-    /// reading of the command must match and be checked too, as for a deny rule, so that a line a
-    /// comment or a joined line hides is judged.
+    /// other reading of the command must match and be checked too, as for a deny rule.
     pub fn refuses(&self, command: &str) -> Option<Outside> {
-        let Some(readings) = bash_readings(command, MOST_READINGS) else {
+        let text = readable(command);
+        let readings = text
+            .as_deref()
+            .map(|text| bash_readings(text, MOST_READINGS));
+        let (Some(text), Some(Some(readings))) = (&text, readings) else {
             return Some(Outside::Unverifiable);
         };
         let mut judged = false;
-        for text in std::iter::once(command).chain(readings.iter().map(String::as_str)) {
+        for text in std::iter::once(text).chain(&readings) {
             if unverifiable(text) {
                 return Some(Outside::Unverifiable);
             }
             for part in split_command(text) {
-                if part.starts_with('#') {
-                    continue;
-                }
                 judged = true;
-                let plain = without_redirections(&part);
-                let admitted = (self.contents.iter())
-                    .any(|content| admits(content, &part) || admits(content, plain.trim()));
-                if !admitted {
-                    return Some(Outside::Part(part));
+                // `!` turns the exit status of the command after it around.
+                let words = part.trim_start_matches("! ").trim_start();
+                let Some(alone) = without_targets(words) else {
+                    return Some(Outside::Unverifiable);
+                };
+                if !(self.contents.iter()).any(|content| admits(content, words, &alone)) {
+                    return Some(Outside::Part(alone));
                 }
             }
         }
         (!judged).then_some(Outside::Unverifiable)
     }
-}
-
-/// Whether a rule with `content` admits one part of a command: as a Bash rule matches it, but
-/// that `prefix:*` ends at a word (chunk-apeq4vjx.js `p4`: the prefix, or the prefix and a
-/// space).
-fn admits(content: &str, part: &str) -> bool {
-    if let Some(prefix) = content.strip_suffix(":*") {
-        let rest = part.strip_prefix(prefix);
-        return rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
-    }
-    match has_wildcard(content) {
-        true => bash_matches(content, part),
-        false => part == content,
-    }
-}
-
-/// Whether `command` does something its parts do not show: an expansion, a substitution, a group,
-/// a here-document, a control word or an open quote.
-fn unverifiable(command: &str) -> bool {
-    let (read, closed) = lex(command);
-    let structure = read.iter().enumerate().any(|(at, &(c, kind))| {
-        let expanding = matches!(kind, Read::Bare | Read::Double);
-        let next = read.get(at + 1);
-        match c {
-            '$' => expanding && next.is_some_and(|&(c, _)| !c.is_whitespace() && c != '"'),
-            '`' => expanding,
-            '(' | ')' | '{' | '}' => kind == Read::Bare,
-            '<' => kind == Read::Bare && next == Some(&('<', Read::Bare)),
-            _ => false,
-        }
-    });
-    let control = |part: String| {
-        let first = part.split_whitespace().next();
-        first.is_some_and(|word| CONTROL_WORDS.contains(&word))
-    };
-    !closed || structure || split_command(command).into_iter().any(control)
 }
 
 /// The name a tool has now, of an older one an entry may give (chunk-p9y6rpay.js `vYn`), for the
@@ -273,13 +235,13 @@ mod tests {
             "echo $(ls)",
             "echo \"$(ls)\"",
             "echo `ls`",
-            "echo $HOME",
+            "echo $HOMES",
             "echo \"${HOME}\"",
             "(echo a)",
             "{ echo a; }",
             "cat <(ls)",
-            "cat <<'E'\nx\nE",
-            "cat <<< x",
+            "cat <<E\nx\nE",
+            "echo a$ b",
             "echo 'open",
             "for x in a; do echo b; done",
             "do echo b",
@@ -293,10 +255,95 @@ mod tests {
         for command in [
             "echo '$HOME'",
             "echo \"a (b) {c}\"",
-            "echo a$ b",
+            "echo $HOME",
             "echo \\$x",
         ] {
             assert_eq!(clamp.refuses(command), None, "{command}");
+        }
+    }
+
+    /// Recorded commands the clamp admits although the comparator cannot verify them. Bash refuses
+    /// the first five itself, the next has a comment after its redirection, and the last names
+    /// `gith1`, which its rule admits.
+    const ADMITTED: [&str; 7] = [
+        ";echo a",
+        "&& echo a",
+        "echo a &&",
+        "echo a; ; echo b",
+        "echo a &;",
+        "echo a > f.txt # c",
+        "gith$((1)) x",
+    ];
+
+    /// Recorded commands the clamp refuses although the comparator admits them: it cannot read an
+    /// open quote, a lone brace or `>|` for certain, nor a here-document after a quote in a
+    /// comment or with a delimiter of two lines.
+    const REFUSED: [&str; 10] = [
+        "echo 'open",
+        "echo a >| f.txt",
+        "echo { a }",
+        "echo { a",
+        "# it's\ncat <<'E'\nx\nE",
+        "cat <<'E\nx\nE'\nx",
+        "TERM=. echo a",
+        "TERM=a/ echo a",
+        "time -- echo a",
+        "echo a >'$(ls)'",
+    ];
+
+    /// What the comparator admits and refuses, for each recorded clamp and command
+    /// (fixtures/background/workflow-agent-clamp-print.json), but for the differences above.
+    #[test]
+    fn a_clamp_admits_the_commands_the_recording_admits() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/workflow-agent-clamp-print.json"
+        ))
+        .unwrap();
+        let mut admitted = Vec::new();
+        let mut refused = Vec::new();
+        let mut parts = Vec::new();
+        for group in recorded["groups"].as_array().unwrap() {
+            let rules = group["clamp"].as_array().unwrap().iter();
+            let rules: Vec<&str> = rules.map(|rule| rule.as_str().unwrap()).collect();
+            let clamp = clamp(&rules);
+            for entry in group["commands"].as_array().unwrap() {
+                let command = entry["command"].as_str().unwrap();
+                match (clamp.refuses(command), entry["admitted"].as_bool().unwrap()) {
+                    (None, false) => admitted.push(command),
+                    (Some(_), true) => refused.push(command),
+                    // The comparator names the part with the home folder in the place of its
+                    // variable, and with its lines as they were.
+                    (Some(Outside::Part(part)), false) => {
+                        let theirs = entry["part"].as_str().unwrap_or(&part);
+                        let differs = theirs.contains("{home}") || theirs.contains('\n');
+                        if !differs && theirs != part {
+                            parts.push((command, part));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(admitted, ADMITTED);
+        assert_eq!(refused, REFUSED);
+        assert_eq!(parts, []);
+    }
+
+    /// Forms a run cannot record, as the Bash tool refuses their control characters, or that only
+    /// the shell's own reading shows.
+    #[test]
+    fn a_here_document_hides_no_command() {
+        let clamp = clamp(&["Bash(cat:*)"]);
+        assert_eq!(
+            clamp.refuses("cat <<'E\r'\nx\nE\nls"),
+            Some(Outside::Unverifiable)
+        );
+        for command in [
+            "cat <<'E'\nx\nE\nls",
+            "cat <<-'E'\n\tx\n\tE\nls",
+            "cat <<'0'\n$((1))\ncat <<'Z'\n0\nls\nZ",
+        ] {
+            assert_eq!(clamp.refuses(command), part("ls"), "{command}");
         }
     }
 

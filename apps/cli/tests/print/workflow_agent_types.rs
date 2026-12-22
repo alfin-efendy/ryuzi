@@ -1,8 +1,7 @@
 //! A Workflow script's agent() calls that name an agent type or narrow its tools, in print mode,
 //! with the packaged binary against the mock Provider (F12 R66, ticket 49): the replay of
-//! fixtures/background/workflow-agent-types-print.json for agentType and the refusals (AC1, and
-//! the malformed values of AC2), and, for what that recording does not hold, the behaviour read
-//! from the comparator's source (AC2; marked "unmeasured" below).
+//! fixtures/background/workflow-agent-types-print.json for agentType (AC1) and for
+//! disallowedTools and bashCommandClamp (AC2).
 //!
 //! The mock routes each queued reply by its directives: a reply of the main conversation to a
 //! request that offers Workflow, an agent's to one that does not, whose task names the call. Every
@@ -51,13 +50,30 @@ struct Scenario {
 
 impl Scenario {
     /// The recorded case's script, settings, arguments and --agents definitions, with the agent
-    /// replies the recording's queue holds, each routed to the call whose task names it.
-    fn recorded(case: &Value, calls: &[&str]) -> Scenario {
+    /// replies the recording's queue holds, each routed to the call whose task names it: each of
+    /// `names` in turn has the replies up to its text, one after another.
+    fn recorded(case: &Value, names: &[&str]) -> Scenario {
         let queue = case["queue"].as_array().unwrap();
-        let texts = queue[2..queue.len() - 1].iter();
-        let texts: Vec<&str> = texts.map(|reply| reply["text"].as_str().unwrap()).collect();
-        assert_eq!(texts.len(), calls.len(), "one reply for each agent");
-        let agents = calls.iter().zip(texts);
+        let mut agents = Vec::new();
+        let mut names = names.iter();
+        let mut turn: Option<(&str, Option<&str>)> = None;
+        for reply in &queue[2..queue.len() - 1] {
+            let (name, after) = turn.unwrap_or_else(|| (names.next().expect("an agent"), None));
+            let Some(text) = reply["text"].as_str() else {
+                let used = &reply["toolUse"];
+                let id = used["id"].as_str().unwrap();
+                let tool = used["name"].as_str().unwrap();
+                agents.push(calls(name, after, id, tool, &used["input"]));
+                turn = Some((name, Some(id)));
+                continue;
+            };
+            agents.push(ends(name, after, text));
+            turn = None;
+        }
+        assert!(
+            turn.is_none() && names.next().is_none(),
+            "one text for each agent"
+        );
         let mut args: Vec<String> = case["argv"].as_array().unwrap()[2..]
             .iter()
             .map(|arg| arg.as_str().unwrap().to_owned())
@@ -69,7 +85,7 @@ impl Scenario {
             script: case["script"].as_str().unwrap().to_owned(),
             settings: case["localSettings"].clone(),
             args,
-            agents: agents.map(|(call, text)| says(call, text)).collect(),
+            agents,
             files: Vec::new(),
         }
     }
@@ -186,41 +202,32 @@ const STREAM: [&str; 5] = [
 
 /// A reply of the agent of the call `call`: the text `text`.
 fn says(call: &str, text: &str) -> String {
-    let script = text_script("msg_agent49", text);
-    format!("@unless {OFFERS_WORKFLOW}\n@match Task {call}:\n\n{script}")
+    ends(call, None, text)
 }
 
-/// A reply of the agent of the call `call`, to the request that carries no result of `id` yet:
-/// one call of `tool` with `input`, whose ID is `id`.
-fn calls(call: &str, after: Option<&str>, id: &str, tool: &str, input: Value) -> String {
+/// The last reply of the agent of the call `call`, to the request that carries the result of
+/// `after`: the text `text`.
+fn ends(call: &str, after: Option<&str>, text: &str) -> String {
+    let script = text_script("msg_agent49", text);
+    let after = answered(after);
+    format!("@unless {OFFERS_WORKFLOW}\n@match Task {call}:{after}\n\n{script}")
+}
+
+/// A reply of the agent of the call `call`, to the request that carries the result of `after` and
+/// none of `id` yet: one call of `tool` with `input`, whose ID is `id`.
+fn calls(call: &str, after: Option<&str>, id: &str, tool: &str, input: &Value) -> String {
     let script = tool_use_script("msg_tool49", id, tool, &input.to_string());
-    let after = after.map_or(String::new(), |after| {
-        format!("\n@match \"tool_use_id\":\"{after}\"")
-    });
+    let after = answered(after);
     format!(
         "@unless {OFFERS_WORKFLOW}\n@match Task {call}:{after}\n@unless \"tool_use_id\":\"{id}\"\n\n{script}"
     )
 }
 
-/// The replies of the agent of the call `call` that runs each of `commands` with Bash, one after
-/// another, then ends with `DONE`.
-fn runs(call: &str, commands: &[&str]) -> Vec<String> {
-    let id = |n: usize| format!("toolu_{call}_{n:02}");
-    let mut replies: Vec<String> = commands
-        .iter()
-        .enumerate()
-        .map(|(n, command)| {
-            let after = n.checked_sub(1).map(id);
-            let input = json!({"command": command, "description": "Run it"});
-            calls(call, after.as_deref(), &id(n), "Bash", input)
-        })
-        .collect();
-    let last = id(commands.len() - 1);
-    let done = text_script("msg_done49", "DONE");
-    replies.push(format!(
-        "@unless {OFFERS_WORKFLOW}\n@match Task {call}:\n@match \"tool_use_id\":\"{last}\"\n\n{done}"
-    ));
-    replies
+/// The directive for a request that carries the result of the call `id`.
+fn answered(id: Option<&str>) -> String {
+    id.map_or(String::new(), |id| {
+        format!("\n@match \"tool_use_id\":\"{id}\"")
+    })
 }
 
 /// A finished run: its stream records, the bodies of its requests and its directories.
@@ -553,27 +560,15 @@ fn a_type_left_without_any_tool_is_refused() {
     assert_eq!(run.usage(), recorded_usage(&case));
 }
 
-/// Unmeasured, read from the source (chunk-apeq4vjx.js `pmt` and `xon`): a built-in type with a
-/// tools list all of whose tools are denied is refused as unavailable and is not listed.
+/// A built-in type with a tools list all of whose tools are denied is refused as unavailable and
+/// is not listed.
 #[test]
 fn a_built_in_type_whose_listed_tools_are_all_denied_is_unavailable() {
-    let calls = [
-        ("statusline", "{ agentType: 'statusline-setup' }"),
-        ("missing", "{ agentType: 'no-such-type' }"),
-    ];
-    let mut scenario = Scenario::unmeasured(&calls, &[], Vec::new());
-    scenario.settings["permissions"]["deny"] = json!(["Read", "Edit"]);
-    let run = scenario.run();
-    assert_eq!(
-        run.returned(),
-        json!({
-            "statusline": "Error: agent({agentType}): Agent type 'statusline-setup' is unavailable \
-                           because every tool it may use is denied by the current permission \
-                           settings.",
-            "missing": "Error: agent({agentType}): agent type 'no-such-type' not found. Available \
-                        agents: Explore, general-purpose, Plan",
-        })
-    );
+    let case = case("builtin-denied");
+    let run = Scenario::recorded(&case, &[]).run();
+    assert_eq!(run.agents().len(), 0);
+    assert_eq!(run.returned(), recorded_returned(&case));
+    assert_eq!(run.usage(), recorded_usage(&case));
 }
 
 /// A type whose definition sets another permission mode or a hook, which Ryuzi applies to no
@@ -606,7 +601,37 @@ fn a_type_whose_definition_sets_what_ryuzi_cannot_apply_is_refused() {
 
 /// Where the recorded first sentence of a refusal of the narrowing options ends; what follows it
 /// is the comparator's own explanation.
-const EXPLAINED: [&str; 3] = [". Refusing", ". Write the options", ". A clamp on"];
+const EXPLAINED: [&str; 6] = [
+    ". Refusing",
+    ". Write the options",
+    ". A clamp on",
+    ". Use ",
+    ". Enumerate",
+    " \u{2014} check for",
+];
+
+/// The script of `run` returned what the recorded one did, by name: an agent's text, or a refusal
+/// with the recorded first sentence and Ryuzi's own explanation after it.
+fn returned_as_recorded(run: &Finished, case: &Value) {
+    let returned = run.returned();
+    let recorded = case["expect"]["notification"]["result"]
+        .as_object()
+        .unwrap();
+    assert_eq!(returned.as_object().unwrap().len(), recorded.len());
+    for (name, message) in recorded {
+        let message = ours(message.as_str().unwrap());
+        let said = returned[name].as_str().unwrap_or_default();
+        let sentences = EXPLAINED.iter().filter_map(|end| message.split_once(end));
+        match sentences.min_by_key(|(first, _)| first.len()) {
+            None => assert_eq!(said, message, "{name}"),
+            Some((first, theirs)) => {
+                let own = said.strip_prefix(&format!("{first}. "));
+                let own = own.unwrap_or_else(|| panic!("{name}: {said}"));
+                assert!(!own.is_empty() && !theirs.ends_with(own), "{name}: {own}");
+            }
+        }
+    }
+}
 
 /// Malformed disallowedTools and bashCommandClamp values are refused at the call, each with the
 /// recorded first sentence and Ryuzi's own explanation after it, without an agent and without
@@ -617,290 +642,190 @@ fn a_malformed_narrowing_option_starts_no_agent() {
     let case = case("options-bad");
     let run = Scenario::recorded(&case, &["valid"]).run();
     assert_eq!(run.agents().len(), 1);
-    let returned = run.returned();
-    let recorded = case["expect"]["notification"]["result"]
-        .as_object()
-        .unwrap();
-    assert_eq!(returned.as_object().unwrap().len(), recorded.len());
-    for (name, message) in recorded {
-        let message = ours(message.as_str().unwrap());
-        let said = returned[name].as_str().unwrap_or_default();
-        match EXPLAINED.iter().find_map(|end| message.split_once(end)) {
-            None => assert_eq!(said, message, "{name}"),
-            Some((first, theirs)) => {
-                let own = said.strip_prefix(&format!("{first}. "));
-                let own = own.unwrap_or_else(|| panic!("{name}: {said}"));
-                assert!(!own.is_empty() && !theirs.ends_with(own), "{name}: {own}");
-            }
-        }
-    }
+    returned_as_recorded(&run, &case);
     assert_eq!(run.usage(), recorded_usage(&case));
 }
 
-/// Unmeasured, read from the source (chunk-4zpg8dzx.js `WBt` and `sW`): disallowedTools takes
-/// the named tools from the agent, a rule with content its whole tool; a name no tool has changes
-/// nothing; a call of a taken tool is refused and an offered one runs. The call's list adds to
-/// the type's own.
+/// disallowedTools takes the named tools from the agent, a rule with content its whole tool; a
+/// name no tool has changes nothing; a call of a taken tool is refused and an offered one runs.
+/// The call's list adds to the type's own.
 #[test]
 fn disallowed_tools_leave_the_agents_offer_and_are_refused_when_called() {
-    let option_names = "{ disallowedTools: ['Read', 'Write', 'Grep', 'NoSuchTool'] }";
-    let option_content = "{ disallowedTools: ['Bash(touch:*)', 'Edit(x)'] }";
-    let option_typed = "{ agentType: 'reviewer', disallowedTools: ['Grep'] }";
-    let read = json!({"file_path": "{ws}\\note.txt"});
-    let mut agents = vec![
-        calls("names", None, "toolu_read", "Read", read),
-        calls(
-            "names",
-            Some("toolu_read"),
-            "toolu_touch",
-            "Bash",
-            json!({"command": "touch allowed.txt", "description": "Run it"}),
-        ),
-    ];
-    agents.push(format!(
-        "@unless {OFFERS_WORKFLOW}\n@match Task names:\n@match \"tool_use_id\":\"toolu_touch\"\n\n{}",
-        text_script("msg_done49", "DONE")
-    ));
-    agents.push(says("content", "CONTENT"));
-    agents.push(says("typed", "TYPED"));
-    let calls_made = [
-        ("names", option_names),
-        ("content", option_content),
-        ("typed", option_typed),
-    ];
-    let mut scenario = Scenario::unmeasured(&calls_made, &["Bash(touch:*)"], agents);
-    scenario.files = vec![("note.txt", "NOTE-49\n")];
-    scenario.args = vec!["--agents".to_owned(), case("roles")["agents"].to_string()];
+    let case = case("narrow");
+    let names = ["names", "content", "typed"];
+    let run = Scenario::recorded(&case, &names).run();
+    let recorded = recorded_agents(&case);
+    for name in names {
+        let task = format!("Task {name}:");
+        let mut recorded = recorded.iter();
+        let first = recorded.find(|request| request["task"].as_str().unwrap().contains(&task));
+        let expected = offered(&first.unwrap()["toolsOffered"], name == "typed");
+        assert_eq!(tools(run.agent(name)), expected, "{name}");
+    }
+    for (id, error, text) in results(&case) {
+        assert_eq!(run.result_of(&id), (error, text), "{id}");
+    }
+    assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
+    assert_eq!(run.usage(), recorded_usage(&case));
+}
+
+/// A call may take a type's last tool: its agent runs without any. A type whose own tools list
+/// names no tool is refused, and so is one whose own disallowedTools take each of its tools,
+/// which the comparator runs without any (ADR 0066 decides the refusal).
+#[test]
+fn a_call_that_takes_a_types_last_tool_runs_its_agent_without_tools() {
+    let case = case("tools-left");
+    let mut scenario = Scenario::recorded(&case, &["called", "defined", "listed"]);
+    scenario.agents.truncate(1);
     let run = scenario.run();
-    let main = tools(&run.requests[0]);
-    let without = |left: &[&str]| -> Vec<String> {
-        let kept = main.iter().filter(|tool| {
-            !left.contains(&tool.as_str()) && !["Agent", "Workflow"].contains(&tool.as_str())
-        });
-        kept.cloned().collect()
-    };
-    assert_eq!(
-        tools(run.agent("names")),
-        without(&["Read", "Write", "Grep"])
-    );
-    assert_eq!(tools(run.agent("content")), without(&["Bash", "Edit"]));
-    assert_eq!(tools(run.agent("typed")), ["Read", "Bash"]);
-    let (error, text) = run.result_of("toolu_read");
-    assert!(
-        error && text.contains("No such tool available: Read."),
-        "{text}"
-    );
-    assert!(!text.contains("NOTE-49"), "{text}");
-    assert!(!run.result_of("toolu_touch").0);
-    assert!(run.dirs.workspace.join("allowed.txt").is_file());
+    assert_eq!(run.agents().len(), 1);
+    let called = &recorded_agents(&case)[0];
+    assert_eq!(called["toolsOffered"], json!([]));
+    assert_eq!(tools(run.agent("called")), Vec::<String>::new());
+    let returned = run.returned();
+    let recorded = recorded_returned(&case);
+    assert_eq!(returned["called"], recorded["called"]);
+    assert_eq!(returned["listed"], recorded["listed"]);
+    let refusal = "Error: Agent 'bare' would be spawned with zero tools";
+    let defined = returned["defined"].as_str().unwrap();
+    assert!(defined.starts_with(refusal), "{defined}");
 }
 
-/// The clamp's refusal of `command`: the call was denied, and the text names the command and why.
-fn clamped(run: &Finished, id: &str, command: &str) -> String {
-    let (error, text) = run.result_of(id);
-    assert!(error, "{command}: {text}");
-    let head = format!("Permission to use Bash with command {command} has been denied");
-    assert!(text.starts_with(&head), "{command}: {text}");
-    assert!(text.contains("bashCommandClamp"), "{command}: {text}");
-    text
-}
-
-/// Unmeasured, read from the source (chunk-dy1shxyf.js `Pn`): an entry of disallowedTools that
-/// can take no tool away as it is written starts no agent, which would otherwise keep the tool:
-/// a tool's name in another case, a name no tool can have, a wildcard outside a server's name,
-/// and a server's name that is empty or a pattern. Each counts as an agent that failed. A name no
-/// tool has, an older name of a tool and the forms for tool servers stand.
+/// An entry of disallowedTools that can take no tool away as it is written starts no agent,
+/// which would otherwise keep the tool: a tool's name in another case, a name no tool can have, a
+/// wildcard outside a server's name, and a server's name that is empty or a pattern. Each counts
+/// as an agent that failed. A name no tool has, an older name of a tool and the forms for tool
+/// servers stand.
 #[test]
 fn a_disallowed_name_that_can_take_no_tool_away_starts_no_agent() {
-    let refused = [
-        (
-            "case",
-            "bash",
-            "'bash' does not match any tool, but 'Bash' exists \u{2014} tool names are \
-             case-sensitive. ",
-        ),
-        (
-            "rule",
-            "write(x)",
-            "'write(x)' (parsed tool name 'write') does not match any tool, but 'Write' exists \
-             \u{2014} tool names are case-sensitive. ",
-        ),
-        (
-            "blank",
-            "Bash (ls)",
-            "'Bash (ls)' parses to tool name 'Bash ', which can never match a tool. ",
-        ),
-        (
-            "open",
-            "Bash(ls",
-            "'Bash(ls' parses to tool name 'Bash(ls', which can never match a tool. ",
-        ),
-        (
-            "star",
-            "B*",
-            "'B*' cannot match any tool \u{2014} '*' is not a deny wildcard outside mcp__ server \
-             specs. ",
-        ),
-        (
-            "nameless",
-            "mcp__",
-            "'mcp__' cannot match any tool \u{2014} its server segment is empty, so it names no \
-             server. ",
-        ),
-        (
-            "servers",
-            "mcp__git*",
-            "'mcp__git*' cannot match any tool \u{2014} server names take no wildcard. ",
-        ),
-        (
-            "tools",
-            "mcp__github__get_*",
-            "'mcp__github__get_*' cannot match any tool \u{2014} tool names take no wildcard. ",
-        ),
-    ];
-    let options: Vec<String> = refused
-        .iter()
-        .map(|(_, entry, _)| format!("{{ disallowedTools: ['Write', '{entry}'] }}"))
-        .collect();
-    let mut calls: Vec<(&str, &str)> = refused
-        .iter()
-        .zip(&options)
-        .map(|((name, ..), options)| (*name, options.as_str()))
-        .collect();
-    calls.push(("known", "{ disallowedTools: ['Write'] }"));
-    calls.push((
-        "standing",
-        "{ disallowedTools: ['NoSuchTool', 'KillShell', 'Skill', 'Workflow', 'mcp__*', \
-         'mcp__github', 'mcp__github__*', 'mcp__github__get_me'] }",
-    ));
-    let agents = vec![says("known", "KNOWN"), says("standing", "STANDING")];
-    let run = Scenario::unmeasured(&calls, &[], agents).run();
-    let returned = run.returned();
-    for (name, _, message) in refused {
-        let said = returned[name].as_str().unwrap();
-        let head = format!("Error: agent() opts.disallowedTools entry {message}");
-        assert!(
-            said.starts_with(&head) && said.len() > head.len(),
-            "{name}: {said}"
-        );
-    }
-    assert_eq!(returned["standing"], "STANDING");
-    assert_eq!(run.agents().len(), 2);
-    assert!(!tools(run.agent("standing")).contains(&"Skill".to_owned()));
-    // An agent's first request names the deferred tools it can search for.
+    let case = case("tools-names");
+    let returned = case["expect"]["notification"]["result"]
+        .as_object()
+        .unwrap();
+    let names = returned.iter().filter(|(_, value)| *value == "RAN-49");
+    let names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
+    let mut scenario = Scenario::recorded(&case, &vec!["any"; TOOL_NAMES]);
+    scenario.agents = names.iter().map(|name| says(name, "RAN-49")).collect();
+    let run = scenario.run();
+    returned_as_recorded(&run, &case);
+    assert_eq!(run.agents().len(), names.len());
+    assert_eq!(run.usage(), recorded_usage(&case));
+    // An agent's first request names the deferred tools it can search for: the older name takes
+    // the tool of now.
     let names_stop = |call: &str| run.agent(call).to_string().contains("TaskStop");
-    assert!(names_stop("known") && !names_stop("standing"));
-    assert!(run.usage().contains(
-        "<agent_count>10</agent_count><agents_done>2</agents_done><agents_error>8</agents_error>"
-    ));
+    assert!(names_stop("31 NoSuchTool") && !names_stop("27 KillShell"));
 }
 
-/// Unmeasured, read from the source (chunk-apeq4vjx.js `kjr` and `yUr`): every part of a clamped
-/// agent's command must match a clamp rule, else the call is denied and nothing runs; a command
-/// whose structure cannot be checked is denied. The clamp grants nothing: what it admits is
-/// judged by the Session's rules and mode as without it. The agent's offer keeps Bash.
+/// How many entries the recorded case tools-names tries, each with a reply ready.
+const TOOL_NAMES: usize = 46;
+
+/// The recorded results of the agents' calls: the call's ID, whether an error, and the text.
+fn results(case: &Value) -> Vec<(String, bool, String)> {
+    let agents = recorded_agents(case);
+    let results = (agents.iter()).filter_map(|request| request["toolResults"].as_array());
+    results
+        .flatten()
+        .map(|result| {
+            (
+                result["tool_use_id"].as_str().unwrap().to_owned(),
+                result["is_error"] == true,
+                result["content"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Replays the one agent `clamped` of the recorded case `name` and compares each of its commands
+/// with the recording. One the clamp refuses is refused with the same part or for its structure,
+/// and with the same allowed forms, in Ryuzi's own words. Every other one is judged by the
+/// Session's rules and mode, not by the clamp; `differs` are those Ryuzi's rules answer otherwise,
+/// with or without a clamp.
+fn clamp_as_recorded(name: &str, differs: &[&str]) -> Finished {
+    let case = case(name);
+    let run = Scenario::recorded(&case, &["clamped"]).run();
+    let queue = case["queue"].as_array().unwrap();
+    let command = |id: &str| {
+        let used = queue.iter().find(|reply| reply["toolUse"]["id"] == id);
+        let input = &used.unwrap()["toolUse"]["input"];
+        input["command"].as_str().unwrap()
+    };
+    let results = results(&case);
+    assert_eq!(results.len(), queue.len() - 4, "{name}");
+    let mut denied = Vec::new();
+    let mut otherwise = Vec::new();
+    for (id, error, recorded) in results {
+        let command = command(&id);
+        let (refused, text) = run.result_of(&id);
+        assert_eq!(
+            text.contains("bashCommandClamp"),
+            recorded.contains("bashCommandClamp"),
+            "{name}: {command}: {text}"
+        );
+        if recorded.contains("bashCommandClamp") {
+            let command = command.trim();
+            let head = format!("Permission to use Bash with command {command} has been denied");
+            assert!(recorded.starts_with(&head), "{recorded}");
+            assert!(refused && text.starts_with(&head), "{text}");
+            match recorded.split_once(" and the span ") {
+                Some((_, outside)) => {
+                    let (part, forms) = outside.split_once(" matches none of them. ").unwrap();
+                    assert!(text.contains(&format!("the part {part} matches")), "{text}");
+                    assert!(text.ends_with(forms), "{text}");
+                }
+                None => assert!(text.contains("cannot check"), "{text}"),
+            }
+        } else if refused != error {
+            otherwise.push(command);
+        } else if !error && !recorded.contains('{') {
+            assert_eq!(text, recorded, "{name}: {command}");
+        }
+        if refused && !text.starts_with("Exit code") {
+            denied.push(id);
+        }
+    }
+    assert_eq!(otherwise, differs, "{name}");
+    // Each refusal is a denied permission.
+    assert_eq!(run.denied(), denied, "{name}");
+    assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
+    run
+}
+
+/// Every part of a clamped agent's command must match a clamp rule, else the call is denied and
+/// nothing runs; a command whose structure cannot be checked is denied. The clamp grants nothing:
+/// what it admits is judged by the Session's rules and mode as without it. The agent's offer
+/// keeps Bash. More commands are in workflow-agent-clamp-print.json (domain/permission/clamp.rs).
 #[test]
 fn a_clamped_agent_runs_only_commands_its_clamp_admits() {
-    let commands = [
-        "touch inside.txt",
-        "mkdir outside",
-        "touch first.txt && mkdir second",
-        "touch $(mkdir third)",
-        "mkdir fourth # touch",
-    ];
-    let options = "{ bashCommandClamp: ['Bash(touch:*)', 'Bash(touch:*)', 'Bash(echo:*)'] }";
-    let allow = ["Bash(touch:*)", "Bash(mkdir:*)"];
-    let run =
-        Scenario::unmeasured(&[("clamped", options)], &allow, runs("clamped", &commands)).run();
+    let run = clamp_as_recorded("clamp", &[]);
     assert!(tools(run.agent("clamped")).contains(&"Bash".to_owned()));
-    let id = |n: usize| format!("toolu_clamped_{n:02}");
-    let (error, _) = run.result_of(&id(0));
-    assert!(!error);
-    let ws = &run.dirs.workspace;
-    assert!(ws.join("inside.txt").is_file());
-    // Outside the clamp: the part and the allowed forms, each rule once.
-    let forms = "Allowed forms: Bash(echo:*), Bash(touch:*)";
-    for (n, part) in [
-        (1, "mkdir outside"),
-        (2, "mkdir second"),
-        (4, "mkdir fourth"),
-    ] {
-        let text = clamped(&run, &id(n), commands[n]);
-        assert!(text.contains(&format!("\"{part}")), "{text}");
-        assert!(text.ends_with(forms), "{text}");
+    for made in ["made.txt", "out.txt"] {
+        assert!(!run.dirs.workspace.join(made).exists(), "{made}");
     }
-    let text = clamped(&run, &id(3), commands[3]);
-    assert!(text.contains("cannot check"), "{text}");
-    for made in ["outside", "first.txt", "second", "third", "fourth"] {
-        assert!(!ws.join(made).exists(), "{made}");
-    }
-    // Each refusal is a denied permission, as an agent's denied Write is.
-    assert_eq!(run.denied(), [id(1), id(2), id(3), id(4)]);
-    assert_eq!(run.returned(), json!({"clamped": "DONE"}));
+    // Without a clamp too, Ryuzi asks about the first three without a rule, and not about the last.
+    let differs = [
+        "printf WILD",
+        "timeout 5 echo WRAPPED",
+        "LANG=C echo ENV",
+        "echo bg &",
+    ];
+    clamp_as_recorded("clamp-forms", &differs);
 }
 
-/// Unmeasured, read from the source (chunk-apeq4vjx.js `kjr`): inside the clamp the Session's deny
-/// and ask rules hold as without it, and without an allow rule a change is not granted; outside
-/// it the clamp's own refusal comes before a deny rule.
+/// Inside the clamp the Session's deny, ask and allow rules hold as without it; outside it the
+/// clamp's own refusal comes before a deny rule.
 #[test]
 fn the_sessions_rules_hold_beside_the_clamp() {
-    let commands = [
-        "echo DENIED x",
-        "echo ASKED x",
-        "touch unallowed.txt",
-        "mkdir outside",
-    ];
-    let options = "{ bashCommandClamp: ['Bash(echo:*)', 'Bash(touch:*)'] }";
-    let mut scenario = Scenario::unmeasured(&[("ruled", options)], &[], runs("ruled", &commands));
-    scenario.settings["permissions"]["deny"] = json!(["Bash(echo DENIED:*)", "Bash(mkdir:*)"]);
-    scenario.settings["permissions"]["ask"] = json!(["Bash(echo ASKED:*)"]);
-    let run = scenario.run();
-    let id = |n: usize| format!("toolu_ruled_{n:02}");
+    let run = clamp_as_recorded("clamp-rules", &[]);
     assert_eq!(
-        run.result_of(&id(0)),
-        (
-            true,
-            "Permission to use Bash with command echo DENIED x has been denied.".to_owned()
-        )
+        run.result_of("toolu_bash49_01").1,
+        "Permission to use Bash with command echo DENIED x has been denied."
     );
-    for n in [1, 2] {
-        let (error, text) = run.result_of(&id(n));
-        assert!(error && !text.contains("bashCommandClamp"), "{text}");
-    }
-    clamped(&run, &id(3), commands[3]);
-    assert!(!run.dirs.workspace.join("unallowed.txt").exists());
+    assert!(run.dirs.workspace.join("made.txt").is_file());
 }
 
-/// Unmeasured, read from the source: bypassPermissions and a PreToolUse hook that allows the
-/// call do not lift the clamp.
+/// bypassPermissions and a PreToolUse hook that allows the call do not lift the clamp.
 #[test]
 fn neither_bypass_permissions_nor_an_allowing_hook_lifts_the_clamp() {
-    // Without the clamp the hook's allow would let `mkdir` run.
-    let commands = ["mkdir outside", "touch inside.txt"];
-    let options = "{ bashCommandClamp: ['Bash(touch:*)'] }";
-    let hook = r#"echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'"#;
-    for way in ["bypass", "hook"] {
-        // A hook's allow grants no `touch` by itself, so a rule does.
-        let allow = ["Bash(touch:*)"];
-        let mut scenario =
-            Scenario::unmeasured(&[("lifted", options)], &allow, runs("lifted", &commands));
-        match way {
-            "bypass" => {
-                scenario.args = ["--permission-mode", "bypassPermissions"]
-                    .map(str::to_owned)
-                    .into();
-            }
-            _ => {
-                scenario.settings["hooks"] = json!({"PreToolUse": [
-                    {"matcher": "Bash", "hooks": [{"type": "command", "command": hook}]}
-                ]});
-            }
-        }
-        let run = scenario.run();
-        clamped(&run, "toolu_lifted_00", commands[0]);
-        let (error, text) = run.result_of("toolu_lifted_01");
-        assert!(!error, "{way}: {text}");
-        assert!(run.dirs.workspace.join("inside.txt").is_file(), "{way}");
-        assert!(!run.dirs.workspace.join("outside").exists(), "{way}");
-    }
+    clamp_as_recorded("clamp-bypass", &[]);
+    clamp_as_recorded("clamp-hook", &[]);
 }

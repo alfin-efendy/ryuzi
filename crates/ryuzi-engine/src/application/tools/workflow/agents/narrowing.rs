@@ -74,8 +74,8 @@ impl Narrowing {
     /// Session's tools, `names`, and as it is written can take none away: another case of a tool's
     /// name, a name no tool can have, or a wildcard where none is read. The agent would have a
     /// tool its call means to take away. A name no tool has in any case takes nothing and stands
-    /// (chunk-dy1shxyf.js `Pn`; read from source, not recorded). A server's name in another case
-    /// stands too, as no workflow agent has a server's tools here.
+    /// (chunk-dy1shxyf.js `Pn`; tools-names). A server's name in another case stands too, as no
+    /// workflow agent has a server's tools here.
     pub fn check(&self, names: &[&str]) -> Result<(), String> {
         for entry in &self.disallowed {
             let (tool, _) = parsed_entry(entry);

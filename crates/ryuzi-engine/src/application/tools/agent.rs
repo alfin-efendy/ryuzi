@@ -918,7 +918,13 @@ impl<E: Effects> Actions<E> {
             judged.agents = Scope::Main;
             judged.agent_list = list(&agents, &built_ins, &judged.policy);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
-            judged.agent_spec = match (general, fork) {
+            // Beside a deny rule for the fork type the tool does not describe it
+            // (workflow-agent-types-print.json, agent-fork).
+            let told = match denied::rule(&judged.policy, FORK) {
+                Some(_) if fork == Fork::Offered => Fork::Off,
+                _ => fork,
+            };
+            judged.agent_spec = match (general, told) {
                 (true, Fork::Offered) => None,
                 (true, Fork::Off) => Some(WITHOUT_FORK),
                 (true, Fork::Apart) => Some(APART),
@@ -929,7 +935,7 @@ impl<E: Effects> Actions<E> {
             if foreground {
                 judged.no_background = true;
                 judged.agent_spec = Some(
-                    FOREGROUND[match (general, fork) {
+                    FOREGROUND[match (general, told) {
                         (true, Fork::Off) => 1,
                         (true, _) => 0,
                         (false, Fork::Off) => 3,
@@ -1438,7 +1444,7 @@ fn prepare<E: Effects>(
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
     let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
-    let forked = given == Some(FORK) && runner.fork != Fork::Off;
+    let forked = given.is_some_and(|given| normalized(given) == FORK) && runner.fork != Fork::Off;
     let kind = match given {
         _ if forked => match denied::rule(&policy, FORK) {
             Some(source) => return Err(denied::by_rule(FORK, source)),

@@ -3,6 +3,7 @@
 //! fixtures/background/workflow-agent-types-print.json).
 
 use super::super::workflow::agents::{Narrowing, BINDS_NOTHING, LEFT_OUT, NAME};
+use super::super::TOOLS;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
     attribution_reminder, chosen, left, restrict, types, unsupported, Agent, Context, Kind, Scope,
@@ -72,18 +73,22 @@ impl Template {
         narrowing.check(&self.names())?;
         kind.disallowed_tools
             .extend(LEFT_OUT.iter().map(|tool| (*tool).to_owned()));
-        // A rule with content takes its whole tool.
-        let taken = (narrowing.disallowed.iter()).map(|entry| parsed_entry(entry).0.to_owned());
-        kind.disallowed_tools.extend(taken);
         let mut judgement = self.judgement.clone();
         judgement.active_agent = Some(kind.name.clone());
         judgement.clamp.clone_from(&narrowing.clamp);
         let restricted = restrict(&mut judgement, &kind, self.shell);
+        // The call's own list may take the type's last tool (tools-left, called). A rule with
+        // content takes its whole tool.
+        for entry in &narrowing.disallowed {
+            let known = TOOLS.iter().map(|tool| tool.name);
+            let taken = known.filter(|name| *name == parsed_entry(entry).0);
+            judgement.agent_exclusions.extend(taken);
+        }
         let bash = (judgement.offered(self.shell).iter()).any(|tool| tool.name == "Bash");
         if narrowing.clamp.is_some() && !bash {
             return Err(BINDS_NOTHING.to_owned());
         }
-        // A named type whose tools are all gone does not start.
+        // A named type whose own tools are all gone does not start.
         if given.is_some() {
             restricted?;
         }
