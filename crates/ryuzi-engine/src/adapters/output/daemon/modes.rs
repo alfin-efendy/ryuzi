@@ -2,6 +2,12 @@
 //! Client that attaches later sets them on its own terminal and resets them when it leaves
 //! (fixtures/background/attach-120x40.json, `modeResend` and `launches[0].steps[5].output`).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::domain::secret;
+
 /// The DEC private modes a Client sets for the Session and resets when it leaves: the input
 /// modes, which change what the Client's terminal reports. The console's own win32-input mode
 /// (9001), the cursor (25), the alternate buffer (1049) and synchronized output (2026) are not
@@ -12,9 +18,9 @@ const ALTERNATE: [u16; 3] = [47, 1047, 1049];
 /// The longest escape sequence kept while its end has not arrived.
 const PENDING: usize = 4096;
 /// How many characters of what a console printed are told (chunk-dmyq58fg.js `we`), and how many
-/// bytes are kept for them.
+/// bytes are kept for them: enough that a secret cut at their start is never told.
 const TOLD: usize = 200;
-const KEPT: usize = 1024;
+const KEPT: usize = 4096;
 /// The keyboard protocol a Client asks for with the modes (chunk-yw9syv6a.js `ze`): the kitty
 /// flags popped and pushed again as 5, and modifyOtherKeys 2.
 const KEYBOARD: &str = "\x1b[<u\x1b[>5u\x1b[>4;2m";
@@ -95,9 +101,14 @@ impl Modes {
     }
 
     /// The end of what the output read so far printed, if anything, after an ellipsis when there
-    /// was more (chunk-dmyq58fg.js `preInitErrorTail`).
+    /// was more (chunk-dmyq58fg.js `preInitErrorTail`). It is written to the job and the log, so
+    /// secrets are masked, with the end of a key that the environment key's question shows
+    /// (ADR 0010).
     pub fn printed(&self) -> Option<String> {
+        static SHOWN_KEY: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(_API_KEY: ?)\S+").unwrap());
         let text = String::from_utf8_lossy(&self.printed);
+        let text = secret::masked(&SHOWN_KEY.replace_all(&text, "${1}<token>"));
         let text = text.trim();
         match text.chars().count().saturating_sub(TOLD) {
             0 => (!text.is_empty()).then(|| text.to_owned()),
@@ -278,6 +289,16 @@ mod tests {
         assert_eq!(
             modes.printed(),
             Some(format!("\u{2026}{}", "\u{e9}".repeat(200)))
+        );
+        // What the environment key's question shows of a key, and a whole key.
+        modes.feed(b" ANTHROPIC_API_KEY: sk-ant-...0123456789abcdefghij Do you want to use it?");
+        modes.feed(b" OPENAI_API_KEY:\x1b[1C...wxyz\r\n sk-ant-api03-0123456789abcdefghij failed");
+        let told = modes.printed().unwrap();
+        assert!(
+            told.ends_with(
+                " ANTHROPIC_API_KEY: <token> Do you want to use it? OPENAI_API_KEY:<token> <token> failed"
+            ),
+            "{told}"
         );
         // Another console's output: a sequence the earlier one cut short is not glued to it.
         modes.feed(b"\x1b]0;cut");

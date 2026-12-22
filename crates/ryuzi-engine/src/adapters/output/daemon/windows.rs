@@ -46,6 +46,9 @@ const KILL_WAIT: Duration = Duration::from_secs(2);
 /// `expected.afterSessionProcessDied`, row 48); the delay is [`background::RESTART_DELAY`].
 const RESTARTING: &str =
     "restarting this session in 10 seconds — anything typed before then is lost";
+/// Why a crashed Session whose program is no longer there is given up (chunk-dmyq58fg.js
+/// `doSpawn`, the `ENOENT` branch).
+const UPDATING: &str = "Ryuzi is updating — run your command again to use the new version";
 
 /// Whether the profile's service runs: the lock names a live process, and that process answers a
 /// ping on the profile's control pipe.
@@ -869,7 +872,14 @@ impl Service {
         let failed = |error: io::Error| Unstarted::Now(format!("its worker didn't start: {error}"));
         let mut hosted = self
             .host_worker(short, folder, &arguments, size)
-            .map_err(failed)?;
+            .map_err(|error| {
+                let program = env::current_exe();
+                if error.kind() == io::ErrorKind::NotFound && program.is_ok_and(|it| !it.exists()) {
+                    terminal.note(UPDATING);
+                    return Unstarted::Ever(UPDATING.into());
+                }
+                failed(error)
+            })?;
         let pid = hosted.child.id();
         if let Err(error) = terminal.reconnect(&hosted.pipe, pid, &self.keys.control, size) {
             end(&mut hosted.child);
@@ -1516,7 +1526,7 @@ fn requested_launch(request: &Value) -> Result<Launch, String> {
     background::session_options(&launch.options)?;
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
-        return Err("the Workspace is not trusted".into());
+        return Err(background::UNTRUSTED.into());
     }
     Ok(launch)
 }

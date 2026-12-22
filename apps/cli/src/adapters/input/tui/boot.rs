@@ -84,7 +84,7 @@ fn start_frame_timing() {
 ///
 /// A `hosted` shell, a background Session's, is always fullscreen (chunk-2h7h8xbz.js `gm`,
 /// `bg_forced_on`). It leaves the boot record alone too: a worker that crashes or is stopped
-/// says nothing about the renderer.
+/// says nothing about the renderer. The screen-reader mode is chosen before this function.
 fn start_renderer(hosted: bool) -> (Renderer, Boot) {
     // `RYUZI_NEW_RENDERER`, `RYUZI_DISABLE_VIRTUAL_SCROLL` and `RYUZI_ALT_SCREEN_FULL_REPAINT`
     // leave the buffer, rows and modes unchanged in the recorded launches, including the 60-line

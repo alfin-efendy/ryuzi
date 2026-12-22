@@ -527,6 +527,10 @@ pub fn failed(job: &Value, why: &str, now: u64) -> Value {
     ended(job, "failed", why, now)
 }
 
+/// Why a Session of an untrusted Workspace is not started. A Session given up for it is woken
+/// once the Workspace is trusted (chunk-06334fgv.js, the failed job whose reason is `hIs`).
+pub const UNTRUSTED: &str = "the Workspace is not trusted";
+
 /// The longest reason `attach` tells (chunk-06334fgv.js `Dt`).
 const REASON: usize = 200;
 

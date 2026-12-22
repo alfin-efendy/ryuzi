@@ -670,6 +670,43 @@ fn a_session_that_cannot_be_restarted_tells_attach_why() {
     bench.owned.end();
 }
 
+/// A Session given up because its Workspace was no longer trusted is woken by `attach` once the
+/// Workspace is trusted again. From the reference's source, not measured (chunk-06334fgv.js,
+/// where the failed job of a folder that needs its own trust is no reason to refuse).
+#[test]
+fn a_session_given_up_without_trust_is_woken_once_its_workspace_is_trusted() {
+    let (mut bench, short) = Bench::idle();
+    let file = bench.term.profile.join(".ryuzi.json");
+    let trust = |trusted: bool| {
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for project in state["projects"].as_object_mut().unwrap().values_mut() {
+            project["hasTrustDialogAccepted"] = trusted.into();
+        }
+        fs::write(&file, state.to_string()).unwrap();
+    };
+    crash(&bench, &short);
+    trust(false);
+    wait_for(Duration::from_secs(40), "the Session given up", || {
+        (bench.job(&short)["state"] == "failed").then_some(())
+    });
+    assert_eq!(bench.job(&short)["detail"], "the Workspace is not trusted");
+    trust(true);
+    let capture = bench.launch(
+        &["attach", &short],
+        &[
+            shell::wait_for_within("woken", "READY_FOR_ATTACH", 60_000),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    bench.owned.record();
+    assert_eq!(capture.exit_code(), 0);
+    assert_given_back(capture.screen("detached"), "detached");
+    assert_eq!(bench.job(&short)["state"], "working");
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
 /// Pause A before its first resize. After B takes over, neither A's size nor its queued
 /// keys may reach the Session. B's keys must arrive once.
 #[test]

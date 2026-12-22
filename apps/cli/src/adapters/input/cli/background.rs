@@ -531,8 +531,10 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::NoSession if !woken => {
-                // One the service gave up is not woken (chunk-06334fgv.js, the failed job).
-                if let Some(why) = daemon::failure(&profile, &short) {
+                // One the service gave up is not woken (chunk-06334fgv.js, the failed job), unless
+                // its Workspace was not trusted: the service checks that again.
+                let why = daemon::failure(&profile, &short);
+                if let Some(why) = why.filter(|why| why != background::UNTRUSTED) {
                     let why = match why.is_empty() {
                         true => "it crashed repeatedly",
                         false => &why,

@@ -555,6 +555,75 @@ fn a_session_that_cannot_resume_is_given_up_with_what_it_printed() {
     owned.end();
 }
 
+/// A worker that ends while its Session asks about the environment's key is given up with what the
+/// Session's process printed, but the key's characters that the question shows reach neither the
+/// job nor the log: Ryuzi keeps a key's fingerprint alone (ADR 0010).
+#[test]
+fn a_worker_that_ends_at_the_key_question_leaves_the_key_out_of_its_reason() {
+    let probe = Probe::seeded();
+    let mut state = probe.read(".ryuzi.json");
+    state["customApiKeyResponses"]["approved"] = json!([]);
+    fs::write(probe.profile.join(".ryuzi.json"), state.to_string()).unwrap();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = probe.bg(&["--bg", "Say hello."], &mock);
+    owned.record();
+    let short = short_of(&launch.stdout);
+    let tail = &probe.key[probe.key.len() - 20..];
+    wait_for(Duration::from_secs(60), "the key's question", || {
+        let text = text_of(&probe.screen_output(&short));
+        (text.contains(tail) && text.contains("Do you want to use this API key?")).then_some(())
+    });
+    let tree = Tree::record(&probe, &short, &mut owned);
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, CODE));
+    tree.gone();
+    let job = wait_for(
+        Duration::from_secs(10),
+        "the Session to be given up",
+        || Some(probe.job(&short)).filter(|job| job["state"] == "failed"),
+    );
+    let detail = job["detail"].as_str().unwrap();
+    assert!(detail.starts_with("exit 222 before init — "), "{detail:?}");
+    let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
+    for text in [detail, &log] {
+        assert!(!text.contains(&tail[14..]), "{text:?}");
+    }
+    assert!(detail.contains("<token>"), "{detail:?}");
+    owned.end();
+}
+
+/// A crashed Session whose program is no longer where the service was started from is given up at
+/// once with the reference's reason, not tried again (chunk-dmyq58fg.js `doSpawn`, the `ENOENT`
+/// branch, not measured).
+#[test]
+fn a_session_whose_program_is_gone_is_given_up_with_the_reason() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let program = probe.dirs.harness().join("ryuzi.exe");
+    fs::copy(env!("CARGO_BIN_EXE_ryuzi"), &program).unwrap();
+    let args = ["--bg", "Say hello."];
+    let launch = run(probe.command_of(&program, &probe.workspace, &args, &mock));
+    owned.record();
+    assert_eq!(launch.status.code(), Some(0), "{}", launch.stderr);
+    let short = short_of(&launch.stdout);
+    idle_session(&probe, &short, &[]);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    fs::rename(&program, program.with_file_name("ryuzi.old")).unwrap();
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, CODE));
+    tree.gone();
+    let given_up = wait_for(DELAY + SLACK, "the failed start", || {
+        let job = probe.job(&short);
+        let detail = job["detail"].as_str()?.to_owned();
+        (!detail.is_empty() && !detail.starts_with("exit 222"))
+            .then_some((job["state"].clone(), detail))
+    });
+    let why = "Ryuzi is updating — run your command again to use the new version";
+    assert_eq!(given_up, (json!("failed"), why.to_owned()));
+    assert!(probe.read("daemon/roster.json")["workers"][&short].is_null());
+    owned.end();
+}
+
 /// Attaches to the Session `short` at 120 by 40 and collects what the service then sends: the
 /// console's output, and the last frame that ends the attachment (`e` ended, `k` replaced).
 fn attached(probe: &Probe, short: &str, owned: &mut Owned) -> mpsc::Receiver<(u8, Vec<u8>)> {
