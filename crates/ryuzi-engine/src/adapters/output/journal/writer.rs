@@ -1039,6 +1039,42 @@ mod tests {
         assert_eq!(writer.leaf.as_deref(), Some("context"));
     }
 
+    /// A finished reply and a result that arrived stay in the copy: of the reply whose other call
+    /// was lost only that call goes.
+    #[test]
+    fn a_copy_keeps_the_result_that_arrived_beside_a_lost_call() {
+        let scratch = Scratch::new("fork-kept-result");
+        let mut writer = writer(&scratch);
+        let row = |kind: &str, id: &str, parent: Value, content: Value| {
+            let row = json!({"type": kind, "uuid": id, "parentUuid": parent,
+                "message": {"role": kind, "content": content}});
+            row.as_object().unwrap().clone()
+        };
+        let text = |text: &str| json!({"type": "text", "text": text});
+        let call = |id: &str| json!({"type": "tool_use", "id": id, "name": "Bash", "input": {}});
+        let result = json!([{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]);
+        let both = json!([text("Both."), call("t1"), call("t2")]);
+        writer.stage_fork(
+            vec![
+                row("user", "first", Value::Null, json!("Hello.")),
+                row("assistant", "done", json!("first"), json!([text("Hi.")])),
+                row("user", "prompt", json!("done"), json!("Run both.")),
+                row("assistant", "reply", json!("prompt"), both),
+                row("user", "result", json!("reply"), result),
+            ],
+            "parent",
+        );
+        writer.forget_unanswered_calls();
+        let kept = &writer.fork.as_ref().unwrap().records;
+        assert_eq!(kept.len(), 5);
+        assert_eq!(kept[1]["message"]["content"], json!([text("Hi.")]));
+        assert_eq!(
+            kept[3]["message"]["content"],
+            json!([text("Both."), call("t1")])
+        );
+        assert_eq!(writer.leaf.as_deref(), Some("result"));
+    }
+
     /// prompt-bar-colour-120x40.json, colorsSession: an agent-color record with the Session's id
     /// before each /color command a shell Session records; none for a refused name.
     #[test]

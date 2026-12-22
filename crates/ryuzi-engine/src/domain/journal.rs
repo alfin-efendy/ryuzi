@@ -1066,6 +1066,31 @@ mod tests {
         assert_eq!(reopened.take_unanswered_turn(), None);
     }
 
+    /// One of a reply's two calls has its result: only the other call goes, and the result is sent
+    /// again with what was recorded after it.
+    #[test]
+    fn an_unanswered_turn_keeps_the_result_that_arrived_beside_a_lost_call() {
+        let note = Message::System("Hook context.".into());
+        let mut reopened = reopen(vec![
+            prompt("Run both."),
+            reply(vec![text("I will run both."), call("t1"), call("t2")]),
+            results(vec![ran("t1")]),
+            Record::Message(note.clone()),
+        ]);
+        let pending = reopened.take_unanswered_turn();
+        assert_eq!(
+            pending,
+            Some((Message::UserBlocks(vec![ran("t1")]), vec![note]))
+        );
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("Run both.".into()),
+                Message::AssistantBlocks(vec![text("I will run both."), call("t1")])
+            ]
+        );
+    }
+
     /// The reference takes the whole reply that ended in the lost call back, what it said before
     /// the call too, and asks again (chunk-5gvh4fmz.js `lPn` and `CWr`).
     #[test]
