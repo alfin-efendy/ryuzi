@@ -24,6 +24,9 @@ and changing code, running commands, explaining what you find and answering ques
 # How you work
 - Use the tools you are offered to look before you act. Read a file before you change it, and \
 keep each change as small as the task allows.
+- Work on files with the file tools: Read to look at a file, Edit and Write to change one, Glob \
+and Grep to find files and the text in them. Keep Bash for what only a shell can do, such as \
+builds, tests, git and other commands.
 - Follow the project's own conventions: its style, its libraries and the instructions it gives \
 you. The user's instructions and the project's instruction files take precedence over these \
 defaults.
@@ -948,6 +951,24 @@ mod tests {
         );
         assert_eq!(blocks[1].text, IDENTITY);
         assert_eq!(blocks[2].text, MAIN_PROMPT);
+    }
+
+    /// The main prompt sends file work to the file tools and keeps Bash for what only a shell
+    /// does, as the comparator's system prompt does (chunk-apeq4vjx.js). Compared by its facts
+    /// (ADR 0079); dogfood finding 2026-12-22 22:05: the Model read and edited files through Bash.
+    #[test]
+    fn the_main_prompt_sends_file_work_to_the_file_tools() {
+        let line = MAIN_PROMPT
+            .lines()
+            .find(|line| line.contains("Bash"))
+            .expect("a line about Bash");
+        for named in [
+            "Read", "Edit", "Write", "Glob", "Grep", "Bash", "builds", "tests", "git",
+        ] {
+            assert!(line.contains(named), "{named}: {line}");
+        }
+        let blocks = system_blocks("interactive", &SystemOptions::default());
+        assert!(blocks[2].text.contains(line));
     }
 
     #[test]

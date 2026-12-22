@@ -210,11 +210,7 @@ impl Conversation {
                     // again.
                     let mut search = None;
                     if let Some(shown) = running.call.as_mut().filter(|_| !child) {
-                        shown.describe(
-                            &call,
-                            self.places.as_ref(),
-                            tools::judged(&self.judgement).shell_mode(),
-                        );
+                        shown.describe(&call, self.places.as_ref());
                         shown.flat = self.flat;
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
@@ -361,7 +357,6 @@ impl Conversation {
                     CallContext {
                         model: self.chat.model_id(),
                         places: self.places.as_ref(),
-                        mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
                         flat: self.flat,
                         preferences: &self.preferences,

@@ -538,7 +538,6 @@ impl Conversation {
                 CallContext {
                     model: self.chat.model_id(),
                     places: self.places.as_ref(),
-                    mode: self.mode(),
                     mcp: &self.mcp,
                     flat: self.flat,
                     preferences: &self.preferences,
@@ -613,7 +612,7 @@ impl Conversation {
                     );
                 } else if i != 0 || call.name != "ToolSearch" {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
-                    shown.describe(call, self.places.as_ref(), self.mode());
+                    shown.describe(call, self.places.as_ref());
                     transcript.push(Entry::Rows(shown.not_run()));
                 }
                 Content::ToolResult(ToolResult::not_run(&call.id, reason))
