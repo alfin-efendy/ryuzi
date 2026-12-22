@@ -272,6 +272,49 @@ fn dialog_rows(rows: &Value, wt: &str) -> Vec<(usize, String)> {
     shown
 }
 
+/// A crashed worker of a `-w` Session resumes it in the worktree it made, never in the Workspace,
+/// and under the launch's permission mode (ticket f12-background-and-delegated-work/64,
+/// chunk-dmyq58fg.js `gt`, not measured). The Bash call left waiting at its prompt is not run and
+/// nothing more is sent.
+#[test]
+fn a_restarted_worktree_session_runs_in_its_worktree_again() {
+    let mut bench = Bench::new();
+    let wt = format!(
+        r"{}\.ryuzi\worktrees\c12wt",
+        bench.workspace.to_string_lossy()
+    );
+    let mode = ["--permission-mode", "default"];
+    let run = bench.piped(&["--bg", "-w", "c12wt", mode[0], mode[1], PROMPT]);
+    assert_eq!(run.status.code(), Some(0));
+    let short = short_of(&String::from_utf8(run.stdout).unwrap());
+    let first = bench.status(&short, "waiting");
+    assert_eq!(s(&first["cwd"]), wt);
+    let session = s(&first["sessionId"]).to_owned();
+    let worker = &bench.read("daemon/roster.json")["workers"][&short];
+    let worker = (number(&worker["pid"]) as u32, number(&worker["procStart"]));
+    assert!(processes::end(worker.0, worker.1));
+
+    let record = wait_for(Duration::from_secs(90), "the resumed Session", || {
+        let entries = fs::read_dir(bench.term.profile.join("sessions")).ok()?;
+        (entries.flatten())
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+            .find(|record| record["pid"] != first["pid"] && record["status"] == "idle")
+    });
+    bench.owned.record();
+    assert_eq!(s(&record["cwd"]), wt);
+    assert_eq!(s(&record["sessionId"]), session);
+    let pid = number(&record["pid"]) as u32;
+    let started = processes::started(pid).expect("the resumed Session's process");
+    let line = processes::command_line(pid, started).unwrap();
+    let resumed = format!("--resume {session} {} {}", mode[0], mode[1]);
+    assert!(line.ends_with(&resumed), "{line}");
+    assert!(!Path::new(&wt).join("marker").exists());
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    assert!(bench.piped(&["stop", &short]).status.success());
+    bench.owned.end();
+}
+
 /// A reader that denies replacement of the job must not lose the worktree fields silently.
 /// Start the Session process directly so the test can hold its job open before it starts.
 #[test]
