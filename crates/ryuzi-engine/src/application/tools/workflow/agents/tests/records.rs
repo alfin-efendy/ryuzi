@@ -295,13 +295,13 @@ fn a_call_after_a_remote_one_keeps_its_records_under_its_own_number() {
     let progress: Vec<String> = (snapshot["workflowProgress"].as_array().unwrap().iter())
         .map(|entry| match entry["title"].as_str() {
             Some(title) => format!("{} {title}", entry["index"]),
-            None => format!("call {} {} {}", entry["index"], entry["state"], entry["agentId"]),
+            None => format!(
+                "call {} {} {}",
+                entry["index"], entry["state"], entry["agentId"]
+            ),
         })
         .collect();
-    assert_eq!(
-        progress,
-        ["1 Away", "2 Here", r#"call 2 "done" "a1""#]
-    );
+    assert_eq!(progress, ["1 Away", "2 Here", r#"call 2 "done" "a1""#]);
     let row = &snapshot["workflowProgress"][2];
     assert_eq!(row["label"], "here");
     assert_eq!(row.get("isolation"), None);

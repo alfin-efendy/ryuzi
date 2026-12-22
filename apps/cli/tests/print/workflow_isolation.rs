@@ -513,7 +513,10 @@ fn check_session(case: &Value, finished: &Finished) {
         pretty(&recorded["agents"]),
         "{name}: the agents"
     );
-    assert_eq!(got["progress"], recorded["progress"], "{name}: the progress");
+    assert_eq!(
+        got["progress"], recorded["progress"],
+        "{name}: the progress"
+    );
 }
 
 /// The run ended well, sent as many requests as recorded, agents' and main conversation's, wrote

@@ -1029,9 +1029,8 @@ impl Callbacks for Agents {
             refused,
         };
         let running = crew.clone();
-        let job: Job = Box::new(move || {
-            running.run(index, &call, &prompt, &label, stall, isolated, answer)
-        });
+        let job: Job =
+            Box::new(move || running.run(index, &call, &prompt, &label, stall, isolated, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
