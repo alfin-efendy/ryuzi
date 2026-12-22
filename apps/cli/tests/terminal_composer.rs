@@ -4606,11 +4606,18 @@ fn esc_interrupts_the_turn_and_keeps_the_draft() {
         text("type-active", "DRAFT_ACTIVE"),
         keys("submit-active", &["Enter"]),
         wait_for("running", "esc to interrupt"),
+    ];
+    // The draft's snapshot waits for the typed text: a busy machine draws it after the quiet wait.
+    steps.extend(drawn_rows(
         text("draft", "DRAFT_UNSENT"),
+        &[(37, "❯\u{a0}DRAFT_UNSENT".to_owned())],
+        40,
+    ));
+    steps.extend([
         keys("key-esc", &["Esc"]),
         wait_for("escaped", "Interrupted"),
         sleep("settled", 2000),
-    ];
+    ]);
     steps.extend(exit_steps());
     let capture = launch_against(&probe, &mock, &steps);
 
