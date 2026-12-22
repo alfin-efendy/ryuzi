@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/98
 type: story
 title: "Keep a selection below the transcript in place while the transcript scrolls"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22]
 areas: [screen/selection-coordinates]
