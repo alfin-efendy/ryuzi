@@ -1,4 +1,4 @@
-//! In-process teammates in the interactive shell (F12 R62; ADR 0094) on a Windows pseudo console
+//! In-process teammates in the interactive shell (F12 R62; ADR 0093) on a Windows pseudo console
 //! driven through `tools/conpty-capture` (seam AS2), with their requests checked at AS3 against
 //! the mock Provider: the replay of fixtures/background/team-in-process-120x40.json. The mock
 //! routes each queued reply to the lead, to a teammate or to a teammate's sub-agent by the

@@ -1,4 +1,4 @@
-# 0094. Run in-process teammates on the sub-agent launcher
+# 0093. Run in-process teammates on the sub-agent launcher
 
 - Status: accepted
 - Date: 2026-12-21
@@ -16,12 +16,12 @@ D13 gives both Clients one engine launcher for background sub-agents, and D24 pu
 
 ## Decision
 
-- **Who has a team.** With `RYUZI_EXPERIMENTAL_AGENT_TEAMS` set, the interactive shell has a team. Print mode has none: its Agent schema gains `name`, `team_name` and `mode`, and a named call runs as before. A named Agent call of the shell's main conversation starts a teammate, unless it asks for an isolation, a working directory or a fork.
+- **Who has a team.** With `RYUZI_EXPERIMENTAL_AGENT_TEAMS` set, the interactive shell has a team. Print mode has none: its Agent schema gains `name`, `team_name` and `mode`, and a named call runs as before. A named Agent call of the shell's main conversation starts a teammate, unless the call itself asks for an isolation, a working directory or a fork.
 - **Ownership.** The Session owns one flat roster (`application/tools/team.rs`), shared by the main conversation's Actions and each teammate's. A teammate cannot add to it. Leaving the Session, by `/clear`, `/resume` or exit, stops every teammate and drops what waited for delivery. Teammates take no place among the sub-agents the concurrency limit counts.
-- **Identity.** A teammate keeps one name, agent ID and Task ID from its launch to its removal, over all its Turns. A second teammate of a name is called `name-2`. Its history stays with its thread, which runs on the launcher of D13 (`Launcher::detached`): its ends go to the team, not to the main conversation's Actions.
+- **Identity.** A teammate keeps one name, agent ID and Task ID from its launch to its removal, over all its Turns. A second teammate of a name is called `name-2`. Its history, which a failed Turn's calls and results stay in, belongs to its thread, which runs on the launcher of D13 (`Launcher::detached`): its ends go to the team, not to the main conversation's Actions.
 - **One Turn at a time.** A teammate runs one Turn at a time and reads nothing until it has ended. It then takes, in this order, what the user typed to it, one line a Turn, or everything that waits in its inbox, as one user message in the order sent.
-- **Permissions.** A teammate's calls are judged against the Session's live policy, as a sub-agent's are, and it asks the user through the same channel, its dialog naming it. No message of any agent is the user's approval. A refused question ends that call alone, not the Turn.
-- **Idle and wake.** When a Turn ends with nothing waiting, the member turns idle and the lead is told once, with the reason (available or failed) and the last reply. When something waits, the lead is told the reply without a reason and the next Turn starts. A failed request ends the Turn, not the teammate. A message wakes an idle member with its history. A waiting teammate looks at its mail every 50 ms, where the comparator looks every 500 ms.
+- **Permissions.** A teammate's calls are judged against the Session's live policy, as a sub-agent's are, and it asks the user through the same channel, its dialog naming it. Whatever tools its agent type leaves it, a teammate is offered SendMessage, since nobody reads what it writes. Its own sub-agents run within their calls. A sub-agent, a teammate's or the lead's, sends to the team as itself, by its agent ID, so that nothing but the lead's own messages directs a teammate's work. No message of any agent is the user's approval. A refused question ends that call alone, not the Turn.
+- **Idle and wake.** When a Turn ends with nothing waiting, the member turns idle and the lead is told once, with the reason (available or failed) and the last reply. When something waits, the lead is told the reply without a reason, or the failure as one, and the next Turn starts. A failed request ends the Turn, not the teammate. A message wakes an idle member with its history. A waiting teammate looks at its mail every 50 ms, where the comparator looks every 500 ms.
 - **Delivery to the lead.** Messages and idle notices for the lead wait until no Turn of the main conversation runs, then start one Turn that carries them all, once.
 - **Cancellation and release.** TaskStop and the footer's `x` cancel the member's thread and remove it; nothing is delivered to a removed member, and the lead gets no notice. The comparator also has an idle timeout behind a flag that is off; the roster has it as an option that no launch sets.
 - **Not the print shutdown wait.** A teammate waiting for mail is not the bounded wait of print shutdown (ticket 69). Print mode has no team, so it waits for nothing of one.
@@ -32,7 +32,7 @@ Ending a teammate at its first idle and starting it again from its transcript wa
 
 ## Consequences
 
-Not built, and named in R62's ledger row: the resumption of a stopped teammate, an interrupt of a teammate's running Turn from its view, the teammate's own transcript files and task records, the automatic claim of a task list's tasks, the shutdown and plan approval messages, pane hosts and the TeammateIdle hook.
+Not built, and named in R62's ledger row: the resumption of a stopped teammate, the compaction of a long history between Turns, telling a teammate that a background command of its own ended, an interrupt of a teammate's running Turn from its view, the teammate's own transcript files and task records, the automatic claim of a task list's tasks, the shutdown and plan approval messages, pane hosts and the TeammateIdle hook.
 
 ## Evidence
 

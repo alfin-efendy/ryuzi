@@ -2433,7 +2433,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
 
     /// Starts each teammate the Session's main conversation spawns at its Agent call, on a
     /// thread of its own with Actions of its own on `effects`, on the Provider, account and Model
-    /// that answer the running Turn (the shell; ADR 0094). Each question a teammate has goes on
+    /// that answer the running Turn (the shell; ADR 0093). Each question a teammate has goes on
     /// `ask`.
     pub fn start_teammates_at_launch(
         &self,
