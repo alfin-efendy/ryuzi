@@ -793,8 +793,7 @@ fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() 
         "{calls:?}"
     );
     let result = (played.launches[0].iter())
-        .filter(|record| record["type"] == "result")
-        .next_back()
+        .rfind(|record| record["type"] == "result")
         .expect("a result");
     let counted: u64 = (result["modelUsage"].as_object().unwrap().values())
         .map(|usage| usage["outputTokens"].as_u64().unwrap())
