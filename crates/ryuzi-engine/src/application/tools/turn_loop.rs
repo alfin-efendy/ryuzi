@@ -789,6 +789,8 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if messaging::is_tool(&call.name) {
+                    actions.run_messaging(call, grant)
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();
@@ -1067,7 +1069,7 @@ pub fn run_with_hooks<E: Effects>(
             for ended in actions.ended_now() {
                 observe(Step::Ended(&ended), Meta::Ordinary);
             }
-            for ended in actions.ended_within_turn() {
+            for ended in actions.ended_within_turn(&calls) {
                 let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);

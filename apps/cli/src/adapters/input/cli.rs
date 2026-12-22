@@ -123,10 +123,12 @@ pub enum Invocation {
     /// `doctor`: a short fixed diagnosis that discloses no data.
     Doctor,
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
-    /// `--session-id` was given and is ignored (ADR 0089).
+    /// `--session-id` was given and is ignored (ADR 0089), and the Session options it starts
+    /// with, as given.
     Background {
         prompt: Option<String>,
         session_id: bool,
+        options: Vec<String>,
     },
     /// `daemon run`: the profile's background service (ADR 0089).
     Service {
@@ -141,13 +143,15 @@ pub enum Invocation {
         rows: u16,
         session: Vec<String>,
     },
-    /// `--session-id <id> [--] [prompt]` started by a background Session's worker: the shell of
-    /// that Session, which submits `prompt` at once (ADR 0089); or `--resume <id>`, the shell of a
-    /// stopped Session woken with its conversation and no prompt (`resume`).
+    /// `--session-id <id> [options] [--] [prompt]` started by a background Session's worker: the
+    /// shell of that Session with its Session options, which submits `prompt` at once (ADR 0089);
+    /// or `--resume <id>`, the shell of a stopped Session woken with its conversation and no
+    /// prompt (`resume`).
     Hosted {
         session_id: String,
         prompt: Option<String>,
         resume: bool,
+        options: crate::domain::background::SessionOptions,
     },
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
     /// `all`, only those under `cwd` when given.

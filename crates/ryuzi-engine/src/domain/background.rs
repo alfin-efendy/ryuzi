@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
+use super::permission::Mode;
+
 /// How the first `--bg` of a profile starts the background service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColdStart {
@@ -79,13 +81,14 @@ impl Launch {
     }
 
     /// The arguments the Session's process starts with: its id, its options and its prompt. A
-    /// prompt that starts like an option follows `--`, so the Session's process takes it as the
-    /// prompt and never as an option.
+    /// prompt that starts like an option, or that follows a `-w` without a name, follows `--`, so
+    /// the Session's process takes it as the prompt and never as an option or a name.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec!["--session-id".to_owned(), self.session_id.clone()];
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
-            if prompt.starts_with('-') {
+            let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
+            if prompt.starts_with('-') || unnamed {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -179,6 +182,55 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         })
+    }
+}
+
+/// The Session options a background launch hands to its Session's process
+/// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): `-w`,
+/// `--worktree [name]`, a worktree named or not, and `--permission-mode <mode>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionOptions {
+    pub worktree: Option<Option<String>>,
+    pub mode: Option<Mode>,
+}
+
+/// Whether `word` asks for a worktree.
+fn is_worktree_option(word: &str) -> bool {
+    matches!(word, "-w" | "--worktree")
+}
+
+/// The Session options at the start of `words`, and how many words they take: `-w` or
+/// `--worktree` takes the next word as its name unless it starts with `-`, and
+/// `--permission-mode` takes a mode Ryuzi offers (ADR 0025: no auto mode). The first other word
+/// ends them. A later option of the same kind replaces an earlier one.
+pub fn leading_options(words: &[&str]) -> Result<(SessionOptions, usize), String> {
+    let mut options = SessionOptions::default();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match *word {
+            option if is_worktree_option(option) => {
+                let name =
+                    (words.get(at + 1)).filter(|name| !name.is_empty() && !name.starts_with('-'));
+                options.worktree = Some(name.map(|name| (*name).to_owned()));
+                at += 1 + usize::from(name.is_some());
+            }
+            "--permission-mode" => {
+                let mode = (words.get(at + 1)).and_then(|mode| Mode::parse(mode));
+                options.mode = Some(mode.ok_or("the permission mode is not one Ryuzi offers")?);
+                at += 2;
+            }
+            _ => break,
+        }
+    }
+    Ok((options, at))
+}
+
+/// The Session options `options` gives, when it holds nothing else.
+pub fn session_options(options: &[String]) -> Result<SessionOptions, String> {
+    let words: Vec<&str> = options.iter().map(String::as_str).collect();
+    match leading_options(&words)? {
+        (options, taken) if taken == words.len() => Ok(options),
+        _ => Err("the request's options hold one a background Session does not take".into()),
     }
 }
 
@@ -807,6 +859,92 @@ mod tests {
             ]
         );
         assert_eq!(launch(Some("Say -p hello.")).arguments().len(), 3);
+    }
+
+    /// bg-worktree-permission.json `expected.launch.sessionProcess`: the Session's process starts
+    /// with its id, its options as given and its prompt; a prompt after a `-w` without a name
+    /// follows `--`, so it is never read as the name.
+    #[test]
+    fn the_sessions_options_come_between_its_id_and_its_prompt() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let mut request = launch(Some("Create the marker directory."));
+        request.options = ["-w", "c12wt", "--permission-mode", "default"]
+            .map(String::from)
+            .to_vec();
+        let received = Launch::from_json(&request.to_json()).unwrap();
+        assert_eq!(received, request);
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "-w",
+                "c12wt",
+                "--permission-mode",
+                "default",
+                "Create the marker directory."
+            ]
+        );
+        request.options = vec!["--worktree".into()];
+        assert_eq!(
+            request.arguments(),
+            [
+                "--session-id",
+                id,
+                "--worktree",
+                "--",
+                "Create the marker directory."
+            ]
+        );
+        request.prompt = None;
+        assert_eq!(request.arguments(), ["--session-id", id, "--worktree"]);
+    }
+
+    /// What the service takes as a Session's options: a worktree with or without a name and a
+    /// permission mode Ryuzi offers, and nothing else.
+    #[test]
+    fn the_session_options_are_a_worktree_and_a_permission_mode() {
+        let options = |words: &[&str]| {
+            session_options(&words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            options(&["-w", "c12wt", "--permission-mode", "default"]),
+            Ok(SessionOptions {
+                worktree: Some(Some("c12wt".into())),
+                mode: Some(Mode::Default),
+            })
+        );
+        assert_eq!(
+            options(&["--worktree", "--permission-mode", "acceptEdits"]),
+            Ok(SessionOptions {
+                worktree: Some(None),
+                mode: Some(Mode::AcceptEdits),
+            })
+        );
+        assert_eq!(options(&[]), Ok(SessionOptions::default()));
+        for refused in [
+            &["--model", "m"][..],
+            &["--permission-mode", "auto"],
+            &["--permission-mode"],
+            &["-w", "c12wt", "extra"],
+            &["--"],
+        ] {
+            assert!(options(refused).is_err(), "{refused:?}");
+        }
+        assert_eq!(
+            leading_options(&["-w", "c12wt", "Say hello."]),
+            Ok((
+                SessionOptions {
+                    worktree: Some(Some("c12wt".into())),
+                    mode: None,
+                },
+                2
+            ))
+        );
+        assert_eq!(
+            leading_options(&["-w", "--", "-x"]).map(|(_, taken)| taken),
+            Ok(1)
+        );
     }
 
     #[test]

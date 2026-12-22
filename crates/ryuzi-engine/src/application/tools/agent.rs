@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::messaging::{Listed, Status};
+
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
@@ -447,6 +449,9 @@ pub struct Runner {
     /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
+    /// The background sub-agents launched, from their launches on and after their ends, for
+    /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
+    pub(super) listed: Vec<Listed>,
     pub(super) live: Option<SharedJudgement>,
     /// A worker follows the Session's policy, but works in its own checkout.
     pub(super) worktree_root: Option<PathBuf>,
@@ -486,7 +491,9 @@ impl Runner {
     }
 
     pub fn discard_launches(&mut self) {
-        self.queued.clear();
+        while let Some(queued) = self.queued.pop_front() {
+            self.mark(&queued.child.turn.id, Status::Killed);
+        }
     }
 
     pub fn has_launches(&self) -> bool {
@@ -498,7 +505,7 @@ impl Runner {
     }
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
-        let stopped = self.remove(id)?;
+        let stopped = self.finish(id, Status::Killed)?;
         // Print mode takes over nested tasks. Their immediate parent may already have
         // finished, so checking parentAgentId alone would miss a grandchild.
         self.active
@@ -506,9 +513,18 @@ impl Runner {
         Some(stopped.task.clone())
     }
 
-    fn remove(&mut self, id: &str) -> Option<Active> {
+    /// Removes the active sub-agent `id`, giving its listing the state `status`.
+    fn finish(&mut self, id: &str, status: Status) -> Option<Active> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
+        self.mark(id, status);
         Some(self.active.remove(index))
+    }
+
+    /// Gives the listed sub-agent `id` the state `status`.
+    fn mark(&mut self, id: &str, status: Status) {
+        if let Some(listed) = self.listed.iter_mut().find(|listed| listed.id == id) {
+            listed.finish(status);
+        }
     }
 }
 
@@ -550,7 +566,10 @@ impl<E: Effects> Actions<E> {
     /// hand-over waiting in the channel must not keep a task alive.
     pub(in crate::application) fn discard_agents(&mut self) {
         self.agents.discard_launches();
-        self.agents.active.clear();
+        // Their ends are dropped below, so the listing learns of the stop here.
+        while let Some(active) = self.agents.active.pop() {
+            self.agents.mark(&active.task.task.id, Status::Killed);
+        }
         while let Ok(arrived) = self.arrivals.1.try_recv() {
             (arrived.then)();
         }
@@ -615,16 +634,21 @@ impl<E: Effects> Actions<E> {
             self.agents.stop(id);
             return;
         };
-        if let Some(mut active) = self.agents.remove(id) {
+        let status = match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+            Some(Ok(_)) => Status::Completed,
+            Some(Err(_)) => Status::Failed,
+            None => Status::Killed,
+        };
+        if let Some(mut active) = self.agents.finish(id, status) {
             // An ordinary completion leaves adopted descendants running.
             active.cancel = None;
             // The worker counted how it ended in statistics of its own; the Session's count
             // it once its end is taken up.
             let stats = &mut self.agents.stats;
-            match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
-                Some(Ok(_)) => stats.completed += 1,
-                Some(Err(_)) => stats.failed += 1,
-                None => {}
+            match status {
+                Status::Completed => stats.completed += 1,
+                Status::Failed => stats.failed += 1,
+                Status::Running | Status::Killed => {}
             }
             if let Some(launched) = &end.ended.launched {
                 stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
@@ -1259,7 +1283,7 @@ pub(super) fn valid(call: &ToolUse) -> bool {
 }
 
 /// The tokens of a sub-agent's last reply, as its hand-back and its notification count them.
-fn tokens(usage: &Usage) -> u64 {
+pub(crate) fn tokens(usage: &Usage) -> u64 {
     // chunk-4zpg8dzx.js (totalTokens:Se) uses the last metered reply.
     // chunk-sgwgm3b0.js (MU) includes the cache reads and writes in its input.
     usage.input_tokens
@@ -1499,6 +1523,11 @@ fn prepare<E: Effects>(
     let mut context = actions.agents.context.clone();
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
+    // (list-agents-and-send-message-120x40.json, expected.requests.tools).
+    child.discovery.loaded.remove(super::messaging::SEND.name);
+    // Not inherited from a foreground parent: the call settles it once the child is prepared.
+    child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     // The shell keeps questions to the main conversation (nested-agents-120x40.json).
@@ -1579,6 +1608,149 @@ fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
         "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
         agent.name
     ))
+}
+
+/// The instructions of the default workflow agent type, before [`FRAME`]: Ryuzi's own words for
+/// the facts the comparator's carry (chunk-dy1shxyf.js `fa` and `wr`;
+/// fixtures/background/workflow-agents-print.json, one, agentRequest.system).
+const WORKFLOW: &str = "You are an agent that a workflow script started. Use your tools to carry out the task.
+
+Your final message goes back to the script word for word, as the value its agent() call returns: no person reads it.
+- Write the result itself: the data, the JSON or the text the task asks for, never a confirmation such as \"Done.\"
+- When the task asks for JSON, write the JSON alone: no code fence, no words before or after it.
+- Give your answer in your final message, not in any other way.
+- Keep it short: the script parses what you write.
+
+That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
+
+/// What the agents of a workflow run start from (F12 R66; ticket 44): the main conversation's
+/// Actions as the Workflow call found them, readied for the default `workflow-subagent` type:
+/// every tool of the main conversation but SendUserMessage, Agent and Workflow, the Session's
+/// permission mode and rules with its live policy, and the type's instructions
+/// (fixtures/background/workflow-agents-print.json, one, agentRequest). Each agent is a worker
+/// of its own made from it ([`Template::worker`]); none is a task of the Agent tool.
+pub struct Template {
+    places: crate::domain::permission::Places,
+    runner: Runner,
+    live: SharedJudgement,
+    judgement: super::Judgement,
+    context: Arc<Context>,
+    session: Option<(String, PathBuf)>,
+    timeouts: bash::Timeouts,
+    expand_skill: Option<super::ExpandSkill>,
+    find_skills: Option<super::FindSkills>,
+    tool_results: Option<PathBuf>,
+    read: super::Reads,
+    shell: bool,
+    /// The Workflow call whose run the agents belong to.
+    call: String,
+}
+
+impl<E: Effects> Actions<E> {
+    /// What the agents of the run the Workflow `call` launches start from.
+    pub(super) fn workflow_template(&self, call: &str) -> Template {
+        let shell = self.has_shell();
+        let kind = Agent {
+            name: super::workflow::agents::NAME.to_owned(),
+            description: String::new(),
+            instructions: WORKFLOW.to_owned(),
+            tools: Tools::All,
+            disallowed_tools: (super::workflow::agents::LEFT_OUT.iter())
+                .map(|tool| (*tool).to_owned())
+                .collect(),
+            source: crate::domain::agent::Source::User,
+            definition: Default::default(),
+        };
+        let mut context = self.agents.context.clone();
+        let mut child = self.judged().clone();
+        child.agents = Scope::Child(Vec::new());
+        child.active_agent = Some(kind.name.clone());
+        child.mcp_tools.clear();
+        // A workflow's agent is offered ListAgents, as a foreground sub-agent is
+        // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
+        child.foreground_child = true;
+        // Every tool is declared, so only the left-out ones change the offer.
+        let _ = restrict(&mut child, &kind, shell);
+        if let Some(main) = context.system.get_mut(2) {
+            main.text = format!("{}\n\n{FRAME}", kind.instructions);
+        }
+        if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
+            let attribution = attribution_reminder();
+            context
+                .reminders
+                .retain(|reminder| *reminder != attribution);
+        }
+        if let Some(environment) = &mut context.environment {
+            child.append_listings(environment, child.announcement().as_deref());
+        }
+        Template {
+            places: self.places(),
+            runner: self.agents.for_worker(),
+            live: self.agents.live.clone().unwrap_or_else(|| self.judgement()),
+            judgement: child,
+            context: Arc::new(context),
+            session: self.session.clone(),
+            timeouts: self.timeouts,
+            expand_skill: self.expand_skill,
+            find_skills: self.find_skills,
+            tool_results: self.tool_results.clone(),
+            read: self.read.clone(),
+            shell,
+            call: call.to_owned(),
+        }
+    }
+}
+
+impl Template {
+    /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
+    /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
+    /// agent as the task the runner names it by.
+    pub fn worker<E: Effects>(
+        &self,
+        effects: E,
+        prompt: String,
+        label: &str,
+    ) -> (Actions<E>, Background) {
+        let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
+        let judgement = Arc::new(Mutex::new(self.judgement.clone()));
+        worker.judgement = judgement.clone();
+        worker.agents = self.runner.for_worker();
+        worker.agents.live = Some(self.live.clone());
+        worker.session.clone_from(&self.session);
+        worker.timeouts = self.timeouts;
+        worker.expand_skill = self.expand_skill;
+        worker.find_skills = self.find_skills;
+        worker.tool_results.clone_from(&self.tool_results);
+        worker.read.clone_from(&self.read);
+        let started = Instant::now();
+        let child = Child {
+            turn: AgentTurn::chosen(task_id(started), None, None),
+            call: self.call.clone(),
+            description: label.to_owned(),
+            started,
+            kind: super::workflow::agents::NAME.to_owned(),
+            built_in: true,
+            prompt,
+            context: self.context.clone(),
+            judgement,
+            shell: self.shell,
+            limit: self.runner.max_turns,
+            one_shot: false,
+            background: false,
+            fork: None,
+            place: nesting::Place::workflow(),
+            isolated: false,
+        };
+        let queued = Queued {
+            child,
+            call: self.call.clone(),
+            description: label.to_owned(),
+            file: PathBuf::new(),
+        };
+        let task = queued.task(None, Vec::new());
+        worker.agents.queued.push_back(queued);
+        (worker, task)
+    }
 }
 
 /// A new sub-agent's task ID, from when it started: a followed by 16 hexadecimal digits.
@@ -2217,11 +2389,18 @@ pub(super) fn run_with_questions<E: Effects>(
         });
     if background {
         let description = call.text("description").unwrap_or_default();
+        let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
         return match launch(actions, &call.id, description, child) {
-            Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
+            Ok(text) => {
+                let now = Instant::now();
+                actions.agents.listed.retain(|agent| agent.retained(now));
+                actions.agents.listed.push(listed);
+                Ok((ToolResult::ran(&call.id, text, None), ran))
+            }
             Err(text) => refused(text),
         };
     }
+    judged(&child.judgement).foreground_child = true;
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {

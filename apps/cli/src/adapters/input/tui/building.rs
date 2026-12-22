@@ -569,6 +569,7 @@ pub(super) fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.hosted = hosted.is_some();
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
@@ -684,6 +685,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         expanded: Default::default(),
         draft_press: None,
+        workflow_warning: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

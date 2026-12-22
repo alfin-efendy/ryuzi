@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/59
 type: story
 title: "Stop a workflow and its agents through TaskStop"
-status: ready-for-agent
+status: done
 blocked_by: [44]
 covers: [R66]
 areas: [workflow-stop]

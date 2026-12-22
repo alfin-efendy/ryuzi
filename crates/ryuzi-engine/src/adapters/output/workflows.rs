@@ -1,0 +1,226 @@
+//! Custom workflow files (F12 R66; ticket 45): the user's in the profile's `workflows` folder
+//! (ADR 0004) and the projects' in `.ryuzi/workflows` (ADR 0005), read as the comparator reads its
+//! own (chunk-bf3xwe2e.js `E$r` and `w`, chunk-e3zbgx9h.js `hse`, chunk-apeq4vjx.js `Yid`;
+//! fixtures/background/workflow-names-print.json).
+//!
+//! The project folders are those of the working directory and of each folder above it, nearest
+//! first, stopping before the home folder and after the repository root; a linked worktree's main
+//! checkout is not read. A folder above the working directory that no trust record trusts is not
+//! read, and is named for the shell's warning unless it is the profile's own folder. In each
+//! folder only the files right inside it whose names end in `.js` are read, up to 524,288 bytes,
+//! with CRLF read as LF; a file whose literal `meta` statement is not valid holds no workflow.
+//! The script after `meta` is validated only when a definition would replace another, and when it
+//! runs.
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use super::{files, profile};
+use crate::application::workflow::lookup::{Definition, Found, Source};
+use crate::application::workflow::validation;
+use crate::application::workflow::SCRIPT_BYTES;
+use crate::application::workspace::{untrusted_owners, Profile};
+use crate::domain::workspace::TrustRoot;
+
+/// What a lookup from `cwd` finds: the custom definitions, and the folders above `cwd` whose
+/// workflows were not read because no record trusts them, nearest first.
+#[derive(Debug, Default)]
+pub struct Discovered {
+    pub found: Found,
+    pub untrusted: Vec<PathBuf>,
+}
+
+/// The custom workflows a lookup from `cwd` finds; `print` for print mode, whose untrusted
+/// working directory reads every folder ([`untrusted_owners`]).
+pub fn discover(cwd: &Path, print: bool) -> Discovered {
+    let home = profile::home_dir();
+    let user = profile::data_dir().map(|dir| dir.join("workflows"));
+    let folders: Vec<PathBuf> = project_folders(cwd, home.as_deref())
+        .into_iter()
+        .filter(|folder| folder.is_dir())
+        .collect();
+    let owners: Vec<PathBuf> = (folders.iter())
+        .filter_map(|folder| folder.parent()?.parent())
+        .map(Path::to_path_buf)
+        .collect();
+    let state = profile::GlobalState::load();
+    let accepted = |folder: &Path| state.as_ref().is_some_and(|state| state.accepted(folder));
+    let root_of =
+        |folder: &Path| TrustRoot::of(folder, files::repository_root(folder), home.as_deref());
+    let skipped = untrusted_owners(&owners, cwd, print, root_of, accepted);
+    let mut untrusted = Vec::new();
+    let mut projects = Vec::new();
+    for (folder, owner) in folders.iter().zip(&owners) {
+        if skipped.contains(owner) {
+            if user.as_deref() != Some(folder.as_path()) {
+                untrusted.push(owner.clone());
+            }
+            continue;
+        }
+        projects.push(read_folder(folder, Source::Project));
+    }
+    let user = user.map_or_else(Vec::new, |folder| read_folder(&folder, Source::User));
+    Discovered {
+        found: Found { user, projects },
+        untrusted,
+    }
+}
+
+/// The `.ryuzi/workflows` folders of `cwd` and of each folder above it, nearest first: none of
+/// the home folder or above it, and none above the repository root (chunk-e3zbgx9h.js `hse`).
+fn project_folders(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let root = files::repository_root(cwd);
+    let mut folders = Vec::new();
+    for folder in cwd.ancestors() {
+        if home == Some(folder) {
+            break;
+        }
+        folders.push(folder.join(".ryuzi").join("workflows"));
+        if root.as_deref() == Some(folder) {
+            break;
+        }
+    }
+    folders
+}
+
+/// The definitions of the workflow files right inside `folder`, in the order of their names.
+pub fn read_folder(folder: &Path, source: Source) -> Vec<Definition> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".js"))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|path| read_file(&path, source))
+        .collect()
+}
+
+/// The definition the file at `path` holds, if its size and its `meta` let it hold one.
+fn read_file(path: &Path, source: Source) -> Option<Definition> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(SCRIPT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if !validation::file_fits(bytes.len() as u64) {
+        return None;
+    }
+    let script = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+    let meta = validation::read(&script).ok()?;
+    Some(Definition {
+        source,
+        name: meta.name,
+        description: meta.description,
+        script,
+        file: Some(path.to_path_buf()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let dir =
+                std::env::temp_dir().join(format!("ryuzi-workflows-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        fn write(&self, relative: &str, text: &str) {
+            let path = self.0.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn marker(name: &str) -> String {
+        format!(
+            "export const meta = {{ name: '{name}', description: 'Marker {name}' }};\nreturn 1;\n"
+        )
+    }
+
+    /// n-repo-trusted's files: only a `.js` file right inside the folder whose `meta` comes first
+    /// and is valid holds a workflow; a malformed body still does; CRLF is read as LF.
+    #[test]
+    fn only_immediate_js_files_with_a_valid_leading_meta_hold_workflows() {
+        let scratch = Scratch::new("read");
+        let flows = scratch.0.join("flows");
+        scratch.write("flows/marker.js", &marker("marker").replace('\n', "\r\n"));
+        scratch.write(
+            "flows/no-meta.js",
+            &format!("const first = 1;\n{}", marker("no-meta-first")),
+        );
+        scratch.write(
+            "flows/bad-meta.js",
+            "export const meta = { description: 'No name' };\n",
+        );
+        scratch.write(
+            "flows/broken.js",
+            "export const meta = { name: 'broken', description: 'b' };\nreturn (;\n",
+        );
+        scratch.write("flows/sub/nested.js", &marker("nested"));
+        scratch.write("flows/ext-m.mjs", &marker("ext-mjs"));
+        scratch.write("flows/ext-c.cjs", &marker("ext-cjs"));
+        scratch.write("flows/ext-t.ts", &marker("ext-ts"));
+        scratch.write(
+            "flows/big.js",
+            &format!("{}{}", marker("big"), " ".repeat(SCRIPT_BYTES)),
+        );
+        let read = read_folder(&flows, Source::Project);
+        let names: Vec<&str> = read.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["broken", "marker"]);
+        assert!(!read[1].script.contains('\r'));
+        assert_eq!(read[1].description, "Marker marker");
+        assert_eq!(read[1].source, Source::Project);
+    }
+
+    /// The walk stops after the repository root and before the home folder (n-repo-trusted's
+    /// parent-only, n-home's home-only), and a linked worktree is a root of its own (n-worktree).
+    #[test]
+    fn the_walk_stops_after_the_root_and_before_home() {
+        let scratch = Scratch::new("walk");
+        let run = &scratch.0;
+        fs::create_dir_all(run.join("repo").join(".git")).unwrap();
+        let ws = run.join("repo").join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        let folders = project_folders(&ws, None);
+        assert_eq!(
+            folders,
+            [
+                ws.join(".ryuzi").join("workflows"),
+                run.join("repo").join(".ryuzi").join("workflows")
+            ]
+        );
+        let home = run.join("repo");
+        assert_eq!(
+            project_folders(&ws, Some(&home)),
+            [ws.join(".ryuzi").join("workflows")]
+        );
+        let linked = run.join("linked");
+        fs::create_dir_all(&linked).unwrap();
+        fs::write(linked.join(".git"), "gitdir: elsewhere\n").unwrap();
+        assert_eq!(
+            project_folders(&linked, None),
+            [linked.join(".ryuzi").join("workflows")]
+        );
+    }
+}

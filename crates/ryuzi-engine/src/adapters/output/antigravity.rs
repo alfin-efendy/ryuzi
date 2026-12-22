@@ -239,14 +239,7 @@ fn exchange(
     let authorization = identity::authorization(token);
     let headers = identity::generation_headers(&authorization, streaming);
     let sent = Instant::now();
-    let mut connected = |stream: &std::net::TcpStream| {
-        if let Ok(stream) = stream.try_clone() {
-            interrupt.on_set(Box::new(move || {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }));
-        }
-    };
-    let outcome = http::post(endpoint, &path, &headers, body.as_bytes(), &mut connected)
+    let outcome = http::post(endpoint, &path, &headers, body.as_bytes(), interrupt)
         .map_err(http::unreached)
         .and_then(|response| {
             let request_id = response
@@ -288,7 +281,6 @@ fn exchange(
             }
             state.finish(delta, event)
         });
-    interrupt.clear_close();
     outcome.map_err(|error| match interrupt.is_set() {
         true => TurnError::Interrupted,
         false => redact(error, token),
@@ -1878,6 +1870,7 @@ mod tests {
                 crate::domain::action::ToolResult {
                     tool_use_id: "call_1".into(),
                     content: "ryuzi".into(),
+                    text_block: false,
                     image: None,
                     outcome: crate::domain::action::Outcome::Ran(Some(true)),
                 },

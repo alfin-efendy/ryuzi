@@ -146,6 +146,7 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.discard_agents();
+        self.agents.listed.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
         self.taken.clear();
@@ -173,6 +174,14 @@ impl<E: Effects> Actions<E> {
     /// Notify the client's debug log once a workflow thread has sent its end.
     pub fn on_workflow_end(&mut self, log: fn()) {
         self.workflows.on_end = log;
+    }
+
+    /// Starts the agents of each workflow run on the Session's shared child runner with
+    /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
+    /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
+    /// the script can catch.
+    pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
+        self.workflow_agents = Some((spawner, limit));
     }
 
     pub fn shell_count(&self) -> usize {
@@ -217,6 +226,12 @@ impl<E: Effects> Actions<E> {
     /// notification's Turn, even for a script that returns at once).
     pub fn awaits_workflow(&self) -> bool {
         self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
+    }
+
+    /// Whether the end of the task `task` was taken up and waits for a Turn of its own: no
+    /// request of a Turn carried it yet ([`Actions::ended_within_turn`]).
+    pub fn holds_end(&self, task: &str) -> bool {
+        self.taken.iter().any(|n| n.ended.task.id == task)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -362,10 +377,18 @@ impl<E: Effects> Actions<E> {
             .find(|started| started.task.id == id && started.owner.is_none())
     }
 
+    /// Whether the Task `id` names a workflow run a TaskStop call may stop
+    /// ([`workflow::Runs::stoppable`]). Every run is the main conversation's, so a sub-agent's
+    /// call reaches none, also where the sub-agent runs on these Actions.
+    pub(super) fn stoppable_run(&self, id: &str) -> bool {
+        !matches!(self.judged().agents, agent::Scope::Child(_)) && self.workflows.stoppable(id)
+    }
+
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
-    /// left as it is and the call gets the error that no task has its ID.
+    /// left as it is and the call gets the error that no task has its ID. A sub-agent or a
+    /// workflow run it names is stopped in its place.
     pub(super) fn run_stop(
         &mut self,
         call: &ToolUse,
@@ -403,6 +426,28 @@ impl<E: Effects> Actions<E> {
             };
             return (ToolResult::ran(&call.id, text, None), report, Some(stopped));
         }
+        let killed = match self.stoppable_run(id) {
+            true => self.workflows.kill(id),
+            false => None,
+        };
+        if let Some(description) = killed {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            // A workflow's task has its description where a command's has its command
+            // (chunk-g4xd0wj3.js, `Z$o`). Its task records are F01's shapes, not written yet, so
+            // the clients are told of no stopped task.
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({description})"),
+                "task_id": id,
+                "task_type": "local_workflow",
+                "command": description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
+        }
         if self.stoppable(id).is_none() {
             return not_found();
         }
@@ -432,7 +477,8 @@ impl<E: Effects> Actions<E> {
         let completion = |n: &Notification| n.workflow || n.ended.launched.is_some();
         if completion(&batch[0]) {
             while let Some(end) = self.workflows.next_end() {
-                self.taken.push_back(self.workflow_notification(end));
+                let told = self.workflow_notification(end);
+                self.taken.push_back(told);
             }
             // The reference limits the notices held for a following request to f1l UTF-16
             // units. Only the task markup counts, before adding the Model's reminder.
@@ -631,9 +677,11 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script as a
-    /// background Task, or gives the result of a script that did not compile, which starts
-    /// nothing ([`workflow::launch`]).
+    /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
+    /// its name found when it was checked, as a background Task, or gives the result of a script
+    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
+    /// agents on the shared child runner the client set, at most the client's limit of them at
+    /// once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -642,6 +690,10 @@ impl<E: Effects> Actions<E> {
         let Some(runner) = self.effects.workflow_runner() else {
             return refused(format!("No such tool available: {}", workflow::SPEC.name));
         };
+        let reviewed = self.reviewed.take().filter(|(id, _)| *id == call.id);
+        let Some((_, catalog)) = reviewed else {
+            return refused("The workflow was not checked before its launch".to_owned());
+        };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let folder = self
             .tool_results
@@ -649,13 +701,26 @@ impl<E: Effects> Actions<E> {
             .and_then(|results| results.parent());
         let folder = folder.map(Path::to_path_buf);
         let cwd = self.cwd();
+        let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
+            let start = spawner(self.workflow_template(&call.id));
+            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+        });
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
                 .agent_output(task, &cwd, session.as_deref().unwrap_or_default())
                 .map_err(|error| format!("The workflow could not be launched: {error}"))
         };
-        match workflow::launch(call, runner, &mut self.workflows, folder.as_deref(), output) {
+        let runs = &mut self.workflows;
+        match workflow::launch(
+            call,
+            runner,
+            runs,
+            folder.as_deref(),
+            agents,
+            output,
+            catalog,
+        ) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -668,8 +733,12 @@ impl<E: Effects> Actions<E> {
     }
 
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,
-    /// and the run as a task that runs no command.
-    fn workflow_notification(&self, ended: workflow::End) -> Notification {
+    /// and the run as a task that runs no command. The Session counts the usage of the run's
+    /// agents once its end is taken up, as a background sub-agent's
+    /// (fixtures/background/workflow-agents-print.json, one: modelUsage).
+    fn workflow_notification(&mut self, ended: workflow::End) -> Notification {
+        let stats = &mut self.agents.stats;
+        stats.usage = std::mem::take(&mut stats.usage) + ended.usage.clone();
         let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
         task.shell.started = ended.started;
         task.running = self.running_tasks();
@@ -693,18 +762,21 @@ impl<E: Effects> Actions<E> {
         judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands and sub-agents whose ends were taken up
-    /// while a Turn runs ([`Actions::ended_now`] just before), in the order they ended, whose
-    /// notices the Turn's next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
-    /// o19; a sub-agent's: fixtures/background/print-concurrency-print.json, in-turn-tool). The
-    /// interactive shell gets none: it notifies once the Turn has ended (interactive.json,
-    /// narrowed.interactiveNotificationTurn).
-    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+    /// The notifications of the background commands, sub-agents and workflows whose ends were
+    /// taken up while a Turn runs ([`Actions::ended_now`] just before), in the order they ended,
+    /// whose notices the Turn's next request carries with the results of `calls` (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19; a sub-agent's:
+    /// fixtures/background/print-concurrency-print.json, in-turn-tool; a workflow's:
+    /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
+    /// told later, however soon it ended: no recorded request carries both a launch's result and
+    /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
+    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let (kept, within): (Vec<_>, Vec<_>) =
-            (self.taken.drain(..)).partition(|notification| notification.workflow);
+        let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
+            .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
         self.taken.extend(kept);
         within
     }

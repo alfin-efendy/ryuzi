@@ -5,19 +5,26 @@
 //! then compilation at launch ([`validation::compile`]); a failure at any of them starts no run.
 //! A run executes on a thread of its own with the workflow globals ([`Globals`]); its end is the
 //! prompt of a later Turn, possibly with other completions. The Session's run list
-//! holds each run's ID, title and state.
+//! holds each run's ID, title and state. TaskStop stops a run by its Task ID ([`Runs::kill`];
+//! ticket 59) without waiting for its agents: the run has exited once they ended.
 //!
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
 //! words, the ID forms, the summaries and the first sentences of the errors are the recording's.
-//! Named workflows (ticket 45), script files (46), resume (54) and agent() calls (44) are not
-//! built yet: their inputs are refused with Ryuzi's own words, and a script's agent() and
-//! workflow() calls fail with an error the script can catch.
+//! A `name` runs the custom workflow of that name ([`lookup`]; ticket 45,
+//! fixtures/background/workflow-names-print.json), and a script's `workflow(name, args)` runs one
+//! as its child, one level deep. A script's agent() calls run agents of the default type on the
+//! Session's shared child runner, at most a limit of them at once for each run ([`agents`];
+//! ticket 44), where the client set that runner; elsewhere they fail with an error the script can
+//! catch. Script files (46) and resume (54) are not built yet: their inputs are refused with
+//! Ryuzi's own words.
+//!
+//! [`lookup`]: crate::application::workflow::lookup
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -28,13 +35,18 @@ use serde_json::{json, Value};
 use super::bash::{utf16_len, utf16_prefix};
 use super::{monitor, ToolSpec};
 use crate::application::workflow::globals::{
-    AgentCall, Callbacks, Globals, Progress, Reference, Resolution, Wall,
+    AgentCall, Callbacks, ChildScript, Globals, Progress, Reference, Resolution, Wall,
 };
+use crate::application::workflow::lookup::{Catalog, Found};
 use crate::application::workflow::validation::{self, Origin, Validated};
 use crate::application::workflow::{
     overlong_script, Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
 };
 use crate::domain::action::ToolUse;
+use crate::domain::turn::Usage;
+use agents::{Agents, Counts};
+
+pub mod agents;
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
@@ -88,17 +100,37 @@ const CONTROL: &str = r#"InputValidationError: [
   }
 ]"#;
 
-/// Ryuzi's own refusals of the inputs later tickets build (45, 46 and 54).
-const NO_NAMES: &str =
-    "Workflow cannot run a saved workflow by name in this build. Pass the script inline in script.";
+/// Ryuzi's own refusals of the inputs later tickets build (46 and 54).
 const NO_FILES: &str =
     "Workflow cannot run a script file in this build. Pass the script inline in script.";
 const NO_RESUME: &str =
     "Workflow cannot resume a run in this build. Start a new run without resumeFromRunId.";
 
-/// What a script's agent() and workflow() calls fail with until tickets 44 and 45 run them.
+/// What a script's agent() calls fail with where no shared child runner is set, and its
+/// workflow() calls with a script path until ticket 46 reads one.
 const NO_AGENTS: &str = "agent() cannot start an agent in this build of Ryuzi";
-const NO_CHILDREN: &str = "workflow() cannot run another workflow in this build of Ryuzi";
+const NO_CHILD_FILES: &str =
+    "workflow({ scriptPath }) cannot run a script file in this build of Ryuzi: name the workflow";
+
+/// A `name` that no workflow has: the comparator's text, with the names there are
+/// (chunk-8d7sd4x9.js `z`; workflow-names-print.json, n-repo-trusted and p-unknown-allow).
+fn not_found(name: &str, catalog: &Catalog) -> String {
+    format!(
+        "Workflow \"{name}\" not found. Available: {}",
+        catalog.available()
+    )
+}
+
+/// A named workflow's file with a control character an approval cannot show: the recorded first
+/// sentence, then Ryuzi's own words (workflow-names-print.json, n-repo-trusted, code 17).
+fn file_control(name: &str) -> String {
+    format!(
+        "The file of workflow \"{name}\" contains a control character that an approval prompt \
+         cannot show. Every byte below a space but a tab and a line feed counts, a carriage return \
+         outside a CRLF line end included, and so do DEL and the C1 range: remove it from the \
+         file and call Workflow again."
+    )
+}
 
 /// What a workflow's notification says before its task, in the place of a background command's
 /// notice: Ryuzi's own words, as those are.
@@ -193,10 +225,34 @@ fn run_id_pattern(id: &str) -> bool {
     })
 }
 
+/// The name a call gives, when it gives one.
+fn named(input: &Input) -> Option<&str> {
+    input.name.as_deref().filter(|name| !name.is_empty())
+}
+
+/// The name whose permission rules decide a call: its `name`, when it gives no script path
+/// (chunk-8d7sd4x9.js, `checkPermissions`).
+pub(super) fn rule_name(input: &Input) -> Option<&str> {
+    named(input).filter(|_| input.script_path.as_deref().is_none_or(str::is_empty))
+}
+
+/// The catalog of the custom workflows `found`, in which a script needs to pass validation to
+/// replace another (no plugin or built-in workflow is read yet: F10 and ticket 55).
+pub(super) fn catalog(found: Found, runner: &dyn Runner) -> Catalog {
+    let valid = |script: &str| validation::validate(script, Origin::Stored, runner).is_ok();
+    Catalog::new(Vec::new(), Vec::new(), found, valid)
+}
+
 /// The validation stage of an input the schema took (chunk-8d7sd4x9.js, `validateInput`): the
-/// inputs not built yet are refused, and an inline script is validated by ticket 41's checks.
-/// The refusal's text, without its error mark.
-pub(super) fn validate(input: &Input, runner: &dyn Runner) -> Result<Validated, String> {
+/// inputs not built yet are refused; a `name` must name a workflow of `catalog`, whose file then
+/// holds the script, unless the call gives one inline; the script must show no control
+/// character, and is validated by ticket 41's checks, an inline one also for the clock. The
+/// refusal's text, without its error mark.
+pub(super) fn validate(
+    input: &Input,
+    runner: &dyn Runner,
+    catalog: &Catalog,
+) -> Result<Validated, String> {
     let given = |member: &Option<String>| member.as_deref().is_some_and(|text| !text.is_empty());
     if input.resume.is_some() {
         return Err(NO_RESUME.into());
@@ -204,11 +260,36 @@ pub(super) fn validate(input: &Input, runner: &dyn Runner) -> Result<Validated, 
     if given(&input.script_path) {
         return Err(NO_FILES.into());
     }
-    if given(&input.name) {
-        return Err(NO_NAMES.into());
+    let found = match named(input) {
+        Some(name) => match catalog.find(name) {
+            Some(found) => Some(found),
+            None => return Err(not_found(name, catalog)),
+        },
+        None => None,
+    };
+    let (script, origin) = match (input.script.as_deref(), found) {
+        (Some(script), _) => (script, Origin::Inline),
+        (None, Some(found)) => (found.script.as_str(), Origin::Stored),
+        (None, None) => ("", Origin::Inline),
+    };
+    if let (Some(name), true) = (named(input), hidden_control(script)) {
+        return Err(file_control(name));
     }
-    let script = input.script.as_deref().unwrap_or_default();
-    validation::validate(script, Origin::Inline, runner).map_err(|failure| failure.to_string())
+    validation::validate(script, origin, runner).map_err(|failure| failure.to_string())
+}
+
+/// The script a launch runs: a named workflow's own, even beside an inline script, as the
+/// permission decision hands the call its definition's script (workflow-names-print.json,
+/// p-mismatch-rule and p-mismatch-whole); else the inline script, as validated.
+fn selected(input: &Input, runner: &dyn Runner, catalog: &Catalog) -> Result<Validated, String> {
+    match named(input) {
+        Some(name) => {
+            let found = catalog.find(name).ok_or_else(|| not_found(name, catalog))?;
+            validation::validate(&found.script, Origin::Stored, runner)
+                .map_err(|failure| failure.to_string())
+        }
+        None => validate(input, runner, catalog),
+    }
 }
 
 /// The state of a run in the Session's run list.
@@ -217,7 +298,8 @@ pub enum State {
     Running,
     Completed,
     Failed,
-    /// Stopped by print mode's wait ceiling ([`Runs::stop_running`]).
+    /// Stopped by TaskStop ([`Runs::kill`]) or by print mode's wait ceiling
+    /// ([`Runs::stop_running`]): the reference's `killed`.
     Stopped,
 }
 
@@ -238,7 +320,44 @@ pub struct Run {
     transcripts: Option<PathBuf>,
     started: Instant,
     stop: Stop,
+    /// Set once the run's outcome is decided: by its script's end, or by a TaskStop before it.
+    decided: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// The run's agents, where the client set a shared child runner.
+    agents: Option<Agents>,
+}
+
+impl Run {
+    /// Whether the run's script and every agent it started have ended: the script's thread waits
+    /// for them before it ends. A stopped run has not exited while one of them still ends.
+    pub fn exited(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// The usage of every reply the run's agents got.
+    pub fn usage(&self) -> Usage {
+        self.agents.as_ref().map(Agents::usage).unwrap_or_default()
+    }
+
+    /// The calls the run's agents were denied.
+    pub fn denials(&self) -> Vec<ToolUse> {
+        self.agents
+            .as_ref()
+            .map(Agents::denials)
+            .unwrap_or_default()
+    }
+
+    /// What the notification counts of the run's agents.
+    fn counts(&self) -> Counts {
+        self.agents.as_ref().map(Agents::counts).unwrap_or_default()
+    }
+
+    /// Stops the run's agents that wait or run, and waits for them.
+    fn stop_agents(&self) {
+        if let Some(agents) = &self.agents {
+            agents.stop();
+        }
+    }
 }
 
 /// How a run ended, sent by its thread.
@@ -296,8 +415,18 @@ impl Runs {
         let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
         let started = run.started;
         let on_end = self.on_end;
+        let agents = run.agents.clone();
+        let decided = run.decided.clone();
         let ended = move |outcome| {
+            // From here on TaskStop finds no run to stop.
+            decided.store(true, Ordering::SeqCst);
             let took = started.elapsed();
+            // An agent the script did not wait for ends with the run, before the end is sent:
+            // not once the main conversation takes it up, which may be much later
+            // (chunk-j66yfj5v.js `O`, the run's abort as it settles).
+            if let Some(agents) = &agents {
+                agents.stop();
+            }
             // The Session may have ended: then nobody takes the end up.
             if sender.send(Ended { id, outcome, took }).is_ok() {
                 on_end();
@@ -311,10 +440,46 @@ impl Runs {
         Ok(())
     }
 
-    /// The next run that ended, with how it ended, or none yet. Its state changes in the list.
+    /// Whether TaskStop can stop a run of the Task `task`: one that runs and whose script has not
+    /// ended. A run whose script has ended is decided, though its agents may still be ending.
+    pub(super) fn stoppable(&self, task: &str) -> bool {
+        self.list.iter().any(|run| {
+            run.task == task && run.state == State::Running && !run.decided.load(Ordering::SeqCst)
+        })
+    }
+
+    /// Stops the [`Runs::stoppable`] run of the Task `task` for TaskStop, without waiting for its
+    /// workers (chunk-j66yfj5v.js, `g$r`: the task is killed and its controllers are aborted):
+    /// the script is stopped, its agents are cancelled and its waiting calls never start. Its end
+    /// is never told. Its description, or none when there is no such run.
+    pub(super) fn kill(&mut self, task: &str) -> Option<String> {
+        let mut running = self
+            .list
+            .iter_mut()
+            .filter(|run| run.state == State::Running);
+        let run = running.find(|run| run.task == task)?;
+        // The script may end at any moment: the first of the two decides the run.
+        if run.decided.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        run.stop.stop();
+        if let Some(agents) = &run.agents {
+            agents.cancel();
+        }
+        run.state = State::Stopped;
+        Some(run.description.clone())
+    }
+
+    /// The next run that ended, with how it ended, or none yet. Its state changes in the list. A
+    /// stopped run's end is passed over.
     fn ended(&mut self) -> Option<(&Run, Outcome, Duration)> {
-        let ended = self.ends.try_recv().ok()?;
-        let run = self.list.iter_mut().find(|run| run.id == ended.id)?;
+        let (run, ended) = loop {
+            let ended = self.ends.try_recv().ok()?;
+            let at = self.list.iter().position(|run| run.id == ended.id)?;
+            if self.list[at].state == State::Running {
+                break (&mut self.list[at], ended);
+            }
+        };
         run.state = match ended.outcome {
             Outcome::Returned(_) => State::Completed,
             _ => State::Failed,
@@ -329,6 +494,9 @@ impl Runs {
     pub(super) fn stop(&mut self) {
         for run in &self.list {
             run.stop.stop();
+        }
+        for run in &self.list {
+            run.stop_agents();
         }
         for run in self.list.drain(..) {
             if let Some(thread) = run.thread {
@@ -358,6 +526,9 @@ impl Runs {
         for run in self.list.iter_mut().filter(running) {
             run.stop.stop();
         }
+        for run in self.list.iter_mut().filter(running) {
+            run.stop_agents();
+        }
         let mut stopped = Vec::new();
         for run in self.list.iter_mut().filter(running) {
             if let Some(thread) = run.thread.take() {
@@ -372,7 +543,8 @@ impl Runs {
                 started: run.started,
             });
         }
-        // An end not taken up yet is a run's that was still running: all of them were joined.
+        // An end not taken up yet is a run's that was still running, all of them joined now, or a
+        // run's that TaskStop stopped, which is never told.
         self.ends.try_iter().for_each(drop);
         stopped
     }
@@ -384,17 +556,22 @@ impl Drop for Runs {
     }
 }
 
-/// What the globals of a run ask of the Session until the agents (44) and child workflows (45,
-/// 46) are built: each call is answered at once, so that no callback holds the run (ADR 0088).
-struct Offline;
+/// What the globals of a run ask of the Session for its child workflows, whether its agents run
+/// or not, and for its agent() calls where no shared child runner is set: each call is answered at
+/// once, so that no callback holds the run (ADR 0088). A child workflow is looked up by name in
+/// the catalog the launch read; a script file is not read yet (46).
+struct Offline {
+    catalog: Arc<Catalog>,
+    runner: Arc<dyn Runner + Send + Sync>,
+}
 
 impl Callbacks for Offline {
     fn agent(&self, _call: AgentCall, answer: Answer) {
         answer.error(NO_AGENTS);
     }
 
-    fn child(&self, _reference: &Reference, answer: Resolution) {
-        answer.complete(Err(NO_CHILDREN.into()));
+    fn child(&self, reference: &Reference, answer: Resolution) {
+        answer.complete(child(&self.catalog, self.runner.as_ref(), reference));
     }
 
     fn progress(&self, _event: Progress) {}
@@ -402,6 +579,38 @@ impl Callbacks for Offline {
     fn spent(&self) -> u64 {
         0
     }
+}
+
+/// The child workflow `reference` names: its name and the body after its `meta`, once it passed
+/// validation and compilation; or why there is none, as the comparator's errors start
+/// (chunk-dy1shxyf.js `Zr` and `As`; workflow-names-print.json, c-child).
+fn child(
+    catalog: &Catalog,
+    runner: &dyn Runner,
+    reference: &Reference,
+) -> Result<ChildScript, String> {
+    let name = match reference {
+        Reference::Name(name) => name,
+        Reference::ScriptPath(_) => return Err(NO_CHILD_FILES.into()),
+    };
+    let Some(found) = catalog.find(name) else {
+        return Err(format!(
+            "workflow('{name}'): no workflow with that name. Available: {}",
+            catalog.available()
+        ));
+    };
+    let validated =
+        validation::validate(&found.script, Origin::Stored, runner).map_err(|failure| {
+            let text = failure.to_string();
+            let text = text.strip_prefix(validation::INVALID).unwrap_or(&text);
+            format!("workflow('{name}'): {text}")
+        })?;
+    validation::compile(&validated)
+        .map_err(|failure| format!("workflow('{}'): {failure}", validated.meta.name))?;
+    Ok(ChildScript {
+        name: validated.meta.name.clone(),
+        body: validated.body,
+    })
 }
 
 /// A new run's Task ID: `w` and 8 characters of a-z and 0-9 (workflow-inline-print.json,
@@ -485,7 +694,9 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
         transcripts,
         started: Instant::now(),
         stop: Stop::default(),
+        decided: Arc::default(),
         thread: None,
+        agents: None,
     }
 }
 
@@ -499,16 +710,20 @@ pub(super) struct Launch {
 }
 
 /// Launches the Workflow `call` of the Session whose output files `output` creates and whose
-/// folder `session` is: compiles its script and starts its run in `runs`.
+/// folder `session` is: compiles its script, or the script of the workflow its `name` finds in
+/// `catalog`, and starts its run in `runs`, whose children `catalog` finds too and whose agent()
+/// calls `agents` runs, or fail without one.
 pub(super) fn launch(
     call: &ToolUse,
     runner: Arc<dyn Runner + Send + Sync>,
     runs: &mut Runs,
     session: Option<&Path>,
+    agents: Option<Agents>,
     output: impl FnOnce(&str) -> Result<PathBuf, String>,
+    catalog: Catalog,
 ) -> Result<Launch, String> {
     let input = input(call).map_err(|text| text.unwrap_or_default())?;
-    let validated = validate(&input, runner.as_ref())?;
+    let validated = selected(&input, runner.as_ref(), &catalog)?;
     let transcripts = session.map(|folder| folder.join("subagents").join("workflows"));
     let mut run = new_run(&validated, &call.id, PathBuf::new(), transcripts);
     if let Err(failure) = validation::compile(&validated) {
@@ -522,12 +737,19 @@ pub(super) fn launch(
     run.file = output(&run.task)?;
     let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
-    let host = Globals::new(
-        Arc::new(Offline),
-        runner.clone(),
-        Arc::new(Wall::default()),
-        None,
-    );
+    let offline = Offline {
+        catalog: Arc::new(catalog),
+        runner: runner.clone(),
+    };
+    let callbacks: Arc<dyn Callbacks> = match &agents {
+        Some(agents) => {
+            agents.find_children_with(offline);
+            Arc::new(agents.clone())
+        }
+        None => Arc::new(offline),
+    };
+    run.agents = agents;
+    let host = Globals::new(callbacks, runner.clone(), Arc::new(Wall::default()), None);
     runs.launch(runner, host, &validated, input.args, run)?;
     Ok(Launch {
         text,
@@ -547,6 +769,8 @@ pub(super) struct End {
     pub notice: String,
     pub summary: String,
     pub completed: bool,
+    /// The usage of every reply the run's agents got.
+    pub usage: Usage,
 }
 
 impl Runs {
@@ -572,14 +796,15 @@ impl Runs {
             notice,
             summary,
             completed: status == "completed",
+            usage: run.usage(),
         })
     }
 }
 
 /// How `run`, which took `took`, ended as its notification tells it: its status, its summary,
 /// and the lines after the summary: the result of a run that returned a value, the recovery note
-/// of one that failed, and the usage (chunk-j66yfj5v.js, `Ooa`; workflow-inline-print.json,
-/// notifications). No agent runs yet, so every count is 0.
+/// of one that failed, and the usage with the counts of its agents (chunk-j66yfj5v.js, `Ooa`;
+/// workflow-inline-print.json and workflow-agents-print.json, notifications).
 fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, Vec<String>) {
     let mut lines = Vec::new();
     let status = match outcome {
@@ -606,11 +831,23 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         }
     };
     let summary = utf16_prefix(&summary, SUMMARY_UNITS).to_owned();
+    let mut counts = run.counts();
+    // A completed run counts the agents its end stopped as failed; a failed run counts them
+    // neither done nor failed (chunk-j66yfj5v.js `Ooa`: `o==="completed"?G(b,o,...):b`).
+    if status == "completed" {
+        counts.errors += counts.stopped;
+    }
     lines.push(format!(
-        "<usage><agent_count>0</agent_count><agents_done>0</agents_done><agents_error>0\
-         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0\
-         </agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses>\
+        "<usage><agent_count>{}</agent_count><agents_done>{}</agents_done><agents_error>{}\
+         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>{}\
+         </agents_empty_result><subagent_tokens>{}</subagent_tokens><tool_uses>{}</tool_uses>\
          <duration_ms>{}</duration_ms></usage>",
+        counts.agents,
+        counts.done,
+        counts.errors,
+        counts.empty,
+        counts.tokens,
+        counts.tool_uses,
         took.as_millis()
     ));
     (status, summary, lines)

@@ -300,7 +300,7 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            for name in ["main", "child", "alpha"] {
+            for name in ["main", "child", "alpha", "agent"] {
                 let _ = fs::write(self.harness.join(format!("{name}.gate")), "");
             }
             let _ = child.kill();
@@ -1249,4 +1249,287 @@ fn a_workflow_end_and_a_sub_agent_end_waiting_together_are_each_told_once() {
         let text = block["text"].as_str().unwrap();
         assert_eq!(text.matches("<task-notification>").count(), 1, "{text}");
     }
+}
+
+/// Ticket 45: the end of a workflow that comes while the Turn still calls tools is told in that
+/// Turn, after the next tool result, as a message of role system; it starts no Turn of its own
+/// and holds no result (workflow-names-print.json, n-repo-trusted, requests 6, 7, 9 and 10). The
+/// follow-up with the launch's result is held until the run ended.
+#[test]
+fn a_workflow_end_that_comes_within_a_turn_is_told_after_the_next_tool_result() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let script =
+        "export const meta = { name: 'quick', description: 'Return at once' };\nreturn 7;\n";
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let queue = [
+        call("toolu_f45_wf", json!({ "script": script })),
+        routed(
+            &[hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        text("msg_f45_main", "MAIN-DONE"),
+        text("msg_f45_extra", "EXTRA"),
+    ];
+    let case = Case::new(dirs, &queue);
+    let allowed = json!({"permissions": {"allow": ["Workflow"]}});
+    let running = case.run(&PROMPT, "", Some(allowed));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results: Vec<_> = ran.results().iter().map(|r| r["result"].clone()).collect();
+    assert_eq!(results, [json!("MAIN-DONE")]);
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 3, "no notification request");
+    assert_eq!(notified(&bodies, "toolu_f45_wf"), (1, Some(2)));
+    let messages = bodies[2]["messages"].as_array().unwrap();
+    let [.., results, notice] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(results["content"][0]["tool_use_id"], "toolu_f45_none");
+    assert_eq!(notice["role"], "system");
+}
+
+/// A workflow whose end is told within a Turn counts as one told in a Turn of its own does: the
+/// result's Model usage holds its agent's replies, and the call its agent was denied is listed
+/// (workflow-agents-print.json, one and perm-ask).
+#[test]
+fn a_workflow_told_within_a_turn_counts_its_agents_usage_and_denials() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let file = dirs.workspace.join("agent.txt");
+    let script = "export const meta = { name: 'writer', description: 'Write a file' };\nreturn await agent('Write the file.');\n";
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let agent = r#"@unless "name":"Workflow""#.to_owned();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let queue = [
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_wf", json!({ "script": script })),
+        ),
+        routed(
+            &[agent.clone(), "@unless tool_result".to_owned()],
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &[agent, "@match tool_result".to_owned()],
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+        routed(
+            &[main.clone(), hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_main", "MAIN-DONE"),
+        ),
+        routed(&[main], text("msg_f45_extra", "EXTRA")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PROMPT, "", Some(rules));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results = ran.results();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["result"], "MAIN-DONE");
+    // Three requests of the main conversation and two of the agent, of 12 and 5 tokens each.
+    let usage = &results[0]["modelUsage"][MODEL];
+    assert_eq!(
+        (&usage["inputTokens"], &usage["outputTokens"]),
+        (&json!(60), &json!(25))
+    );
+    let denied: Vec<_> = (results[0]["permission_denials"].as_array().unwrap().iter())
+        .map(|denial| denial["tool_use_id"].clone())
+        .collect();
+    assert_eq!(denied, [json!("toolu_f45_write")]);
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5, "no notification request");
+}
+
+/// A run that a later Turn launched and was told of lists its agent's denied call with that
+/// Turn's result, not with the result of an earlier Turn that another run still holds.
+#[test]
+fn a_denial_of_a_workflow_told_within_its_turn_stays_out_of_an_earlier_held_result() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let agent_gate = Case::gate(&dirs, "agent");
+    let file = dirs.workspace.join("agent.txt");
+    let script = |name: &str, task: &str| {
+        let meta = format!("export const meta = {{ name: '{name}', description: '{name}' }};");
+        json!({ "script": format!("{meta} return await agent('{task}');") })
+    };
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let agent = r#"@unless "name":"Workflow""#.to_owned();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let queue = [
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_held", script("held", "Wait here.")),
+        ),
+        routed(
+            &[
+                agent.clone(),
+                "@match Wait here.".to_owned(),
+                hold(&agent_gate),
+            ],
+            text("msg_f45_waited", "WAITED"),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_main", "MAIN-DONE"),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_wf", script("writer", "Write the file.")),
+        ),
+        routed(
+            &[agent.clone(), "@unless tool_result".to_owned()],
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &[agent, "@match tool_result".to_owned()],
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+        routed(
+            &[main.clone(), hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_queued", "QUEUED-DONE"),
+        ),
+        routed(&[main], text("msg_f45_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PIPED, &piped(), Some(rules));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    case.until("the queued record's last reply", |case| {
+        let seq = case.requests(&["toolu_f45_none"]).first().copied();
+        seq.is_some_and(|seq| case.at("response", seq).is_some())
+    });
+    case.open("agent");
+    let ran = running.finish();
+    ran.succeeded();
+    let results = ran.results();
+    let listed: Vec<_> = (results.iter())
+        .map(|result| {
+            let denials = result["permission_denials"].as_array().unwrap();
+            let calls: Vec<_> = denials.iter().map(|d| d["tool_use_id"].clone()).collect();
+            (result["result"].clone(), calls)
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (json!("MAIN-DONE"), vec![]),
+            (json!("QUEUED-DONE"), vec![json!("toolu_f45_write")]),
+            (json!("NOTIFIED"), vec![]),
+        ]
+    );
+}
+
+/// A case whose first Turn launches the workflow `toolu_f45_wf`, whose agent is denied its Write
+/// once the gate `agent` opens; the main conversation answers with `replies`, a Turn each.
+fn held_writer(replies: &[&str]) -> Case {
+    let dirs = FreshDirs::new();
+    let gate = Case::gate(&dirs, "agent");
+    let file = dirs.workspace.join("agent.txt");
+    let script = "export const meta = { name: 'writer', description: 'Write a file' };\nreturn await agent('Write the file.');\n";
+    let launch = json!({ "script": script }).to_string();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let main = [r#"@match "name":"Workflow""#.to_owned()];
+    let agent = |rule: &str| vec![r#"@unless "name":"Workflow""#.to_owned(), rule.to_owned()];
+    let mut denied = agent("@unless tool_result");
+    denied.push(hold(&gate));
+    let mut queue = vec![
+        routed(
+            &main,
+            tool_use_script("msg_f45", "toolu_f45_wf", "Workflow", &launch),
+        ),
+        routed(
+            &denied,
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &agent("@match tool_result"),
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+    ];
+    queue.extend((replies.iter()).map(|reply| routed(&main, text("msg_f45_main", reply))));
+    Case::new(dirs, &queue)
+}
+
+/// Each result's text, the calls it lists as denied and its Model's input and output tokens.
+fn counted(ran: &Ran) -> Vec<(Value, Vec<Value>, (Value, Value))> {
+    (ran.results().iter())
+        .map(|result| {
+            let denials = result["permission_denials"].as_array().unwrap();
+            let calls = denials.iter().map(|d| d["tool_use_id"].clone()).collect();
+            let usage = &result["modelUsage"][MODEL];
+            let tokens = (usage["inputTokens"].clone(), usage["outputTokens"].clone());
+            (result["result"].clone(), calls, tokens)
+        })
+        .collect()
+}
+
+/// With stdin still open, a workflow's end that comes after its Turn is taken up before the Turn
+/// it starts: the results then count its agent's two requests and list its denied call once. Each
+/// request is of 12 and 5 tokens.
+#[test]
+fn a_workflow_told_while_the_input_is_open_is_counted_once() {
+    let case = held_writer(&["MAIN-DONE", "NOTIFIED", "EXTRA"]);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let line = format!("{}\n", piped().lines().next().unwrap());
+    let mut running = case.run_with(&PIPED, &line, false, Some(rules), |_| {});
+    case.logged("[engine] turn 1 end", 1);
+    case.open("agent");
+    case.until("notification before stdin closes", |case| {
+        !case.requests(&["<task-notification>"]).is_empty()
+    });
+    drop(running.child.as_mut().unwrap().stdin.take());
+    let ran = running.finish();
+    ran.succeeded();
+    let write = json!("toolu_f45_write");
+    assert_eq!(
+        counted(&ran),
+        [
+            (json!("MAIN-DONE"), vec![], (json!(24), json!(10))),
+            (json!("NOTIFIED"), vec![write], (json!(60), json!(25))),
+        ]
+    );
+}
+
+/// With several results held, a workflow's denied call is listed with the result of the Turn that
+/// launched it (workflow-agents-print.json, perm-ask; the comparator keeps a list for each Turn,
+/// which the calls that Turn launched add to: chunk-nnhbb6n2.js, `Ot`).
+#[test]
+fn a_workflows_denial_joins_the_held_result_of_the_turn_that_launched_it() {
+    let case = held_writer(&["MAIN-DONE", "QUEUED-DONE", "NOTIFIED", "EXTRA"]);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PIPED, &piped(), Some(rules));
+    case.logged("[engine] turn 2 end", 1);
+    case.open("agent");
+    let ran = running.finish();
+    ran.succeeded();
+    let tokens = (json!(72), json!(30));
+    let write = json!("toolu_f45_write");
+    assert_eq!(
+        counted(&ran),
+        [
+            (json!("MAIN-DONE"), vec![write], tokens.clone()),
+            (json!("QUEUED-DONE"), vec![], tokens.clone()),
+            (json!("NOTIFIED"), vec![], tokens),
+        ]
+    );
 }

@@ -40,7 +40,9 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
-use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
+use crate::application::tools::{
+    agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
+};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -649,6 +651,15 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
+/// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
+fn is_list_agents(options: &PrintOptions, prompt: &str) -> bool {
+    options.output == OutputFormat::Text
+        && prompt
+            .trim()
+            .strip_prefix("/list-agents")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// A print launch that reopens a Session needs its route before configuring the
 /// Provider. Keep the same journal open through dispatch, and bind the recipient
 /// after the usual consent checks. Fresh launches still open after configuration.
@@ -818,6 +829,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
+    // /list-agents prints this Session's name and its reachable agents, none in a print run, on
+    // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
+    if is_list_agents(&options, prompt) {
+        let cwd = env::current_dir().unwrap_or_default();
+        let text = messaging::command_text(&messaging::identity(&cwd), &[], Instant::now());
+        return cli::answer(&format!("{text}\n"));
+    }
     // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
     // Session's journal opens now, with the recipient its Chat gives.
     let fresh = match session {
@@ -973,6 +991,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 let mut init = |actions: &Actions<E>, key_source: &str| {
                     for notification in told {
                         records.ended(notification);
+                        records.workflow_ended(notification, actions.workflow_runs());
                     }
                     records.init(actions, key_source);
                 };
@@ -1674,6 +1693,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
             let mut init = |actions: &Actions<E>, key_source: &str| {
                 for notification in told {
                     records.ended(notification);
+                    records.workflow_ended(notification, actions.workflow_runs());
                 }
                 records.init(actions, key_source);
             };
