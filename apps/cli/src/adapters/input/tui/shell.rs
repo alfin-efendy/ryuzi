@@ -647,6 +647,15 @@ impl Shell<'_> {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
+                // Without a prompt it does not wait for a running Turn or for queued messages,
+                // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
+                // and `busyWithQueuedPrompt`); with one it takes its turn.
+                Effect::Background { line, prompt }
+                    if prompt.is_empty() || (self.queue.is_empty() && self.can_drain()) =>
+                {
+                    self.background(line, &prompt)
+                }
+                Effect::Stop(line) => self.conversation.stop_session(line, &mut self.transcript),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -711,6 +720,7 @@ impl Shell<'_> {
                 | Effect::Tasks
                 | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
+                | Effect::Background { .. }
                 | Effect::Mcp
                 | Effect::Powerup
                 | Effect::SkillPanel(_)
@@ -1302,6 +1312,18 @@ impl Shell<'_> {
             && !self.checking_skills()
     }
 
+    /// Runs `/background`, typed as `line` with `prompt`.
+    fn background(&mut self, line: String, prompt: &str) {
+        self.begin_submission();
+        self.conversation.background(
+            line,
+            prompt,
+            &self.session,
+            &self.workspace,
+            &mut self.transcript,
+        );
+    }
+
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
     /// respondToBashCommands is false.
     fn run_shell(&mut self, command: String, now: Instant) {
@@ -1368,6 +1390,7 @@ impl Shell<'_> {
                 Effect::Subtask { line, task } => {
                     self.conversation.subtask(line, &task, &mut self.transcript)
                 }
+                Effect::Background { line, prompt } => self.background(line, &prompt),
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2449,6 +2472,8 @@ impl Shell<'_> {
                         | Effect::Tasks
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
+                        | Effect::Background { .. }
+                        | Effect::Stop(_)
                         | Effect::Mcp
                         | Effect::Powerup
                         | Effect::SkillPanel(_)
@@ -2479,6 +2504,13 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
+            // The service holds the handed-over Session: the shell ends under its block.
+            if let Some(block) = self.conversation.handed_off(&mut self.transcript) {
+                return Ok(Ending {
+                    block: Some(block),
+                    ..quit(0)
+                });
+            }
         }
     }
 
@@ -2782,6 +2814,7 @@ impl Shell<'_> {
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
+                Effect::Background { line, .. } => line.clone(),
                 _ => continue,
             };
             queued = true;

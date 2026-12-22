@@ -201,7 +201,7 @@ pub(super) fn session<P: Profile>(
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
     let mut key = launch.key;
-    let hosted = launch.hosted;
+    let mut hosted = launch.hosted;
     let inbox = launch.inbox;
     let home = profile::home_dir();
     // A background Session submits its prompt as soon as its shell opens.
@@ -601,6 +601,31 @@ pub(super) fn session<P: Profile>(
     if conversation.hosted {
         conversation.draw_as_background_session();
     }
+    conversation.job = hosted.as_ref().map(|hosted| hosted.job.clone());
+    conversation.relaunch = launch.relaunch;
+    // A Session a shell handed over is named after its job and answers the Turn that shell
+    // left unanswered.
+    let mut opened = opened;
+    let mut unanswered = None;
+    let record = hosted.as_ref().and_then(|hosted| {
+        let profile = daemon::Profile::current()?;
+        daemon::job(&profile, &hosted.job)
+    });
+    let handed = record.filter(|record| record["interactiveLineage"] == true);
+    if let Some(record) = &handed {
+        if let Some(hosted) = &mut hosted {
+            let intent = record["intent"]
+                .as_str()
+                .filter(|intent| !intent.is_empty());
+            hosted.intent = intent.map(str::to_owned);
+            if hosted.reply {
+                unanswered = opened.reopened.take_unanswered_turn();
+                if unanswered.is_some() {
+                    opened.recorder.resume_unanswered();
+                }
+            }
+        }
+    }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
@@ -629,6 +654,9 @@ pub(super) fn session<P: Profile>(
     }
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
+    if handed.is_some() {
+        conversation.keep_copy(&mut transcript);
+    }
     // The servers saved in the user scope and the local scope start with no dialog once the
     // Workspace is trusted (fixtures/protocols/ms-user-120x40.json, ms-local-120x40.json and
     // ms-untrusted-user-yes-120x40.json); with --strict-mcp-config only the command line's do.
@@ -665,6 +693,9 @@ pub(super) fn session<P: Profile>(
         composer.bypass_disabled();
     }
     composer.set_mcp_configured(has_mcp);
+    if conversation.hosted {
+        composer.offer_stop();
+    }
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
     let editor = settings::editor_settings(&workspace);
@@ -675,7 +706,7 @@ pub(super) fn session<P: Profile>(
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }
-    let busy = initial_prompt.is_some();
+    let busy = initial_prompt.is_some() || unanswered.is_some();
     drop(waiting);
     let registration = match hosted {
         Some(hosted) => {
@@ -727,6 +758,11 @@ pub(super) fn session<P: Profile>(
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();
+    }
+    if let Some(pending) = unanswered {
+        shell
+            .conversation
+            .answer_unanswered(pending, Instant::now(), &mut shell.transcript);
     }
     shell.run(console, renderer, picked, initial_prompt)
 }

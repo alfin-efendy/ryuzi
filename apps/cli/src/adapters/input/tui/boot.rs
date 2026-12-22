@@ -52,7 +52,10 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
         };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
-        console.close(&ending.message, ending.spare_row)?;
+        match &ending.block {
+            Some(block) => console.close_with_block(block)?,
+            None => console.close(&ending.message, ending.spare_row)?,
+        }
         // The last write to the global state file comes after the console input is back in
         // cooked mode and before the mode the shell started with returns.
         boot.end();
@@ -288,6 +291,8 @@ pub struct Launched {
     pub hosted: Option<Hosted>,
     /// The Session's inbox for local peers, bound before the console opened.
     pub inbox: Option<daemon::Inbox>,
+    /// The options of this launch that a Session it hands over with `/background` takes too.
+    pub relaunch: Vec<String>,
 }
 
 /// A background Session's shell (ADR 0089): the short id of its job and the prompt it submits
@@ -295,12 +300,18 @@ pub struct Launched {
 pub struct Hosted {
     pub job: String,
     pub prompt: Option<String>,
+    /// Whether it answers the Turn the shell that handed it over left unanswered.
+    pub reply: bool,
+    /// The prompt the job of a handed-over Session is named after.
+    pub intent: Option<String>,
 }
 
 impl Hosted {
-    /// The name the Session registers under: its prompt, or else its job's id.
+    /// The name the Session registers under: its prompt, or else what a handed-over Session's
+    /// job is named after, or else its job's id.
     pub fn name(&self) -> &str {
-        self.prompt.as_deref().unwrap_or(&self.job)
+        let prompt = self.prompt.as_deref().or(self.intent.as_deref());
+        prompt.unwrap_or(&self.job)
     }
 
     /// Registers the Session `session_id` while it waits in `workspace` before its shell opens:

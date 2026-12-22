@@ -325,6 +325,48 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
     }
 }
 
+impl Reopened {
+    /// The Turn the journal left unanswered, taken out of the history: its last message from the
+    /// user's side, which a Session handed over in that Turn sends again. The calls that have no
+    /// result leave the records and the history, and the repairs that would close the Turn are
+    /// dropped (fixtures/background/slash-background-120x40.json, `busy` and `busyTool`). `None`
+    /// when the Turn was answered.
+    pub fn take_unanswered_turn(&mut self) -> Option<Message> {
+        let lost: HashSet<String> = unanswered(&project(&self.records, false).0)
+            .into_iter()
+            .map(|call| call.id.clone())
+            .collect();
+        let history = project(&self.records, false).0;
+        let at = history.iter().rposition(|message| {
+            matches!(
+                message,
+                Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_)
+            )
+        })?;
+        let answered = history[at + 1..].iter().any(|message| match message {
+            Message::Assistant(_) => true,
+            Message::AssistantBlocks(blocks) => blocks
+                .iter()
+                .any(|block| !matches!(block, Content::ToolUse(call) if lost.contains(&call.id))),
+            _ => false,
+        });
+        if answered {
+            return None;
+        }
+        for record in &mut self.records {
+            if let Record::Message(Message::AssistantBlocks(blocks)) = record {
+                blocks.retain(
+                    |block| !matches!(block, Content::ToolUse(call) if lost.contains(&call.id)),
+                );
+            }
+        }
+        self.history = project(&self.records, false).0;
+        self.history.truncate(at);
+        self.repairs.clear();
+        Some(history[at].clone())
+    }
+}
+
 /// Like the picker, prefer the last explicit title over the last AI title.
 pub fn title(records: &[Record]) -> Option<&str> {
     let mut generated = None;
@@ -962,5 +1004,45 @@ mod tests {
             reply(vec![text("Done.")]),
         ];
         assert!(reopen(finished).repairs.is_empty());
+    }
+
+    /// slash-background-120x40.json `busyTool`: a Session handed over in a Turn sends its last
+    /// message from the user's side again, without the calls that never got a result.
+    #[test]
+    fn an_unanswered_turn_is_taken_without_its_lost_calls() {
+        // A call ran and the next one was lost: the results are sent again, the lost call goes.
+        let mut reopened = reopen(vec![
+            prompt("Run it."),
+            reply(vec![call("t1")]),
+            results(vec![ran("t1")]),
+            reply(vec![call("t2")]),
+        ]);
+        let pending = reopened.take_unanswered_turn();
+        assert_eq!(pending, Some(Message::UserBlocks(vec![ran("t1")])));
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("Run it.".into()),
+                Message::AssistantBlocks(vec![call("t1")])
+            ]
+        );
+        assert!(reopened.repairs.is_empty());
+        assert!(!reopened.records.iter().any(|record| matches!(
+            record,
+            Record::Message(Message::AssistantBlocks(blocks)) if blocks.contains(&call("t2"))
+        )));
+        // A prompt with no reply, or with a lost call alone, is taken itself.
+        for records in [
+            vec![prompt("Run it.")],
+            vec![prompt("Run it."), reply(vec![call("t1")])],
+        ] {
+            let mut reopened = reopen(records);
+            let pending = reopened.take_unanswered_turn();
+            assert_eq!(pending, Some(Message::User("Run it.".into())));
+            assert!(reopened.history.is_empty());
+        }
+        // An answered Turn is not taken.
+        let mut reopened = reopen(vec![prompt("Run it."), reply(vec![text("Done.")])]);
+        assert_eq!(reopened.take_unanswered_turn(), None);
     }
 }

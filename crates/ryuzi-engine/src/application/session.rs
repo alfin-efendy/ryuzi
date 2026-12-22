@@ -203,6 +203,14 @@ pub trait Journal: Send {
     fn keeps(&self) -> bool {
         true
     }
+
+    /// Keeps a fork's copy now, before any record of its own.
+    fn publish(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Leaves out of a fork's copy, not yet kept, the calls that have no result.
+    fn forget_unanswered(&mut self) {}
 }
 
 /// A Session a [`Store`] keeps: its ID, where the store keeps it, and when it was last modified,
@@ -559,6 +567,21 @@ impl Recorder {
             journal,
             owed: reopened.repairs.clone(),
         }
+    }
+
+    /// A Session handed over in a Turn answers it: its copy leaves out the calls that have no
+    /// result, and it owes none of the repairs that would close the Turn.
+    pub fn resume_unanswered(&mut self) {
+        self.journal.forget_unanswered();
+        self.owed.clear();
+    }
+
+    /// Keeps a fork's copy now, so that a Session handed over can be opened again before its
+    /// first Turn.
+    pub fn publish(&mut self) -> Result<(), String> {
+        self.journal.publish()?;
+        self.kept |= self.journal.keeps();
+        Ok(())
     }
 
     /// A submitted prompt, before any request: what the Session owes, then the prompt with the

@@ -15,6 +15,8 @@ mod common;
 mod logs;
 #[path = "background/resume.rs"]
 mod resume;
+#[path = "background/slash.rs"]
+mod slash;
 #[path = "background/worktree.rs"]
 mod worktree;
 

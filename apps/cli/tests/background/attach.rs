@@ -92,7 +92,7 @@ impl Bench {
     }
 
     /// Runs Ryuzi in the Workspace on a pseudo console of 120x40.
-    fn launch(&self, args: &[&str], steps: &[Step]) -> Capture {
+    pub(super) fn launch(&self, args: &[&str], steps: &[Step]) -> Capture {
         self.term
             .launch_with(args, &self.workspace, SIZE, steps, &self.extra())
     }
@@ -111,7 +111,7 @@ impl Bench {
         short_of(&stdout)
     }
 
-    fn idle() -> (Bench, String) {
+    pub(super) fn idle() -> (Bench, String) {
         let mut bench = Bench::new(&["--target-model", MAIN_MODEL, "--reply", "READY_FOR_ATTACH"]);
         let short = bench.bg("ATTACH_TEST");
         bench.status(&short, "idle");
@@ -195,7 +195,7 @@ impl Bench {
     }
 
     /// The text of the Session `short`'s console as its service kept it.
-    fn console(&self, short: &str) -> String {
+    pub(super) fn console(&self, short: &str) -> String {
         let answer = self.control(json!({"op": "terminal", "short": short}));
         assert_eq!(answer["ok"], true, "{answer}");
         answer["output"].as_str().unwrap().to_owned()
@@ -209,7 +209,7 @@ impl Bench {
         fs::write(path, serde_json::to_string_pretty(&job).unwrap()).unwrap();
     }
 
-    fn tick(&self, label: &str, n: usize) -> Step {
+    pub(super) fn tick(&self, label: &str, n: usize) -> Step {
         quick(post(
             label,
             &format!("{}/__mock/tick?n={n}", self.mock.base_url()),

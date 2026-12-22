@@ -177,48 +177,114 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// The Session's process of the background job `job`: `--session-id <id>`, its Session options
 /// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), with
 /// `--fork-session --resume <value>` before them for a copy of a conversation; or `--resume <id>`
-/// and the prompt after `--` for a Session that goes on or is woken. `job` is the Session's short
-/// id.
+/// and the prompt after `--` for a Session that goes on or is woken. A Session a shell handed
+/// over takes that shell's launch options in place of the Session options, its prompt after `--`
+/// only. `job` is the Session's short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
-    if let ["--resume", id, rest @ ..] = args {
-        let prompt = match rest {
-            [] => None,
-            ["--", prompt] => Some((*prompt).to_owned()),
-            _ => return None,
-        };
-        return (job == Some(background::short_id(id)) && crate::application::session::is_uuid(id))
-            .then(|| Invocation::Hosted {
-                session_id: (*id).to_owned(),
-                prompt,
-                resume: true,
-                fork_of: None,
-                options: Default::default(),
-            });
-    }
-    let ["--session-id", id, rest @ ..] = args else {
-        return None;
+    let (resume, id, rest) = match args {
+        ["--resume", id, rest @ ..] => (true, *id, rest),
+        ["--session-id", id, rest @ ..] => (false, *id, rest),
+        _ => return None,
     };
     if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
         return None;
     }
     let (fork_of, rest) = match rest {
-        ["--fork-session", "--resume", value, rest @ ..] => (Some((*value).to_owned()), rest),
+        ["--fork-session", "--resume", value, rest @ ..] if !resume => {
+            (Some((*value).to_owned()), rest)
+        }
         _ => (None, rest),
     };
-    let (options, taken) = background::leading_options(rest).ok()?;
-    let prompt = match &rest[taken..] {
-        [] => None,
-        ["--", prompt] => Some(*prompt),
-        [prompt] if !prompt.starts_with('-') => Some(*prompt),
+    let (words, marked) = match rest.iter().position(|word| *word == "--") {
+        Some(end) => (&rest[..end], Some(&rest[end + 1..])),
+        None => (rest, None),
+    };
+    let marked = match marked {
+        Some([prompt]) => Some(*prompt),
+        Some(_) => return None,
+        None => None,
+    };
+    let reply = words.contains(&background::REPLY_ON_RESUME);
+    let words: Vec<&str> = (words.iter().copied())
+        .filter(|word| *word != background::REPLY_ON_RESUME)
+        .collect();
+    let (mut options, taken) = background::leading_options(&words).ok()?;
+    let mut carried = Vec::new();
+    let prompt = match &words[taken..] {
+        [] if !resume || words.is_empty() => marked,
+        [prompt] if !resume && marked.is_none() && !prompt.starts_with('-') => Some(*prompt),
+        // A shell's launch options, read as that shell read them.
+        _ if resume || fork_of.is_some() => {
+            shell_options(&words)?;
+            carried = words.iter().map(|word| (*word).to_owned()).collect();
+            options = Default::default();
+            marked
+        }
         _ => return None,
     };
     Some(Invocation::Hosted {
-        session_id: (*id).to_owned(),
+        session_id: id.to_owned(),
         prompt: prompt.map(str::to_owned),
-        resume: false,
+        resume,
         fork_of,
         options,
+        carried,
+        reply,
     })
+}
+
+/// The interactive shell the launch options `words` ask for, when they name no Session.
+fn shell_options(words: &[&str]) -> Option<Invocation> {
+    match super::parse_split(words) {
+        Ok(
+            shell @ Invocation::Interactive {
+                reopen: super::Reopen::New,
+                ..
+            },
+        ) => Some(shell),
+        _ => None,
+    }
+}
+
+/// The words of a shell's launch that a Session it hands over starts with too: every option but
+/// those that name a Session or a worktree, those of the Model and the permission mode, which go
+/// as they are now, and those of this terminal. The skipping of permission prompts is part of the
+/// mode: left in, it would outrank the one the shell has now.
+pub fn carried_flags(args: &[String]) -> Vec<String> {
+    const ALONE: [&str; 6] = [
+        "--continue",
+        "-c",
+        "--fork-session",
+        "--ax-screen-reader",
+        "--dangerously-skip-permissions",
+        "--yolo",
+    ];
+    const VALUED: [&str; 8] = [
+        "--session-id",
+        "--name",
+        "-n",
+        "--model",
+        "--permission-mode",
+        "--prefill",
+        "--prefill-b64",
+        "--messaging-socket-path",
+    ];
+    const OPTIONAL: [&str; 4] = ["--resume", "-r", "--worktree", "-w"];
+    let mut kept = Vec::new();
+    let mut words = args.iter().peekable();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            word if ALONE.contains(&word) => {}
+            word if VALUED.contains(&word) => {
+                words.next();
+            }
+            word if OPTIONAL.contains(&word) => {
+                words.next_if(|value| !value.starts_with('-'));
+            }
+            _ => kept.push(word.clone()),
+        }
+    }
+    kept
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
@@ -273,6 +339,7 @@ pub fn launch(
         created_at: process::now_ms(),
         source: background::Source::Shell,
         resumed: None,
+        handed: None,
     };
     // Why the Session is a copy, and the short id of the conversation it was asked to take; or
     // the name of the job it goes on in.
@@ -356,7 +423,7 @@ pub fn start_service(
 /// The block of an acknowledged launch: the short id, with the job's `name` when it has one and
 /// the idle note when the Session has no prompt, and four hints, each command padded to 26
 /// columns (chunk-06334fgv.js, `pJt`).
-fn block(short: &str, idle: bool, name: Option<&str>) -> String {
+pub fn block(short: &str, idle: bool, name: Option<&str>) -> String {
     let hint = |command: String, what: &str| format!("  {command:<26}{what}\n");
     let name = name.map(|name| format!(" · {name}")).unwrap_or_default();
     let note = if idle {
@@ -399,14 +466,25 @@ pub fn failed(failure: daemon::Failure) -> String {
 
 /// The shell of the background Session `session_id`: a new Session of that id, launched with
 /// the Session `options` its worker starts it with, or with `resume` the Session's conversation
-/// continued.
+/// continued. A Session a shell handed over takes that shell's launch options, `carried`.
 pub fn shell(
     session_id: String,
     resume: bool,
     fork_of: Option<String>,
     options: SessionOptions,
+    carried: &[String],
 ) -> Invocation {
-    Invocation::Interactive {
+    let source = match (fork_of, resume) {
+        (Some(value), _) => super::Reopen::Fork {
+            source: Box::new(super::Reopen::Resume(value)),
+            id: Some(session_id),
+        },
+        (None, true) => super::Reopen::Resume(session_id),
+        (None, false) => super::Reopen::Named(session_id),
+    };
+    let words: Vec<&str> = carried.iter().map(String::as_str).collect();
+    let carried = (!words.is_empty()).then(|| shell_options(&words)).flatten();
+    let mut shell = carried.unwrap_or_else(|| Invocation::Interactive {
         slash_commands: true,
         model: None,
         fallback: None,
@@ -415,14 +493,7 @@ pub fn shell(
             ..Default::default()
         },
         system: Default::default(),
-        reopen: match (fork_of, resume) {
-            (Some(value), _) => super::Reopen::Fork {
-                source: Box::new(super::Reopen::Resume(value)),
-                id: Some(session_id),
-            },
-            (None, true) => super::Reopen::Resume(session_id),
-            (None, false) => super::Reopen::Named(session_id),
-        },
+        reopen: super::Reopen::New,
         plugin_dirs: Vec::new(),
         mcp_config: None,
         strict_mcp_config: false,
@@ -431,7 +502,11 @@ pub fn shell(
         worktree: options.worktree,
         agents: Default::default(),
         messaging: None,
+    });
+    if let Invocation::Interactive { reopen, .. } = &mut shell {
+        *reopen = source;
     }
+    shell
 }
 
 /// `agents`, `stop` (alias `kill`), `attach` and `logs`, or `None` for any other command line.
@@ -620,6 +695,12 @@ pub fn attach(words: &[String]) -> ExitCode {
     loop {
         match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
+            // The view returns to the Session with Enter, or ends the Client.
+            daemon::Attached::Left => match super::super::tui::agent_view_from(&short) {
+                Ok(true) => {}
+                Ok(false) => return ExitCode::SUCCESS,
+                Err(code) => return code,
+            },
             daemon::Attached::Replaced(notice) => {
                 report(notice);
                 return ExitCode::SUCCESS;
@@ -981,6 +1062,7 @@ mod tests {
                 resume: false,
                 fork_of: None,
                 options,
+                ..
             }) => {
                 assert_eq!(session_id, id);
                 assert_eq!(options, SessionOptions::default());
@@ -1068,6 +1150,7 @@ mod tests {
                 worktree: Some(Some("c12wt".into())),
                 mode: Some(Mode::Plan),
             },
+            &[],
         ) {
             Invocation::Interactive {
                 permissions,
@@ -1081,6 +1164,90 @@ mod tests {
         }
     }
 
+    /// slash-background-120x40.json `expected.job.respawnFlags`: the process of a handed-over
+    /// Session reads the shell's launch options as that shell did, and a wake takes them again.
+    #[test]
+    fn a_handed_over_sessions_process_takes_the_shells_launch_options() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let taken = |args: &[&str]| match hosted(args, Some("0c12c12c")) {
+            Some(Invocation::Hosted {
+                session_id,
+                prompt,
+                resume,
+                fork_of,
+                options,
+                carried,
+                reply,
+            }) => match shell(session_id, resume, fork_of, options, &carried) {
+                Invocation::Interactive {
+                    permissions, model, ..
+                } => Some((prompt, reply, model, permissions.deny.len())),
+                _ => panic!("no shell"),
+            },
+            _ => None,
+        };
+        let options = [
+            "--disallowedTools",
+            "Bash",
+            "--model",
+            "anthropic::m",
+            "--permission-mode",
+            "plan",
+        ];
+        let mut fork = vec!["--session-id", id, "--fork-session", "--resume", "x"];
+        fork.extend(options);
+        fork.push("--reply-on-resume");
+        let model = Some("anthropic::m".to_owned());
+        assert_eq!(taken(&fork), Some((None, true, model.clone(), 1)));
+        fork.pop();
+        fork.extend(["--", "Go on."]);
+        let prompt = Some("Go on.".to_owned());
+        assert_eq!(taken(&fork), Some((prompt, false, model.clone(), 1)));
+        let mut woken = vec!["--resume", id];
+        woken.extend(options);
+        assert_eq!(taken(&woken), Some((None, false, model, 1)));
+        // Words no shell could have been launched with are not taken.
+        woken.push("--nonsense");
+        assert_eq!(taken(&woken), None);
+    }
+
+    /// The options that name a Session, a worktree, the Model, the mode or this terminal stay
+    /// behind, and so does the flag that would outrank the mode the shell has now
+    /// (slash-background-120x40.json `expected.job.respawnFlags`); the rest go with a
+    /// handed-over Session.
+    #[test]
+    fn a_handed_over_session_takes_the_launch_options_but_those_of_the_session() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        let launch = words(&[
+            "--resume",
+            "abc",
+            "--add-dir",
+            "../a",
+            "--model",
+            "m",
+            "-w",
+            "--strict-mcp-config",
+            "--session-id",
+            "id",
+            "--fork-session",
+            "--permission-mode",
+            "plan",
+            "--disallowedTools",
+            "Bash",
+            "--dangerously-skip-permissions",
+            "--yolo",
+            "-c",
+        ]);
+        let kept = [
+            "--add-dir",
+            "../a",
+            "--strict-mcp-config",
+            "--disallowedTools",
+            "Bash",
+        ];
+        assert_eq!(carried_flags(&launch), words(&kept));
+    }
+
     /// A woken Session's process continues its conversation: `--resume <id>` and nothing else,
     /// only as the process its worker started for that Session.
     #[test]
@@ -1088,7 +1255,7 @@ mod tests {
         let id = "0c12c12c-1111-4222-8333-c12c12c00001";
         assert!(matches!(
             hosted(&["--resume", id], Some("0c12c12c")),
-            Some(Invocation::Hosted { session_id, prompt: None, resume: true, fork_of: None, options }) if session_id == id && options == SessionOptions::default()
+            Some(Invocation::Hosted { session_id, prompt: None, resume: true, fork_of: None, options, .. }) if session_id == id && options == SessionOptions::default()
         ));
         assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
@@ -1190,6 +1357,7 @@ mod tests {
             resume,
             fork_of.map(str::to_owned),
             Default::default(),
+            &[],
         ) {
             Invocation::Interactive { reopen, .. } => reopen,
             _ => panic!("no shell"),

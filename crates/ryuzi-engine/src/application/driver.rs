@@ -892,6 +892,8 @@ pub struct Submission {
     pub prompt_hooks_ran: bool,
     pub interrupt: Option<Interrupt>,
     pub recorded: Message,
+    /// The journal already holds the prompt: a Session handed over in a Turn answers it.
+    pub recorded_before: bool,
     pub mode: Mode,
     pub attached: Vec<Attachment>,
     pub hooks: Option<TurnHooks>,
@@ -959,6 +961,7 @@ fn run<E: Effects>(
         mut outgoing,
         prompt_hooks_ran,
         recorded,
+        recorded_before,
         mode,
         attached,
         hooks,
@@ -992,7 +995,7 @@ fn run<E: Effects>(
                     .map_err(PromptFailure::Blocked)?,
             };
         }
-        if let Some(journal) = &journal {
+        if let Some(journal) = journal.as_ref().filter(|_| !recorded_before) {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
             journal
                 .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))

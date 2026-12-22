@@ -38,7 +38,7 @@ pub use client::{attach, wake};
 #[cfg(windows)]
 pub use inbox::{pid_domain, send, Inbox};
 #[cfg(windows)]
-pub use windows::{dispatch, host, running, screen, start, supervise};
+pub use windows::{dispatch, host, leave, running, screen, start, stop_from_session, supervise};
 #[cfg(windows)]
 use windows::{held, kill};
 
@@ -396,6 +396,8 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
 pub enum Attached {
     /// Ctrl+Z: the Client left, and the Session runs on.
     Detached,
+    /// The Session sent the Client to the agent view with `/background`, and runs on.
+    Left,
     /// Another Client took the Session; the notice to show.
     Replaced(String),
     /// The Session's console ended while the Client was attached.
@@ -413,6 +415,11 @@ pub enum Wake {
     Unavailable,
     /// The service refused, for this reason.
     Refused(String),
+}
+
+/// The record of the job `short`, when the profile has one.
+pub fn job(profile: &Profile, short: &str) -> Option<Value> {
+    profile.job_record(short)
 }
 
 /// The job `text` names among the profile's jobs, as `attach` looks it up
@@ -868,6 +875,14 @@ mod elsewhere {
 
     pub fn wake(_: &Profile, _: &str) -> Result<(), super::Wake> {
         Err(super::Wake::Unavailable)
+    }
+
+    pub fn leave(_: &Profile, _: &str) -> Result<(), String> {
+        Err("background sessions are not available on this platform".into())
+    }
+
+    pub fn stop_from_session(_: &Profile, _: &str) -> Result<(), String> {
+        Err("background sessions are not available on this platform".into())
     }
 }
 

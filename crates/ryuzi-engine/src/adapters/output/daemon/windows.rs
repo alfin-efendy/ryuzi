@@ -203,6 +203,37 @@ pub fn kill(profile: &Profile, short: &str) -> Option<Value> {
     request(&keys, &holder, message, LINE_WAIT).ok()
 }
 
+/// `message` to the profile's service about one of its Sessions: `Ok` once it is done, or why it
+/// is not.
+fn tell(profile: &Profile, message: Value) -> Result<(), String> {
+    let holder = Holder::read(profile)
+        .filter(Holder::alive)
+        .ok_or("the background service is unavailable")?;
+    let keys = Keys::load(profile).map_err(|error| error.to_string())?;
+    let op = message["op"].clone();
+    let answer = request(&keys, &holder, message, LINE_WAIT).map_err(|error| error.to_string())?;
+    if answer["ok"] == true && answer["op"] == op {
+        return Ok(());
+    }
+    let reason = answer["error"].as_str();
+    Err(reason
+        .unwrap_or("the background service refused it")
+        .to_owned())
+}
+
+/// Sends the Client attached to the Session `short` to the agent view, as that Session asks with
+/// `/background`.
+pub fn leave(profile: &Profile, short: &str) -> Result<(), String> {
+    tell(profile, json!({"proto": 1, "op": "leave", "short": short}))
+}
+
+/// Stops the Session `short` as that Session asks with `/stop`. The service ends the asking
+/// process, so its `Ok` may never be read.
+pub fn stop_from_session(profile: &Profile, short: &str) -> Result<(), String> {
+    let message = json!({"proto": 1, "op": "kill", "short": short, "from": "session"});
+    tell(profile, message)
+}
+
 /// The replay of the screen of the Session `short`, from the profile's service, or why there is
 /// none. For a service that does not run these are the reference's words, its pipe's nonce
 /// printed as `*` (logs-piped.json, `expected.afterStop.serviceExited`).
@@ -358,6 +389,8 @@ struct Worker {
     session_pid: u32,
     /// When a client asked the service to stop the Session.
     killed: Option<Instant>,
+    /// Whether the Session asked for that stop itself, with `/stop`.
+    stopped_itself: bool,
     /// Its input, which the worker reads until the service closes it: `start` lets the
     /// Session's process run once the Client has the acknowledgement.
     input: Option<ChildStdin>,
@@ -550,6 +583,7 @@ impl Service {
             Some("wake") => self.wake(connection, &request),
             Some("list") => self.list(&mut connection),
             Some("kill") => self.kill(&mut connection, &request),
+            Some("leave") => self.leave(&mut connection, &request),
             #[cfg(feature = "testing")]
             Some("terminal") => self.terminal(&mut connection, &request),
             _ => refuse(&mut connection, "EUNKNOWN", "unknown op"),
@@ -618,6 +652,10 @@ impl Service {
             }
         }
         let arguments = launch.arguments();
+        let arguments = match &earlier {
+            Some(record) => background::with_kept_options(arguments, record),
+            None => arguments,
+        };
         let mode = match &launch.resumed {
             Some(resumed) => resume_mode(&resumed.from, resumed.copy),
             None => json!({"mode": "prompt", "args": arguments}),
@@ -871,6 +909,23 @@ impl Service {
             .line(&format!("bg {short} detached (client {client})"));
     }
 
+    /// `leave`: sends the Client attached to the Session `short` names to the agent view.
+    fn leave(&self, connection: &mut Connection, request: &Value) {
+        let Some(short) = requested_short(request) else {
+            return refuse(
+                connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        let terminal = match self.workers().get(short) {
+            Some(worker) => Arc::clone(&worker.terminal),
+            None => return refuse(connection, "ENOJOB", ENDED),
+        };
+        terminal.send_to_view();
+        let _ = reply(connection, &json!({"ok": true, "op": "leave"}));
+    }
+
     /// `wake`: starts a worker again for the stopped Session `short` names, resuming its
     /// conversation from its journal at the Client's size, with no prompt. A Session that runs is
     /// left as it is.
@@ -926,6 +981,7 @@ impl Service {
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
         let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
+        let arguments = background::with_kept_options(arguments, &job);
         let mode = resume_mode(&launch.session_id, false);
         let (worker, mut child) = match self.start_worker(&launch, &arguments, size, mode) {
             Ok(worker) => worker,
@@ -1021,6 +1077,7 @@ impl Service {
         };
         let session_id = worker.entry["sessionId"].clone();
         worker.killed.get_or_insert_with(Instant::now);
+        worker.stopped_itself |= request["from"] == "session";
         drop(worker.input.take());
         let (workers, _) = self
             .unregistered
@@ -1161,7 +1218,10 @@ impl Service {
                 job["sessionId"] == worker.entry["sessionId"] && !background::settled(job)
             }) {
                 let path = self.profile.job(short).join("state.json");
-                let stopped = background::stopped(&job, process::now_ms());
+                let mut stopped = background::stopped(&job, process::now_ms());
+                if worker.stopped_itself {
+                    stopped["detail"] = "stopped from session".into();
+                }
                 if let Err(error) = write_json(&path, &stopped) {
                     self.log
                         .line(&format!("bg {short} stop not recorded on its job: {error}"));
@@ -1277,6 +1337,7 @@ impl Service {
             Worker {
                 input: child.stdin.take(),
                 killed: None,
+                stopped_itself: false,
                 session_pid,
                 terminal: console,
                 entry,
@@ -1349,7 +1410,10 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    background::session_options(&launch.options)?;
+    // A shell that hands its Session over sends its own launch options.
+    if launch.source != background::Source::Slash {
+        background::session_options(&launch.options)?;
+    }
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
         return Err("the Workspace is not trusted".into());
@@ -1413,6 +1477,7 @@ mod tests {
             created_at: 7,
             source: crate::domain::background::Source::Shell,
             resumed: None,
+            handed: None,
         }
     }
 
@@ -1494,6 +1559,7 @@ mod tests {
         let service = Service::new(profile, keys, std::process::id(), 0, log, None);
         let worker_entry = Worker {
             killed: None,
+            stopped_itself: false,
             session_pid: 0,
             input: None,
             terminal,

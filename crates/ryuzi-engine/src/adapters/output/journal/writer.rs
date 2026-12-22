@@ -1,5 +1,6 @@
 //! The Writer of a Session journal: opening, forking, record construction and appending.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -251,6 +252,69 @@ impl Writer {
             parent_recipient: None,
         });
         self.prompt_id = Some(prompt_id);
+    }
+
+    /// Keeps a fork's copy now, taking the Session's lock as its first record would.
+    pub(super) fn publish_copy(&mut self) -> io::Result<()> {
+        if self.fork.is_some() {
+            self.own_new()?;
+            self.publish_fork()?;
+        }
+        Ok(())
+    }
+
+    /// Takes the calls that have no result out of the unwritten copy: a row left with nothing
+    /// goes, and the rows after it follow its parent.
+    pub(super) fn forget_unanswered_calls(&mut self) {
+        let Some(fork) = &mut self.fork else {
+            return;
+        };
+        let blocks = |row: &Map<String, Value>, kind: &str, id: &str| -> Vec<String> {
+            let content = row
+                .get("message")
+                .and_then(|message| message["content"].as_array());
+            (content.into_iter().flatten())
+                .filter(|block| block["type"] == kind)
+                .filter_map(|block| block[id].as_str().map(str::to_owned))
+                .collect()
+        };
+        let answered: HashSet<String> = (fork.records.iter())
+            .flat_map(|row| blocks(row, "tool_result", "tool_use_id"))
+            .collect();
+        // The rows that went, each with its parent.
+        let mut gone: HashMap<String, Value> = HashMap::new();
+        fork.records.retain_mut(|row| {
+            let parent = row.get("parentUuid").and_then(Value::as_str);
+            if let Some(parent) = parent.and_then(|parent| gone.get(parent)).cloned() {
+                row.insert("parentUuid".into(), parent);
+            }
+            let calls = blocks(row, "tool_use", "id");
+            if calls.iter().all(|call| answered.contains(call)) {
+                return true;
+            }
+            let Some(content) = row
+                .get_mut("message")
+                .and_then(|message| message["content"].as_array_mut())
+            else {
+                return true;
+            };
+            content.retain(|block| {
+                block["type"] != "tool_use"
+                    || block["id"].as_str().is_some_and(|id| answered.contains(id))
+            });
+            if !content.is_empty() {
+                return true;
+            }
+            if let Some(id) = row.get("uuid").and_then(Value::as_str) {
+                let parent = row.get("parentUuid").cloned().unwrap_or(Value::Null);
+                gone.insert(id.to_owned(), parent);
+            }
+            false
+        });
+        self.ids.retain(|id| !gone.contains_key(id));
+        while let Some(parent) = self.leaf.as_ref().and_then(|leaf| gone.get(leaf)) {
+            self.leaf = parent.as_str().map(str::to_owned);
+        }
     }
 
     pub(super) fn bind_recipient(&mut self, recipient: Option<&str>) {

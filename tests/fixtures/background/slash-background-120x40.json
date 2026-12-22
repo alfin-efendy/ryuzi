@@ -1,0 +1,1624 @@
+{
+ "case": "slash-background-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-20/slash-background-120x40",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "conditions": [
+  "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5; driver/f12_20_slash.py on the harness, one case at a time, outside a command sandbox.",
+  "Each case is a fresh run directory: its own home, profile, AppData, temporary directory and workspace {ws}, the workspace trusted and onboarding done. The mock Provider on loopback answers claude-opus-5-5 from a queue and every other Model with 'ok'.",
+  "Every launch is a ConPTY of 120x40. A foreground shell starts with --session-id and --model claude-opus-5-5 (one without --session-id in bg-prompt). After a handoff a later launch attaches with the short id read from the profile's jobs folder.",
+  "Typed text is one write; a snapshot follows a pause, and the harness waits for quiet output after each step but the busy cases' submit and the slash commands' Enter."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "WT_SESSION": "{dummyGuid}",
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "APPDATA": "{home}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{home}\\AppData\\Local",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "GIT_ALLOW_PROTOCOL": "file",
+  "GIT_TERMINAL_PROMPT": "0",
+  "GIT_SSH_COMMAND": "{sshStub}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--session-id",
+  "{id}",
+  "--model",
+  "claude-opus-5-5"
+ ],
+ "stdinUtf8": null,
+ "summary": "/background (and /bg) forks the shell's conversation into a new background Session, prints the launch block and ends the shell. With a prompt the fork is sent it. In a background Session it leaves for the agent view. Before any prompt it says there is nothing to background.",
+ "normalizations": [
+  "A row not listed is blank. {short} is the background Session's short id (8 hex characters, new at each handoff), {S} its Session id, {clock} a time of day, {done} a turn's completion row, {spinner} a spinner row, {pid} a process id, {startedMs} a time in milliseconds, <run> the run directory."
+ ],
+ "scenarios": {
+  "idle": {
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "aaaaaaaa-0000-4000-8000-0000000000aa",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello. Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "the shell hands its Session over and ends",
+     "steps": [
+      {
+       "label": "hello",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      },
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-exit",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "agents --json --all after the handoff",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 13,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"pid\": {pid},",
+        "3": "    \"id\": \"{short}\",",
+        "4": "    \"cwd\": \"<run>\\\\ws\",",
+        "5": "    \"kind\": \"background\",",
+        "6": "    \"startedAt\": {startedMs},",
+        "7": "    \"sessionId\": \"{S}\",",
+        "8": "    \"name\": \"Say hello.\",",
+        "9": "    \"status\": \"idle\",",
+        "10": "    \"state\": \"blocked\"",
+        "11": "  }",
+        "12": "]"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [
+      "/background",
+      "Enter"
+     ],
+     "exit": "terminated by the harness",
+     "note": "/background in the attached Session: the Client leaves for the agent view",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      },
+      {
+       "label": "again-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "31": "  ❯ /background                 Send this session to the background and free the terminal",
+        "32": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "33": "    /stop                       Stop this background session; transcript and worktree are kept",
+        "34": "    /exit                       Detach from this background session (it keeps running)",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "again-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+        "3": " ▝▝   ▝▝   1 awaiting input",
+        "5": "  Needs input",
+        "6": "  Sessions that have a question or need your decision land here",
+        "7": "❯ ✻ Say hello.    HELLO-DONE                                                                                         13s",
+        "9": "  Working",
+        "10": "  Sessions at work, even after you exit. New ones default to a git worktree",
+        "12": "  Completed",
+        "13": "  Finished sessions wait here for you to review",
+        "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+        "34": "  the sections above so you know when it needs you.",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ describe a task for a new session",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+       }
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "still one Session",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 13,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"pid\": {pid},",
+        "3": "    \"id\": \"{short}\",",
+        "4": "    \"cwd\": \"<run>\\\\ws\",",
+        "5": "    \"kind\": \"background\",",
+        "6": "    \"startedAt\": {startedMs},",
+        "7": "    \"sessionId\": \"{S}\",",
+        "8": "    \"name\": \"Say hello.\",",
+        "9": "    \"status\": \"idle\",",
+        "10": "    \"state\": \"blocked\"",
+        "11": "  }",
+        "12": "]"
+       }
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "attached again: the line of the command stays in the transcript",
+     "steps": [
+      {
+       "label": "wait-attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "12": "❯ /background",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    },
+    {
+     "session": "aaaaaaaa-0000-4000-8000-0000000000aa",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    }
+   ]
+  },
+  "attachedWithPrompt": {
+   "note": "/bg with a prompt inside the background Session: the same leaving, the prompt is not sent",
+   "launches": [
+    {
+     "n": 2,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [
+      "/bg Follow up again.",
+      "Enter"
+     ],
+     "exit": "terminated by the harness",
+     "note": "the agent view",
+     "steps": [
+      {
+       "label": "again-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /bg Follow up again.",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "again-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+        "3": " ▝▝   ▝▝   1 awaiting input",
+        "5": "  Needs input",
+        "6": "  Sessions that have a question or need your decision land here",
+        "7": "❯ ✻ Say hello.    HELLO-DONE                                                                                         10s",
+        "9": "  Working",
+        "10": "  Sessions at work, even after you exit. New ones default to a git worktree",
+        "12": "  Completed",
+        "13": "  Finished sessions wait here for you to review",
+        "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+        "34": "  the sections above so you know when it needs you.",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ describe a task for a new session",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "77777777-0000-4000-8000-000000000077",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    },
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args>Follow up again.</command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    }
+   ]
+  },
+  "withPrompt": {
+   "note": "no --session-id: the background Session still has a new id",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello. Enter",
+      "/bg Follow up after the handoff.",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "/bg with a prompt",
+     "steps": [
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /bg Follow up after the handoff.",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-exit",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "the reply under the original history",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "12": "❯ Follow up after the handoff.",
+        "14": "● FOLLOW-DONE",
+        "16": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "41e62ba8-c71c-4730-b633-ea03fed31913",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    },
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "Follow up after the handoff."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "FOLLOW-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    },
+    {
+     "x-app": "cli-bg",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      },
+      {
+       "role": "assistant",
+       "text": "HELLO-DONE"
+      },
+      {
+       "role": "user",
+       "text": "Follow up after the handoff."
+      }
+     ]
+    }
+   ]
+  },
+  "busy": {
+   "note": "/background while the reply is awaited: at once; the new Session asks again",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "cccccccc-0000-4000-8000-0000000000cc",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello. Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "running-after",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "34": "{spinner}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents"
+       }
+      },
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● SECOND-DONE",
+        "10": "{done}",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "SECOND-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    },
+    {
+     "session": "cccccccc-0000-4000-8000-0000000000cc",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    },
+    {
+     "x-app": "cli-bg",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    }
+   ],
+   "job": {
+    "respawnFlags": [
+     "--reply-on-resume",
+     "--permission-mode",
+     "auto",
+     "--model",
+     "claude-opus-5-5"
+    ],
+    "intent": "Say hello.",
+    "interactiveLineage": true
+   }
+  },
+  "busyWithPrompt": {
+   "note": "/bg with a prompt while the reply is awaited waits its turn as a queued message",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "dddddddd-0000-4000-8000-0000000000dd",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello. Enter",
+      "/bg Follow up after the handoff.",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "34": "{spinner}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /bg Follow up after the handoff.",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "❯ /bg Follow up after the handoff.",
+        "13": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "34": "{spinner}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ Press up to edit queued messages",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents"
+       }
+      },
+      {
+       "label": "bg-exit",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELD-DONE",
+        "10": "{done}",
+        "12": "❯ Follow up after the handoff.",
+        "14": "● SECOND-DONE",
+        "16": "{done}",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELD-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "Follow up after the handoff."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "SECOND-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    },
+    {
+     "session": "dddddddd-0000-4000-8000-0000000000dd",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELD-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    },
+    {
+     "x-app": "cli-bg",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      },
+      {
+       "role": "assistant",
+       "text": "HELD-DONE"
+      },
+      {
+       "role": "user",
+       "text": "Follow up after the handoff."
+      }
+     ]
+    }
+   ]
+  },
+  "busyWithQueuedPrompt": {
+   "note": "/background with a prompt already queued: at once, and the queued prompt is not carried",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "66666666-0000-4000-8000-000000000066",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello. Enter",
+      "Queued prompt. Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "❯ Queued prompt.",
+        "13": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● SECOND-DONE",
+        "10": "{done}",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    },
+    {
+     "x-app": "cli-bg",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Say hello."
+      }
+     ]
+    }
+   ]
+  },
+  "busyTool": {
+   "note": "/background while a Bash call runs: at once; the unanswered call is not carried",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "88888888-0000-4000-8000-000000000088",
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "default"
+     ],
+     "input": [
+      "Run it. Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "running-after",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "● Waiting and printing · 8s",
+        "9": "  ⎿  $ ping -n 30 127.0.0.1 > /dev/null; echo TOOL-OUT (7s)",
+        "10": "     (ctrl+b to run in background)",
+        "34": "{spinner}",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+       }
+      },
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 8,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "  Waiting and printing · 11s",
+        "9": "  ⎿  $ ping -n 30 127.0.0.1 > /dev/null; echo TOOL-OUT (10s)",
+        "10": "     (ctrl+b to run in background)",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "● AFTER-TOOL",
+        "10": "{done}",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "88888888-0000-4000-8000-000000000088",
+     "records": [
+      {
+       "type": "user",
+       "content": "Run it."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "name": "Bash"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    },
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Run it."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "AFTER-TOOL"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "x-app": "cli",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Run it."
+      }
+     ]
+    },
+    {
+     "x-app": "cli-bg",
+     "messages": [
+      {
+       "role": "user",
+       "text": "Run it."
+      }
+     ]
+    }
+   ]
+  },
+  "runningTask": {
+   "note": "/background while a background command runs: no dialog. The harness's job ends the command with the shell, so how the reference keeps one alive is not measured; the new Session gets a notification for it.",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "55555555-0000-4000-8000-000000000055",
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "default"
+     ],
+     "input": [
+      "Run it. Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "hello",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "  Ran 1 shell command",
+        "10": "● STARTED-DONE",
+        "12": "{done} · 1 shell still running",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+       }
+      },
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "  Ran 1 shell command",
+        "10": "● STARTED-DONE",
+        "12": "{done} · 1 shell still running",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on · 1 shell"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "  Ran 1 shell command",
+        "10": "● STARTED-DONE",
+        "12": "{done}",
+        "14": "● Background command \"Held shell\" completed (exit code -1)",
+        "16": "● AFTER-DONE",
+        "18": "{done}",
+        "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "nothingYet": {
+   "note": "/background before any prompt",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "eeeeeeee-0000-4000-8000-0000000000ee",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "/background",
+      "Enter"
+     ],
+     "exit": "terminated by the harness",
+     "note": "",
+     "steps": [
+      {
+       "label": "bg-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "33": "  ❯ /background                 Send this session to the background and free the terminal",
+        "34": "    /fork                       Copy this conversation into a new background session and keep working here",
+        "35": "    /tasks                      View and manage this session's background work",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /background",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ /background",
+        "11": "  ⎿  Nothing to background yet. Send a message first.",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "no Session",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 1,
+       "rows": {
+        "0": "[]"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "eeeeeeee-0000-4000-8000-0000000000ee",
+     "records": [
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>Nothing to background yet. Send a message first.</local-command-stdout>"
+      }
+     ]
+    }
+   ],
+   "requests": []
+  }
+ },
+ "expected": {
+  "block": "backgrounded · {short} and four hints, each command padded to 26 columns, on the main screen from row 0; no resume hint; exit 0",
+  "identity": "the background Session has a new id: it forks the conversation; the original journal ends with a continued-in record and is not written again",
+  "job": {
+   "state": "stopped",
+   "detail": "stopped from session",
+   "tempo": "idle",
+   "intent": "Say hello.",
+   "interactiveLineage": true,
+   "respawnFlags": [
+    "--permission-mode",
+    "auto",
+    "--model",
+    "claude-opus-5-5"
+   ]
+  },
+  "handoffProgress": {
+   "note": "shown while the handoff takes long",
+   "text": "✽ Moving to the background…",
+   "seenIn": "a bg-tool run whose Turn had ended: a ▔ rule on row 38 and this row on 39"
+  }
+ },
+ "static": "The command and its alias: chunk-2r1tn8qs.js (argumentHint [prompt], immediate when the argument is empty). The dispatch and the block: chunk-06334fgv.js (--fork-session --resume, pJt). The job keeps the launch's flags as respawnFlags (chunk-wj13rxdp.js $Xo).",
+ "coverage": "Not measured: a launcher that fails (the harness cannot make it fail); the handoff of a running background command or sub-agent beyond the harness's job ending it; a disabled agent view (ticket 21)."
+}

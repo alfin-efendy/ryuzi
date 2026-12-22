@@ -249,6 +249,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = super::submit::start(
             &mut self.turns,
+            false,
             outgoing,
             self.fallback.as_ref(),
             None,

@@ -49,6 +49,10 @@ pub enum Source {
     /// A prompt the agent view dispatches: the view stays open, the Session runs at once and its
     /// job's detail is the prompt (fixtures/background/agent-view-dispatch-120x40.json).
     View,
+    /// `/background` in a shell: the shell hands its conversation over as a copy, with its own
+    /// launch options, and ends before the Session's first request
+    /// (fixtures/background/slash-background-120x40.json).
+    Slash,
 }
 
 impl Source {
@@ -57,6 +61,7 @@ impl Source {
         match self {
             Source::Shell => "shell",
             Source::View => "fleet",
+            Source::Slash => "slash",
         }
     }
 }
@@ -82,7 +87,21 @@ pub struct Launch {
     pub created_at: u64,
     pub source: Source,
     pub resumed: Option<Resumed>,
+    /// What a shell says of the conversation it hands over.
+    pub handed: Option<Handed>,
 }
+
+/// What a shell says of the conversation it hands over with `/background`: the prompt its job is
+/// named after and the last reply, which is its job's detail while it waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handed {
+    pub intent: String,
+    pub reply: Option<String>,
+}
+
+/// The option of a handed-over Session whose Turn the shell left unanswered: its process asks
+/// again (a `respawnFlags` entry of the reference's job).
+pub const REPLY_ON_RESUME: &str = "--reply-on-resume";
 
 impl Launch {
     pub fn short(&self) -> &str {
@@ -113,7 +132,8 @@ impl Launch {
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
             let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
-            if prompt.starts_with('-') || unnamed {
+            // A shell's options can take any words, so its prompt is always marked off.
+            if prompt.starts_with('-') || unnamed || self.source == Source::Slash {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -148,13 +168,18 @@ impl Launch {
                 "from": resumed.from,
                 "fork": resumed.copy,
             })),
+            "handed": self.handed.as_ref().map(|handed| json!({
+                "intent": handed.intent,
+                "reply": handed.reply,
+            })),
         })
     }
 
-    /// Whether the service holds the acknowledged Session until the Client has exited: only a
-    /// `--bg` Client exits before the first request; the agent view stays open.
+    /// Whether the service holds the acknowledged Session until the Client has exited: a `--bg`
+    /// Client and a shell that hands its Session over exit before the first request; the agent
+    /// view stays open.
     pub fn waits_for_client(&self) -> bool {
-        self.source == Source::Shell
+        matches!(self.source, Source::Shell | Source::Slash)
     }
 
     /// The request `value` carries, or why the service refuses it.
@@ -185,6 +210,7 @@ impl Launch {
         };
         let source = match value["source"].as_str() {
             Some("fleet") => Source::View,
+            Some("slash") => Source::Slash,
             _ => Source::Shell,
         };
         let resumed = match &value["resume"] {
@@ -194,7 +220,8 @@ impl Launch {
                     .filter(|from| !from.is_empty() && !from.starts_with('-'));
                 match (from, resume["fork"].as_bool()) {
                     (Some(from), Some(copy))
-                        if options.is_empty() && (copy || from == session_id) =>
+                        if (options.is_empty() || source == Source::Slash)
+                            && (copy || from == session_id) =>
                     {
                         Some(Resumed {
                             from: from.to_owned(),
@@ -205,6 +232,10 @@ impl Launch {
                 }
             }
         };
+        let handed = value["handed"]["intent"].as_str().map(|intent| Handed {
+            intent: intent.to_owned(),
+            reply: value["handed"]["reply"].as_str().map(str::to_owned),
+        });
         Ok(Launch {
             session_id,
             workspace,
@@ -213,6 +244,7 @@ impl Launch {
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
             source,
             resumed,
+            handed,
         })
     }
 
@@ -220,13 +252,22 @@ impl Launch {
     /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
     /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
-        let idle = self.prompt.is_none();
+        let asks = self.options.iter().any(|option| option == REPLY_ON_RESUME);
+        let idle = self.prompt.is_none() && !asks;
+        let handed = self.handed.as_ref();
         let detail = match (&self.prompt, self.source) {
-            (None, _) => IDLE_DETAIL,
-            (Some(prompt), Source::View) => prompt.as_str(),
-            (Some(_), Source::Shell) => STARTING_DETAIL,
+            (Some(prompt), Source::View) => prompt.clone(),
+            (None, _) if idle => match handed.and_then(|handed| handed.reply.as_deref()) {
+                Some(reply) => shown(reply),
+                None => IDLE_DETAIL.to_owned(),
+            },
+            _ => STARTING_DETAIL.to_owned(),
         };
-        json!({
+        let intent = self
+            .prompt
+            .as_deref()
+            .or(handed.map(|handed| handed.intent.as_str()));
+        let mut job = json!({
             "short": self.short(),
             "sessionId": self.session_id,
             "resumeSessionId": self.session_id,
@@ -234,14 +275,27 @@ impl Launch {
             "cwd": self.workspace,
             "template": "bg",
             "backend": "daemon",
-            "intent": self.prompt.as_deref().unwrap_or_default(),
+            "intent": intent.unwrap_or_default(),
             "name": null,
             "state": "working",
             "detail": detail,
             "tempo": if idle { "blocked" } else { "active" },
             "createdAt": self.created_at,
             "updatedAt": now,
-        })
+        });
+        // A handed-over Session keeps the shell's options for when it is woken.
+        if self.source == Source::Slash {
+            job["interactiveLineage"] = true.into();
+            job["respawnFlags"] = (self.options.iter())
+                .filter(|option| *option != REPLY_ON_RESUME)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into();
+            if idle {
+                job["needs"] = "send a prompt to start".into();
+            }
+        }
+        job
     }
 }
 
@@ -617,6 +671,21 @@ fn label_of_name(job: &Value) -> String {
 /// Whether the job `job` has ended and nothing runs for it (chunk-fhsb242g.js `Fu`).
 pub fn settled(job: &Value) -> bool {
     matches!(job["state"].as_str(), Some("done" | "failed" | "stopped")) && job["tempo"] != "active"
+}
+
+/// `arguments` that start with `--resume <id>`, with the options the job `job` keeps between the
+/// id and the prompt: a Session that goes on or is woken takes them again. Other arguments are
+/// left as they are.
+pub fn with_kept_options(mut arguments: Vec<String>, job: &Value) -> Vec<String> {
+    if arguments.first().map(String::as_str) != Some("--resume") || arguments.len() < 2 {
+        return arguments;
+    }
+    let kept = job["respawnFlags"].as_array().into_iter().flatten();
+    let kept: Vec<String> = kept
+        .filter_map(|option| option.as_str().map(str::to_owned))
+        .collect();
+    arguments.splice(2..2, kept);
+    arguments
 }
 
 /// The job `job` once it is stopped at `now` (chunk-06334fgv.js, the stop handler's write, and
@@ -1121,7 +1190,61 @@ mod tests {
             created_at: 7,
             source: Source::Shell,
             resumed: None,
+            handed: None,
         }
+    }
+
+    /// slash-background-120x40.json: a handed-over Session forks its conversation with the
+    /// shell's options, its prompt always marked off, and its job keeps those options.
+    #[test]
+    fn a_shell_hands_its_session_over_as_a_copy_with_its_options() {
+        let options = ["--model", "anthropic::m", "--permission-mode", "plan"];
+        let handed = Launch {
+            options: options.map(str::to_owned).into(),
+            source: Source::Slash,
+            resumed: Some(Resumed {
+                from: ID.into(),
+                copy: true,
+            }),
+            handed: Some(Handed {
+                intent: "Say hello.".into(),
+                reply: Some("Hello.".into()),
+            }),
+            ..launch(None)
+        };
+        assert!(handed.waits_for_client());
+        assert_eq!(Launch::from_json(&handed.to_json()), Ok(handed.clone()));
+        let session = handed.session_id.clone();
+        let mut arguments = vec!["--session-id", &session, "--fork-session", "--resume", ID];
+        arguments.extend(options);
+        assert_eq!(handed.arguments(), arguments);
+        let job = handed.job(9);
+        assert_eq!(job["intent"], "Say hello.");
+        assert_eq!(job["detail"], "Hello.");
+        assert_eq!(job["needs"], "send a prompt to start");
+        assert_eq!(job["tempo"], "blocked");
+        assert_eq!(job["interactiveLineage"], true);
+        assert_eq!(job["respawnFlags"], json!(options));
+        // With a prompt the job is busy with it.
+        let prompted = Launch {
+            prompt: Some("Go on.".into()),
+            ..handed.clone()
+        };
+        assert_eq!(prompted.arguments()[arguments.len()..], ["--", "Go on."]);
+        assert_eq!(prompted.job(9)["intent"], "Go on.");
+        assert_eq!(prompted.job(9)["tempo"], "active");
+        // Asking again is busy too, and is not kept for a wake.
+        let mut asking = handed.clone();
+        asking.options.push(REPLY_ON_RESUME.into());
+        let job = asking.job(9);
+        assert_eq!(job["tempo"], "active");
+        assert_eq!(job["respawnFlags"], json!(options));
+        let woken = vec!["--resume".to_owned(), ID.to_owned()];
+        assert_eq!(
+            with_kept_options(woken.clone(), &job)[2..],
+            options.map(str::to_owned)
+        );
+        assert_eq!(with_kept_options(woken.clone(), &json!({})), woken);
     }
 
     /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt
