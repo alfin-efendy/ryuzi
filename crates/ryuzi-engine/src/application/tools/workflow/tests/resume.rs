@@ -1,0 +1,425 @@
+//! Resume on controlled workers over the machine's file system (F12 R66; ticket 54): what the
+//! print-mode replay of fixtures/background/workflow-resume-print.json cannot reach. Its agents'
+//! IDs are random, and the replay key of a call after one that ran again holds such an ID: here
+//! each agent takes the recorded ID, so the journal's keys are the recorded ones. A run that was
+//! stopped and has not exited, or ended without its end taken up, is a state no mock reply can
+//! hold (read from the source, chunk-8d7sd4x9.js `X`; not measured).
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Instant;
+
+use serde_json::{json, Value};
+
+use super::super::super::agent::Template;
+use super::super::super::tests::call;
+use super::super::super::{Actions, Check, Notification};
+use super::super::agents::{Attempt, End, Isolate, Spawned, Spawner, Start, Waiting};
+use super::super::records::Keeping;
+use super::super::State;
+use super::WATCHDOG;
+use crate::adapters::output::profile::tests::Scratch;
+use crate::adapters::output::tools::Local;
+use crate::adapters::output::workflow::records::Disk;
+use crate::application::chat::CredentialMask;
+use crate::domain::permission::{Places, Policy, Rule, Source};
+use crate::domain::session::Entrypoint;
+use crate::domain::turn::Usage;
+
+const MODEL: &str = "claude-opus-5-5";
+
+fn recorded(name: &str) -> Value {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/workflow-resume-print.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let found = cases.iter().find(|case| case["case"] == name);
+    found.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// A Session in `scratch` whose Workflow calls run without a question, whose runs keep their
+/// records on disk and whose agents `spawner` starts.
+struct Session {
+    scratch: Scratch,
+    actions: Actions<Local>,
+}
+
+impl Session {
+    fn new(name: &str, spawner: Spawner) -> Session {
+        let scratch = Scratch::new(name);
+        fs::create_dir_all(scratch.0.join("ws")).unwrap();
+        let places = Places {
+            working: vec![plain(scratch.0.join("ws"))],
+            home: None,
+        };
+        let mut policy = Policy::default();
+        let whole = Rule {
+            tool: "Workflow".into(),
+            content: None,
+        };
+        policy.allow(whole, Source::Session);
+        let mut actions = Actions::new(policy, places, Local::new(|_| None, false))
+            .for_client(Default::default(), Entrypoint::Print);
+        let results = plain(scratch.0.clone()).join("project").join("sid");
+        actions.set_session("sid", results.join("tool-results"));
+        actions.start_workflow_agents_with(spawner, 16);
+        actions.keep_workflow_records(Keeping {
+            records: Arc::new(Disk),
+            mask: CredentialMask::default(),
+            model: Arc::new(|| Some(MODEL.into())),
+        });
+        Session { scratch, actions }
+    }
+
+    fn folder(&self) -> PathBuf {
+        plain(self.scratch.0.clone()).join("project").join("sid")
+    }
+
+    /// Makes the Workflow call of `input`: its result, and whether it launched.
+    fn workflow(&mut self, input: &Value) -> (String, bool) {
+        let call = call("toolu_wf54", "Workflow", &input.to_string());
+        let (result, launched) = match self.actions.check(&call) {
+            Check::Run(grant) => {
+                let (result, _) = self.actions.run_workflow(&call, grant);
+                let launched = result.content.contains("runs in the background");
+                (result, launched)
+            }
+            Check::Refuse(result, _) => (result, false),
+            other => panic!("{other:?}"),
+        };
+        (result.content, launched)
+    }
+
+    /// The next notification.
+    fn told(&mut self) -> Notification {
+        let mut told = None;
+        until("a run's end", || {
+            told = self.actions.notification();
+            told.is_some()
+        });
+        told.unwrap()
+    }
+
+    fn id(&self) -> String {
+        self.actions.workflow_runs().last().unwrap().id.clone()
+    }
+
+    fn lines(&self) -> Vec<Value> {
+        let file = (self.folder().join("subagents").join("workflows"))
+            .join(self.id())
+            .join("journal.jsonl");
+        (fs::read_to_string(file).unwrap().lines())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn snapshot(&self) -> Value {
+        let file = self.folder().join("workflows");
+        let file = file.join(format!("{}.json", self.id()));
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    }
+}
+
+/// `path` without the verbatim prefix a canonical path carries on Windows.
+fn plain(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\")
+        .map_or_else(|| path.clone(), PathBuf::from)
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WATCHDOG;
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        thread::yield_now();
+    }
+}
+
+fn spawned(id: String, end: End, tokens: u64) -> Spawned {
+    Spawned {
+        id,
+        tools: Vec::new(),
+        usage: Usage::default(),
+        tokens,
+        tool_uses: 0,
+        end,
+        denials: Vec::new(),
+    }
+}
+
+/// Agents that answer as the recorded journal says: each attempt of a task takes the ID, and the
+/// result or the failure, of the recording's next agent of that label. The tasks asked for.
+fn as_recorded(journal: &[Value]) -> (Spawner, Arc<Mutex<Vec<String>>>) {
+    let mut answers: HashMap<String, VecDeque<(String, End)>> = HashMap::new();
+    for entry in journal.iter().filter(|entry| entry["type"] == "started") {
+        let id = entry["agentId"].as_str().unwrap();
+        let result = (journal.iter())
+            .find(|e| e["type"] == "result" && e["agentId"] == id)
+            .map(|e| End::Completed(e["result"].as_str().unwrap().to_owned()));
+        let label = entry["label"].as_str().unwrap().to_owned();
+        let end = result.unwrap_or_else(|| End::Failed("refused".into()));
+        answers
+            .entry(label)
+            .or_default()
+            .push_back((id.to_owned(), end));
+    }
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (answers, told) = (Mutex::new(answers), asked.clone());
+    let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
+        let task = attempt.prompt.rsplit_once("\n  ").expect("a framed task").1;
+        told.lock().unwrap().push(task.to_owned());
+        let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = answers.get_mut(task).and_then(VecDeque::pop_front);
+        let (id, end) = next.unwrap_or_else(|| panic!("no recorded agent left for {task}"));
+        (attempt.begin)(&id, MODEL, MODEL);
+        let tokens = if matches!(end, End::Completed(_)) { 13 } else { 0 };
+        Box::new(move || spawned(id, end, tokens))
+    });
+    (spawner(start), asked)
+}
+
+fn spawner(start: Start) -> Spawner {
+    Arc::new(move |_: Template| {
+        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        (start.clone(), isolate)
+    })
+}
+
+/// The recorded case `name`, call by call, on the recorded agents: each call asks the recorded
+/// tasks and ends with the recorded result and counts, and the run's journal, log and progress
+/// are the recorded ones, keys and agent IDs included.
+fn replayed(name: &str) {
+    let case = recorded(name);
+    let journal = case["expect"]["journal"].as_array().unwrap();
+    let (spawner, asked) = as_recorded(journal);
+    let mut session = Session::new(&format!("resume-{name}"), spawner);
+    let calls = case["expect"]["calls"].as_array().unwrap();
+    let queued = (case["queue"].as_array().unwrap().iter())
+        .filter_map(|entry| entry.get("toolUse"))
+        .filter(|call| call["name"] == "Workflow");
+    for (queued, expected) in queued.zip(calls) {
+        let mut input = queued["input"].clone();
+        let mode = input["description"].as_str().map(str::to_owned);
+        if mode.is_some() {
+            input["resumeFromRunId"] = json!(session.id());
+        }
+        if mode.as_deref() == Some("resume-path") {
+            let run = &session.actions.workflow_runs()[0];
+            let saved = run.script_file.clone().unwrap();
+            let text = fs::read_to_string(&saved).unwrap();
+            fs::write(&saved, text.replace("'THREE'", "'THREE-EDITED'")).unwrap();
+            input.as_object_mut().unwrap().remove("script");
+            input["scriptPath"] = json!(saved);
+        }
+        asked.lock().unwrap().clear();
+        let (result, launched) = session.workflow(&input);
+        assert!(launched, "{result}");
+        let notice = session.told().notice;
+        let mut tasks = asked.lock().unwrap().clone();
+        let mut recorded: Vec<String> = (expected["agentTasks"].as_array().unwrap().iter())
+            .map(|task| task.as_str().unwrap().to_owned())
+            .collect();
+        // A failed agent's request was retried by the recording's client, not by a call.
+        recorded.dedup();
+        tasks.sort();
+        recorded.sort();
+        assert_eq!(tasks, recorded, "{}", expected["id"]);
+        let told = &expected["notification"];
+        let tag = |text: &str, tag: &str| {
+            let (_, rest) = text.split_once(&format!("<{tag}>"))?;
+            Some(rest.split_once(&format!("</{tag}>"))?.0.to_owned())
+        };
+        assert_eq!(tag(&notice, "result").as_deref(), told["result"].as_str());
+        let usage = told["usage"].as_str().unwrap();
+        for count in ["agent_count", "agents_done", "agents_error", "subagent_tokens"] {
+            assert_eq!(tag(&notice, count), tag(usage, count), "{count}: {notice}");
+        }
+        assert_eq!(session.actions.workflow_runs().len(), 1, "one entry");
+    }
+    let sorted = |lines: &[Value]| {
+        let mut lines: Vec<String> = (lines.iter())
+            .map(|line| {
+                let mut line = line.clone();
+                line.as_object_mut().unwrap().shift_remove("sessionId");
+                line.to_string()
+            })
+            .collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(sorted(&session.lines()), sorted(journal));
+    let snapshot = session.snapshot();
+    let expected = &case["expect"]["snapshot"];
+    assert_eq!(snapshot["logs"], expected["logs"]);
+    let mut progress = snapshot["workflowProgress"].clone();
+    for entry in progress.as_array_mut().unwrap() {
+        for time in ["startedAt", "queuedAt", "lastProgressAt"] {
+            if let Some(value) = entry.get_mut(time) {
+                *value = json!("{epochMs}");
+            }
+        }
+        if let Some(value) = entry.get_mut("durationMs") {
+            *value = json!("{durationMs}");
+        }
+    }
+    assert_eq!(
+        progress.to_string(),
+        expected["workflowProgress"].to_string()
+    );
+}
+
+#[test]
+fn unchanged_and_edited_prompts_replay_the_recorded_keys() {
+    replayed("replay");
+}
+
+/// The call after a failed one that ran again gets a new key, which the next resume finds.
+#[test]
+fn the_calls_after_a_failed_one_replay_the_recorded_keys() {
+    replayed("failed");
+    replayed("failed-once");
+}
+
+#[test]
+fn changed_slots_replay_the_recorded_keys() {
+    replayed("slots");
+    replayed("slots-direct");
+}
+
+#[test]
+fn an_edited_saved_script_replays_the_recorded_keys() {
+    replayed("by-path");
+}
+
+/// One attempt held until the test ends it.
+struct Held {
+    end: Sender<End>,
+}
+
+fn held_workers() -> (Spawner, Receiver<Held>) {
+    let (asked, attempts) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
+        let (end, ended) = mpsc::channel();
+        (attempt.begin)("a0000000000000001", MODEL, MODEL);
+        let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = asked.send(Held { end });
+        Box::new(move || {
+            let end = ended.recv_timeout(WATCHDOG).unwrap_or(End::Stopped);
+            spawned("a0000000000000001".into(), end, 0)
+        })
+    });
+    (spawner(start), attempts)
+}
+
+const HELD: &str = "export const meta = { name: 'held', description: 'Held run' };\n\
+                    return await agent('held');";
+
+/// A running run is refused, naming TaskStop and its Task; a stopped one whose agent is still
+/// ending is refused too; once it exited it is resumed under its ID, in its one entry of the run
+/// list.
+#[test]
+fn a_run_is_resumed_only_once_it_has_exited() {
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("resume-busy", spawner);
+    assert!(session.workflow(&json!({"script": HELD})).1);
+    let held = asked.recv_timeout(WATCHDOG).unwrap();
+    let id = session.id();
+    let task = session.actions.workflow_runs()[0].task.clone();
+    let again = json!({"script": HELD, "resumeFromRunId": id});
+
+    let (running, launched) = session.workflow(&again);
+    assert!(!launched);
+    for fact in [&*id, &task, "running", "TaskStop", "task_id"] {
+        assert!(running.contains(fact), "{fact}: {running}");
+    }
+
+    assert!(session.actions.workflows.kill(&task).is_some());
+    let (ending, launched) = session.workflow(&again);
+    assert!(!launched);
+    // Facts: the run, its Task, that it has not exited, what a resume now would do, and the
+    // wait. TaskStop reaches no run that was stopped, so none is named.
+    for fact in [&*id, &task, "not exited", "two copies", "journal", "wait"] {
+        assert!(ending.to_lowercase().contains(fact), "{fact}: {ending}");
+    }
+    assert!(!ending.contains("TaskStop"), "{ending}");
+
+    held.end.send(End::Stopped).unwrap();
+    until("the run's exit", || {
+        session.actions.workflow_runs()[0].exited()
+    });
+    let (result, launched) = session.workflow(&again);
+    assert!(launched, "{result}");
+    let runs = session.actions.workflow_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!((&runs[0].id, runs[0].state), (&id, State::Running));
+    assert_ne!(runs[0].task, task);
+    let held = asked.recv_timeout(WATCHDOG).expect("the call runs again");
+    held.end.send(End::Completed("DONE".into())).unwrap();
+    let told = session.told();
+    assert!(told.notice.contains(r#"<result>"DONE"</result>"#));
+}
+
+/// A run that ended while nothing took up its end is resumed, and its end is still told, before
+/// the resumed run's own.
+#[test]
+fn an_end_not_taken_up_yet_is_still_told_once_the_run_is_resumed() {
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("resume-untold", spawner);
+    assert!(session.workflow(&json!({"script": HELD})).1);
+    let held = asked.recv_timeout(WATCHDOG).unwrap();
+    held.end.send(End::Completed("FIRST".into())).unwrap();
+    until("the run's exit", || {
+        session.actions.workflow_runs()[0].exited()
+    });
+    let first = session.actions.workflow_runs()[0].task.clone();
+    let again = json!({"script": HELD, "resumeFromRunId": session.id()});
+
+    let (result, launched) = session.workflow(&again);
+    assert!(launched, "{result}");
+    let second = session.actions.workflow_runs()[0].task.clone();
+    let told = session.told();
+    assert_eq!(told.ended.task.id, first);
+    assert!(told.notice.contains(r#"<result>"FIRST"</result>"#));
+    // The call comes from the journal: no agent is asked.
+    let told = session.told();
+    assert_eq!(told.ended.task.id, second);
+    assert!(told.notice.contains(r#"<result>"FIRST"</result>"#));
+    assert!(asked.try_recv().is_err());
+    assert!(session.actions.notification().is_none());
+}
+
+/// A run whose journal is gone has nothing to resume, though the run list holds it; a run with a
+/// journal and no entry in the list, as after the Session was reopened, is resumed.
+#[test]
+fn the_journal_alone_decides_whether_a_settled_run_is_resumed() {
+    let (spawner, _asked) = held_workers();
+    let mut session = Session::new("resume-journal", spawner);
+    let script = "export const meta = { name: 'quick', description: 'Quick' };\nreturn 1;";
+    assert!(session.workflow(&json!({"script": script})).1);
+    session.told();
+    let id = session.id();
+    let folder = session.folder().join("subagents").join("workflows");
+    let file = folder.join(&id).join("journal.jsonl");
+
+    let unlisted = "wf_00000000-000";
+    fs::create_dir_all(folder.join(unlisted)).unwrap();
+    fs::write(folder.join(unlisted).join("journal.jsonl"), "").unwrap();
+    let (result, launched) =
+        session.workflow(&json!({"script": script, "resumeFromRunId": unlisted}));
+    assert!(launched, "{result}");
+    session.told();
+    assert_eq!(session.actions.workflow_runs().len(), 2);
+
+    fs::remove_file(file).unwrap();
+    let (refusal, launched) = session.workflow(&json!({"script": script, "resumeFromRunId": id}));
+    assert!(!launched);
+    for fact in [&*id, "journal", "nothing to resume"] {
+        assert!(refusal.contains(fact), "{fact}: {refusal}");
+    }
+}

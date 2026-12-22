@@ -26,7 +26,11 @@
 //! fixtures/background/workflow-paths-print.json). The permission decision reads the file, and
 //! what it read then is what runs. A launch without a path saves the script it runs as
 //! `workflows/scripts/<slug>-<runId>.js` in the Session's folder; either way the launch names the
-//! file. Resume (54) is not built yet: its input is refused with Ryuzi's own words.
+//! file.
+//!
+//! `resumeFromRunId` runs an earlier run of the Session again under its ID, in its one entry of
+//! the run list; its agent() calls take the results its journal saved ([`resume`]; ticket 54,
+//! fixtures/background/workflow-resume-print.json).
 //!
 //! [`lookup`]: crate::application::workflow::lookup
 
@@ -61,6 +65,7 @@ use agents::{Agents, Counts};
 pub mod agents;
 pub(super) mod paths;
 pub mod records;
+pub mod resume;
 pub mod stagger;
 
 /// What every Workflow description tells, isolation with it, before the guidance of the model
@@ -191,12 +196,24 @@ const CONTROL: &str = r#"InputValidationError: [
   }
 ]"#;
 
-/// What a script file gets where the client has no file system, and Ryuzi's refusal of the input
-/// a later ticket builds (54).
+/// The schema's refusal of a `resumeFromRunId` that is no run ID, as the comparator writes it
+/// (workflow-resume-print.json, refusals).
+const MALFORMED_RUN: &str = r#"InputValidationError: [
+  {
+    "origin": "string",
+    "code": "invalid_format",
+    "format": "regex",
+    "pattern": "/^wf_[a-z0-9-]{6,}$/",
+    "path": [
+      "resumeFromRunId"
+    ],
+    "message": "Invalid string: must match pattern /^wf_[a-z0-9-]{6,}$/"
+  }
+]"#;
+
+/// What a script file gets where the client has no file system.
 const NO_FILES: &str =
     "Workflow cannot run a script file in this build. Pass the script inline in script.";
-const NO_RESUME: &str =
-    "Workflow cannot resume a run in this build. Start a new run without resumeFromRunId.";
 
 /// What a script's agent() calls fail with where no shared child runner is set.
 const NO_AGENTS: &str = "agent() cannot start an agent in this build of Ryuzi";
@@ -264,7 +281,7 @@ pub(super) struct Input {
     script: Option<String>,
     name: Option<String>,
     script_path: Option<String>,
-    resume: Option<String>,
+    pub(super) resume: Option<String>,
     /// As given, untyped; `None` without the member.
     args: Option<Value>,
 }
@@ -312,7 +329,7 @@ pub(super) fn input(call: &ToolUse) -> Result<Input, Option<String>> {
         .as_deref()
         .is_some_and(|id| !run_id_pattern(id))
     {
-        return Err(None);
+        return Err(Some(MALFORMED_RUN.into()));
     }
     let named = |member: &Option<String>| member.as_deref().is_some_and(|text| !text.is_empty());
     if !named(&input.script) && !named(&input.name) && !named(&input.script_path) {
@@ -379,22 +396,24 @@ pub(super) fn catalog(found: Found, runner: &dyn Runner) -> Catalog {
 }
 
 /// The validation stage of an input the schema took (chunk-8d7sd4x9.js, `validateInput`): a
-/// `scriptPath` must be one `reader` may read; resume is refused; a `name` without a path must
-/// name a workflow of `catalog`. The script validated is the inline one, else the one the path's
-/// file or the name's holds; it must show no control character and pass ticket 41's checks, an
-/// inline one also for the clock. The refusal's text, without its error mark.
+/// `scriptPath` must be one `reader` may read; a run to resume must be one that can be, else
+/// `unresumable` says why not; a `name` without a path must name a workflow of `catalog`. The
+/// script validated is the inline one, else the one the path's file or the name's holds; it must
+/// show no control character and pass ticket 41's checks, an inline one also for the clock. The
+/// refusal's text, without its error mark.
 pub(super) fn validate(
     input: &Input,
     runner: &dyn Runner,
     catalog: &Catalog,
     reader: Option<&paths::Reader>,
+    unresumable: Option<String>,
 ) -> Result<Validated, String> {
     let path = script_path(input);
     if let Some(path) = path {
         reader.ok_or(NO_FILES)?.check(path)?;
     }
-    if input.resume.is_some() {
-        return Err(NO_RESUME.into());
+    if let Some(why) = unresumable {
+        return Err(why);
     }
     let found = match named(input).filter(|_| path.is_none()) {
         Some(name) => match catalog.find(name) {
@@ -451,6 +470,8 @@ pub(super) struct Reviewed {
     pub reader: Option<paths::Reader>,
     pub script: Option<String>,
     pub mask: Option<CredentialMask>,
+    /// What the run takes from the journal of the run its call resumes.
+    pub resume: Option<resume::Resumed>,
 }
 
 impl From<Catalog> for Reviewed {
@@ -477,7 +498,7 @@ fn selected(input: &Input, runner: &dyn Runner, catalog: &Catalog) -> Result<Val
             validation::validate(&found.script, Origin::Stored, runner)
                 .map_err(|failure| failure.to_string())
         }
-        None => validate(input, runner, catalog, None),
+        None => validate(input, runner, catalog, None, None),
     }
 }
 
@@ -507,6 +528,8 @@ pub struct Run {
     call: String,
     file: PathBuf,
     transcripts: Option<PathBuf>,
+    /// The `args` of its call.
+    args: Option<Value>,
     /// The file of the script it runs: the one its call named, or the copy saved for it.
     script_file: Option<PathBuf>,
     started: Instant,
@@ -556,7 +579,8 @@ impl Run {
 
 /// How a run ended, sent by its thread.
 struct Ended {
-    id: String,
+    /// The run's Task: a resumed run has its earlier run's ID and a Task of its own.
+    task: String,
     outcome: Outcome,
     took: Duration,
 }
@@ -564,6 +588,9 @@ struct Ended {
 /// The Session's workflow runs, in launch order, and the ends their threads sent.
 pub struct Runs {
     list: Vec<Run>,
+    /// The runs a resume took out of the list: a client may still count what their agents
+    /// spent once it takes up their ends ([`Runs::by_task`]).
+    replaced: Vec<Run>,
     sender: Sender<Ended>,
     ends: Receiver<Ended>,
     pub(super) on_end: fn(),
@@ -578,6 +605,7 @@ impl Default for Runs {
         let (sender, ends) = mpsc::channel();
         Runs {
             list: Vec::new(),
+            replaced: Vec::new(),
             sender,
             ends,
             on_end: || {},
@@ -591,6 +619,12 @@ impl Runs {
     /// The run list.
     pub fn list(&self) -> &[Run] {
         &self.list
+    }
+
+    /// The run of the Task `task`, also one a resume took out of the list.
+    pub(super) fn by_task(&self, task: &str) -> Option<&Run> {
+        let mut runs = self.list.iter().chain(&self.replaced);
+        runs.find(|run| run.task == task)
     }
 
     /// Whether a run has not ended, or ended without its end taken up.
@@ -612,7 +646,7 @@ impl Runs {
             body: validated.body.clone(),
             args,
         };
-        let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
+        let (stop, sender, task) = (run.stop.clone(), self.sender.clone(), run.task.clone());
         let started = run.started;
         let on_end = self.on_end;
         let agents = run.agents.clone();
@@ -629,7 +663,7 @@ impl Runs {
                 snapshot(agents, &outcome, took);
             }
             // The Session may have ended: then nobody takes the end up.
-            if sender.send(Ended { id, outcome, took }).is_ok() {
+            if sender.send(Ended { task, outcome, took }).is_ok() {
                 on_end();
             }
         };
@@ -637,8 +671,27 @@ impl Runs {
             .start(script, Box::new(host), stop, Box::new(ended))
             .map_err(|error| error.to_string())?;
         run.thread = Some(thread);
+        // One entry for each run ID: a resumed run takes the place of the run it resumes, which
+        // has exited (chunk-dy1shxyf.js `o$r`).
+        if let Some(at) = self.list.iter().position(|earlier| earlier.id == run.id) {
+            self.replaced.push(self.list.remove(at));
+        }
         self.list.push(run);
         Ok(())
+    }
+
+    /// Why the run `id` of the list cannot be resumed now, when it runs or has not exited
+    /// (chunk-8d7sd4x9.js `X`). A run whose script has ended is decided: it no longer runs,
+    /// though its end may not be taken up yet.
+    fn busy(&self, id: &str) -> Option<String> {
+        let run = self.list.iter().find(|run| run.id == id)?;
+        match () {
+            _ if run.state == State::Running && !run.decided.load(Ordering::SeqCst) => {
+                Some(resume::running(id, &run.task))
+            }
+            _ if !run.exited() => Some(resume::exiting(id, &run.task)),
+            _ => None,
+        }
     }
 
     /// Whether TaskStop can stop a run of the Task `task`: one that runs and whose script has not
@@ -676,7 +729,7 @@ impl Runs {
     fn ended(&mut self) -> Option<(&Run, Outcome, Duration)> {
         let (run, ended) = loop {
             let ended = self.ends.try_recv().ok()?;
-            let at = self.list.iter().position(|run| run.id == ended.id)?;
+            let at = self.list.iter().position(|run| run.task == ended.task)?;
             if self.list[at].state == State::Running {
                 break (&mut self.list[at], ended);
             }
@@ -881,9 +934,21 @@ fn record(run: &Run, transcripts: Option<&Path>, error: Option<&str>) -> Value {
     record
 }
 
+/// The call that resumes `run` from its saved script, its strings in `quote`, with `args` when
+/// there are any to name; none for a run without a script file or without a journal.
+fn resume_call(run: &Run, quote: char, args: Option<&Value>) -> Option<String> {
+    run.agents.as_ref().and_then(Agents::journal)?;
+    let file = run.script_file.as_ref()?.display();
+    let args = args.map_or_else(String::new, |args| format!(", args: {args}"));
+    Some(format!(
+        "Workflow({{scriptPath: {quote}{file}{quote}, resumeFromRunId: {quote}{}{quote}{args}}})",
+        run.id
+    ))
+}
+
 /// What a launch tells the Model: the Task, its summary, the folder of its agents'
-/// transcripts, the file of its script and how to run it again from there, and that a
-/// notification follows. Ryuzi's own words.
+/// transcripts, the file of its script and how to run it again from there, how to resume it when
+/// it keeps a journal, and that a notification follows. Ryuzi's own words.
 fn launched_text(run: &Run) -> String {
     let mut text = format!(
         "The workflow runs in the background as task {}.\nSummary: {}",
@@ -904,15 +969,31 @@ fn launched_text(run: &Run) -> String {
             run.id
         ));
     }
+    if let Some(call) = resume_call(run, '"', None) {
+        text.push_str(&format!(
+            "\nTo resume it after you edited the script, or after it was stopped, with the same \
+             args if it had any: {call}. Its agent() calls give their saved results up to the \
+             first one that failed, changed (edited, added, removed or moved) or never started; \
+             that call and every later one run anew. A saved result may be empty: read \
+             journal.jsonl before you count on there being something to recover."
+        ));
+    }
     text.push_str("\n\nA notification arrives when the run has ended.");
     text
 }
 
 /// A new run of `validated`, started by the call `call`, whose output file is `file` and whose
-/// agents' transcripts go to `transcripts`.
-fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option<PathBuf>) -> Run {
+/// agents' transcripts go to `transcripts`, under the ID `resumed` of the run it resumes, or a
+/// new one.
+fn new_run(
+    validated: &Validated,
+    call: &str,
+    file: PathBuf,
+    transcripts: Option<PathBuf>,
+    resumed: Option<&str>,
+) -> Run {
     let meta = &validated.meta;
-    let id = run_id();
+    let id = resumed.map_or_else(run_id, str::to_owned);
     let transcripts = transcripts.map(|folder| folder.join(&id));
     Run {
         id,
@@ -924,6 +1005,7 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
         call: call.to_owned(),
         file,
         transcripts,
+        args: None,
         script_file: None,
         started: Instant::now(),
         stop: Stop::default(),
@@ -944,10 +1026,11 @@ pub(super) struct Launch {
 }
 
 /// Launches the Workflow `call` of the Session whose output files `output` creates and whose
-/// folder `session` is: compiles its script, the script `reviewed` read from its `scriptPath`, or
-/// that of the workflow its `name` finds, and starts its run in `runs`, whose children the same
-/// catalog and reader find and whose agent() calls `agents` runs, or fail without one. A run
-/// whose call names no file has its script saved in the Session's folder.
+/// folder `session` is, under the ID of the run it resumes when `reviewed` holds that run's
+/// journal: compiles its script, the script `reviewed` read from its `scriptPath`, or that of
+/// the workflow its `name` finds, and starts its run in `runs`, whose children the same catalog
+/// and reader find and whose agent() calls `agents` runs, or fail without one. A run whose call
+/// names no file has its script saved in the Session's folder.
 pub(super) fn launch(
     call: &ToolUse,
     runner: Arc<dyn Runner + Send + Sync>,
@@ -962,8 +1045,12 @@ pub(super) fn launch(
         reader,
         script: file,
         mask,
+        resume,
     } = reviewed.into();
     let input = input(call).map_err(|text| text.unwrap_or_default())?;
+    if input.resume.is_some() != resume.is_some() {
+        return Err("The workflow was not checked before its launch".into());
+    }
     let path = script_path(&input);
     let validated = match (path, &file) {
         (Some(_), Some(file)) => {
@@ -988,7 +1075,8 @@ pub(super) fn launch(
         (None, _) => selected(&input, runner.as_ref(), &catalog)?,
     };
     let transcripts = session.map(|folder| folder.join("subagents").join("workflows"));
-    let mut run = new_run(&validated, &call.id, PathBuf::new(), transcripts);
+    let resumed = input.resume.as_deref();
+    let mut run = new_run(&validated, &call.id, PathBuf::new(), transcripts, resumed);
     if let Err(failure) = validation::compile(&validated) {
         let error = failure.to_string();
         return Ok(Launch {
@@ -998,6 +1086,7 @@ pub(super) fn launch(
         });
     }
     run.file = output(&run.task)?;
+    run.args.clone_from(&input.args);
     // The script that runs: the file's, a named workflow's own, as `selected` picks it, or the
     // inline one.
     let script = match (file, named(&input)) {
@@ -1045,9 +1134,11 @@ pub(super) fn launch(
             title: meta.title.clone(),
             phases: phases.collect(),
         };
+        if let Some(resume) = resume {
+            agents.resume(resume);
+        }
         agents.launched(&run.id, header);
     }
-    let text = launched_text(&run);
     let record = record(&run, run.transcripts.as_deref(), None);
     let offline = Offline {
         catalog: Arc::new(catalog),
@@ -1063,6 +1154,7 @@ pub(super) fn launch(
         None => Arc::new(offline),
     };
     run.agents = agents;
+    let text = launched_text(&run);
     let host = Globals::new(callbacks, runner.clone(), Arc::new(Wall::default()), None);
     runs.launch(runner, host, &validated, input.args, run)?;
     Ok(Launch {
@@ -1143,18 +1235,34 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
                 lines.push(format!("<result>{}</result>", result(&value.to_string())));
             }
             if let Some(journal) = run.agents.as_ref().and_then(Agents::journal) {
-                let note = diagnostics(&journal);
-                lines.push(format!(
-                    "<diagnostics>{}</diagnostics>",
-                    monitor::escape(&note)
-                ));
+                let mut note = diagnostics(&journal);
+                if let Some(call) = resume_call(run, '\'', run.args.as_ref()) {
+                    note.push_str(&format!(
+                        "\nTo run it again after an edit of the script: {call}. Its agent() calls \
+                         give their saved results up to the first one that failed or changed \
+                         (edited, added, removed or moved); that call and every later one run \
+                         anew. A call a usage limit refused usually runs again without ending \
+                         that: finished calls after it still give their saved results."
+                    ));
+                }
+                if let Some(resumed) = run.agents.as_ref().and_then(Agents::resumed) {
+                    note.insert_str(0, &format!("{resumed}\n"));
+                }
+                lines.push(diagnosed(&note));
             }
             format!("Dynamic workflow \"{}\" completed", run.description)
         }
         outcome => {
             if let Some(folder) = &run.transcripts {
-                let note = format!("Transcripts of the run's agents: {}", folder.display());
+                let mut note = format!("Transcripts of the run's agents: {}", folder.display());
+                if let Some(call) = resume_call(run, '\'', run.args.as_ref()) {
+                    let resume = format!("To resume after you edit the script: {call}\n");
+                    note.insert_str(0, &resume);
+                }
                 lines.push(format!("<recovery>{}</recovery>", monitor::escape(&note)));
+            }
+            if let Some(resumed) = run.agents.as_ref().and_then(Agents::resumed) {
+                lines.push(diagnosed(&resumed));
             }
             format!(
                 "Dynamic workflow \"{}\" failed: {}",
@@ -1190,6 +1298,11 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         took.as_millis()
     ));
     (status, summary, lines)
+}
+
+/// The `<diagnostics>` line of a notification.
+fn diagnosed(note: &str) -> String {
+    format!("<diagnostics>{}</diagnostics>", monitor::escape(note))
 }
 
 /// What a completed run's notification says of its journal: Ryuzi's own words for the

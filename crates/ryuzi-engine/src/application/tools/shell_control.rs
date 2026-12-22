@@ -216,6 +216,11 @@ impl<E: Effects> Actions<E> {
         self.workflows.list()
     }
 
+    /// The workflow run of the Task `task`, also one a resumed run replaced in the run list.
+    pub fn workflow_run(&self, task: &str) -> Option<&workflow::Run> {
+        self.workflows.by_task(task)
+    }
+
     /// Notify the client's debug log once a workflow thread has sent its end.
     pub fn on_workflow_end(&mut self, log: fn()) {
         self.workflows.on_end = log;
@@ -764,6 +769,16 @@ impl<E: Effects> Actions<E> {
             .workflow_records
             .as_ref()
             .map(|keeping| keeping.mask.clone());
+        let resumes = workflow::input(call).ok().and_then(|input| input.resume);
+        if let Some(run) = resumes {
+            // An end that waits is told as the earlier run's before this one takes its place,
+            // and the run is checked again as it is now (chunk-8d7sd4x9.js, `call`).
+            self.take_up_ends();
+            match self.resumable(&run) {
+                Ok(journal) => reviewed.resume = Some(workflow::resume::Resumed::new(&journal)),
+                Err(text) => return refused(text),
+            }
+        }
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let folder = self.session_folder();
         let cwd = self.cwd();

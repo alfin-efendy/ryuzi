@@ -465,7 +465,8 @@ fn unmarked(text: &str) -> &str {
 
 /// The recorded launch's result, record and meta against Ryuzi's. The result's facts: the
 /// summary; the script's file; that the file is edited with Write or Edit and run again through
-/// `scriptPath`, without sending the script; the run's ID.
+/// `scriptPath`, without sending the script; the run's ID; the call that resumes the run from
+/// the file (ticket 54). The file is named as often as the recording names it.
 fn assert_launch(at: &str, recorded: &Value, got: &Got, replayed: &Replayed) {
     let named = |text: &str| replayed.layout.named(text, &replayed.session);
     let said = recorded["result"]["content"].as_str().unwrap();
@@ -478,7 +479,12 @@ fn assert_launch(at: &str, recorded: &Value, got: &Got, replayed: &Replayed) {
         assert_eq!(line(&content, head), line(said, head), "{at}: {content}");
     }
     let file = line(said, "Script file: ").unwrap();
-    assert_eq!(content.matches(&file).count(), 2, "{at}: {content}");
+    let named_as_often = said.matches(&file).count();
+    assert_eq!(named_as_often, 3, "{at}: {said}");
+    assert_eq!(content.matches(&file).count(), 3, "{at}: {content}");
+    let run = line(said, "Run ID: ").unwrap();
+    let resume = format!("{{scriptPath: \"{file}\", resumeFromRunId: \"{run}\"}}");
+    assert!(said.contains(&resume) && content.contains(&resume), "{at}: {content}");
     for fact in [
         "Write or Edit",
         "scriptPath",

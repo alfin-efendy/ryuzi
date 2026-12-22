@@ -50,13 +50,17 @@ pub fn make(
 }
 
 /// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
-/// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock).
+/// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock). The one
+/// an earlier attempt of a resumed workflow's call left kept is entered again ([`enter_kept`]).
 pub fn make_for_agent(
     working: &Path,
     name: &str,
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, worktree::Unmade> {
+    if let Some(kept) = enter_kept(working, name, pid) {
+        return Ok(kept);
+    }
     add(
         working,
         Some(name),
@@ -66,6 +70,48 @@ pub fn make_for_agent(
         worktree::agent_lock_reason,
     )
     .map_err(unmade)
+}
+
+/// The worktree `name` that is already there, locked for the agent, as the reference enters an
+/// agent's existing worktree again (chunk-dy1shxyf.js `ie?.isolation`; the worktree's
+/// `existed:!0`). A workflow's call names the same worktree when a resumed run makes it again.
+/// Only one of this name on its own branch that nobody holds, with the commit it was made from,
+/// is entered: anything else in that folder is left alone and refused as before.
+fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
+    if worktree::refusal(name).is_some() {
+        return None;
+    }
+    let git = Git::at(&files::repository_root(working)?)?;
+    let path = git
+        .root
+        .join(".ryuzi")
+        .join("worktrees")
+        .join(worktree::folder(name));
+    let branch = worktree::branch(name);
+    let entry = git.registered(&path).ok()??;
+    if !entry.managed || entry.lock.is_some() || entry.branch.as_deref() != Some(&branch) {
+        return None;
+    }
+    let file = git.run(&path, &["rev-parse", "--git-path", worktree::BASE_FILE]);
+    let base = fs::read_to_string(path.join(file.ok()?.trim())).ok()?;
+    let base = base.trim().to_owned();
+    if base.is_empty() {
+        return None;
+    }
+    let lock = worktree::agent_lock_reason(name, pid);
+    let target = path.to_string_lossy();
+    git.run(
+        &git.root,
+        &["worktree", "lock", "--reason", &lock, &target],
+    )
+    .ok()?;
+    Some(worktree::Made {
+        branch,
+        repository: git.root,
+        path,
+        base,
+        lock,
+    })
 }
 
 fn unmade(refusal: Refusal) -> worktree::Unmade {
@@ -584,5 +630,38 @@ mod tests {
         });
         assert_eq!((listed.as_deref(), reads), (Ok("worktree D:/p"), 3));
         assert_eq!(again(|| Err(met.to_owned())), Err(met.to_owned()));
+    }
+
+    /// A resumed run's call makes the worktree its earlier attempt made: it is entered again only
+    /// while nobody holds it and it is still on its own branch, with the commit it was made from.
+    #[test]
+    fn a_kept_agent_worktree_is_entered_only_unlocked_and_on_its_own_branch() {
+        let scratch = crate::adapters::output::profile::tests::Scratch::new("kept-worktree");
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let make = || make_for_agent(&root, "wf_1-1", &Settings::default(), 1);
+        let made = make().expect("a fresh worktree");
+        fs::write(made.path.join("kept.txt"), "kept").unwrap();
+        // Still held by its first owner.
+        assert!(make().is_err());
+        git.unlock(&made.path).unwrap();
+        let again = make().expect("the kept worktree");
+        assert_eq!(
+            (&again.path, &again.branch, &again.base),
+            (&made.path, &made.branch, &made.base)
+        );
+        assert!(again.path.join("kept.txt").is_file());
+        git.unlock(&made.path).unwrap();
+        git.run(&made.path, &["switch", "-q", "-c", "other"]).unwrap();
+        assert!(make().is_err());
     }
 }
