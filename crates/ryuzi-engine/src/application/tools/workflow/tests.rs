@@ -770,9 +770,9 @@ fn workflow_needs_a_runner_in_print_mode_and_in_the_shell() {
     let offered = |actions: &Actions<&mut Memory>| {
         actions.offered().iter().any(|tool| tool.name == "Workflow")
     };
-    let shell = |actions: Actions<&mut Memory>| {
+    fn shell(actions: Actions<&mut Memory>) -> Actions<&mut Memory> {
         actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
-    };
+    }
     assert!(!offered(&Actions::new(
         Policy::default(),
         places(),
