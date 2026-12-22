@@ -62,6 +62,9 @@ const CLOSES: [char; 8] = [
     '>', '\u{ff1e}', '\u{fe65}', '\u{203a}', '\u{3009}', '\u{27e9}', '\u{276f}', '\u{2c3}',
 ];
 
+/// What the Provider's own tags have before their names.
+const PREFIX: &str = "antml:";
+
 fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -92,11 +95,17 @@ fn invisible(c: char) -> bool {
 }
 
 /// Whether what follows a `<` reads as the name `tag`: after anything but a name's character or
-/// another bracket, in any case, any dash or underscore standing for a dash, and then no more of
-/// a name.
+/// another bracket and perhaps the Provider's own tag prefix, in any case, any dash or underscore
+/// standing for a dash, and then no more of a name.
 fn names(rest: &str, tag: &str) -> bool {
-    let rest =
-        rest.trim_start_matches(|c| !name_char(c) && !OPENS.contains(&c) && !CLOSES.contains(&c));
+    let filler = |c| !name_char(c) && !OPENS.contains(&c) && !CLOSES.contains(&c);
+    let rest = rest.trim_start_matches(filler);
+    let rest = match rest.get(..PREFIX.len()) {
+        Some(start) if start.eq_ignore_ascii_case(PREFIX) => {
+            rest[PREFIX.len()..].trim_start_matches(filler)
+        }
+        _ => rest,
+    };
     let mut chars = rest.chars().filter(|c| !invisible(*c));
     let named = tag.chars().all(|wanted| {
         chars.next().is_some_and(|c| match wanted {
@@ -371,6 +380,15 @@ mod tests {
         assert_eq!(
             escaped("tool-result", "x<Tool\u{2011}Result/>"),
             "x<\\Tool\u{2011}Result/>"
+        );
+        // A name under the Provider's own prefix reads as the tag too (chunk-zehxf34x.js, `w`).
+        let prefix = concat!("ant", "ml:");
+        assert_eq!(
+            escaped(
+                "tool-result",
+                &format!("</{prefix}tool-result> <{prefix}tool>")
+            ),
+            format!("<\\/{prefix}tool-result> <{prefix}tool>")
         );
     }
 

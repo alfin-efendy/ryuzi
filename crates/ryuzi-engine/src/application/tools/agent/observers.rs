@@ -4,8 +4,9 @@
 //! conversation of that type, and those its sub-agents have down to two levels. An observer is a
 //! background sub-agent of its own type, without the tools that act beyond it and with
 //! ObserverReport, that is sent a digest of the observed conversation after each of its requests
-//! ([`Tap`]). What it reports goes to the observed conversation, or to the one that started the
-//! worker it watches. Print mode runs observers; the interactive shell does not yet.
+//! ([`Tap`]), the end of the run aside ([`State::held`]). What it reports goes to the observed
+//! conversation, or to the one that started the worker it watches. Print mode runs observers; the
+//! interactive shell does not yet.
 //!
 //! The words an observer and the observed are sent are Ryuzi's own (ADR 0025 as amended by ADR
 //! 0079); the digest's tags and the short answers to ObserverReport and SendMessage are the
@@ -28,7 +29,9 @@ use super::{
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::agent::{Agent, Tools};
 use crate::domain::context::Context;
-use crate::domain::observer::{delivery, escaped, sealed, tag_name, Item, Segment};
+use crate::domain::observer::{
+    delivery, escaped, sealed, tag_name, truncated, Item, Segment, PROMPT,
+};
 use crate::domain::permission::{Kind as RuleKind, Places};
 use crate::domain::session::Message;
 use crate::domain::turn::Usage;
@@ -92,9 +95,11 @@ impl Observing {
         (self.hub().reports.iter()).any(|report| report.target.is_none())
     }
 
-    /// Stops every observer: nothing more is sent to it, and what it is doing ends.
-    pub(in super::super) fn stop(&self) {
+    /// Stops every observer: nothing more is sent to it, and what it is doing ends. Those that
+    /// had a delivery running, each with when it was set up and its description.
+    pub(in super::super) fn stop(&self) -> Vec<(Instant, String)> {
         let observers = self.hub().observers.clone();
+        let mut running = Vec::new();
         for observer in observers {
             let mut state = lock(&observer.state);
             state.stopped = true;
@@ -102,7 +107,11 @@ impl Observing {
             if let Some(cancel) = &state.cancel {
                 cancel.stop();
             }
+            if state.delivering {
+                running.push((observer.started, observer.description()));
+            }
         }
+        running
     }
 
     /// The observers that were started, as a listing names them: running while a delivery does,
@@ -134,21 +143,39 @@ impl Observing {
         std::mem::take(&mut self.hub().usage)
     }
 
-    /// Keeps `segment` for `observer`, and has it delivered unless a delivery of its runs, which
-    /// then takes it up.
+    /// Keeps `segment` for `observer` and has it delivered.
     fn post(&self, observer: &Arc<Pairing>, segment: Segment) {
+        lock(&observer.state).waiting.push(segment);
+        self.start(observer);
+    }
+
+    /// Has what waits for `observer` delivered, unless a delivery of its runs, which then takes
+    /// it up, or it is held ([`State::held`]).
+    fn start(&self, observer: &Arc<Pairing>) {
         {
             let mut state = lock(&observer.state);
-            if state.stopped {
+            let mut hub = self.hub();
+            if state.stopped || state.delivering || state.waiting.is_empty() || state.held(&hub) {
                 return;
             }
-            state.waiting.push(segment);
-            if std::mem::replace(&mut state.delivering, true) {
-                return;
-            }
-            self.hub().delivering += 1;
+            state.delivering = true;
+            hub.delivering += 1;
         }
         (self.deliver)(self.clone(), observer.clone());
+    }
+
+    /// The run goes on after the main conversation's Turn: what was held goes out.
+    pub(in super::super) fn resume(&self) {
+        let observers = {
+            let mut hub = self.hub();
+            if !std::mem::take(&mut hub.ending) {
+                return;
+            }
+            hub.observers.clone()
+        };
+        for observer in &observers {
+            self.start(observer);
+        }
     }
 
     /// The reports waiting for the conversation of the sub-agent `target`, or the main one.
@@ -167,6 +194,9 @@ struct Hub {
     observers: Vec<Arc<Pairing>>,
     /// How many observers have a delivery running.
     delivering: usize,
+    /// The main conversation's Turn ended and nothing says yet that the run goes on
+    /// ([`Observing::resume`]).
+    ending: bool,
     /// The observed sub-agents that still run.
     running: HashSet<String>,
     /// The reports no conversation has taken yet.
@@ -255,6 +285,8 @@ pub struct Pairing {
 struct State {
     waiting: Vec<Segment>,
     delivering: bool,
+    /// How many digests it was sent.
+    sent: usize,
     stopped: bool,
     /// The observer's conversation so far.
     history: Vec<Message>,
@@ -262,7 +294,28 @@ struct State {
     cancel: Option<Cancel>,
 }
 
+impl State {
+    /// Whether what waits stays unsent for now, and for good if the run ends. The comparator's
+    /// print mode ends once it sees no running work after the last Turn, and a delivery counts as
+    /// running only once it has begun, which takes an observer that ran before longer. As
+    /// recorded, a first digest goes out (agent-report-late), one behind the first run or for an
+    /// idle observer does not (slow-observer, nested, agent, lead-two), and one behind a later
+    /// delivery that still runs does (agent-report, lead-child).
+    fn held(&self, hub: &Hub) -> bool {
+        let goes_out = match self.delivering {
+            true => self.sent != 1,
+            false => self.sent == 0,
+        };
+        hub.ending && !goes_out
+    }
+}
+
 impl Pairing {
+    /// The observer as a list of running tasks describes it.
+    fn description(&self) -> String {
+        format!("{}@{}", self.kind, self.observed)
+    }
+
     /// What an observer reads before its first digest: Ryuzi's words. Facts: whom it watches and
     /// what a digest is, that only tags with the delivery's nonce are the digest's, that the task
     /// is not its own, when to report, to whom the report goes, and that silence is usual.
@@ -318,20 +371,23 @@ impl Pairing {
 
     /// The next delivery of this observer as a worker on `effects` with the task that names it
     /// and the handle that stops it, ready for the shared child runner: everything that waits, in
-    /// one user message after the observer's conversation. None once nothing waits, which ends
-    /// its delivering.
+    /// one user message after the observer's conversation. None once nothing waits or what waits
+    /// is held, which ends its delivering.
     pub fn next<E: Effects>(
         self: &Arc<Self>,
         observing: &Observing,
         effects: E,
     ) -> Option<(Actions<E>, Background, Cancel)> {
         let mut state = lock(&self.state);
-        if state.waiting.is_empty() || state.stopped {
+        let mut hub = observing.hub();
+        if state.waiting.is_empty() || state.stopped || state.held(&hub) {
             state.delivering = false;
             state.ended = Some(Instant::now());
-            observing.hub().delivering -= 1;
+            hub.delivering -= 1;
             return None;
         }
+        drop(hub);
+        state.sent += 1;
         let segments = std::mem::take(&mut state.waiting);
         let nonce = nonce();
         let head = format!(
@@ -366,7 +422,7 @@ impl Pairing {
         worker.expand_skill = blueprint.expand_skill;
         worker.find_skills = blueprint.find_skills;
         worker.tool_results.clone_from(&blueprint.tool_results);
-        let description = format!("{}@{}", self.kind, self.observed);
+        let description = self.description();
         let child = Child {
             turn: AgentTurn::chosen(
                 self.id.clone(),
@@ -442,12 +498,12 @@ fn nonce() -> String {
 pub(in super::super) struct Tap {
     observing: Observing,
     observers: Vec<Arc<Pairing>>,
-    /// The running turn's prompt, until its first digest went, and for as long as it runs.
+    /// The running turn's prompt, until its first digest went, and, cut as that shows it, for as
+    /// long as it runs.
     prompt: Option<String>,
     trigger: Option<String>,
-    /// What waits for the next digest, with the observer a report came from, which is not told of
-    /// it.
-    pending: Vec<(Option<String>, Item)>,
+    /// What waits for the next digest.
+    pending: Vec<Item>,
     requested: bool,
     opened: bool,
     /// The turn was started by a report of one of its own observers, and is not observed.
@@ -473,8 +529,8 @@ impl Tap {
 
     /// A turn starts, with the prompt that started it, if a person or a launch gave one.
     pub(in super::super) fn begin(&mut self, prompt: Option<String>) {
-        self.prompt.clone_from(&prompt);
-        self.trigger = prompt;
+        self.trigger = prompt.as_deref().map(|text| truncated(text, PROMPT));
+        self.prompt = prompt;
         self.pending.clear();
         self.requested = false;
         self.opened = false;
@@ -506,13 +562,18 @@ impl Tap {
     }
 
     pub(in super::super) fn add(&mut self, item: Item) {
-        self.pending.push((None, item));
+        self.pending.push(item);
     }
 
     /// The turn ends for `reason`, and what it did last goes out.
     pub(in super::super) fn end(&mut self, reason: &'static str) {
         self.add(Item::Ended(reason));
         self.flush();
+    }
+
+    /// Whether `sender` is one of the observers of this conversation.
+    fn has_observer(&self, sender: &str) -> bool {
+        self.observers.iter().any(|observer| observer.id == sender)
     }
 
     fn flush(&mut self) {
@@ -524,15 +585,14 @@ impl Tap {
         let opens = !std::mem::replace(&mut self.opened, true);
         for observer in &self.observers {
             let items: Vec<Item> = (pending.iter())
-                .filter(|(sender, _)| sender.as_deref() != Some(observer.id.as_str()))
-                .filter(|(_, item)| {
+                .filter(|item| {
                     observer.results
                         || !matches!(
                             item,
                             Item::Result(_) | Item::Guidance { .. } | Item::Skills { .. }
                         )
                 })
-                .map(|(_, item)| item.clone())
+                .cloned()
                 .collect();
             if !items.is_empty() || prompt.is_some() {
                 let segment = Segment {
@@ -796,6 +856,7 @@ impl<E: Effects> Actions<E> {
         let Some(observing) = self.agents.observing.clone() else {
             return;
         };
+        observing.resume();
         if self.tap.is_none() {
             let Some(main) = self.agents.main.clone() else {
                 return;
@@ -829,7 +890,7 @@ impl<E: Effects> Actions<E> {
             at.map(|at| hub.handed.remove(at).1)
         };
         let source = match sender {
-            Some(sender) if tap.observers.iter().any(|observer| observer.id == sender) => {
+            Some(sender) if tap.has_observer(&sender) => {
                 tap.muted = true;
                 return;
             }
@@ -841,13 +902,16 @@ impl<E: Effects> Actions<E> {
 
     /// The main conversation's Turn ended for `reason`.
     pub(in crate::application) fn observed_turn_ends(&mut self, reason: &'static str) {
+        if let Some(observing) = &self.agents.observing {
+            observing.hub().ending = true;
+        }
         if let Some(tap) = &mut self.tap {
             tap.end(reason);
         }
     }
 
     /// The reports waiting for the conversation whose turn runs, each as its next request
-    /// carries it.
+    /// carries it. Its observers are told of those of a worker's observer, not of their own.
     pub(in super::super) fn take_reports(&mut self) -> Vec<String> {
         let Some(observing) = &self.agents.observing else {
             return Vec::new();
@@ -857,12 +921,12 @@ impl<E: Effects> Actions<E> {
         (reports.into_iter())
             .map(|report| {
                 let text = advice(&report.from, &report.message, true);
-                if let Some(tap) = &mut self.tap {
-                    let told = Item::Told {
+                let tap = self.tap.as_mut();
+                if let Some(tap) = tap.filter(|tap| !tap.has_observer(&report.sender)) {
+                    tap.add(Item::Told {
                         source: "observer",
                         text: text.clone(),
-                    };
-                    tap.pending.push((Some(report.sender), told));
+                    });
                 }
                 text
             })
@@ -970,5 +1034,97 @@ impl<E: Effects> Actions<E> {
             None => "the main conversation",
         };
         ToolResult::ran(&call.id, format!("Report queued for {queued}."), None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::tools::agent::Switches;
+    use crate::application::tools::tests::{places, Memory};
+    use crate::domain::agent::agent;
+    use std::sync::mpsc::{channel, Receiver};
+
+    /// The main conversation run as the agent `lead`, which `w1` and `w2` watch, the Session's
+    /// observers, and each one that is to deliver, in order.
+    fn lead(memory: &mut Memory) -> (Actions<&mut Memory>, Observing, Receiver<Arc<Pairing>>) {
+        let mut lead = agent("lead", "Leads");
+        lead.definition.observer = Some("w1, w2".into());
+        let agents = vec![lead, agent("w1", "Watches"), agent("w2", "Watches")];
+        let switches = Switches {
+            observers: true,
+            ..Switches::default()
+        };
+        let mut actions = Actions::new(Default::default(), places(), memory);
+        actions.enable_agents_with(&Context::default(), agents, None, switches);
+        actions.run_as(&mut Context::default(), "lead").unwrap();
+        let (started, deliveries) = channel();
+        let started = Mutex::new(started);
+        actions.observe_with(Arc::new(move |_, observer| {
+            lock(&started).send(observer).unwrap();
+        }));
+        let observing = actions.agents.observing.clone().unwrap();
+        (actions, observing, deliveries)
+    }
+
+    /// The digest `observer` is sent next, if any.
+    fn digest(observer: &Arc<Pairing>, observing: &Observing) -> Option<String> {
+        let mut memory = Memory::default();
+        let (worker, ..) = observer.next(observing, &mut memory)?;
+        let Some(Message::UserBlocks(blocks)) = worker.agents.queued[0].child.opening.last() else {
+            panic!("no digest");
+        };
+        match blocks.last() {
+            Some(Content::Text(text)) => Some(text.clone()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The observers of a conversation are told no report of one of them, their own or another's
+    /// (chunk-7pst6nva.js, `rA` and `su`: every pairing of the conversation; not measured), and
+    /// are told that of a worker's observer (observer-print.json, fanout-report).
+    #[test]
+    fn a_report_of_one_observer_is_told_to_none_beside_it() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        let own = observing.hub().observers[0].id.clone();
+        for (sender, message) in [(own.as_str(), "OF_W1"), ("a1", "OF_A_WORKERS")] {
+            observing.hub().reports.push_back(Sent {
+                target: None,
+                sender: sender.to_owned(),
+                from: "observer:w1".into(),
+                message: message.into(),
+            });
+        }
+        assert_eq!(actions.take_reports().len(), 2);
+        actions.observed_turn_ends("completed");
+        let digests: Vec<String> = (deliveries.try_iter())
+            .map(|observer| digest(&observer, &observing).unwrap())
+            .collect();
+        assert_eq!(digests.len(), 2);
+        for digest in digests {
+            assert!(
+                digest.contains("OF_A_WORKERS") && !digest.contains("OF_W1"),
+                "{digest}"
+            );
+        }
+    }
+
+    /// The task of the watched worker's parent is cut as a prompt is (chunk-7pst6nva.js, `Te`:
+    /// `lastTrigger`; not measured).
+    #[test]
+    fn the_parents_task_is_cut_as_a_prompt_is() {
+        let mut memory = Memory::default();
+        let (mut actions, ..) = lead(&mut memory);
+        actions.observed_turn_begins(&Message::User("p".repeat(16_030)), true);
+        let tap = watch_sub_agent(&actions, None, "worker", "a1", "worker").unwrap();
+        let framing = tap.observers[0].framing();
+        let end = framing.find("\n</coordinator-task>").unwrap();
+        let shown = &framing[framing[..end].rfind('\n').unwrap() + 1..end];
+        assert_eq!(
+            shown,
+            format!("{}\u{2026} [+30 chars truncated]", "p".repeat(16_000))
+        );
     }
 }

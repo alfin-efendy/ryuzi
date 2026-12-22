@@ -15,6 +15,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
+use std::time::{Duration, Instant};
 
 /// What only the requests of a sub-agent without an agent file hold, and what only those of one
 /// with a file hold.
@@ -111,13 +112,25 @@ fn rules(route: &str, led: bool) -> Vec<String> {
     }
 }
 
-/// A reply held until `count` requests whose bodies hold each of `marks` have arrived.
+/// The reply `entry` of route `route`, held until something happened.
 #[derive(Clone, Copy)]
 struct Hold {
     route: &'static str,
     entry: usize,
-    marks: &'static [&'static str],
-    count: usize,
+    until: Until,
+}
+
+/// What a held reply waits for.
+#[derive(Clone, Copy, Debug)]
+enum Until {
+    /// This many requests whose bodies hold each of these marks arrived.
+    Asked(&'static [&'static str], usize),
+    /// A request whose body holds each of these marks got its whole reply.
+    Answered(&'static [&'static str]),
+    /// Print mode waits after its last Turn, as its log says.
+    Waits,
+    /// Nothing: the run ends without the reply.
+    Never,
 }
 
 const fn hold(
@@ -126,11 +139,30 @@ const fn hold(
     marks: &'static [&'static str],
     count: usize,
 ) -> Hold {
+    held(route, entry, Until::Asked(marks, count))
+}
+
+const fn held(route: &'static str, entry: usize, until: Until) -> Hold {
     Hold {
         route,
         entry,
-        marks,
-        count,
+        until,
+    }
+}
+
+impl Until {
+    fn happened(self, case: &Case) -> bool {
+        match self {
+            Until::Asked(marks, count) => case.requests(marks).len() >= count,
+            Until::Answered(marks) => (case.requests(marks).first())
+                .is_some_and(|seq| case.at("response", *seq).is_some()),
+            Until::Waits => {
+                let log = case.dirs.harness().join("engine.log");
+                fs::read_to_string(log)
+                    .is_ok_and(|log| log.contains("[engine] waiting for background tasks"))
+            }
+            Until::Never => true,
+        }
     }
 }
 
@@ -149,6 +181,9 @@ struct Replayed {
     records: Vec<Value>,
     conversations: BTreeMap<String, Conversation>,
     requests: usize,
+    stderr: String,
+    /// How long the run went on once the last thing a reply is held for had happened.
+    after: Duration,
 }
 
 /// The first request's texts of `body`.
@@ -262,7 +297,15 @@ fn digest(text: &str, ws: &str) -> String {
     kept
 }
 
+/// The case `name` run again with its replies held as `holds` say; it writes nothing on stderr.
 fn replay(name: &str, holds: &[Hold]) -> Replayed {
+    let replayed = replay_with(name, holds, &[]);
+    assert_eq!(replayed.stderr, "", "{name}");
+    replayed
+}
+
+/// As [`replay`], with the variables `more` set too, whatever the run writes on stderr.
+fn replay_with(name: &str, holds: &[Hold], more: &[(&str, &str)]) -> Replayed {
     let recorded = recorded(name);
     let shared = recording()["files"].clone();
     let dirs = FreshDirs::new();
@@ -305,7 +348,12 @@ fn replay(name: &str, holds: &[Hold]) -> Replayed {
     // The observers' replies first: their requests quote the other conversations' prompts.
     routes.sort_by_key(|(route, _)| route.as_str() == "main" || route.starts_with("BODY_"));
     for (route, entries) in routes {
-        for (n, entry) in entries.as_array().unwrap().iter().enumerate() {
+        let mut entries = entries.as_array().unwrap().clone();
+        // The mock's own reply cannot be held: a reply held past the recorded ones is one more.
+        let held = holds.iter().filter(|h| h.route == route).map(|h| h.entry);
+        let count = entries.len().max(held.max().map_or(0, |last| last + 1));
+        entries.resize(count, json!({"text": "ok"}));
+        for (n, entry) in entries.iter().enumerate() {
             let entry = expanded_value(entry);
             let id = format!("msg_f28_{n}");
             let mut lines = rules(route, led);
@@ -355,17 +403,20 @@ fn replay(name: &str, holds: &[Hold]) -> Replayed {
             let name = name.replace("CLAUDE_CODE_", "RYUZI_");
             command.env(name, value.as_str().unwrap());
         }
+        command.envs(more.iter().copied());
     });
     for (at, (hold, gate)) in gates.iter().enumerate() {
-        let what = format!("{} of {:?} before {}", hold.count, hold.marks, hold.route);
-        case.until(&what, |case| case.requests(hold.marks).len() >= hold.count);
+        let what = format!("{:?} before {} {}", hold.until, hold.route, hold.entry);
+        case.until(&what, |case| hold.until.happened(case));
         // A reply held for two things has one gate, opened once both are there.
-        if !gates[at + 1..].iter().any(|(_, later)| later == gate) {
+        let later = gates[at + 1..].iter().any(|(_, later)| later == gate);
+        if !later && !matches!(hold.until, Until::Never) {
             fs::write(gate, "").unwrap();
         }
     }
+    let happened = Instant::now();
     let ran = running.finish();
-    assert_eq!(ran.stderr, "", "{name}");
+    let after = happened.elapsed();
     assert_eq!(json!(ran.code), recorded["expect"]["exitCode"], "{name}");
 
     let bodies: Vec<Value> = (case.log().into_iter())
@@ -408,6 +459,8 @@ fn replay(name: &str, holds: &[Hold]) -> Replayed {
         records: ran.records,
         conversations,
         requests,
+        stderr: ran.stderr,
+        after,
     }
 }
 
@@ -489,7 +542,7 @@ impl Replayed {
         (text, failed)
     }
 
-    /// The same observers, each with the recorded digests.
+    /// The same observers, each with the recorded digests, in the recorded number of requests.
     fn check_digests(&self, name: &str) {
         let expected = self.expected_observers();
         assert_eq!(
@@ -510,18 +563,14 @@ impl Replayed {
                         .replace(".claude", ".ryuzi")
                 })
                 .collect();
-            let made = self.digests(key);
-            // Print mode here waits for a digest the comparator can exit without (observer-print
-            // .json, coverage): it then follows the recorded ones.
-            assert!(
-                made.len() >= recorded.len(),
-                "{name} {key}: {made:#?} against {recorded:#?}"
-            );
-            assert_eq!(made[..recorded.len()], recorded[..], "{name} {key}");
-            for extra in &made[recorded.len()..] {
-                assert!(extra.contains("<turn-ended "), "{name} {key}: {extra}");
-            }
+            assert_eq!(self.digests(key), recorded, "{name} {key}");
         }
+        assert_eq!(
+            json!(self.requests),
+            self.recorded["expect"]["providerRequests"],
+            "{name}: {:?}",
+            self.conversations.keys()
+        );
     }
 
     /// Each observer is offered the recorded tools that Ryuzi has, ObserverReport last.
@@ -568,8 +617,10 @@ impl Replayed {
 }
 
 /// The observer's replies come in the order of the recording's: its first delivery while the
-/// worker's second reply is held.
+/// worker's second reply is held, and its second, of the worker's end, before the run's last
+/// reply.
 const AFTER_FIRST_DELIVERY: Hold = hold("BODY_WORKER", 1, &[DIRECT], 1);
+const AFTER_SECOND_DELIVERY: Hold = hold("main", 1, &[DIRECT, "OBS_ONE"], 1);
 
 /// AC1 and AC2: without the switch nothing is observed; with it the worker's observer gets a
 /// digest of each request's additions, and observerMessage after the closing words.
@@ -582,18 +633,19 @@ fn an_observer_gets_a_digest_after_each_of_its_workers_turns() {
         control.recorded["expect"]["providerRequests"]
     );
     for (name, holds) in [
-        ("one", vec![AFTER_FIRST_DELIVERY]),
-        ("one-bg", vec![AFTER_FIRST_DELIVERY]),
+        ("one", vec![AFTER_FIRST_DELIVERY, AFTER_SECOND_DELIVERY]),
+        (
+            "one-bg",
+            vec![
+                AFTER_FIRST_DELIVERY,
+                hold("main", 2, &[DIRECT, "OBS_ONE"], 1),
+            ],
+        ),
         ("message", vec![]),
     ] {
         let replayed = replay(name, &holds);
         replayed.check_digests(name);
         replayed.check_tools(name);
-        assert_eq!(
-            json!(replayed.requests),
-            replayed.recorded["expect"]["providerRequests"],
-            "{name}"
-        );
         // Observers are no sub-agent of the run's statistics.
         let spawned = |result: &Value| result["subagent_stats"]["spawned"].clone();
         let result = (replayed.records.iter())
@@ -672,17 +724,12 @@ fn the_observers_an_agent_declares_start_as_far_as_they_can() {
         "flag",
     ] {
         let holds = match name {
-            "flag" => vec![hold("BODY_FLAGGED", 1, &[DIRECT], 1)],
+            "flag" => vec![hold("BODY_FLAGGED", 1, &[DIRECT], 1), AFTER_SECOND_DELIVERY],
             _ => vec![],
         };
         let replayed = replay(name, &holds);
         replayed.check_digests(name);
         replayed.check_tools(name);
-        assert_eq!(
-            json!(replayed.requests),
-            replayed.recorded["expect"]["providerRequests"],
-            "{name}"
-        );
     }
 }
 
@@ -691,53 +738,94 @@ fn the_observers_an_agent_declares_start_as_far_as_they_can() {
 #[test]
 fn a_digest_holds_what_the_recording_holds() {
     for (name, holds) in [
-        ("quiet", vec![hold("BODY_QUIETLY", 1, &[DIRECT], 1)]),
-        ("escape", vec![AFTER_FIRST_DELIVERY]),
-        ("long", vec![AFTER_FIRST_DELIVERY]),
-        ("cap", vec![AFTER_FIRST_DELIVERY]),
+        (
+            "quiet",
+            vec![hold("BODY_QUIETLY", 1, &[DIRECT], 1), AFTER_SECOND_DELIVERY],
+        ),
+        ("escape", vec![AFTER_FIRST_DELIVERY, AFTER_SECOND_DELIVERY]),
+        ("long", vec![AFTER_FIRST_DELIVERY, AFTER_SECOND_DELIVERY]),
+        ("cap", vec![AFTER_FIRST_DELIVERY, AFTER_SECOND_DELIVERY]),
         ("cap-text", vec![]),
-        ("guidance", vec![AFTER_FIRST_DELIVERY]),
+        (
+            "guidance",
+            vec![AFTER_FIRST_DELIVERY, AFTER_SECOND_DELIVERY],
+        ),
     ] {
         replay(name, &holds).check_digests(name);
     }
 }
 
 /// The replies that end an observed conversation of `name` wait for its observer's first
-/// delivery, innermost first: else a slow start puts the end into that delivery too.
+/// delivery, innermost first: else a slow start puts the end into that delivery too. Each
+/// observer answers it once the run waits after its last Turn: in the recording no second
+/// delivery was out by then.
 fn first_deliveries(name: &str) -> Vec<Hold> {
     match name {
         "nested" => vec![
             hold("CHILD_TWO", 1, &[INHERITED, "CHILD_TWO: delegate."], 1),
             hold("CHILD_ONE", 1, &[INHERITED, "CHILD_ONE: delegate."], 1),
             hold("BODY_PARENT", 1, &[DIRECT], 1),
+            held("OBS_WATCHER", 0, Until::Waits),
+            held("OBS_WATCHER", 1, Until::Waits),
+            held("OBS_WATCHER", 2, Until::Waits),
         ],
-        "off-parent" => vec![hold("BODY_PARENT_OFF", 1, &[DIRECT], 1)],
-        "off-observer" => vec![hold("BODY_PARENT_SHY", 1, &[DIRECT], 1)],
+        "off-parent" => vec![
+            hold("BODY_PARENT_OFF", 1, &[DIRECT], 1),
+            held("OBS_WATCHER", 0, Until::Waits),
+        ],
+        "off-observer" => vec![
+            hold("BODY_PARENT_SHY", 1, &[DIRECT], 1),
+            held("OBS_SHY", 0, Until::Waits),
+        ],
         _ => vec![],
     }
 }
 
 /// AC2: inherited observation stops at depth two, observeSubagents false on either definition
-/// stops it, and an observer's own observer is not started. The recorded runs of the first three
-/// ended before their observers' second deliveries started (coverage of the recording), which
-/// Ryuzi waits for: one request more for each observer whose first delivery was not its last.
+/// stops it, and an observer's own observer is not started.
 #[test]
 fn inherited_observation_stops_where_the_recording_stops_it() {
-    for (name, later) in [
-        ("nested", 3),
-        ("off-parent", 1),
-        ("off-observer", 1),
-        ("chain", 0),
-    ] {
-        let replayed = replay(name, &first_deliveries(name));
-        replayed.check_digests(name);
-        let recorded = replayed.recorded["expect"]["providerRequests"].as_u64();
-        assert_eq!(
-            replayed.requests as u64,
-            recorded.unwrap() + later,
-            "{name}"
-        );
+    for name in ["nested", "off-parent", "off-observer", "chain"] {
+        replay(name, &first_deliveries(name)).check_digests(name);
     }
+}
+
+/// AC2: once the last Turn has ended and nothing but observers runs, print mode waits for what an
+/// observer is answering, and what waited behind its first digest is not sent.
+#[test]
+fn the_run_ends_without_the_digest_behind_an_observers_first() {
+    let name = "slow-observer";
+    let holds = [AFTER_FIRST_DELIVERY, held("OBS_WATCHER", 0, Until::Waits)];
+    let replayed = replay(name, &holds);
+    replayed.check_digests(name);
+    assert_eq!(replayed.records.last().unwrap()["result"], "MAIN_DONE");
+}
+
+/// An observer that never answers holds the end of the run for five seconds (chunk-jweyq8hm.js,
+/// `hc`, `vD` and `bD`; read from source, not measured), or until an earlier wait ceiling, whose
+/// warning names the observer as a running sub-agent (`Nv`).
+#[test]
+fn an_observer_that_never_answers_is_stopped() {
+    let name = "slow-observer";
+    let holds = [
+        AFTER_FIRST_DELIVERY,
+        held("OBS_WATCHER", 0, Until::Waits),
+        held("OBS_WATCHER", 0, Until::Never),
+    ];
+    let replayed = replay(name, &holds);
+    replayed.check_digests(name);
+    // The log is read some time after the wait began.
+    let bound = Duration::from_secs(3)..Duration::from_secs(30);
+    assert!(bound.contains(&replayed.after), "{:?}", replayed.after);
+
+    let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
+    let replayed = replay_with(name, &holds, &ceiling);
+    assert_eq!(
+        replayed.stderr,
+        "Background tasks still running 1s after the last turn (subagent \"watcher@worker\"); \
+         stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n"
+    );
+    replayed.check_digests(name);
 }
 
 /// The recorded call results of conversation `key`, their run-dependent parts normalized, are
@@ -800,8 +888,10 @@ fn a_report_reaches_the_recorded_recipient() {
         &[
             hold("BODY_WORKER", 1, reported, 1),
             hold("BODY_WORKER", 2, second, 1),
+            hold("main", 1, &[DIRECT, "OBS_TWO"], 1),
         ],
     );
+    replayed.check_digests(name);
     let key = observer(&replayed, "observer OBS_WATCHER of worker");
     check_results(&replayed, name, &key, &["toolu_ob_report"]);
     let reports = replayed.reports("BODY_WORKER");
@@ -828,6 +918,7 @@ fn a_report_reaches_the_recorded_recipient() {
         name,
         &[hold("OBS_WATCHER", 0, &["\"tool_result\"", "toolu_ag"], 1)],
     );
+    replayed.check_digests(name);
     let key = observer(&replayed, "observer OBS_WATCHER of worker");
     check_results(&replayed, name, &key, &["toolu_ob_report"]);
     assert_eq!(replayed.reports("main"), []);
@@ -835,8 +926,12 @@ fn a_report_reaches_the_recorded_recipient() {
     let name = "report-bad";
     let replayed = replay(
         name,
-        &[hold("BODY_WORKER", 1, &[DIRECT, "toolu_ob_agent"], 1)],
+        &[
+            hold("BODY_WORKER", 1, &[DIRECT, "toolu_ob_agent"], 1),
+            AFTER_SECOND_DELIVERY,
+        ],
     );
+    replayed.check_digests(name);
     let key = observer(&replayed, "observer OBS_WATCHER of worker");
     check_results(&replayed, name, &key, &["toolu_ob_empty", "toolu_ob_extra"]);
     for (call, tool) in [
@@ -855,8 +950,15 @@ fn a_report_reaches_the_recorded_recipient() {
     let name = "fanout-report";
     let replayed = replay(
         name,
-        &[hold("CHILD_ONE", 1, &[INHERITED, "Report queued"], 1)],
+        &[
+            hold("CHILD_ONE", 1, &[INHERITED, "Report queued"], 1),
+            hold("CHILD_ONE", 2, &[INHERITED, "OBS_CHILD"], 1),
+            hold("BODY_PARENT", 1, &[DIRECT], 1),
+            hold("main", 1, &[INHERITED, "OBS_CHILD2"], 1),
+            held("paired with the agent", 0, Until::Waits),
+        ],
     );
+    replayed.check_digests(name);
     let key = observer(&replayed, "observer OBS_WATCHER of general-purpose");
     check_results(&replayed, name, &key, &["toolu_ob_report"]);
     let reports = replayed.reports("BODY_PARENT");
@@ -875,7 +977,12 @@ fn a_report_reaches_the_recorded_recipient() {
     let name = "agent-report";
     let replayed = replay(
         name,
-        &[hold("main", 1, reported, 1), hold("main", 2, second, 1)],
+        &[
+            hold("main", 1, reported, 1),
+            hold("main", 2, second, 1),
+            // Its second delivery still runs as the last Turn ends: the third follows it.
+            held("OBS_WATCHER", 2, Until::Waits),
+        ],
     );
     let key = observer(&replayed, "observer OBS_WATCHER of lead");
     check_results(&replayed, name, &key, &["toolu_ob_report"]);
@@ -908,10 +1015,6 @@ fn a_report_after_the_turn_starts_a_turn_of_its_own() {
     );
     check_advice(&reports[0].1, false);
     replayed.check_digests(name);
-    assert_eq!(
-        json!(replayed.requests),
-        replayed.recorded["expect"]["providerRequests"]
-    );
     let results: Vec<&Value> = (replayed.records.iter())
         .filter(|record| record["type"] == "result")
         .collect();
@@ -936,6 +1039,8 @@ fn a_report_after_the_turn_starts_a_turn_of_its_own() {
             hold("main", 1, &[INHERITED, "Report queued"], 1),
             hold("main", 1, &[DIRECT], 1),
             hold("main", 2, &[DIRECT, "OBS_LEAD"], 1),
+            // Its second delivery still runs as the last Turn ends: the third follows it.
+            held("paired with the agent", 1, Until::Waits),
         ],
     );
     let key = observer(&replayed, "observer OBS_WATCHER of general-purpose");
@@ -990,7 +1095,8 @@ fn an_observer_takes_no_message() {
 }
 
 /// AC4: the turns of the main conversation run as an agent with an observer are observed as a
-/// sub-agent's are, its background sub-agent and each of two prompts included.
+/// sub-agent's are, its background sub-agent and each of two prompts included. The end of the
+/// last Turn is not sent to an observer whose earlier delivery has ended.
 #[test]
 fn the_main_conversations_turns_are_observed() {
     for (name, holds) in [
@@ -1000,6 +1106,7 @@ fn the_main_conversations_turns_are_observed() {
             vec![
                 hold("main", 1, &[DIRECT], 1),
                 hold("CHILD_ONE", 0, &[DIRECT, "LAUNCHED"], 1),
+                held("main", 2, Until::Answered(&[DIRECT, "LAUNCHED"])),
             ],
         ),
         ("lead-two", vec![hold("main", 1, &[DIRECT], 1)]),
@@ -1008,4 +1115,60 @@ fn the_main_conversations_turns_are_observed() {
         replayed.check_digests(name);
         replayed.check_tools(name);
     }
+}
+
+/// While stdin is open the run goes on after a Turn, so an idle observer is sent the Turn's end
+/// (chunk-jweyq8hm.js, `park`: it waits for more input; not measured).
+#[test]
+fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
+    let dirs = FreshDirs::new();
+    let agents = dirs.workspace.join(".ryuzi/agents");
+    fs::create_dir_all(&agents).unwrap();
+    let files = recording()["files"]["agents"].clone();
+    for name in ["lead.md", "watcher.md"] {
+        let text = files[format!(".claude/agents/{name}")].as_str().unwrap();
+        fs::write(agents.join(name), text).unwrap();
+    }
+    fs::write(dirs.workspace.join("note.txt"), "NOTE\n").unwrap();
+    let read = json!({"file_path": "note.txt"}).to_string();
+    let lead = rules("main", true).join("\n");
+    let gate = Case::gate(&dirs, "main");
+    let queue = [
+        format!(
+            "{lead}\n\n{}",
+            tool_use_script("msg_1", "toolu_1", "Read", &read)
+        ),
+        format!(
+            "{lead}\n@hold {}\n\n{}",
+            gate.display(),
+            text_script("msg_2", "LEAD_DONE")
+        ),
+        format!("@match {OBSERVER}\n\n{}", text_script("msg_3", "OBS_ONE")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let argv = [
+        "-p",
+        "--agent",
+        "lead",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        MODEL,
+    ];
+    let prompt = json!({"type": "user", "message": {"role": "user", "content": "Read it."}});
+    let mut running = case.run_with(&argv, &format!("{prompt}\n"), false, None, |command| {
+        command.env("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS", "1");
+    });
+    let first = Until::Answered(&[DIRECT]);
+    case.until("the first digest", |case| first.happened(case));
+    fs::write(gate, "").unwrap();
+    case.until("the digest of the Turn's end", |case| {
+        case.requests(&[DIRECT, "OBS_ONE", "LEAD_DONE"]).len() == 1
+    });
+    running.end_input();
+    let ran = running.finish();
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
 }

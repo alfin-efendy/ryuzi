@@ -1220,6 +1220,10 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
+/// How long print mode waits after its last Turn for an observer at work once nothing else runs
+/// (chunk-jweyq8hm.js, `hc`, `vD` and `bD`).
+const OBSERVER_WAIT: Duration = Duration::from_secs(5);
+
 /// How long print mode waits after its last Turn before it stops the monitors, background
 /// sub-agents, workflows and moved calls to tool servers still running:
 /// `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`,
@@ -1291,6 +1295,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
+        let mut alone: Option<Instant> = None;
         let told = loop {
             if interrupt.is_set() {
                 return Ok(outcome);
@@ -1303,7 +1308,15 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !awaited(&actions) {
                 return Ok(outcome);
             }
+            if !actions.only_observers() {
+                alone = None;
+                actions.resume_observers();
+            } else if alone.get_or_insert_with(Instant::now).elapsed() >= OBSERVER_WAIT {
+                actions.stop_observers();
+                return Ok(outcome);
+            }
             if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
+                let observers = actions.stop_observers();
                 stopped.extend(actions.stop_monitors());
                 stopped.extend(actions.stop_agents());
                 // A workflow's task records are F01's shapes, not written yet: it is only listed.
@@ -1311,7 +1324,11 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 // So are a tool server's moved call's (R36's gap).
                 let calls = actions.stop_mcp_tasks();
                 drop(actions);
-                if !stopped.is_empty() || !workflows.is_empty() || !calls.is_empty() {
+                if !stopped.is_empty()
+                    || !workflows.is_empty()
+                    || !calls.is_empty()
+                    || !observers.is_empty()
+                {
                     let kind = |task: &Background| match task.launched {
                         Some(_) => "subagent",
                         None => "monitor",
@@ -1335,6 +1352,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                                 listed("MCP task", &task.shell.description),
                             )
                         }))
+                        .chain(
+                            (observers.iter())
+                                .map(|(started, name)| (*started, listed("subagent", name))),
+                        )
                         .collect();
                     // In the order the tasks started (chunk-jweyq8hm.js, `jwe`).
                     tasks.sort_by_key(|(started, _)| *started);
@@ -1635,6 +1656,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             // leave its notification waiting until the next prompt or EOF.
             if !closed {
                 let mut actions = run.actions();
+                actions.resume_observers();
                 if runs_beside(&actions) {
                     actions.take_up_ends();
                 }

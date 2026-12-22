@@ -164,17 +164,39 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
+        self.works() || self.observing()
+    }
+
+    /// As [`Actions::running`], the observers aside.
+    fn works(&self) -> bool {
         !self.tasks.is_empty()
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
             || !self.mcp_tasks.is_empty()
-            || self.observing()
     }
 
     /// Whether an observer still has work, or a report of one waits for the main conversation.
     pub fn observing(&self) -> bool {
         (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
+    }
+
+    /// Whether nothing but observers runs.
+    pub fn only_observers(&self) -> bool {
+        !self.works() && self.observing()
+    }
+
+    /// The run goes on after the Turn that ended: its observers are sent what was held then.
+    pub fn resume_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.resume();
+        }
+    }
+
+    /// Stops the observers, which have no task records of their own: those that were at work,
+    /// each with when it was set up and its description.
+    pub fn stop_observers(&self) -> Vec<(Instant, String)> {
+        (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -312,10 +334,6 @@ impl<E: Effects> Actions<E> {
     /// its budget (fixtures/background/print-concurrency-print.json, budget-within): their tasks,
     /// each with the tasks still running after it. Their ends tell nothing more.
     pub fn stop_agents(&mut self) -> Vec<Background> {
-        // The observers stop with them, with no task records of their own.
-        if let Some(observing) = &self.agents.observing {
-            observing.stop();
-        }
         let ids: Vec<String> = (self.agents.active())
             .map(|task| task.task.id.clone())
             .collect();
