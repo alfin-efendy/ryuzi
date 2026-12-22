@@ -354,20 +354,41 @@ impl Policy {
             // as bypassPermissions does, unless an ask rule for the tool asks first; a rule for a
             // named workflow does not reach it, and every other call asks (chunk-8d7sd4x9.js,
             // `checkPermissions`; fixtures/background/workflow-inline-print.json, p-none, p-ask
-            // and p-named-allow). A deny rule for the whole tool takes it out of the tools
-            // offered (`disables`).
-            Call::Workflow => {
+            // and p-named-allow). A call by name answers to the rules for that name first: a deny
+            // rule refuses it, even beside an allow or ask rule for the whole tool, an ask rule
+            // asks, even beside an allow rule for the whole tool, and an allow rule lets it run
+            // (workflow-names-print.json, the p-name- cases and p-deny-whole-allow and
+            // p-ask-whole-allow; beside an ask rule for the whole tool chunk-apeq4vjx.js, `szo`).
+            // A deny rule for the whole tool takes it out of the tools offered (`disables`).
+            Call::Workflow { name } => {
                 let rule = |kind| {
                     self.rules(kind)
                         .iter()
                         .find(|(rule, _)| rule.covers("Workflow", None, kind))
                 };
-                match (rule(Kind::Ask), rule(Kind::Allow)) {
-                    (None, Some((_, source))) => Decision::Allow(Grant::Rule(*source)),
-                    (None, None) if self.mode == Mode::BypassPermissions => {
-                        Decision::Allow(Grant::Mode)
-                    }
-                    _ => Decision::Ask(Ask::Workflow),
+                // The rules for this name, not those for the whole tool (chunk-8d7sd4x9.js `Yb`).
+                let named = |kind| {
+                    let name = name?;
+                    self.rules(kind)
+                        .iter()
+                        .find(|(rule, _)| {
+                            rule.names_builtin("Workflow", kind)
+                                && rule.content.as_deref() == Some(name)
+                        })
+                        .map(|(_, source)| *source)
+                };
+                if let (Some(name), Some(_)) = (name, named(Kind::Deny)) {
+                    Decision::Deny(Denial::WorkflowRule(name.to_owned()))
+                } else if rule(Kind::Ask).is_some() || named(Kind::Ask).is_some() {
+                    Decision::Ask(Ask::Workflow)
+                } else if let Some(source) = named(Kind::Allow) {
+                    Decision::Allow(Grant::Rule(source))
+                } else if let Some((_, source)) = rule(Kind::Allow) {
+                    Decision::Allow(Grant::Rule(*source))
+                } else if self.mode == Mode::BypassPermissions {
+                    Decision::Allow(Grant::Mode)
+                } else {
+                    Decision::Ask(Ask::Workflow)
                 }
             }
             Call::WebSearch => {
@@ -4543,7 +4564,7 @@ mod tests {
     /// `checkPermissions`).
     #[test]
     fn an_inline_workflow_runs_only_under_a_rule_for_the_whole_tool() {
-        let decide = |policy: &Policy| policy.decide(Call::Workflow, &places());
+        let decide = |policy: &Policy| policy.decide(Call::Workflow { name: None }, &places());
         let mut policy = Policy::default();
         assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow));
         policy.allow(rule("Workflow(quick)"), Source::Local);
@@ -4559,6 +4580,65 @@ mod tests {
         assert_eq!(decide(&bypass), Decision::Allow(Grant::Mode));
         bypass.mode = Mode::DontAsk;
         assert_eq!(decide(&bypass), Decision::Deny(Denial::DontAsk));
+    }
+
+    /// A call by name answers to the rules for its name (fixtures/background/
+    /// workflow-names-print.json): an allow rule lets it run, an ask rule asks and a deny rule
+    /// refuses it, even beside an allow rule for the whole tool; a rule for another name does not
+    /// reach it, and without a rule for its name the rules for the whole tool decide.
+    #[test]
+    fn a_named_workflow_answers_to_the_rules_for_its_name() {
+        let decide = |policy: &Policy| {
+            policy.decide(
+                Call::Workflow {
+                    name: Some("marker"),
+                },
+                &places(),
+            )
+        };
+        let mut policy = Policy::default();
+        assert_eq!(decide(&policy), Decision::Ask(Ask::Workflow), "p-name-none");
+        policy.allow(rule("Workflow(other)"), Source::Local);
+        assert_eq!(
+            decide(&policy),
+            Decision::Ask(Ask::Workflow),
+            "p-name-other"
+        );
+        policy.allow(rule("Workflow(marker)"), Source::Local);
+        assert_eq!(
+            decide(&policy),
+            Decision::Allow(Grant::Rule(Source::Local)),
+            "p-name-allow"
+        );
+        let mut whole = Policy::default();
+        whole.allow(rule("Workflow"), Source::Local);
+        assert_eq!(decide(&whole), Decision::Allow(Grant::Rule(Source::Local)));
+        let mut asked = whole.clone();
+        asked.add(Kind::Ask, rule("Workflow(marker)"), Source::Local);
+        assert_eq!(
+            decide(&asked),
+            Decision::Ask(Ask::Workflow),
+            "p-ask-whole-allow"
+        );
+        whole.add(Kind::Deny, rule("Workflow(marker)"), Source::Local);
+        assert_eq!(
+            decide(&whole),
+            Decision::Deny(Denial::WorkflowRule("marker".into())),
+            "p-deny-whole-allow"
+        );
+        // The reference makes the tool's own check also under an ask rule for the whole tool, and
+        // its deny stands (chunk-apeq4vjx.js, `szo`; source only).
+        whole.add(Kind::Ask, rule("Workflow"), Source::Local);
+        assert_eq!(
+            decide(&whole),
+            Decision::Deny(Denial::WorkflowRule("marker".into())),
+            "an ask rule for the whole tool beside the name's deny rule"
+        );
+        let mut alone = Policy::default();
+        alone.add(Kind::Ask, rule("Workflow(marker)"), Source::Local);
+        assert_eq!(decide(&alone), Decision::Ask(Ask::Workflow), "p-name-ask");
+        let inline = alone.decide(Call::Workflow { name: None }, &places());
+        assert_eq!(inline, Decision::Ask(Ask::Workflow));
     }
 
     #[test]

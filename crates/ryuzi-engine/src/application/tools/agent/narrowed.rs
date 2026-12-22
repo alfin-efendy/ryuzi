@@ -75,6 +75,9 @@ impl Template {
             .extend(LEFT_OUT.iter().map(|tool| (*tool).to_owned()));
         let mut judgement = self.judgement.clone();
         judgement.active_agent = Some(kind.name.clone());
+        // A workflow's agent is offered ListAgents, as a foreground sub-agent is
+        // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
+        judgement.foreground_child = true;
         judgement.clamp.clone_from(&narrowing.clamp);
         let restricted = restrict(&mut judgement, &kind, self.shell);
         // The call's own list may take the type's last tool (tools-left, called). A rule with

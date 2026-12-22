@@ -340,6 +340,38 @@ pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
     Ok(())
 }
 
+/// How many launches showed each startup notice that a launch shows a few times at most.
+const NOTICES_SEEN: &str = "seenNotifications";
+
+/// Whether this launch may show the startup notice `id`, which launches show `limit` times at
+/// most: when the global state file counts fewer impressions of it, it counts this one too
+/// (chunk-7efwbsvy.js, `NYe`: `seenNotifications`). Without a profile location the notice
+/// shows and nothing is counted.
+pub fn take_impression(id: &str, limit: u64) -> io::Result<bool> {
+    let Some(path) = state_file() else {
+        return Ok(true);
+    };
+    let mut shown = false;
+    update_file(&path, |state| {
+        let seen = state
+            .get(NOTICES_SEEN)
+            .and_then(|seen| seen.get(id))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if seen < limit {
+            shown = true;
+            let counts = state
+                .entry(NOTICES_SEEN)
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !counts.is_object() {
+                *counts = Value::Object(Map::new());
+            }
+            counts[id] = json!(seen + 1);
+        }
+    })?;
+    Ok(shown)
+}
+
 fn powerups(state: &Map<String, Value>) -> Vec<String> {
     state
         .get("powerupsUnlocked")

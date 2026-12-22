@@ -600,6 +600,26 @@ fn invalid_json() {
 
 #[test]
 fn mcp_client_faults_print() {
+    client_faults(&Setup {
+        trusted: true,
+        ..Setup::default()
+    });
+}
+
+/// With RYUZI_AUTO_BACKGROUND_TASKS each call runs apart, so that it can move to the background
+/// (F12 R36): one that is answered before the delay, two minutes without a variable, is told and
+/// leaves its server as any other call does.
+#[test]
+fn mcp_client_faults_print_with_automatic_backgrounding() {
+    client_faults(&Setup {
+        trusted: true,
+        env: vec![("RYUZI_AUTO_BACKGROUND_TASKS", "1".into())],
+        ..Setup::default()
+    });
+}
+
+/// Replays fixtures/protocols/mcp-client-faults-print.json in `setup`.
+fn client_faults(setup: &Setup) {
     let f: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/protocols/mcp-client-faults-print.json"
     ))
@@ -618,7 +638,7 @@ fn mcp_client_faults_print() {
                 )
             })
             .collect();
-        let run = launch(
+        let run = launch_with(
             |root| {
                 let mut peer = server(root, "peer", &[]);
                 for arg in case["peerArgs"].as_array().unwrap() {
@@ -639,8 +659,9 @@ fn mcp_client_faults_print() {
             },
             &["--allowedTools", NAME],
             &scripts,
-            true,
+            setup,
         );
+        assert_eq!(run.stderr(), "");
         let records = lines(run.stdout());
         assert_eq!(record_kinds(&records), expected["records"]);
         assert_eq!(records[0]["mcp_servers"][0]["status"], "connected");
@@ -1808,7 +1829,7 @@ fn mcp_stdio_tools_prompts_and_resources_print() {
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.
-const NO_TOOL_SEARCH: [&str; 16] = [
+const NO_TOOL_SEARCH: [&str; 18] = [
     "Agent",
     "Bash",
     "Edit",
@@ -1816,9 +1837,11 @@ const NO_TOOL_SEARCH: [&str; 16] = [
     "ExitWorktree",
     "Glob",
     "Grep",
+    "ListAgents",
     "Monitor",
     "NotebookEdit",
     "Read",
+    "SendMessage",
     "Skill",
     "TaskStop",
     "WebFetch",

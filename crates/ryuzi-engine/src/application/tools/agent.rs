@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::messaging::{Listed, Status};
+
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
@@ -449,6 +451,9 @@ pub struct Runner {
     /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
     pub(super) active: Vec<Active>,
+    /// The background sub-agents launched, from their launches on and after their ends, for
+    /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
+    pub(super) listed: Vec<Listed>,
     pub(super) live: Option<SharedJudgement>,
     /// A worker follows the Session's policy, but works in its own checkout.
     pub(super) worktree_root: Option<PathBuf>,
@@ -488,7 +493,9 @@ impl Runner {
     }
 
     pub fn discard_launches(&mut self) {
-        self.queued.clear();
+        while let Some(queued) = self.queued.pop_front() {
+            self.mark(&queued.child.turn.id, Status::Killed);
+        }
     }
 
     pub fn has_launches(&self) -> bool {
@@ -500,7 +507,7 @@ impl Runner {
     }
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
-        let stopped = self.remove(id)?;
+        let stopped = self.finish(id, Status::Killed)?;
         // Print mode takes over nested tasks. Their immediate parent may already have
         // finished, so checking parentAgentId alone would miss a grandchild.
         self.active
@@ -508,9 +515,18 @@ impl Runner {
         Some(stopped.task.clone())
     }
 
-    fn remove(&mut self, id: &str) -> Option<Active> {
+    /// Removes the active sub-agent `id`, giving its listing the state `status`.
+    fn finish(&mut self, id: &str, status: Status) -> Option<Active> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
+        self.mark(id, status);
         Some(self.active.remove(index))
+    }
+
+    /// Gives the listed sub-agent `id` the state `status`.
+    fn mark(&mut self, id: &str, status: Status) {
+        if let Some(listed) = self.listed.iter_mut().find(|listed| listed.id == id) {
+            listed.finish(status);
+        }
     }
 }
 
@@ -552,7 +568,10 @@ impl<E: Effects> Actions<E> {
     /// hand-over waiting in the channel must not keep a task alive.
     pub(in crate::application) fn discard_agents(&mut self) {
         self.agents.discard_launches();
-        self.agents.active.clear();
+        // Their ends are dropped below, so the listing learns of the stop here.
+        while let Some(active) = self.agents.active.pop() {
+            self.agents.mark(&active.task.task.id, Status::Killed);
+        }
         while let Ok(arrived) = self.arrivals.1.try_recv() {
             (arrived.then)();
         }
@@ -617,16 +636,21 @@ impl<E: Effects> Actions<E> {
             self.agents.stop(id);
             return;
         };
-        if let Some(mut active) = self.agents.remove(id) {
+        let status = match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
+            Some(Ok(_)) => Status::Completed,
+            Some(Err(_)) => Status::Failed,
+            None => Status::Killed,
+        };
+        if let Some(mut active) = self.agents.finish(id, status) {
             // An ordinary completion leaves adopted descendants running.
             active.cancel = None;
             // The worker counted how it ended in statistics of its own; the Session's count
             // it once its end is taken up.
             let stats = &mut self.agents.stats;
-            match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
-                Some(Ok(_)) => stats.completed += 1,
-                Some(Err(_)) => stats.failed += 1,
-                None => {}
+            match status {
+                Status::Completed => stats.completed += 1,
+                Status::Failed => stats.failed += 1,
+                Status::Running | Status::Killed => {}
             }
             if let Some(launched) = &end.ended.launched {
                 stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
@@ -855,6 +879,7 @@ impl Child {
                 stats: Stats::default(),
             }),
             owner: None,
+            mcp: None,
         }
     }
 
@@ -1542,6 +1567,11 @@ fn prepare<E: Effects>(
     let mut context = actions.agents.context.clone();
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
+    // (list-agents-and-send-message-120x40.json, expected.requests.tools).
+    child.discovery.loaded.remove(super::messaging::SEND.name);
+    // Not inherited from a foreground parent: the call settles it once the child is prepared.
+    child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     // The shell keeps questions to the main conversation (nested-agents-120x40.json).
@@ -2377,11 +2407,18 @@ pub(super) fn run_with_questions<E: Effects>(
         });
     if background {
         let description = call.text("description").unwrap_or_default();
+        let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
         return match launch(actions, &call.id, description, child) {
-            Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
+            Ok(text) => {
+                let now = Instant::now();
+                actions.agents.listed.retain(|agent| agent.retained(now));
+                actions.agents.listed.push(listed);
+                Ok((ToolResult::ran(&call.id, text, None), ran))
+            }
             Err(text) => refused(text),
         };
     }
+    judged(&child.judgement).foreground_child = true;
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {

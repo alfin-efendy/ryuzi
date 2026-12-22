@@ -40,7 +40,9 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
-use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
+use crate::application::tools::{
+    agent, messaging, monitor, Actions, Answer, Background, Effects, Told,
+};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -48,6 +50,7 @@ use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
+use crate::domain::retry::js_integer;
 use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
@@ -648,6 +651,15 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
+/// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
+fn is_list_agents(options: &PrintOptions, prompt: &str) -> bool {
+    options.output == OutputFormat::Text
+        && prompt
+            .trim()
+            .strip_prefix("/list-agents")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// A print launch that reopens a Session needs its route before configuring the
 /// Provider. Keep the same journal open through dispatch, and bind the recipient
 /// after the usual consent checks. Fresh launches still open after configuration.
@@ -816,6 +828,13 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     if is_add_dir(&options, prompt) {
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
+    }
+    // /list-agents prints this Session's name and its reachable agents, none in a print run, on
+    // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
+    if is_list_agents(&options, prompt) {
+        let cwd = env::current_dir().unwrap_or_default();
+        let text = messaging::command_text(&messaging::identity(&cwd), &[], Instant::now());
+        return cli::answer(&format!("{text}\n"));
     }
     // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
     // Session's journal opens now, with the recipient its Chat gives.
@@ -1195,91 +1214,16 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
-/// How long print mode waits after its last Turn before it stops the monitors and background
-/// sub-agents still running: `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's
-/// `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, ADR 0004) as the comparator reads it, a finite number
-/// of 0 or more, else 600000 ms (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is none.
+/// How long print mode waits after its last Turn before it stops the monitors, background
+/// sub-agents, workflows and moved calls to tool servers still running:
+/// `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`,
+/// ADR 0004) as the comparator reads it, a finite number of 0 or more, else 600000 ms
+/// (chunk-reem340j.js `ct`, chunk-2ehfnc4p.js `wuo`). Zero is none.
 fn background_ceiling(var: impl Fn(&str) -> Option<String>) -> Duration {
     let ms = var("RYUZI_PRINT_BG_WAIT_CEILING_MS").map_or(f64::NAN, |value| js_integer(&value));
     match ms.is_finite() && ms >= 0.0 {
         true => Duration::from_millis(ms as u64),
         false => Duration::from_millis(600_000),
-    }
-}
-
-/// The number the comparator's `k_` reads from `value` (chunk-71qygjwr.js, `k_` and `DRl`): the
-/// text trimmed of JavaScript's white space; of at most 32 UTF-16 units, one in exponent form
-/// gives its number when it is whole and NaN otherwise, and digits grouped by threes with one
-/// separator (`_`, `,`, a space or a no-break space) give their number; anything else gives
-/// what a decimal parseInt reads at its start.
-fn js_integer(value: &str) -> f64 {
-    let text =
-        value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
-    if text.encode_utf16().count() <= 32 {
-        if exponent_form(text) {
-            let number: f64 = text.parse().unwrap_or(f64::NAN);
-            return match number.is_finite() && number.fract() == 0.0 {
-                true => number,
-                false => f64::NAN,
-            };
-        }
-        if grouped_form(text) {
-            return parse_int(&text.replace(['_', ',', '\u{a0}', '\u{202f}', ' '], ""));
-        }
-    }
-    parse_int(text)
-}
-
-/// Whether `text` is `[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+`, whole.
-fn exponent_form(text: &str) -> bool {
-    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
-    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
-        return false;
-    };
-    let mantissa = match mantissa.split_once('.') {
-        Some((whole, part)) => {
-            digits(whole) == whole.len()
-                && digits(part) == part.len()
-                && (!whole.is_empty() || !part.is_empty())
-        }
-        None => !mantissa.is_empty() && digits(mantissa) == mantissa.len(),
-    };
-    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-    mantissa && !exponent.is_empty() && digits(exponent) == exponent.len()
-}
-
-/// Whether `text` is `[+-]?\d{1,3}(S\d{3})+` for one separator S of `_`, `,`, a no-break space,
-/// a narrow no-break space or a space.
-fn grouped_form(text: &str) -> bool {
-    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let lead = text.bytes().take_while(u8::is_ascii_digit).count();
-    let Some(separator) = text[lead..].chars().next() else {
-        return false;
-    };
-    if !(1..=3).contains(&lead) || !['_', ',', '\u{a0}', '\u{202f}', ' '].contains(&separator) {
-        return false;
-    }
-    text[lead..]
-        .split(separator)
-        .skip(1)
-        .all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// What JavaScript's `parseInt(text, 10)` gives: after leading white space and a sign, the
-/// digits up to the first other character, NaN without any.
-fn parse_int(text: &str) -> f64 {
-    let text =
-        text.trim_start_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
-    let (negative, text) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let digits = &text[..text.bytes().take_while(u8::is_ascii_digit).count()];
-    let number: f64 = digits.parse().unwrap_or(f64::NAN);
-    match negative {
-        true => -number,
-        false => number,
     }
 }
 
@@ -1358,8 +1302,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 stopped.extend(actions.stop_agents());
                 // A workflow's task records are F01's shapes, not written yet: it is only listed.
                 let workflows = actions.stop_workflows();
+                // So are a tool server's moved call's (R36's gap).
+                let calls = actions.stop_mcp_tasks();
                 drop(actions);
-                if !stopped.is_empty() || !workflows.is_empty() {
+                if !stopped.is_empty() || !workflows.is_empty() || !calls.is_empty() {
                     let kind = |task: &Background| match task.launched {
                         Some(_) => "subagent",
                         None => "monitor",
@@ -1375,6 +1321,12 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                             (
                                 task.shell.started,
                                 listed("workflow", &task.shell.description),
+                            )
+                        }))
+                        .chain(calls.iter().map(|task| {
+                            (
+                                task.shell.started,
+                                listed("MCP task", &task.shell.description),
                             )
                         }))
                         .collect();
@@ -2844,6 +2796,8 @@ mod tests {
         for (value, ms) in cases {
             assert_eq!(ceiling(value), ms, "{value:?}");
         }
+        // Digits past the largest number are infinite, and so no finite ceiling.
+        assert_eq!(ceiling(Some(&"9".repeat(400))), 600_000);
     }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its

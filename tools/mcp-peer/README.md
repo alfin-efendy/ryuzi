@@ -18,7 +18,9 @@ Name the binary as a stdio server in an MCP configuration, for example `{"mcpSer
 | `--decision allow\|deny\|invalid` | What `approve` answers (default `allow`). |
 | `--fault N=KIND` | Repeatable. Replace the answer to this process's Nth `tools/call`, counting from 1. |
 | `--faults-once FILE` | Apply the faults only in the process that creates FILE. A process started after it, such as a client's restart of the server, has none. |
+| `--hold FILE` | Stdio only: answer no `tools/call` before FILE exists. The peer reads nothing while it waits. |
 | `--declare-list-changed` | Answer `initialize` with `capabilities.tools.listChanged` true. |
+| `--declare-tasks` | Offer MCP Tasks: answer `initialize` with `capabilities.tasks` `{"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}`, and list every tool with `execution.taskSupport` `optional`. The peer never creates a Task: a `tools/call` is answered as without it, and `tasks/get` and the other Task methods get -32601. |
 
 Bad options print the message and the usage line on stderr and exit 2.
 
