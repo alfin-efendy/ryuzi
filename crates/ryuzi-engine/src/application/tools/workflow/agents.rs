@@ -53,6 +53,10 @@ pub const RETRIES: usize = 5;
 /// The widest limit RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS sets (chunk-gw03y702.js `GO`).
 const WIDEST: u64 = 256;
 
+/// How much of an agent's last failed StructuredOutput call a thrown error repeats, in characters
+/// (chunk-ye70jqxe.js `boa`).
+const LAST_ERROR: usize = 600;
+
 /// The longest default label: a prompt's first 60 UTF-16 code units (chunk-dy1shxyf.js,
 /// `Ioa(bt,60)`).
 const LABEL_UNITS: usize = 60;
@@ -422,7 +426,9 @@ impl Crew {
             tally.counts.tokens += spawned.tokens;
             tally.counts.tool_uses += spawned.tool_uses;
             let ended = match spawned.end {
-                End::Completed(text) => Some(completed(&mut tally.counts, structured, text)),
+                End::Completed(text) => {
+                    Some(completed(&mut tally.counts, structured.as_ref(), text))
+                }
                 End::Stopped if self.stopped() => {
                     tally.counts.stopped += 1;
                     drop(tally);
@@ -437,9 +443,14 @@ impl Crew {
                 End::Stalled => {
                     tally.counts.errors += 1;
                     let ms = stall.map_or(0, |stall| stall.as_millis());
+                    let failed = structured.as_ref().map_or(0, Structured::failed);
+                    let calls = match failed {
+                        0 => String::new(),
+                        n => format!(", with {n} failed StructuredOutput calls on the last one"),
+                    };
                     let message = format!(
                         "agent() stalled on all {attempt} attempts: each showed no progress for \
-                         {ms} ms"
+                         {ms} ms{calls}"
                     );
                     Some((State::Failed, Err(message)))
                 }
@@ -530,7 +541,7 @@ impl Callbacks for Agents {
 /// exhausted).
 fn completed(
     counts: &mut Counts,
-    structured: Option<Structured>,
+    structured: Option<&Structured>,
     text: String,
 ) -> (State, Result<Option<Value>, String>) {
     let Some(structured) = structured else {
@@ -548,9 +559,13 @@ fn completed(
             attempts, error, ..
         }) => {
             counts.errors += 1;
+            let mut last: String = error.trim().chars().take(LAST_ERROR).collect();
+            if last.len() < error.trim().len() {
+                last.push('\u{2026}');
+            }
             let message = format!(
                 "agent({{schema}}) got no valid output: StructuredOutput retry cap ({attempts}) \
-                 exceeded after {attempts} failed calls. The last error: {error}"
+                 exceeded after {attempts} failed calls. The last error: {last}"
             );
             (State::Failed, Err(message))
         }

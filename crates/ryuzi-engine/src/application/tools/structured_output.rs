@@ -159,6 +159,21 @@ impl Structured {
         attempts.last_error.clone_from(&error);
         ToolResult::not_run(&call.id, error)
     }
+
+    /// Counts a call that was refused before its input was checked, by a permission rule or a
+    /// hook, as a failed one: `error` is its result (chunk-dy1shxyf.js, `J.is_error)Eo++`).
+    pub(super) fn refuse(&self, error: &str) {
+        let error = error.strip_prefix("<tool_use_error>").unwrap_or(error);
+        let error = error.strip_suffix("</tool_use_error>").unwrap_or(error);
+        let mut attempts = lock(&self.attempts);
+        attempts.failed += 1;
+        attempts.last_error = error.to_owned();
+    }
+
+    /// How many calls failed so far.
+    pub(super) fn failed(&self) -> usize {
+        lock(&self.attempts).failed
+    }
 }
 
 impl Turn {

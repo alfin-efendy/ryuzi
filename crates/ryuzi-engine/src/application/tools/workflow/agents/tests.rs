@@ -808,6 +808,44 @@ fn a_schema_call_whose_calls_all_failed_throws_the_retry_cap_and_counts_as_an_er
     assert_eq!(counted(&agents), (1, 0, 1, 0));
 }
 
+/// The last failure a thrown error repeats is cut at 600 characters (chunk-ye70jqxe.js `boa`).
+#[test]
+fn a_long_last_failure_is_cut_in_the_thrown_error() {
+    let long = json!({"schema": {"type": "object", "additionalProperties": false}});
+    let extra: serde_json::Map<String, Value> =
+        (0..40).map(|n| (format!("extra-{n}"), json!(1))).collect();
+    let (start, _) = calling(vec![Value::Object(extra); 5], done());
+    let agents = Agents::new(start, 1, None, None);
+    let message = thrown(call(&agents, "Pick.", Some(long), None).answer());
+    let (_, last) = message.split_once("The last error: ").unwrap();
+    assert!(last.starts_with("Output does not match required schema: root: must NOT have"));
+    assert_eq!(last.chars().count(), 601, "{last}");
+    assert!(last.ends_with("\u{2026}"), "{last}");
+    agents.stop();
+}
+
+/// An agent that stalled on every attempt after calls that failed its schema throws with the
+/// number of those calls on the last attempt (chunk-dy1shxyf.js, `structuredOutputAttempts>0`).
+#[test]
+fn a_stalled_schema_agent_names_its_failed_calls() {
+    let wrong = json!({"count": "x"});
+    for (inputs, failed) in [
+        (vec![wrong; 2], Some("2 failed StructuredOutput calls")),
+        (Vec::new(), None),
+    ] {
+        let (start, offered) = calling(inputs, End::Stalled);
+        let agents = Agents::new(start, 1, None, Some(Duration::from_millis(50)));
+        let message = thrown(call(&agents, "Count.", Some(schema()), None).answer());
+        assert!(message.contains("stalled on all 6 attempts"), "{message}");
+        match failed {
+            Some(failed) => assert!(message.contains(failed), "{message}"),
+            None => assert!(!message.contains("StructuredOutput"), "{message}"),
+        }
+        assert_eq!(lock(&offered).len(), 6);
+        agents.stop();
+    }
+}
+
 /// A failed agent gives its call null, with a schema too (chunk-dy1shxyf.js,
 /// `if(A.apiError){...return null}`).
 #[test]

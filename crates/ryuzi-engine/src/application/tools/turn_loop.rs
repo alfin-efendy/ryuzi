@@ -941,6 +941,14 @@ pub fn run_with_hooks<E: Effects>(
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                 denials.push(call.clone());
             }
+            if call.name == structured_output::NAME
+                && matches!(report, Report::Denied | Report::Refused)
+            {
+                let structured = actions.structured();
+                if let Some(structured) = structured.filter(|structured| structured.is_agents()) {
+                    structured.refuse(&answered.content);
+                }
+            }
             #[cfg(any(test, feature = "testing"))]
             cancel.pause_step(ToolStep::Recorded);
             if let (Some(after), Report::Ran { shell, change, .. }) = (after, &report) {

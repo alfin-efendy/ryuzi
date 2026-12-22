@@ -1,13 +1,17 @@
 //! The check of the `schema` of a workflow script's agent() call, before the agent starts
 //! (fixtures/background/workflow-schema-print.json, malformed): it must be a valid JSON Schema
-//! (the keywords' shapes, in the words of the comparator's validator), and some tool input must
-//! be able to satisfy it. The second check looks at the root's type and, along its properties and
-//! items, at a required member no object may hold, at an enum or a const of another type and at
-//! bounds that cross (chunk-wvbg23tp.js `z`, `T`, `ce` and `de`). A `$ref` is not followed.
+//! (the keywords' shapes and what the validator's strict mode refuses, in the words of the
+//! comparator's validator; the first failure is named, where the comparator lists every wrong
+//! shape), and some tool input must be able to satisfy it. The second check looks at the root's
+//! type and, along its properties and items, at a required member no object may hold, at an enum
+//! or a const of another type and at bounds that cross (chunk-wvbg23tp.js `z`, `T`, `ce` and
+//! `de`). It does not follow a `$ref`.
 
-use serde_json::{Map, Value};
+use std::collections::HashSet;
 
-use super::check_types;
+use serde_json::{json, Map, Value};
+
+use super::{check_types, ARRAY, NUMBER, OBJECT, STRING};
 
 /// Why a workflow agent's schema is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +22,50 @@ pub enum Fault {
     Unusable(String),
 }
 
+/// The keywords the comparator's validator knows beside those of one type (chunk-ketkdk7y.js `Tn`,
+/// `vn`, `rn` and `un`).
+const KEYWORDS: &[&str] = &[
+    "$async",
+    "$comment",
+    "$defs",
+    "$id",
+    "$ref",
+    "$schema",
+    "$vocabulary",
+    "allOf",
+    "anyOf",
+    "const",
+    "contentEncoding",
+    "contentMediaType",
+    "contentSchema",
+    "default",
+    "definitions",
+    "deprecated",
+    "description",
+    "else",
+    "enum",
+    "examples",
+    "if",
+    "not",
+    "nullable",
+    "oneOf",
+    "readOnly",
+    "then",
+    "title",
+    "type",
+    "writeOnly",
+];
+
+/// The `$schema` values it knows, without a closing `#`: draft 7, or none.
+const DRAFTS: [&str; 3] = [
+    "",
+    "http://json-schema.org/draft-07/schema",
+    "http://json-schema.org/schema",
+];
+
+/// The most values a schema holds, itself among them (chunk-wvbg23tp.js `q8a`).
+const VALUES: usize = 100_000;
+
 /// How deep the search for a sub-schema that admits no value goes (chunk-wvbg23tp.js `ue`).
 const DEPTH: usize = 32;
 
@@ -26,9 +74,26 @@ pub fn check_agent_schema(schema: &Value) -> Result<(), Fault> {
     let Value::Object(root) = schema else {
         return Err(Fault::Invalid("data must be object,boolean".into()));
     };
+    if count(schema) > VALUES {
+        return Err(Fault::Invalid("schema too large".into()));
+    }
+    let falsy = [json!(null), json!(false), json!(0), json!("")];
+    if (root.get("$async")).is_some_and(|marked| !falsy.contains(marked)) {
+        return Err(Fault::Invalid("$async schemas are not supported".into()));
+    }
+    if let Some(draft) = root.get("$schema") {
+        let Some(name) = draft.as_str() else {
+            return Err(Fault::Invalid("$schema must be a string".into()));
+        };
+        if !DRAFTS.contains(&name.strip_suffix('#').unwrap_or(name)) {
+            let detail = format!(r#"no schema with key or ref "{name}""#);
+            return Err(Fault::Invalid(detail));
+        }
+    }
     // Its warnings are the validator's log, not a refusal.
     check_types(schema).map_err(Fault::Invalid)?;
     shapes(schema, "data").map_err(Fault::Invalid)?;
+    strict(schema, schema, &mut HashSet::new()).map_err(Fault::Invalid)?;
     if root.get("type").and_then(Value::as_str) != Some("object") {
         return Err(Fault::Unusable(
             r#"the root schema must declare type "object": a tool's input is an object, so wrap an array or a primitive in an object property"#
@@ -42,6 +107,15 @@ pub fn check_agent_schema(schema: &Value) -> Result<(), Fault> {
         };
         Fault::Unusable(format!("{scope}: {conflict}"))
     })
+}
+
+/// How many values `value` holds, itself among them.
+fn count(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(items) => items.iter().map(count).sum::<usize>(),
+        Value::Object(members) => members.values().map(count).sum(),
+        _ => 0,
+    }
 }
 
 /// Refuses a keyword whose value has another shape than JSON Schema gives it, in the validator's
@@ -87,15 +161,51 @@ fn shapes(schema: &Value, at: &str) -> Result<(), String> {
                 if let Some(other) = names.iter().position(|name| !name.is_string()) {
                     return Err(format!("{at}/{other} must be string"));
                 }
+                distinct(names, json!({"items": {"type": "string"}}), &at)?;
             }
-            "enum" if !value.is_array() => return Err(format!("{at} must be array")),
-            "pattern" | "format" if !value.is_string() => {
+            "type" => {
+                // A type is one name or a list of them: the check tells why it is neither.
+                if let Value::Array(names) = value {
+                    distinct(names, json!({}), &at).map_err(|twice| {
+                        format!(
+                            "{at} must be equal to one of the allowed values, {twice}, \
+                             {at} must match a schema in anyOf"
+                        )
+                    })?;
+                }
+            }
+            "enum" => match value {
+                Value::Array(values) if values.is_empty() => {
+                    return Err(format!("{at} must NOT have fewer than 1 items"))
+                }
+                Value::Array(values) => distinct(values, json!({}), &at)?,
+                _ => return Err(format!("{at} must be array")),
+            },
+            "dependencies" => {
+                let Value::Object(named) = value else {
+                    return Err(format!("{at} must be object"));
+                };
+                for (name, sub) in named.iter().filter(|(_, sub)| !sub.is_array()) {
+                    shapes(sub, &format!("{at}/{name}"))?;
+                }
+            }
+            "examples" if !value.is_array() => return Err(format!("{at} must be array")),
+            "uniqueItems" | "readOnly" | "writeOnly" if !value.is_boolean() => {
+                return Err(format!("{at} must be boolean"))
+            }
+            "pattern" | "format" | "title" | "description" | "$id" | "$ref" | "$comment"
+            | "contentMediaType" | "contentEncoding"
+                if !value.is_string() =>
+            {
                 return Err(format!("{at} must be string"))
             }
             "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" | "multipleOf"
                 if !value.is_number() =>
             {
                 return Err(format!("{at} must be number"))
+            }
+            "multipleOf" if value.as_f64().is_some_and(|step| step <= 0.0) => {
+                return Err(format!("{at} must be > 0"))
             }
             "minLength" | "maxLength" | "minItems" | "maxItems" | "minProperties"
             | "maxProperties" => {
@@ -116,6 +226,110 @@ fn shapes(schema: &Value, at: &str) -> Result<(), String> {
 fn each(schemas: &[Value], at: &str) -> Result<(), String> {
     for (i, sub) in schemas.iter().enumerate() {
         shapes(sub, &format!("{at}/{i}"))?;
+    }
+    Ok(())
+}
+
+/// Refuses equal items of the list at `at`, which the metaschema describes as `list`.
+fn distinct(items: &[Value], list: Value, at: &str) -> Result<(), String> {
+    let list = list.as_object().cloned().unwrap_or_default();
+    match super::duplicate(&list, items) {
+        Some((first, second)) => Err(format!(
+            "{at} must NOT have duplicate items (items ## {first} and {second} are identical)"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Refuses what the comparator's validator refuses in its strict mode as it prepares `schema`, a
+/// schema applied somewhere in `root`: a keyword it does not know, a keyword without the one it
+/// needs, and a `$ref` to nothing (chunk-ketkdk7y.js `Se`, `N`, `Te` and `$ref`). A definition is
+/// looked at when a `$ref` leads to it, once (`seen`).
+fn strict<'a>(
+    schema: &'a Value,
+    root: &'a Value,
+    seen: &mut HashSet<&'a str>,
+) -> Result<(), String> {
+    let Value::Object(members) = schema else {
+        return Ok(());
+    };
+    let has = |keyword: &str| members.contains_key(keyword);
+    if has("id") {
+        return Err(r#"NOT SUPPORTED: keyword "id", use "$id" for schema ID"#.into());
+    }
+    let known = |keyword: &str| {
+        let mut known = [KEYWORDS, NUMBER, STRING, ARRAY, OBJECT].into_iter();
+        known.any(|keywords| keywords.contains(&keyword))
+    };
+    if let Some(keyword) = members.keys().find(|keyword| !known(keyword)) {
+        return Err(format!(r#"strict mode: unknown keyword: "{keyword}""#));
+    }
+    let types = super::types(members.get("type"));
+    match members.get("nullable") {
+        Some(Value::Bool(false)) if types.contains(&"null") => {
+            return Err("type: null contradicts nullable: false".into())
+        }
+        Some(_) if types.is_empty() => {
+            return Err(r#""nullable" cannot be used without "type""#.into())
+        }
+        _ => {}
+    }
+    if has("if") && !has("then") && !has("else") {
+        return Err(r#"strict mode: "if" without "then" and "else" is ignored"#.into());
+    }
+    if let Some(branch) = (["then", "else"].iter()).find(|branch| has(branch) && !has("if")) {
+        return Err(format!(
+            r#"strict mode: "{branch}" without "if" is ignored"#
+        ));
+    }
+    if has("additionalItems") && !members.get("items").is_some_and(Value::is_array) {
+        return Err(
+            r#"strict mode: "additionalItems" is ignored when "items" is not an array of schemas"#
+                .into(),
+        );
+    }
+    if let Some(Value::String(reference)) = members.get("$ref") {
+        // Only a plain pointer into the schema is followed.
+        let pointer = reference.strip_prefix('#').filter(|pointer| {
+            pointer.starts_with('/') && *pointer != "/" && !pointer.contains('%')
+        });
+        if let Some(pointer) = pointer.filter(|_| seen.insert(reference)) {
+            let Some(target) = root.pointer(pointer) else {
+                let base = root.get("$id").and_then(Value::as_str).unwrap_or_default();
+                return Err(format!(
+                    "can't resolve reference {reference} from id {}#",
+                    base.trim_end_matches('#')
+                ));
+            };
+            strict(target, root, seen)?;
+        }
+    }
+    for (keyword, value) in members {
+        match (keyword.as_str(), value) {
+            ("properties" | "patternProperties" | "dependencies", Value::Object(named)) => {
+                for sub in named.values() {
+                    strict(sub, root, seen)?;
+                }
+            }
+            ("allOf" | "anyOf" | "oneOf" | "items", Value::Array(subs)) => {
+                for sub in subs {
+                    strict(sub, root, seen)?;
+                }
+            }
+            (
+                "additionalProperties"
+                | "additionalItems"
+                | "items"
+                | "contains"
+                | "propertyNames"
+                | "not"
+                | "if"
+                | "then"
+                | "else",
+                sub,
+            ) => strict(sub, root, seen)?,
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -343,6 +557,162 @@ mod tests {
         ] {
             assert_eq!(invalid(schema), detail);
         }
+    }
+
+    /// The refusals of the comparator's metaschema for keywords of the right shape
+    /// (chunk-ketkdk7y.js `kn`).
+    #[test]
+    fn a_keyword_of_a_wrong_value_is_invalid() {
+        for (member, detail) in [
+            (json!({"enum": []}), "enum must NOT have fewer than 1 items"),
+            (
+                json!({"enum": ["x", "x"]}),
+                "enum must NOT have duplicate items (items ## 0 and 1 are identical)",
+            ),
+            (
+                json!({"required": ["b", "b"]}),
+                "required must NOT have duplicate items (items ## 1 and 0 are identical)",
+            ),
+            (json!({"multipleOf": 0}), "multipleOf must be > 0"),
+            (json!({"uniqueItems": 1}), "uniqueItems must be boolean"),
+            (json!({"description": 5}), "description must be string"),
+            (json!({"examples": "x"}), "examples must be array"),
+            (json!({"dependencies": 5}), "dependencies must be object"),
+        ] {
+            let schema = json!({"type": "object", "properties": {"a": member}});
+            assert_eq!(invalid(schema), format!("data/properties/a/{detail}"));
+        }
+        assert_eq!(
+            invalid(json!({"type": ["object", "object"]})),
+            "data/type must be equal to one of the allowed values, data/type must NOT have \
+             duplicate items (items ## 0 and 1 are identical), data/type must match a schema in \
+             anyOf"
+        );
+    }
+
+    /// The refusals of the comparator's strict mode, wherever the schema applies a sub-schema
+    /// (chunk-ketkdk7y.js `Se`, `N`, `Te` and `ke`).
+    #[test]
+    fn a_keyword_that_strict_mode_refuses_is_invalid() {
+        let unknown = r#"strict mode: unknown keyword: "example""#;
+        let wrong = json!({"type": "string", "example": "x"});
+        for schema in [
+            json!({"type": "object", "example": {}}),
+            json!({"type": "object", "properties": {"a": wrong}}),
+            json!({"type": "object", "patternProperties": {"^a": wrong}}),
+            json!({"type": "object", "additionalProperties": wrong}),
+            json!({"type": "object", "properties": {"a": {"type": "array", "items": wrong}}}),
+            json!({"type": "object", "properties": {"a": {"type": "array", "items": [wrong]}}}),
+            json!({"type": "object", "properties": {"a": {"anyOf": [{"type": "null"}, wrong]}}}),
+            json!({"type": "object", "dependencies": {"a": wrong}}),
+            json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}},
+                "$defs": {"w": wrong}}),
+        ] {
+            assert_eq!(invalid(schema.clone()), unknown, "{schema}");
+        }
+        for (member, detail) in [
+            (
+                json!({"prefixItems": [{}]}),
+                r#"strict mode: unknown keyword: "prefixItems""#,
+            ),
+            (
+                json!({"if": {}}),
+                r#"strict mode: "if" without "then" and "else" is ignored"#,
+            ),
+            (
+                json!({"then": {}}),
+                r#"strict mode: "then" without "if" is ignored"#,
+            ),
+            (
+                json!({"else": {}}),
+                r#"strict mode: "else" without "if" is ignored"#,
+            ),
+            (
+                json!({"additionalItems": false}),
+                r#"strict mode: "additionalItems" is ignored when "items" is not an array of schemas"#,
+            ),
+            (
+                json!({"nullable": true}),
+                r#""nullable" cannot be used without "type""#,
+            ),
+            (
+                json!({"type": "null", "nullable": false}),
+                r#"type: null contradicts nullable: false"#,
+            ),
+            (
+                json!({"id": "a"}),
+                r#"NOT SUPPORTED: keyword "id", use "$id" for schema ID"#,
+            ),
+            (
+                json!({"$ref": "#/$defs/none"}),
+                "can't resolve reference #/$defs/none from id #",
+            ),
+        ] {
+            let schema = json!({"type": "object", "properties": {"a": member}});
+            assert_eq!(invalid(schema), detail);
+        }
+    }
+
+    /// The comparator's validator knows draft 7 alone (chunk-ketkdk7y.js, `validateSchema`).
+    #[test]
+    fn a_schema_of_another_draft_is_invalid() {
+        let of = |draft: &str| json!({"$schema": draft, "type": "object"});
+        let draft = "https://json-schema.org/draft/2020-12/schema";
+        assert_eq!(
+            invalid(of(draft)),
+            format!(r#"no schema with key or ref "{draft}""#)
+        );
+        for known in [
+            "http://json-schema.org/draft-07/schema#",
+            "http://json-schema.org/draft-07/schema",
+            "http://json-schema.org/schema",
+            "",
+        ] {
+            assert_eq!(check_agent_schema(&of(known)), Ok(()), "{known}");
+        }
+    }
+
+    /// The comparator refuses both before its validator reads the schema (chunk-wvbg23tp.js
+    /// `Y8a`): one marked asynchronous, and one of more than 100,000 values.
+    #[test]
+    fn an_asynchronous_or_oversized_schema_is_invalid() {
+        assert_eq!(
+            invalid(json!({"$async": true, "type": 5})),
+            "$async schemas are not supported"
+        );
+        let unmarked = json!({"$async": false, "type": "object"});
+        assert_eq!(check_agent_schema(&unmarked), Ok(()));
+        // The root, its type, `examples` and the list's members.
+        let sized = |members: usize| json!({"type": "object", "examples": vec![1; members - 3]});
+        assert_eq!(check_agent_schema(&sized(100_000)), Ok(()));
+        assert_eq!(invalid(sized(100_001)), "schema too large");
+    }
+
+    /// What the comparator's validator takes: annotations, a definition nothing refers to, a
+    /// recursive one, a member named as an unknown keyword and values that only look like
+    /// schemas.
+    #[test]
+    fn known_keywords_and_literals_are_no_strict_failure() {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$comment": "c",
+            "title": "t",
+            "type": "object",
+            "properties": {
+                "example": {"type": "string", "format": "date", "examples": ["x"], "default": 1},
+                "id": {"type": "string", "description": "d", "deprecated": true},
+                "kept": {"const": {"example": 1}},
+                "tree": {"$ref": "#/$defs/tree"},
+                "pair": {"type": "array", "items": [{"type": "null"}], "additionalItems": false},
+                "when": {"if": {"type": "string"}, "then": {"minLength": 1}},
+            },
+            "dependencies": {"id": ["kept"]},
+            "$defs": {
+                "tree": {"type": "object", "properties": {"next": {"$ref": "#/$defs/tree"}}},
+                "unused": {"example": 1},
+            },
+        });
+        assert_eq!(check_agent_schema(&schema), Ok(()));
     }
 
     #[test]

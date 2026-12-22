@@ -366,6 +366,36 @@ fn the_fifth_failed_call_fails_the_call() {
     );
 }
 
+/// A call that a deny rule refuses never reaches the schema and counts as a failed one: the
+/// comparator counts every StructuredOutput result that is an error (chunk-dy1shxyf.js,
+/// `J.is_error)Eo++`; source only). The fifth ends the agent, and agent() throws with the
+/// refusal.
+#[test]
+fn refused_calls_count_against_the_limit() {
+    let mut case = case("exhausted");
+    case["localSettings"]["permissions"]["deny"] = json!(["StructuredOutput"]);
+    let run = replay(&case);
+    assert_eq!(run.agents().len(), 5);
+    assert_note(&case, &run);
+    let refused = last_results(run.agents()[4])[0].clone();
+    assert_eq!(refused["is_error"], true);
+    let refusal = refused["content"].as_str().unwrap();
+    assert!(!refusal.contains("required schema"), "{refusal}");
+    let refusal = refusal.trim_start_matches("<tool_use_error>");
+    let refusal = refusal.trim_end_matches("</tool_use_error>");
+    let value = noted_result(&run);
+    assert_facts(
+        threw(&value),
+        &[
+            "agent({schema})",
+            "retry cap (5)",
+            "5 failed calls",
+            refusal,
+        ],
+    );
+    assert!(!threw(&value).contains("tool_use_error"));
+}
+
 /// false and null are no schema: the call runs on the text path. Every other wrong or unusable
 /// schema throws before any request, and each such call counts as an agent and an error.
 ///
