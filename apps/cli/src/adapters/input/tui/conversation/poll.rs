@@ -89,7 +89,7 @@ impl Conversation {
             }
         }
         let Some(running) = &mut self.running else {
-            return self.notify(now, transcript) || self.fire_scheduled(now, transcript) || took;
+            return self.notify(now, transcript) || took;
         };
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);

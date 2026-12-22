@@ -207,14 +207,24 @@ impl Conversation {
     }
 
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
-    /// it, and the row under it says why; a background command's notification leaves only its
-    /// row ([`Conversation::notify`]).
-    pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut [Entry]) {
-        let draft = self.running.take().and_then(|running| running.prompt);
+    /// it, and the row under it says why, as a notice after a Cron job's row does; a background
+    /// command's notification leaves only its row ([`Conversation::notify`]).
+    pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
+        let running = self.running.take();
+        let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
+        let draft = running.and_then(|running| running.prompt);
         self.chat.fail();
         // The journal did not take the prompt, so it has no number there.
         self.prompts = self.prompts.saturating_sub(1);
         self.points.retain(|point| point.index < self.prompts);
+        if scheduled {
+            transcript.push(Entry::Notice(match failure {
+                PromptFailure::Blocked(reason) => reason.clone(),
+                PromptFailure::Journal(why) => {
+                    format!("The Session could not be recorded: {why}")
+                }
+            }));
+        }
         if draft.is_none() {
             return;
         }
@@ -346,7 +356,11 @@ impl Conversation {
     /// not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running scheduled task
     /// (Dec 22 5:25am)'; requests, the last message). A conversation that fills its window is
     /// compacted first, as before a typed prompt.
-    pub(super) fn fire_scheduled(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(in super::super) fn fire_scheduled(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
         if self.busy() || !matches!(self.panel, None | Some(Panel::Background(_))) {
             return false;
         }
@@ -424,6 +438,7 @@ impl Conversation {
             hooks,
             now,
         );
+        running.scheduled = true;
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
     }
@@ -527,7 +542,7 @@ impl Conversation {
     fn stop_turn(
         &mut self,
         stop: Stop,
-        transcript: &mut [Entry],
+        transcript: &mut Vec<Entry>,
     ) -> Option<(Running, Vec<Message>)> {
         let running = self.running.as_mut()?;
         let saved = match self.turns.interrupt() {
@@ -926,8 +941,10 @@ impl Conversation {
             return None;
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
-        // Plan instructions and exits travel with the prompt, before any reply.
+        // Plan instructions and exits travel with the prompt, before any reply. The prompt of a
+        // Cron job goes back to nobody: its Turn ends as an interrupted one.
         if running.keep_prompt
+            || running.scheduled
             || running.delivered
             || saved
                 .iter()
@@ -1071,6 +1088,7 @@ pub(super) fn start(
         said: None,
         group_hint: None,
         keep_prompt: false,
+        scheduled: false,
     }
 }
 

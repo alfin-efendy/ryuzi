@@ -64,6 +64,8 @@ pub(super) struct Running {
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
     pub(super) keep_prompt: bool,
+    /// Whether a Cron job's prompt started the Turn, which the user did not type.
+    pub(super) scheduled: bool,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's

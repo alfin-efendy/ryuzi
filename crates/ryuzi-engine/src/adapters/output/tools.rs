@@ -1374,6 +1374,13 @@ impl Effects for Local {
         fs::write(path, content)
     }
 
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        super::profile::replace(path, |file| file.write_all(content))
+    }
+
     fn write_plan(
         &mut self,
         path: &Path,

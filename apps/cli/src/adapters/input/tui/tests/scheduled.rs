@@ -66,6 +66,144 @@ fn a_due_job_waits_for_a_compaction() {
     assert!(!shell.conversation.busy());
 }
 
+/// A prompt the user queued goes before a job that came due meanwhile, as the comparator's queue
+/// keeps a job's prompt for later (chunk-g2mfk55t.js, `priority:"later"`).
+#[test]
+fn a_due_job_waits_for_the_users_queued_prompt() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let answer = || (0..3).for_each(|_| release.send(()).unwrap());
+    for prompt in ["One.", "Two."] {
+        answer();
+        shell.prompt(prompt);
+    }
+    shell.enter("/compact");
+    assert!(shell.conversation.busy() && !shell.conversation.turn_running());
+    shell.enter("Queued.");
+    plant(&record, job(PROMPT, 0.0));
+    (0..3).for_each(|_| answer());
+    shell.wait(|shell| record.provider.requests().len() == 5 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let last = |index: usize| format!("{:?}", requests[index].messages.last().unwrap());
+    assert!(last(3).contains("Queued."), "{}", last(3));
+    assert_eq!(requests[4].messages.last(), Some(&user(PROMPT)));
+}
+
+/// A job that comes due while the skill the user named is still being read waits for that Turn:
+/// two prompts never start at once.
+#[test]
+fn a_due_job_waits_for_a_skill_that_is_read() {
+    let (workspace, _) = skill_workspace("scheduled-skill");
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic()
+            .turns(vec![text("First reply."), text("Second reply.")])
+            .shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let skills = Skills::start(
+        workspace.0.clone(),
+        Some(workspace.0.join("profile")),
+        vec![],
+        vec![],
+        || {},
+    );
+    let catalog = skills.catalog.clone();
+    shell.composer.set_catalog(catalog, Instant::now());
+    shell.skills = Some(skills);
+    shell.enter("/p29-skill");
+    assert!(shell.checking_skills());
+    plant(&record, job(PROMPT, 0.0));
+    shell.wait(|shell| {
+        record.provider.requests().len() == 2
+            && !shell.conversation.busy()
+            && !shell.checking_skills()
+    });
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[0].messages.last(), Some(Message::ExpandedPrompt { body, .. })
+            if body.contains("The original skill.")),
+        "{:?}",
+        requests[0].messages
+    );
+    assert_eq!(requests[1].messages.last(), Some(&user(PROMPT)));
+    let screen = shell.screen().join("\n");
+    for reply in ["First reply.", "Second reply."] {
+        assert!(screen.contains(reply), "{screen}");
+    }
+}
+
+/// Esc before a job's reply began ends that Turn with the interruption row, so that a job whose
+/// Provider does not answer can be stopped. The rows the user's own prompts left stay, and nothing
+/// comes back to the composer (chunk-7efwbsvy.js takes back only a prompt a person sent,
+/// chunk-apeq4vjx.js `Ete`).
+#[test]
+fn escape_before_a_jobs_reply_keeps_the_users_rows() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    (0..3).for_each(|_| release.send(()).unwrap());
+    shell.prompt("One.");
+    let before = shell.transcript.clone();
+    plant(&record, job(PROMPT, 0.0));
+    shell.wait(|_| record.provider.requests().len() == 2);
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(
+        matches!(&shell.transcript[..], [kept @ .., Entry::Row(fired), Entry::Row(ended)]
+            if kept == before
+                && fired.starts_with("∷ Running scheduled task")
+                && ended.starts_with("∷ Interrupted")),
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(shell.composer.draft().text(), "");
+}
+
+/// A job whose prompt the journal cannot record is not sent, and its row is followed by why.
+#[test]
+fn a_due_job_the_journal_cannot_record_says_why() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], Policy::default(), None);
+    shell.transcript = shell.conversation.open_journal(
+        Recorder::new(Box::<FullOnce>::default()),
+        &Reopened::default(),
+    );
+    plant(&record, job(PROMPT, 0.0));
+    shell.tick(Instant::now());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    assert!(
+        matches!(&shell.transcript[..], [Entry::Row(fired), Entry::Notice(why)]
+            if fired.starts_with("∷ Running scheduled task")
+                && why == "The Session could not be recorded: the disk is full"),
+        "{:?}",
+        shell.transcript
+    );
+}
+
 /// A job whose prompt cannot be sent says why under its row.
 #[test]
 fn a_due_job_that_cannot_be_sent_says_why() {

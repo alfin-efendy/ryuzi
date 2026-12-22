@@ -350,6 +350,11 @@ pub trait Effects {
     fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)>;
     /// Writes `content` to `path`, making its folder if it is missing.
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
+    /// Puts a file with `content` in the place of the one at `path`, making its folder if it is
+    /// missing: who reads it meanwhile gets the old or the new content whole.
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        self.write(path, content)
+    }
     /// Create exclusively or replace the expected file. Return the writer's identity.
     fn write_plan(
         &mut self,
@@ -809,6 +814,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         (**self).write(path, content)
+    }
+
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        (**self).replace(path, content)
     }
 
     fn write_plan(

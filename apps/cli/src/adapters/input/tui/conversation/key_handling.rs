@@ -668,8 +668,9 @@ impl Conversation {
                         // An undrawn question deferred by route_input must not
                         // block the worker waiting for another key.
                         // A background command's notification cannot be withdrawn
-                        // before any of its reply arrives.
+                        // before any of its reply arrives. A Cron job's Turn can be stopped.
                         let notified = running.prompt.is_none()
+                            && !running.scheduled
                             && running.received == 0
                             && running.block.is_empty()
                             && running.reply.is_empty();

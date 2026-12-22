@@ -149,9 +149,12 @@ impl Store {
     }
 
     /// Ends the jobs of a Session that another one takes the place of. A durable job, which the
-    /// file keeps, goes on running in this process.
-    pub(super) fn leave_session(&self) {
-        self.jobs().retain(|job| job.durable);
+    /// file keeps, goes on running in this process. The next Session's list is a new one, so that
+    /// a sub-agent of the Session left that still ends a call adds no job to it.
+    pub(super) fn leave_session(&mut self) {
+        let mut jobs = self.jobs().clone();
+        jobs.retain(|job| job.durable);
+        self.0 = Arc::new(Mutex::new(jobs));
     }
 }
 
@@ -348,7 +351,7 @@ impl<E: Effects> Actions<E> {
         let tasks = tasks.chain(saved.others).collect::<Vec<_>>();
         let mut text = serde_json::to_string_pretty(&json!({ "tasks": tasks }))?;
         text.push('\n');
-        self.effects.write(&path, text.as_bytes())
+        self.effects.replace(&path, text.as_bytes())
     }
 
     /// Whether a link stands in the place of the durable file `path` or of its folder.
@@ -626,20 +629,21 @@ impl<E: Effects> Actions<E> {
         jobs.iter().filter_map(|job| job.next).reduce(f64::min)
     }
 
-    /// The next job whose time has come at `now` (milliseconds since the Unix epoch), taken up:
-    /// a one-shot job is removed, a recurring one runs again from now, and one past its 30 days
-    /// runs this last time and is removed. Only the jobs this Session made run here; a durable
-    /// one gone from its file is dropped instead, and one whose file cannot be read is looked at
-    /// again in a second.
+    /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
+    /// taken up: a one-shot job is removed, a recurring one runs again from now, and one past its
+    /// 30 days runs this last time and is removed. Only the jobs this Session made run here; a
+    /// durable one runs as its file holds it now, one gone from its file is dropped instead, and
+    /// one whose file cannot be read is looked at again in a second.
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
         let store = self.judged().cron.clone();
-        let due = {
+        let mut due = {
             let jobs = store.jobs();
-            jobs.iter()
-                .find(|job| job.next.is_some_and(|at| at <= now as f64))
-                .cloned()?
+            let due = jobs
+                .iter()
+                .filter_map(|job| Some((job.next.filter(|&at| at <= now as f64)?, job)));
+            due.min_by(|(a, _), (b, _)| a.total_cmp(b))?.1.clone()
         };
-        let last = !due.recurring || now >= due.created_at + cron::MAX_AGE_MS;
+        let last = |job: &Job| !job.recurring || now >= job.created_at + cron::MAX_AGE_MS;
         if due.durable {
             let id = due.id.as_str();
             let Some(mut saved) = self.saved() else {
@@ -652,7 +656,8 @@ impl<E: Effects> Actions<E> {
                 store.jobs().retain(|job| job.id != id);
                 return None;
             };
-            match last {
+            due = job_of(&saved.tasks[at]);
+            match last(&due) {
                 true => {
                     saved.tasks.remove(at);
                 }
@@ -664,7 +669,7 @@ impl<E: Effects> Actions<E> {
             // file does not run here again (chunk-9rh1ezv6.js logs the failure and goes on).
             let _ = self.save(saved);
         }
-        match last {
+        match last(&due) {
             true => store.jobs().retain(|job| job.id != due.id),
             false => {
                 let mut again = due.clone();
@@ -923,6 +928,120 @@ mod tests {
         assert_eq!(actions.due_scheduled(last).unwrap().prompt, "Again.");
         assert_eq!(actions.next_scheduled(), None);
         assert_eq!(actions.due_scheduled(last + 120_000), None);
+    }
+
+    /// Every due job runs, in the order they came due, also where one of them is due again before
+    /// the shell is idle: a job of every minute whose Turns take longer than that does not keep
+    /// the others from running. The comparator takes up all due jobs in one look
+    /// (chunk-9rh1ezv6.js `ke`).
+    #[test]
+    fn a_frequent_job_does_not_keep_another_from_running() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        for (id, cron, prompt, next) in [
+            ("00000000", "* * * * *", "Often.", 360_000.0),
+            ("00000001", "7 * * * *", "Hourly.", 400_000.0),
+        ] {
+            actions.judged().plant_job(Job {
+                id: id.into(),
+                cron: cron.into(),
+                prompt: prompt.into(),
+                created_at: 0,
+                recurring: true,
+                durable: false,
+                last_fired_at: None,
+                next: Some(next),
+            });
+        }
+        // Each Turn takes 130 seconds from 00:06 on, so the first job is due at every look.
+        let mut ran = Vec::new();
+        for look in 0..4 {
+            ran.extend(actions.due_scheduled(360_000 + look * 130_000));
+        }
+        let prompts = ran.iter().map(|job| job.prompt.as_str());
+        assert_eq!(
+            prompts.collect::<Vec<_>>(),
+            ["Often.", "Hourly.", "Often.", "Often."]
+        );
+    }
+
+    /// A sub-agent of a Session left that still ends its call makes its job in the list of that
+    /// Session, which runs nothing any more.
+    #[test]
+    fn a_job_made_for_a_session_left_does_not_run_in_the_next_one() {
+        let mut memory = Memory::default();
+        let mut other = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut child = Actions::new(Policy::default(), places(), &mut other);
+        let judgement = actions.judged().clone();
+        *child.judged() = judgement;
+        let job = json!({"cron": "19 * * * *", "prompt": "Child's."});
+        ran(&mut child, &create(1, job.clone())).unwrap();
+        assert!(actions.next_scheduled().is_some());
+        actions.leave_session();
+        ran(&mut child, &create(2, job)).unwrap();
+        assert_eq!(actions.next_scheduled(), None);
+        let (text, _) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(text, "No scheduled jobs.");
+    }
+
+    /// A due durable job runs what its file holds at that time, which CronList shows too, not what
+    /// it held when the job was made (chunk-9rh1ezv6.js reads a changed file again).
+    #[test]
+    fn a_due_job_runs_the_prompt_its_file_holds() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
+        let saved = String::from_utf8(actions.effects.read(&file()).unwrap()).unwrap();
+        let edited = saved.replace("Daily.", "Edited.");
+        let edited = edited.replace("17 8 * * *", "17 9 * * *");
+        actions.effects.write(&file(), edited.as_bytes()).unwrap();
+        let at = made["nextFireAt"].as_f64().unwrap().ceil() as i64;
+        assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Edited.");
+        // It ran between 08:17 and 08:47, and runs next between 09:17 and 09:47 of that day.
+        let next = actions.next_scheduled().unwrap() - at as f64;
+        assert!((1_800_000.0..=5_400_000.0).contains(&next), "{next}");
+    }
+
+    /// The durable file is replaced whole, never emptied and written again, so that another
+    /// Session that reads it at that moment does not find its own jobs gone: a second name of the
+    /// old file still holds the old tasks (chunk-h8q3eefp.js `RN` writes beside the file, then
+    /// renames).
+    #[test]
+    fn the_durable_file_is_replaced_whole() {
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use crate::domain::permission::Places;
+        let scratch = Scratch::new("scheduled-tasks");
+        let places = Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        };
+        let (local, _) = Local::for_task_test(&scratch.0);
+        let mut actions = Actions::new(Policy::default(), places, local);
+        let mut made = |n: usize, prompt: &str| {
+            let input = json!({"cron": "17 8 * * *", "prompt": prompt, "durable": true});
+            let call = create(n, input);
+            let Check::Run(grant) = actions.check(&call) else {
+                panic!("not run");
+            };
+            let (result, _) = actions.run_cron(&call, grant);
+            assert_eq!(result.outcome, Outcome::Ran(None), "{}", result.content);
+        };
+        let prompts = |path: &Path| {
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let tasks = file["tasks"].as_array().unwrap().clone();
+            let prompts = tasks.iter().map(|task| task["prompt"].as_str().unwrap());
+            prompts.map(str::to_owned).collect::<Vec<_>>()
+        };
+        made(1, "One.");
+        let folder = scratch.0.join(FILE[0]);
+        let old = scratch.0.join("old.json");
+        std::fs::hard_link(folder.join(FILE[1]), &old).unwrap();
+        made(2, "Two.");
+        assert_eq!(prompts(&folder.join(FILE[1])), ["One.", "Two."]);
+        assert_eq!(prompts(&old), ["One."]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
 
     /// A durable job is also kept in the workspace's .ryuzi/scheduled_tasks.json, a job without
