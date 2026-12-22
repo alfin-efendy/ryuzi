@@ -851,8 +851,11 @@ struct Child {
     isolated: bool,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
-    /// Whether a message can resume it once it has ended ([`resumable`]).
+    /// Whether its run is kept for a message to resume it: a sub-agent of the main conversation
+    /// that the Agent tool launched.
     resumable: bool,
+    /// Whether what the Model is told of it names SendMessage ([`continuable`]).
+    continuable: bool,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
 }
@@ -1026,7 +1029,7 @@ impl Child {
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
                 inbox: self.inbox.clone(),
-                resumable: self.resumable,
+                resumable: self.continuable,
                 handed_back: None,
                 resumed: self
                     .resumed
@@ -1479,7 +1482,7 @@ fn hand_back(
         return head;
     }
     let (id, elapsed) = (&child.turn.id, child.started.elapsed().as_millis());
-    let again = match child.resumable {
+    let again = match child.continuable {
         true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
         false => "",
     };
@@ -1495,10 +1498,10 @@ fn hand_back(
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
 /// file: the comparator's opening and its two key lines, in its order
 /// (fixtures/background/subagent-run-print.json, run-1, request 2), each followed by Ryuzi's own
-/// guidance (ADR 0025), which tells of continuing it with a message where that is `resumable`.
+/// guidance (ADR 0025), which tells of continuing it with a message where that is `continuable`.
 /// The comparator's tells of a transcript in the file, which Ryuzi does not have.
-fn launch_text(id: &str, file: &Path, resumable: bool) -> String {
-    let again = match resumable {
+fn launch_text(id: &str, file: &Path, continuable: bool) -> String {
+    let again = match continuable {
         true => " To send it more to do, while it works or once it has ended, call SendMessage with the agentId as `to`.",
         false => "",
     };
@@ -1593,12 +1596,17 @@ fn notice(
 /// message that waited.
 fn goes_on(notice: &str) -> String {
     let note = |note: &str| format!("<note>{note}</note>");
-    notice.replacen(&note(NOTE), &note(NOTE_GOES_ON), 1)
+    let known = match notice.contains(&note(NOTE)) {
+        true => NOTE,
+        false => NOTE_ENDED,
+    };
+    notice.replacen(&note(known), &note(NOTE_GOES_ON), 1)
 }
 
-/// Whether a message can resume a sub-agent these Actions launch: the main conversation's, where
-/// it has SendMessage (chunk-qs6kn37k.js `LP`, read from source, unmeasured).
-fn resumable<E: Effects>(actions: &Actions<E>) -> bool {
+/// Whether the conversation that launches a sub-agent now can send it a message: the main one,
+/// where it has SendMessage (chunk-qs6kn37k.js `LP`, read from source, unmeasured). Without it
+/// the sub-agent is kept all the same, since the person can give the tool back.
+fn continuable<E: Effects>(actions: &Actions<E>) -> bool {
     actions.agent_owner.is_none() && actions.available(super::messaging::SEND.name)
 }
 
@@ -1718,7 +1726,8 @@ fn prepare<E: Effects>(
             model,
         );
         return Ok(Child {
-            resumable: resumable(actions),
+            resumable: actions.agent_owner.is_none(),
+            continuable: continuable(actions),
             ..fork
         });
     }
@@ -1794,7 +1803,8 @@ fn prepare<E: Effects>(
         place,
         isolated,
         inbox: Default::default(),
-        resumable: resumable(actions),
+        resumable: actions.agent_owner.is_none(),
+        continuable: continuable(actions),
         resumed: None,
     })
 }
@@ -1954,6 +1964,7 @@ impl Template {
             isolated: false,
             inbox: Default::default(),
             resumable: false,
+            continuable: false,
             resumed: None,
         };
         let queued = Queued {
@@ -2015,6 +2026,7 @@ fn fork_child<E: Effects>(
         isolated: false,
         inbox: Default::default(),
         resumable: false,
+        continuable: false,
         resumed: None,
     }
 }
@@ -2555,7 +2567,7 @@ fn launch<E: Effects>(
         actions.agents.stats.failed += 1;
         format!("The sub-agent could not be launched: {error}")
     })?;
-    let text = launch_text(id, &file, child.resumable);
+    let text = launch_text(id, &file, child.continuable);
     actions.agents.stats.launched += 1;
     actions.agents.queued.push_back(Queued {
         description: description.to_owned(),
@@ -2854,7 +2866,7 @@ fn run_launched<E: Effects>(
             &queued.description,
             &end,
             kept.as_ref(),
-            child.resumable,
+            child.continuable,
         );
         let notification = Notification {
             told: Told::Ended,

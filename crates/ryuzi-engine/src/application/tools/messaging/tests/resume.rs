@@ -4,6 +4,7 @@
 use super::*;
 use crate::application::tools::{start_record, Notification, TurnRequest};
 use crate::domain::action::Outcome;
+use crate::domain::permission::{Kind, Rule, Source};
 use crate::domain::turn::{Reply, TurnError};
 
 /// What one run of a sub-agent left: the messages of its requests and its notification.
@@ -755,4 +756,39 @@ fn a_message_left_when_a_run_fails_waits_for_the_next_send() {
     send(&mut actions, "alpha", "LATE.");
     actions.finish_agent(&id, told);
     assert!(actions.agents.has_launches());
+}
+
+/// A deny rule on SendMessage that the person removes in the Session (/permissions) gives the
+/// main conversation the tool back, and with it every sub-agent launched before: a message
+/// resumes one that has ended, and one left waiting when a run ends resumes it too.
+#[test]
+fn a_sub_agent_launched_without_send_message_is_resumed_once_the_tool_is_back() {
+    for waits in [false, true] {
+        let (mut memory, mut other, mut again) =
+            (Memory::default(), Memory::default(), Memory::default());
+        let mut actions = entered(&mut memory, Entrypoint::Shell);
+        let rule = Rule::parse("SendMessage").unwrap();
+        let denied = |actions: &Actions<_>| !actions.available("SendMessage");
+        (actions.judged().policy).add(Kind::Deny, rule.clone(), Source::Session);
+        assert!(denied(&actions));
+        let id = launch_named(&mut actions, "a", "alpha");
+        (actions.judged().policy).remove(Kind::Deny, &rule, Source::Session);
+        assert!(!denied(&actions));
+        let first = run_next(&mut actions, &mut other, None, |actions, _| {
+            if waits {
+                send(actions, "alpha", "MARKER.");
+            }
+        });
+        actions.finish_agent(&id, first.told);
+        let told = actions.notification_batch().remove(0).notice;
+        assert_eq!(told.contains("being resumed"), waits, "{told}");
+        if !waits {
+            let (answer, _) = send(&mut actions, "alpha", "MARKER.");
+            assert_eq!(answer["message"], "Resuming agent alpha", "{answer}");
+        }
+        let second = run_next(&mut actions, &mut again, None, |_, _| {});
+        assert_eq!(prompted(&second.requests[0], "MARKER.").len(), 1);
+        let told = second.told.unwrap().notice;
+        assert!(told.contains("SendMessage resumes it"), "{told}");
+    }
 }

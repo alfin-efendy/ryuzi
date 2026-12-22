@@ -176,6 +176,8 @@ impl<E: Effects> Actions<E> {
             continued: call.is_none(),
             worktree,
         }));
+        // The conversation sent it a message, so it has SendMessage now.
+        child.continuable = true;
         child.turn = child.turn.fresh();
         child.prompt = message.to_owned();
         if let Some(call) = call {
