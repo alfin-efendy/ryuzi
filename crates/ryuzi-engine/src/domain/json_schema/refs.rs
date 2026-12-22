@@ -15,6 +15,11 @@ const DRAFT_ID: &str = "http://json-schema.org/draft-07/schema";
 /// The comparator's draft 7 metaschema (chunk-ketkdk7y.js `kn`).
 static DRAFT: LazyLock<Value> = LazyLock::new(draft);
 
+/// Whether `id` is one of the names draft 7's metaschema has.
+pub(super) fn is_draft(id: &str) -> bool {
+    id == DRAFT_ID || id == "http://json-schema.org/schema"
+}
+
 /// The keys of a pointer after which a `$id` does not move where references are read from.
 const NAMES: [&str; 5] = [
     "properties",
@@ -38,13 +43,13 @@ pub(super) struct Refs<'a> {
     root: &'a Value,
     /// The root's `$id`, empty without one.
     base: String,
-    /// The sub-schemas that have an `$id`, by it.
+    /// The sub-schemas that have an `$id` or an anchor, by it.
     ids: HashMap<String, &'a Value>,
 }
 
 impl<'a> Refs<'a> {
-    /// Reads the `$id`s of `root`. The second value is the validator's words for one `$id` of
-    /// two schemas, which leaves the parts read before it.
+    /// Reads the `$id`s and anchors of `root`. The second value is the validator's words for one
+    /// `$id` of two schemas or an anchor that is none, which leaves the parts read before it.
     pub(super) fn of(root: &'a Value) -> (Refs<'a>, Result<(), String>) {
         let id = root.get("$id").and_then(Value::as_str).unwrap_or_default();
         let mut refs = Refs {
@@ -53,7 +58,13 @@ impl<'a> Refs<'a> {
             ids: HashMap::new(),
         };
         let base = refs.base.clone();
-        let read = refs.read(root, &base);
+        let read = refs.read(root, &base).and_then(|()| {
+            let taken = refs.ids.contains_key(&base) || is_draft(&base);
+            match taken && !base.is_empty() && !base.starts_with('#') {
+                true => Err(format!(r#"schema with key or id "{base}" already exists"#)),
+                false => Ok(()),
+            }
+        });
         (refs, read)
     }
 
@@ -80,22 +91,34 @@ impl<'a> Refs<'a> {
                 _ => vec![value],
             });
         for sub in subs {
-            let Some(id) = sub.get("$id").and_then(Value::as_str) else {
-                self.read(sub, base)?;
-                continue;
-            };
-            let id = join(base, id);
-            if self
-                .ids
-                .insert(id.clone(), sub)
-                .is_some_and(|old| old != sub)
-            {
-                return Err(format!(
-                    r#"reference "{id}" resolves to more than one schema"#
-                ));
+            let base = within(sub, base);
+            if sub.get("$id").is_some_and(Value::is_string) {
+                self.name(base.clone(), sub)?;
             }
-            self.read(sub, &id)?;
+            for keyword in ["$anchor", "$dynamicAnchor"] {
+                let Some(anchor) = sub.get(keyword).and_then(Value::as_str) else {
+                    continue;
+                };
+                let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '-');
+                let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+                if anchor.is_empty() || anchor.starts_with(first) || !anchor.chars().all(named) {
+                    return Err(format!(r#"invalid anchor "{anchor}""#));
+                }
+                self.name(join(&base, &format!("#{anchor}")), sub)?;
+            }
+            self.read(sub, &base)?;
         }
+        Ok(())
+    }
+
+    /// Gives `schema` the name `id`, which no other schema may have, not even an equal one.
+    fn name(&mut self, id: String, schema: &'a Value) -> Result<(), String> {
+        if is_draft(&id) || self.ids.contains_key(&id) {
+            return Err(format!(
+                r#"reference "{id}" resolves to more than one schema"#
+            ));
+        }
+        self.ids.insert(id, schema);
         Ok(())
     }
 
@@ -127,18 +150,19 @@ impl<'a> Refs<'a> {
     }
 
     fn named(&self, uri: &str) -> Option<(&'a Value, String)> {
-        if uri == self.base {
+        // A root whose `$id` is a fragment alone is not known by it.
+        if uri == self.base && !uri.starts_with('#') {
             return Some((self.root, self.base.clone()));
         }
         if let Some(schema) = self.ids.get(uri) {
             return Some((schema, uri.to_owned()));
         }
         let (resource, fragment) = uri.split_once('#').unwrap_or((uri, ""));
-        let (mut schema, mut base): (&'a Value, String) = if resource == self.base {
+        let (mut schema, mut base): (&'a Value, String) = if resource == resource_of(&self.base) {
             (self.root, self.base.clone())
         } else if let Some(schema) = self.ids.get(resource) {
             (schema, resource.to_owned())
-        } else if resource == DRAFT_ID || resource == "http://json-schema.org/schema" {
+        } else if is_draft(resource) {
             (LazyLock::force(&DRAFT), DRAFT_ID.to_owned())
         } else {
             return None;
@@ -146,8 +170,9 @@ impl<'a> Refs<'a> {
         if fragment.is_empty() {
             return Some((schema, base));
         }
-        for segment in fragment.strip_prefix('/')?.split('/') {
-            let name = decoded(segment)?.replace("~1", "/").replace("~0", "~");
+        // An escaped `/` separates as a plain one does; `~1` stands for one in a name.
+        for segment in decoded(fragment)?.strip_prefix('/')?.split('/') {
+            let name = segment.replace("~1", "/").replace("~0", "~");
             schema = match schema {
                 Value::Object(members) => members.get(&name)?,
                 Value::Array(items) => items.get(name.parse::<usize>().ok()?)?,
@@ -163,61 +188,84 @@ impl<'a> Refs<'a> {
     }
 }
 
+/// Where the references of `schema` are read from, when it stands in one whose are read from
+/// `base`.
+pub(super) fn within(schema: &Value, base: &str) -> String {
+    match schema.get("$id").and_then(Value::as_str) {
+        Some(id) => join(base, id),
+        None => base.to_owned(),
+    }
+}
+
+/// `uri` without its fragment.
+fn resource_of(uri: &str) -> &str {
+    uri.split_once('#').map_or(uri, |(resource, _)| resource)
+}
+
 /// `uri` without an empty fragment.
-fn trimmed(uri: &str) -> &str {
+pub(super) fn trimmed(uri: &str) -> &str {
     let uri = uri.strip_suffix("#/").unwrap_or(uri);
     uri.strip_suffix('#').unwrap_or(uri)
 }
 
 /// `reference` as it is read from `base`, without an empty fragment.
-pub(super) fn join(base: &str, reference: &str) -> String {
-    let resource = base.split_once('#').map_or(base, |(resource, _)| resource);
+fn join(base: &str, reference: &str) -> String {
+    let resource = resource_of(base);
     let scheme = reference.split_once(':').is_some_and(|(scheme, _)| {
         scheme.starts_with(|c: char| c.is_ascii_alphabetic())
             && scheme
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
     });
-    let joined = match resource.find("://") {
+    let colon = resource.find("://");
+    let joined = match colon {
         _ if scheme => reference.to_owned(),
         _ if reference.is_empty() => resource.to_owned(),
         _ if reference.starts_with('#') => format!("{resource}{reference}"),
         Some(colon) if reference.starts_with("//") => {
             format!("{}{reference}", &resource[..=colon])
         }
-        Some(colon) => {
-            let host = colon + "://".len();
-            let path = resource[host..]
-                .find('/')
-                .map_or(resource.len(), |at| host + at);
+        _ => {
+            // Without a host, the whole resource is a path.
+            let path = colon.map_or(0, |colon| {
+                let host = colon + "://".len();
+                let path = resource[host..].find('/');
+                path.map_or(resource.len(), |at| host + at)
+            });
             let (host, path) = resource.split_at(path);
             let folder = &path[..path.rfind('/').map_or(0, |at| at + 1)];
-            let folder = if folder.is_empty() { "/" } else { folder };
+            let folder = match folder {
+                "" if !host.is_empty() => "/",
+                folder => folder,
+            };
             match reference.starts_with('/') {
                 true => format!("{host}{reference}"),
                 false => format!("{host}{}", dotless(&format!("{folder}{reference}"))),
             }
         }
-        None => reference.to_owned(),
     };
     trimmed(&joined).to_owned()
 }
 
-/// The absolute path `path` with its `.` and `..` segments applied.
+/// `path` with its `.` and `..` segments applied.
 fn dotless(path: &str) -> String {
     let (path, fragment) = match path.find('#') {
         Some(at) => path.split_at(at),
         None => (path, ""),
     };
+    let (root, path) = match path.strip_prefix('/') {
+        Some(path) => ("/", path),
+        None => ("", path),
+    };
     let mut kept: Vec<&str> = Vec::new();
-    for segment in path.split('/').skip(1) {
+    for segment in path.split('/') {
         match segment {
             "." => {}
             ".." => drop(kept.pop()),
             segment => kept.push(segment),
         }
     }
-    format!("/{}{fragment}", kept.join("/"))
+    format!("{root}{}{fragment}", kept.join("/"))
 }
 
 /// `text` with its percent escapes read, if they are all well formed.

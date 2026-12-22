@@ -1,7 +1,6 @@
-//! A schema's `pattern` and `patternProperties` read as ECMAScript regular expressions with the
-//! `u` flag, by the QuickJS that runs workflow scripts (ADR 0088), with the words the
-//! comparator's engine has for one that is none
-//! (tests/fixtures/background/workflow-schema-print.json, schemas).
+//! A schema's `pattern` and `patternProperties` read as ECMAScript regular expressions by the
+//! QuickJS that runs workflow scripts (ADR 0088), with the words the comparator's engine has for
+//! one that is none (tests/fixtures/background/workflow-schema-print.json, schemas).
 
 use rquickjs::{Context, Function, Runtime};
 
@@ -12,16 +11,19 @@ thread_local! {
     });
 }
 
-/// Whether `pattern` matches somewhere in `text`. Err: why it is no regular expression.
-pub fn test(pattern: &str, text: &str) -> Result<bool, String> {
+/// Whether `pattern`, read with `flags`, matches somewhere in `text`. Err: why it is no regular
+/// expression.
+pub fn test(pattern: &str, flags: &str, text: &str) -> Result<bool, String> {
     ENGINE.with(|engine| {
         let Some((_, context)) = engine else {
             return Err("there is no engine to read it".to_owned());
         };
         context.with(|ctx| {
             let found = ctx
-                .eval::<Function, _>("(pattern, text) => new RegExp(pattern, 'u').test(text)")
-                .and_then(|matches| matches.call::<_, bool>((pattern, text)));
+                .eval::<Function, _>(
+                    "(pattern, flags, text) => new RegExp(pattern, flags).test(text)",
+                )
+                .and_then(|matches| matches.call::<_, bool>((pattern, flags, text)));
             found.map_err(|error| {
                 let thrown = ctx.catch();
                 let message = thrown
@@ -63,11 +65,7 @@ fn words(message: &str, pattern: &str) -> String {
         | "unknown unicode script"
         | r"expecting '{' after \p"
         | "expecting '}'" => "invalid property expression",
-        "invalid class range"
-            if [r"\d", r"\D", r"\s", r"\S", r"\w", r"\W"]
-                .iter()
-                .any(|class| pattern.contains(class)) =>
-        {
+        "invalid class range" if ranges_a_class(pattern) => {
             "invalid range in character class for Unicode pattern"
         }
         "invalid class range" => "range out of order in character class",
@@ -88,6 +86,18 @@ fn words(message: &str, pattern: &str) -> String {
         other => other,
     };
     words.to_owned()
+}
+
+/// Whether a `[…]` of `pattern` has a class such as `\d` at an end of a range.
+fn ranges_a_class(pattern: &str) -> bool {
+    pattern.split('[').skip(1).any(|rest| {
+        let inside = rest.split(']').next().unwrap_or_default();
+        [r"\d", r"\D", r"\s", r"\S", r"\w", r"\W"]
+            .iter()
+            .any(|class| {
+                inside.contains(&format!("{class}-")) || inside.contains(&format!("-{class}"))
+            })
+    })
 }
 
 /// Whether a `{least,most}` of `pattern` has `least` above `most`.
@@ -135,6 +145,81 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Whether a property's name also matches a pattern is asked without the `u` flag, under which
+    /// `\p{L}` is a text (chunk-ketkdk7y.js `patternProperties`; source only, unmeasured).
+    #[test]
+    fn a_property_matches_a_pattern_as_read_without_the_u_flag() {
+        let of = |pattern: &str| {
+            serde_json::json!({"type": "object", "properties": {"a-b": {"type": "string"}},
+                "patternProperties": {pattern: {"type": "string"}}})
+        };
+        assert_eq!(check_agent_schema(&of(r"^[\p{Ll}-]+$"), test), Ok(()));
+        for (pattern, detail) in [
+            (
+                r"^a\-b$",
+                r"strict mode: property a-b matches pattern ^a\-b$ (use allowMatchingProperties)",
+            ),
+            (
+                r"^c\-d$",
+                "Invalid regular expression: invalid escaped character for Unicode pattern",
+            ),
+        ] {
+            assert_eq!(
+                check_agent_schema(&of(pattern), test),
+                Err(Fault::Invalid(detail.to_owned()))
+            );
+        }
+    }
+
+    /// The engine takes what ECMAScript takes under the `u` flag, and refuses the rest.
+    #[test]
+    fn a_pattern_is_read_as_ecmascript_reads_it_with_the_u_flag() {
+        for (pattern, text) in [
+            (r"^[\w.-]+@[\w.-]+\.\w{2,}$", "a.b@c.org"),
+            (r"^https?:\/\/\S+$", "https://x.test"),
+            (r"^\d{4}-\d{2}-\d{2}$", "2026-01-02"),
+            (r"^[\-_]$", "-"),
+            (r"^[\w-]+$", "a-b"),
+            (r"^[^\]]$", "x"),
+            (r"^\$\{x\}$", "${x}"),
+            (r"^(?<y>\d)\k<y>\1$", "111"),
+            (r"^(?:(?<n>a)|(?<n>b))$", "b"),
+            (r"(?<!a)b", "cb"),
+            (r"^[\u4e00-\u9fa5]$", "\u{4e2d}"),
+            (r"^\u{1F600}$", "\u{1F600}"),
+            ("^.$", "\u{1F600}"),
+            (r"^\p{Lu}\p{Script=Greek}$", "A\u{3b1}"),
+            (r"^\P{L}[\p{L}\d]$", "1a"),
+            (r"^\x41\cA\0$", "A\u{1}\u{0}"),
+            (r"\bfoo\b", "a foo"),
+            ("", "x"),
+        ] {
+            assert_eq!(test(pattern, "u", text), Ok(true), "{pattern}");
+        }
+        for pattern in [
+            r"\_", r"\@", r"\:", r"\#", r"\ ", r"\'", r"\,", r"\%", r"[\@]", r"[\w-.]", r"[a-\d]",
+            r"\8", r"\01", r"\u12", r"\k", r"(?=a)*", "a{1", "(?a)",
+        ] {
+            assert!(test(pattern, "u", "").is_err(), "{pattern}");
+        }
+    }
+
+    /// A range out of order is told as such beside a class of its own.
+    #[test]
+    fn a_range_out_of_order_is_told_apart_from_a_class_in_a_range() {
+        let class = "invalid range in character class for Unicode pattern";
+        let order = "range out of order in character class";
+        for (pattern, detail) in [
+            (r"\d[z-a]", order),
+            (r"[z-a]\w+", order),
+            (r"[\w-.]", class),
+            (r"[a-\d]", class),
+        ] {
+            let judged = test(pattern, "u", "");
+            assert_eq!(judged, Err(detail.to_owned()), "{pattern}");
+        }
     }
 
     /// Every recorded answer is taken, or refused in the comparator's words and order.

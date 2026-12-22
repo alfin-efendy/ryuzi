@@ -74,8 +74,8 @@ pub(super) const RULES: &[(&str, &[&str])] = &[
     ("minItems", &["number"]),
     ("additionalItems", &["boolean", "object"]),
     ("items", &["object", "array", "boolean"]),
-    ("uniqueItems", &["boolean"]),
     ("contains", SCHEMA),
+    ("uniqueItems", &["boolean"]),
     ("maxProperties", &["number"]),
     ("minProperties", &["number"]),
     ("required", &["array"]),
@@ -133,13 +133,6 @@ const SHAPED: &[&str] = &[
     "not",
 ];
 
-/// The `$schema` values it knows, without a closing `#`: draft 7, or none.
-const DRAFTS: [&str; 3] = [
-    "",
-    "http://json-schema.org/draft-07/schema",
-    "http://json-schema.org/schema",
-];
-
 /// The most values a schema holds, itself among them (chunk-wvbg23tp.js `q8a`).
 const VALUES: usize = 100_000;
 
@@ -161,7 +154,8 @@ pub fn check_agent_schema(schema: &Value, patterns: Patterns) -> Result<(), Faul
         let Some(name) = draft.as_str() else {
             return Err(Fault::Invalid("$schema must be a string".into()));
         };
-        if !DRAFTS.contains(&name.strip_suffix('#').unwrap_or(name)) {
+        // It knows draft 7, which an empty name stands for.
+        if !name.is_empty() && !refs::is_draft(refs::trimmed(name)) {
             let detail = format!(r#"no schema with key or ref "{name}""#);
             return Err(Fault::Invalid(detail));
         }
@@ -179,7 +173,7 @@ pub fn check_agent_schema(schema: &Value, patterns: Patterns) -> Result<(), Faul
         patterns,
         seen: HashSet::new(),
     };
-    strict.check(schema, &base).map_err(Fault::Invalid)?;
+    strict.at(schema, &base).map_err(Fault::Invalid)?;
     if root.get("type").and_then(Value::as_str) != Some("object") {
         return Err(Fault::Unusable(
             r#"the root schema must declare type "object": a tool's input is an object, so wrap an array or a primitive in an object property"#
@@ -386,8 +380,13 @@ struct Strict<'a> {
 }
 
 impl<'a> Strict<'a> {
-    /// Checks `schema`, whose references are read from `base`.
+    /// Checks `schema`, which stands in one whose references are read from `base`.
     fn check(&mut self, schema: &'a Value, base: &str) -> Result<(), String> {
+        self.at(schema, &refs::within(schema, base))
+    }
+
+    /// Checks `schema`, whose references are read from `base`.
+    fn at(&mut self, schema: &'a Value, base: &str) -> Result<(), String> {
         let (true, Value::Object(members)) = (acts(schema)?, schema) else {
             return Ok(());
         };
@@ -395,10 +394,6 @@ impl<'a> Strict<'a> {
             return Err("async schema in sync schema".into());
         }
         types(members)?;
-        let base = match members.get("$id").and_then(Value::as_str) {
-            Some(id) => refs::join(base, id),
-            None => base.to_owned(),
-        };
         for (keyword, kinds) in RULES {
             let Some(value) = members.get(*keyword) else {
                 continue;
@@ -407,16 +402,20 @@ impl<'a> Strict<'a> {
                 let kinds = kinds.join(r#"",""#);
                 return Err(format!(r#"{keyword} value must be ["{kinds}"]"#));
             }
-            self.rule(keyword, value, members, &base)?;
+            self.rule(keyword, value, members, base)?;
         }
         Ok(())
     }
 
-    /// Refuses a `pattern` that is no regular expression.
-    fn pattern(&self, pattern: &str) -> Result<(), String> {
-        (self.patterns)(pattern, "")
-            .map(drop)
+    /// Whether `pattern`, read with `flags`, matches in `text`; refuses one that is no regular
+    /// expression.
+    fn matches(&self, pattern: &str, flags: &str, text: &str) -> Result<bool, String> {
+        (self.patterns)(pattern, flags, text)
             .map_err(|why| format!("Invalid regular expression: {why}"))
+    }
+
+    fn pattern(&self, pattern: &str) -> Result<(), String> {
+        self.matches(pattern, "u", "").map(drop)
     }
 
     fn each(
@@ -501,14 +500,14 @@ impl<'a> Strict<'a> {
                 }
                 let properties = members.get("properties").and_then(Value::as_object);
                 for (pattern, sub) in named {
-                    let matched =
-                        |name: &&String| (self.patterns)(pattern, name) == Ok(true);
-                    let mut names = properties.into_iter().flat_map(Map::keys);
-                    if let Some(name) = names.find(matched) {
-                        return Err(format!(
-                            "strict mode: property {name} matches pattern {pattern} (use \
-                             allowMatchingProperties)"
-                        ));
+                    for name in properties.into_iter().flat_map(Map::keys) {
+                        // The comparator reads the pattern without the `u` flag here alone.
+                        if self.matches(pattern, "", name)? {
+                            return Err(format!(
+                                "strict mode: property {name} matches pattern {pattern} (use \
+                                 allowMatchingProperties)"
+                            ));
+                        }
                     }
                     self.pattern(pattern)?;
                     self.check(sub, base)?;
@@ -532,7 +531,7 @@ impl<'a> Strict<'a> {
             Lost::Endless => ENDLESS.to_owned(),
         })?;
         match self.seen.insert(std::ptr::from_ref(target)) {
-            true => self.check(target, &base),
+            true => self.at(target, &base),
             false => Ok(()),
         }
     }
@@ -604,16 +603,9 @@ fn admits(schema: &Value, path: &str, whole: bool, depth: usize) -> Result<(), (
     }
 }
 
-/// The types the schema declares, `null` among them when it is nullable.
+/// The types the schema admits, none when it declares none.
 fn declared(members: &Map<String, Value>) -> Option<Vec<&str>> {
-    let mut types = super::types(members.get("type"));
-    if types.is_empty() {
-        return None;
-    }
-    if members.get("nullable") == Some(&Value::Bool(true)) && !types.contains(&"null") {
-        types.push("null");
-    }
-    Some(types)
+    Some(super::admitted(members)).filter(|types| !types.is_empty())
 }
 
 /// Whether `kind` is the one type declared.
@@ -729,7 +721,7 @@ mod tests {
     use serde_json::json;
 
     /// Stands for the ECMAScript engine, which the adapter's tests use.
-    fn plain(pattern: &str, text: &str) -> Result<bool, String> {
+    fn plain(pattern: &str, _: &str, text: &str) -> Result<bool, String> {
         regex::Regex::new(pattern)
             .map(|regex| regex.is_match(text))
             .map_err(|error| error.to_string())
@@ -910,8 +902,11 @@ mod tests {
             invalid(of(draft)),
             format!(r#"no schema with key or ref "{draft}""#)
         );
+        // Only an empty name stands for the draft it knows.
+        assert_eq!(invalid(of("#")), r##"no schema with key or ref "#""##);
         for known in [
             "http://json-schema.org/draft-07/schema#",
+            "http://json-schema.org/draft-07/schema#/",
             "http://json-schema.org/draft-07/schema",
             "http://json-schema.org/schema",
             "",
@@ -934,6 +929,84 @@ mod tests {
         let sized = |members: usize| json!({"type": "object", "examples": vec![1; members - 3]});
         assert_eq!(judged(&sized(100_000)), Ok(()));
         assert_eq!(invalid(sized(100_001)), "schema too large");
+    }
+
+    /// Where a reference is read from (chunk-ketkdk7y.js `X`, `Re` and `re`; source only,
+    /// unmeasured): a schema's own `$id` counts once, an `$id` may be a path without a host or a
+    /// fragment alone, and a fragment is decoded before it is split.
+    #[test]
+    fn a_reference_is_read_from_the_id_around_it() {
+        for schema in [
+            json!({"$id": "http://x.test/s.json", "type": "object",
+                "properties": {"a": {"$ref": "sub/z.json"}},
+                "definitions": {"z": {"$id": "sub/z.json", "properties": {
+                    "b": {"$ref": "#/definitions/t"}}, "definitions": {"t": {"type": "string"}}}}}),
+            json!({"$id": "/d/s.json", "type": "object", "properties": {"a": {"$ref": "z.json"}},
+                "definitions": {"z": {"$id": "/d/z.json", "type": "string"}}}),
+            json!({"$id": "d/s.json", "type": "object",
+                "properties": {"a": {"$ref": "#/definitions/z"}},
+                "definitions": {"z": {"type": "string"}}}),
+            json!({"$id": "#root", "type": "object",
+                "properties": {"a": {"$ref": "#/definitions/z"}},
+                "definitions": {"z": {"type": "string"}}}),
+            json!({"type": "object", "properties": {"a": {"$ref": "#/definitions%2Fz"}},
+                "definitions": {"z": {"type": "string"}}}),
+        ] {
+            assert_eq!(judged(&schema), Ok(()), "{schema}");
+        }
+        assert_eq!(
+            invalid(
+                json!({"type": "object", "properties": {"a": {"$ref": "#/definitions/y%2Fz"}},
+                "definitions": {"y/z": {"type": "string"}}})
+            ),
+            "can't resolve reference #/definitions/y%2Fz from id #"
+        );
+    }
+
+    /// One `$id` names one schema (chunk-ketkdk7y.js `He` and `compile`; source only,
+    /// unmeasured): equal schemas do not share it, nor does a part take the root's or draft 7's.
+    #[test]
+    fn an_id_of_two_schemas_is_invalid() {
+        let twice = |id: &str| format!(r#"reference "{id}" resolves to more than one schema"#);
+        let known = |id: &str| format!(r#"schema with key or id "{id}" already exists"#);
+        let draft = "http://json-schema.org/draft-07/schema";
+        let part = |id: &str| json!({"$id": id, "type": "string"});
+        for (schema, detail) in [
+            (
+                json!({"type": "object", "definitions": {"x": part("#a"), "y": part("#a")}}),
+                twice("#a"),
+            ),
+            (
+                json!({"type": "object", "definitions": {"x": part(draft)}}),
+                twice(draft),
+            ),
+            (
+                json!({"$id": "http://x.test/s.json", "type": "object",
+                    "definitions": {"x": part("s.json")}}),
+                known("http://x.test/s.json"),
+            ),
+            (
+                json!({"$id": format!("{draft}#"), "type": "object"}),
+                known(draft),
+            ),
+        ] {
+            assert_eq!(invalid(schema), detail);
+        }
+    }
+
+    /// An anchor names its schema, whose own keyword strict mode then refuses
+    /// (chunk-ketkdk7y.js `Ie`; source only, unmeasured).
+    #[test]
+    fn an_anchor_is_read_before_strict_mode_refuses_it() {
+        let anchored = |anchor: &str| {
+            json!({"type": "object", "properties": {"a": {"$ref": "#x"}},
+                "$defs": {"x": {"$anchor": anchor, "type": "string"}}})
+        };
+        assert_eq!(
+            invalid(anchored("x")),
+            r#"strict mode: unknown keyword: "$anchor""#
+        );
+        assert_eq!(invalid(anchored("1 x")), r#"invalid anchor "1 x""#);
     }
 
     /// What the comparator's validator takes: annotations, a definition nothing refers to, a

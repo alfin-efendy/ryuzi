@@ -5,17 +5,21 @@
 //! answers): the failing value's JSON pointer, `root` for the input itself, then the keyword's
 //! words, in the order the comparator checks the keywords.
 
+use std::sync::LazyLock;
+
 use serde_json::{Map, Number, Value};
+
+use super::notebook::js_number as js;
 
 mod agent;
 mod refs;
 pub use agent::{check_agent_schema, Fault};
 use refs::{Lost, Refs};
 
-/// ECMAScript regular expressions with the `u` flag, as the validator reads `pattern` and
-/// `patternProperties`: whether `pattern` matches somewhere in `text`. Err: why it is no regular
+/// ECMAScript regular expressions, as the validator reads `pattern` and `patternProperties`:
+/// whether `pattern`, read with `flags`, matches somewhere in `text`. Err: why it is no regular
 /// expression, in the comparator's words.
-pub type Patterns = fn(&str, &str) -> Result<bool, String>;
+pub type Patterns = fn(pattern: &str, flags: &str, text: &str) -> Result<bool, String>;
 
 /// What stands for the whole result when a schema's references lead around one value
 /// (workflow-schema-print.json, answers).
@@ -37,6 +41,10 @@ const INHERITED: [&str; 12] = [
     "toString",
     "valueOf",
 ];
+
+/// Stands for what the comparator reads of an object for an inherited member it does not hold:
+/// a function, a value of no JSON type. It is told by its address.
+static FUNCTION: LazyLock<Value> = LazyLock::new(|| Value::String("\0function".into()));
 
 /// Whether the validator acts on `keyword`.
 fn ruled(keyword: &str) -> bool {
@@ -64,7 +72,7 @@ pub fn validate(schema: &Value, data: &Value, patterns: Patterns) -> Result<Vec<
     };
     let mut failures = Vec::new();
     check
-        .value(schema, &base, data, "", &mut failures)
+        .at(schema, &base, data, "", &mut failures)
         .map_err(|Endless| ENDLESS.to_owned())?;
     Ok(failures
         .into_iter()
@@ -263,11 +271,24 @@ struct Check<'a> {
 }
 
 impl<'a> Check<'a> {
+    /// Adds each way `data`, at `path`, fails `schema`, which stands in one whose references are
+    /// read from `base`.
+    fn value(
+        &mut self,
+        schema: &'a Value,
+        base: &str,
+        data: &Value,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
+        self.at(schema, &refs::within(schema, base), data, path, out)
+    }
+
     /// Adds each way `data`, at `path`, fails `schema`, whose references are read from `base`:
     /// the checks of every type first, then those of numbers, strings, arrays and objects. A
     /// wrong type is told first, but where the schema has keywords of its one type, in their
     /// place.
-    fn value(
+    fn at(
         &mut self,
         schema: &'a Value,
         base: &str,
@@ -286,21 +307,13 @@ impl<'a> Check<'a> {
         if idle(schema) {
             return Ok(());
         }
-        let base = match members.get("$id").and_then(Value::as_str) {
-            Some(id) => refs::join(base, id),
-            None => base.to_owned(),
-        };
         let alone = !members
             .keys()
             .any(|keyword| keyword != "$ref" && ruled(keyword));
         if alone {
-            return self.follow(members, &base, data, path, out);
+            return self.follow(members, base, data, path, out);
         }
-        let declared = types(members.get("type"));
-        let mut admitted = declared.clone();
-        if !admitted.is_empty() && members.get("nullable") == Some(&Value::Bool(true)) {
-            admitted.push("null");
-        }
+        let admitted = admitted(members);
         let wrong = !admitted.is_empty() && !admitted.iter().any(|kind| is(data, kind));
         let has = |keys: &[&str]| keys.iter().any(|key| members.contains_key(*key));
         // `format` is a keyword of numbers as of strings.
@@ -309,11 +322,16 @@ impl<'a> Check<'a> {
             [one] if own_keywords(one).is_some_and(has) || formatted(one) => Some(*one),
             _ => None,
         };
-        let type_error = || (path.to_owned(), format!("must be {}", declared.join(",")));
+        // The comparator adds a nullable schema's null to a list of types, not to one name.
+        let told = match members.get("type") {
+            Some(Value::String(one)) => one.clone(),
+            _ => admitted.join(","),
+        };
+        let type_error = || (path.to_owned(), format!("must be {told}"));
         if wrong && deferred.is_none() {
             out.push(type_error());
         }
-        self.any_type(members, &base, data, path, out)?;
+        self.any_type(members, base, data, path, out)?;
         for kind in ["number", "string", "array", "object"] {
             if !is(data, kind) {
                 if wrong && deferred == Some(kind) {
@@ -324,8 +342,8 @@ impl<'a> Check<'a> {
             match data {
                 Value::Number(number) => numbers(members, number, path, out),
                 Value::String(text) => self.string(members, text, path, out),
-                Value::Array(items) => self.array(members, &base, items, path, out)?,
-                Value::Object(object) => self.object(members, &base, data, object, path, out)?,
+                Value::Array(items) => self.array(members, base, items, path, out)?,
+                Value::Object(object) => self.object(members, base, data, object, path, out)?,
                 _ => {}
             }
         }
@@ -354,7 +372,7 @@ impl<'a> Check<'a> {
             return Err(Endless);
         }
         self.open.push(open);
-        let walked = self.value(target, &base, data, path, out);
+        let walked = self.at(target, &base, data, path, out);
         self.open.pop();
         walked
     }
@@ -466,7 +484,7 @@ impl<'a> Check<'a> {
         limit(schema, ("maxLength", "characters"), length, path, out);
         limit(schema, ("minLength", "characters"), length, path, out);
         if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
-            if (self.patterns)(pattern, text) == Ok(false) {
+            if (self.patterns)(pattern, "u", text) == Ok(false) {
                 out.push((path.into(), format!("must match pattern \"{pattern}\"")));
             }
         }
@@ -573,7 +591,7 @@ impl<'a> Check<'a> {
         let properties = schema.get("properties").and_then(Value::as_object);
         let patterns = schema.get("patternProperties").and_then(Value::as_object);
         let test = self.patterns;
-        let matches = |pattern: &str, name: &str| test(pattern, name) == Ok(true);
+        let matches = |pattern: &str, name: &str| test(pattern, "u", name) == Ok(true);
         if let Some(extra) = schema.get("additionalProperties").filter(|sub| !idle(sub)) {
             for (name, value) in members {
                 let declared = properties.is_some_and(|named| named.contains_key(name))
@@ -593,9 +611,12 @@ impl<'a> Check<'a> {
         }
         self.dependencies(schema, base, data, members, path, out)?;
         for (name, sub) in properties.into_iter().flatten() {
-            if let Some(value) = members.get(name) {
-                self.value(sub, base, value, &pointer(path, name), out)?;
-            }
+            let value = match members.get(name) {
+                None if name != "__proto__" && present(members, name) => &*FUNCTION,
+                Some(value) => value,
+                None => continue,
+            };
+            self.value(sub, base, value, &pointer(path, name), out)?;
         }
         for (pattern, sub) in patterns.into_iter().flatten() {
             for (name, value) in members.iter().filter(|(name, _)| matches(pattern, name)) {
@@ -676,6 +697,16 @@ fn types(kind: Option<&Value>) -> Vec<&str> {
     }
 }
 
+/// The types `schema` admits: those it declares, and null when it is nullable.
+fn admitted(schema: &Map<String, Value>) -> Vec<&str> {
+    let mut kinds = types(schema.get("type"));
+    let nullable = schema.get("nullable") == Some(&Value::Bool(true));
+    if nullable && !kinds.is_empty() && !kinds.contains(&"null") {
+        kinds.push("null");
+    }
+    kinds
+}
+
 fn own_keywords(kind: &str) -> Option<&'static [&'static str]> {
     match kind {
         "number" => Some(NUMBER),
@@ -687,6 +718,9 @@ fn own_keywords(kind: &str) -> Option<&'static [&'static str]> {
 }
 
 fn is(data: &Value, kind: &str) -> bool {
+    if std::ptr::eq(data, &*FUNCTION) {
+        return false;
+    }
     match kind {
         "string" => data.is_string(),
         "number" => data.is_number(),
@@ -720,9 +754,9 @@ fn numbers(schema: &Map<String, Value>, number: &Number, path: &str, out: &mut F
         }
     }
     if let Some(step) = schema.get("multipleOf").and_then(Value::as_f64) {
-        // The comparator allows a quotient this far from a whole number.
+        // The comparator allows a quotient this far from a whole number, and none by 0.
         let times = value / step;
-        if (times - times.round()).abs() > 1e-6 {
+        if step == 0.0 || (times - times.round()).abs() > 1e-6 {
             out.push((path.into(), format!("must be multiple of {}", js(step))));
         }
     }
@@ -758,7 +792,8 @@ fn limit(
 /// declared types are looked up from the end, the later index first; others are compared in
 /// pairs from the end, the earlier index first.
 fn duplicate(schema: &Map<String, Value>, items: &[Value]) -> Option<(usize, usize)> {
-    let declared = types(schema.get("items").and_then(|items| items.get("type")));
+    let items_of = schema.get("items").and_then(Value::as_object);
+    let declared = items_of.map(admitted).unwrap_or_default();
     let simple = !declared.is_empty()
         && !declared
             .iter()
@@ -803,22 +838,13 @@ fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-/// A number as the comparator's runtime writes it: a whole one without a fraction.
-fn js(number: f64) -> String {
-    if number.fract() == 0.0 && number.abs() < 1e21 {
-        format!("{}", number as i64)
-    } else {
-        format!("{number}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     /// Stands for the ECMAScript engine, which the adapter's tests use.
-    fn plain(pattern: &str, text: &str) -> Result<bool, String> {
+    fn plain(pattern: &str, _: &str, text: &str) -> Result<bool, String> {
         regex::Regex::new(pattern)
             .map(|regex| regex.is_match(text))
             .map_err(|error| error.to_string())
@@ -926,6 +952,77 @@ mod tests {
             words(keywords(), json!({"o":{"k":"v"},"b":"t","n":1})),
             "/n: must be multiple of 2, /o/k: must be integer, /b: must be boolean"
         );
+    }
+
+    /// What the validator reads of a schema beside its words (chunk-ketkdk7y.js `Te`, `uniqueItems`
+    /// and `multipleOf`; source only, unmeasured): a nullable list of types takes null into the
+    /// list, nullable items may be equal nulls and nothing is a multiple of 0.
+    #[test]
+    fn nullable_counts_as_a_type_and_nothing_is_a_multiple_of_zero() {
+        let of = |member: Value| json!({"type":"object","properties":{"a":{"$ref":"#/$defs/a"}},"$defs":{"a":member}});
+        for (member, answer, failure) in [
+            (
+                json!({"type":["string"],"nullable":true,"minLength":2}),
+                json!(5),
+                "/a: must be string,null",
+            ),
+            (
+                json!({"items":{"type":"string","nullable":true},"uniqueItems":true}),
+                json!([null, "x", null]),
+                "/a: must NOT have duplicate items (items ## 2 and 0 are identical)",
+            ),
+            (
+                json!({"type":"number","multipleOf":0}),
+                json!(5),
+                "/a: must be multiple of 0",
+            ),
+        ] {
+            assert_eq!(words(of(member), json!({ "a": answer })), failure);
+        }
+    }
+
+    /// The references of a schema that has an `$id` are read from it, once: a folder in it does
+    /// not count twice (chunk-ketkdk7y.js `X`; source only, unmeasured).
+    #[test]
+    fn an_answer_is_checked_through_a_reference_in_a_schema_with_a_relative_id() {
+        let schema = json!({"$id":"http://x.test/s.json","properties":{"a":{"$ref":"sub/z.json"}},
+            "definitions":{"z":{"$id":"sub/z.json","properties":{"b":{"$ref":"#/definitions/t"}},
+                "definitions":{"t":{"type":"string"}}}}});
+        assert_eq!(
+            words(schema.clone(), json!({"a":{"b":5}})),
+            "/a/b: must be string"
+        );
+        assert_eq!(words(schema, json!({"a":{"b":"x"}})), "");
+    }
+
+    /// A bound is written as JavaScript writes a number.
+    #[test]
+    fn a_bound_is_written_as_javascript_writes_it() {
+        for (bound, written) in [
+            (1e-7, "1e-7"),
+            (1e20, "100000000000000000000"),
+            (1e21, "1e+21"),
+        ] {
+            assert_eq!(
+                words(json!({ "exclusiveMinimum": bound }), json!(-1)),
+                format!("root: must be > {written}")
+            );
+        }
+    }
+
+    /// The comparator finds a function where an object lacks a member every JavaScript object
+    /// inherits, and checks it against the member's schema (chunk-ketkdk7y.js `properties`;
+    /// source only, unmeasured).
+    #[test]
+    fn a_missing_member_of_an_inherited_name_is_checked() {
+        let schema = json!({"properties":{"constructor":{"type":"string","minLength":1},
+            "toString":{"description":"d"},"valueOf":{"enum":["x"]},"__proto__":{"type":"string"}}});
+        assert_eq!(
+            words(schema.clone(), json!({})),
+            "/constructor: must be string, /valueOf: must be equal to one of the allowed values: \
+             [\"x\"]"
+        );
+        assert_eq!(words(schema, json!({"constructor":"a","valueOf":"x"})), "");
     }
 
     /// A member name is cut at 80 UTF-16 code units and the allowed values at 300, a surrogate

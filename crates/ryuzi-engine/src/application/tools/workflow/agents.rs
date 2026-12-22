@@ -310,7 +310,7 @@ struct Tally {
 
 impl Crew {
     fn patterns(&self) -> Patterns {
-        self.patterns.get().copied().unwrap_or(|_, _| Ok(true))
+        self.patterns.get().copied().unwrap_or(|_, _, _| Ok(true))
     }
 }
 

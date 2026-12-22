@@ -266,7 +266,7 @@ mod tests {
     fn tool() -> Structured {
         Structured::new(
             json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
-            |_, _| Ok(true),
+            |_, _, _| Ok(true),
         )
     }
 
@@ -303,13 +303,13 @@ mod tests {
             "other":{"type":"string","nullable":false},
         }});
         let nulls = json!({"one":null,"list":["a",null]});
-        let agents = Structured::for_agent(schema.clone(), |_, _| Ok(true));
+        let agents = Structured::for_agent(schema.clone(), |_, _, _| Ok(true));
         let turn = agents.begin();
         agents.run(&call("t", json!({"other":null})));
         assert_eq!(agents.failed(), 1);
         agents.run(&call("t", nulls.clone()));
         assert_eq!(turn.outcome(), Some(Outcome::Accepted(nulls.clone())));
-        let main = Structured::new(schema, |_, _| Ok(true));
+        let main = Structured::new(schema, |_, _, _| Ok(true));
         let turn = main.begin();
         main.run(&call("t", nulls.clone()));
         assert_eq!(turn.outcome(), Some(Outcome::Accepted(nulls)));
@@ -318,9 +318,10 @@ mod tests {
     /// A refused call counts with a failed check, told without the tags a refusal may have.
     #[test]
     fn a_refused_call_counts_as_a_failed_one_without_its_tags() {
-        let tool = Structured::for_agent(json!({"type":"object","required":["name"]}), |_, _| {
-            Ok(true)
-        });
+        let tool =
+            Structured::for_agent(json!({"type":"object","required":["name"]}), |_, _, _| {
+                Ok(true)
+            });
         let turn = tool.begin();
         for _ in 0..3 {
             tool.refuse("Refused.");
@@ -375,7 +376,7 @@ mod tests {
 
     #[test]
     fn whole_numbers_are_written_without_a_fraction() {
-        let tool = Structured::new(json!({"type":"object"}), |_, _| Ok(true));
+        let tool = Structured::new(json!({"type":"object"}), |_, _, _| Ok(true));
         let turn = tool.begin();
         tool.run(&call("t", json!({"a":1.0,"b":[2.5,3.0]})));
         let Some(Outcome::Accepted(value)) = turn.outcome() else {
