@@ -284,6 +284,13 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
             word if OPTIONAL.contains(&word) => {
                 words.next_if(|value| !value.starts_with('-'));
             }
+            // The parser takes the next word as the value of these whatever it reads like.
+            word if super::SYSTEM_PROMPT_OPTIONS.contains(&word)
+                || matches!(word, "--agents" | "--agent") =>
+            {
+                kept.push(word.to_owned());
+                kept.extend(words.next().cloned());
+            }
             _ => kept.push(word.clone()),
         }
     }
@@ -1267,6 +1274,20 @@ mod tests {
                 "{form}"
             );
             assert_eq!(carried_flags(&launch), ["--strict-mcp-config"], "{form}");
+        }
+    }
+
+    /// The value of an option that goes with the Session goes with it whatever it reads like: a
+    /// system prompt can be the name of an option that stays behind.
+    #[test]
+    fn a_handed_over_sessions_option_keeps_its_value_whatever_it_reads_like() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        for value in ["--yolo", "-n=x", "--model=x", "--resume"] {
+            let mut launch = words(&["--append-system-prompt", value, "--strict-mcp-config"]);
+            assert_eq!(carried_flags(&launch), launch, "{value}");
+            launch.extend(words(&["--model", "m"]));
+            let kept = carried_flags(&launch);
+            assert_eq!(kept, launch[..3], "{value}");
         }
     }
 
