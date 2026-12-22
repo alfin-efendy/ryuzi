@@ -41,6 +41,9 @@ mod messaging;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/observers.rs"]
+mod observers;
+#[cfg(windows)]
 #[path = "print/progress.rs"]
 mod progress;
 #[cfg(windows)]
@@ -69,6 +72,9 @@ mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_paths.rs"]
+mod workflow_paths;
 #[cfg(windows)]
 #[path = "print/workflow_stagger.rs"]
 mod workflow_stagger;

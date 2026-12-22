@@ -38,9 +38,11 @@ pub struct Agent {
     pub definition: Box<Definition>,
 }
 
-/// What a `--agents` definition sets besides what an agent file sets: its Model and effort,
-/// kept as written, and the isolation and background members a call of its type takes as its
-/// own (fixtures/background/agent-options-print.json, m-isolation and m-background).
+/// What a definition sets besides its prompt and tools. The observer members are an agent
+/// file's and a `--agents` definition's (fixtures/background/observer-print.json). The others
+/// only a `--agents` definition carries: its Model and effort, kept as written, and the
+/// isolation and background members a call of its type takes as its own
+/// (fixtures/background/agent-options-print.json, m-isolation and m-background).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Definition {
     pub model: Option<String>,
@@ -52,6 +54,15 @@ pub struct Definition {
     pub permission_mode: Option<String>,
     /// Whether it has hooks, which Ryuzi refuses a call of its type for until it runs them.
     pub hooks: bool,
+    /// `observer`: the agent types that watch a conversation of this type, separated by commas.
+    pub observer: Option<String>,
+    /// `observerMessage`: what follows each digest its observers are sent.
+    pub observer_message: Option<String>,
+    /// `observeSubagents` false: its sub-agents are not watched with it, or, as an observer, it
+    /// stays on the agents that declare it.
+    pub skips_subagents: bool,
+    /// `observeToolResults` false: as an observer, its digests hold no tool results.
+    pub skips_results: bool,
 }
 
 impl Agent {

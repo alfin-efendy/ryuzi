@@ -1,6 +1,7 @@
 //! Drive the tool rounds of a Turn, including hooks and result recording.
 
 use super::*;
+use crate::domain::observer::Item;
 
 /// What a running Turn reports about its calls.
 #[derive(Debug)]
@@ -297,6 +298,10 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
+        // What came since the last request is told to the conversation's observers.
+        if let Some(tap) = &mut actions.tap {
+            tap.request();
+        }
         let mut compacted = None;
         let mut save_compaction = |summary: String, metadata| {
             record(
@@ -354,6 +359,9 @@ pub fn run_with_hooks<E: Effects>(
             None => reply,
         };
         added.extend(blocks.clone());
+        if let (Some(tap), Some(Message::AssistantBlocks(content))) = (&mut actions.tap, &blocks) {
+            tap.reply(content);
+        }
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {
                 let missing = calls
@@ -380,6 +388,9 @@ pub fn run_with_hooks<E: Effects>(
         let mut announcements = Vec::new();
         let mut reminders = Vec::new();
         let mut directories = Vec::new();
+        // What the batch's Reads loaded, told to observers after its results.
+        let mut loaded_guidance = Vec::new();
+        let mut found_skills = Vec::new();
         // The environment updates of the batch's moves into and out of a worktree.
         let mut moves = Vec::new();
         let mut exited_plan = None;
@@ -795,6 +806,14 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if call.name == agent::observers::SPEC.name {
+                    let result = actions.observer_report(call);
+                    let report = Report::Ran {
+                        grant,
+                        shell: None,
+                        change: None,
+                    };
+                    (result, report)
                 } else if messaging::is_tool(&call.name) {
                     let (result, report, sent) = actions.run_messaging(call, grant);
                     tool_record = sent.map(ToolRecord::Sent);
@@ -805,9 +824,12 @@ pub fn run_with_hooks<E: Effects>(
                     outcome
                 } else if call.name == workflow::SPEC.name {
                     let (result, report) = actions.run_workflow(call, grant);
-                    // The launch's object, as the journal keeps a start's.
+                    // The launch's object, as the journal keeps a start's. A script file that
+                    // is no script has none.
                     if let Report::Workflow { record, .. } = &report {
-                        tool_record = Some(ToolRecord::Background(record.clone()));
+                        if record.is_object() {
+                            tool_record = Some(ToolRecord::Background(record.clone()));
+                        }
                     }
                     (result, report)
                 } else if call.name == agent::SPEC.name {
@@ -957,6 +979,14 @@ pub fn run_with_hooks<E: Effects>(
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                 denials.push(call.clone());
             }
+            if call.name == structured_output::NAME
+                && matches!(report, Report::Denied | Report::Refused)
+            {
+                let structured = actions.structured();
+                if let Some(structured) = structured.filter(|structured| structured.is_agents()) {
+                    structured.refuse(&answered.content);
+                }
+            }
             #[cfg(any(test, feature = "testing"))]
             cancel.pause_step(ToolStep::Recorded);
             if let (Some(after), Report::Ran { shell, change, .. }) = (after, &report) {
@@ -987,12 +1017,18 @@ pub fn run_with_hooks<E: Effects>(
             }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
+            if let Some(tap) = &mut actions.tap {
+                tap.add(Item::Result(answered.content.clone()));
+            }
             results.push(Content::ToolResult(answered));
             moves.extend(actions.take_moved());
             // Keep Read attachments in discovery order after the whole batch.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
-                actions.discover_skills(call, &mut announcements);
+                found_skills.extend(actions.discover_skills(call, &mut announcements));
                 let attached = actions.after_read(call);
+                if actions.tap.is_some() {
+                    loaded_guidance.extend(attached.iter().cloned());
+                }
                 if !attached.is_empty() {
                     let shown: Vec<String> = attached
                         .iter()
@@ -1019,6 +1055,18 @@ pub fn run_with_hooks<E: Effects>(
         // the calls of the first reply of a Model with tool search, which could not call it.
         let pending = actions.judged().announce_added(&model);
         announcements.extend(pending.map(Message::System));
+        for (path, content) in loaded_guidance {
+            let path = actions.shown(&path);
+            if let Some(tap) = &mut actions.tap {
+                tap.add(Item::Guidance { path, content });
+            }
+        }
+        for (folder, names) in found_skills {
+            let folder = actions.shown(&folder);
+            if let Some(tap) = &mut actions.tap {
+                tap.add(Item::Skills { folder, names });
+            }
+        }
         // The journal keeps one linked record per load. On the wire all results precede text.
         for (id, body) in skills {
             record(
@@ -1078,15 +1126,33 @@ pub fn run_with_hooks<E: Effects>(
                 observe(Step::Ended(&ended), Meta::Ordinary);
             }
             for ended in actions.ended_within_turn(&calls) {
+                if let Some(tap) = &mut actions.tap {
+                    tap.add(Item::Told {
+                        source: "task-notification",
+                        text: ended.notice.clone(),
+                    });
+                }
                 let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);
             }
             // The messages sent to this sub-agent since its last request.
             for sent in actions.take_messages() {
+                if let Some(tap) = &mut actions.tap {
+                    tap.add(Item::Told {
+                        source: "coordinator",
+                        text: sent.clone(),
+                    });
+                }
                 let sent = Message::System(sent);
                 record(&sent, None)?;
                 messages.push(sent);
+            }
+            // The reports of this conversation's observers.
+            for report in actions.take_reports() {
+                let report = Message::System(report);
+                record(&report, None)?;
+                messages.push(report);
             }
         }
         added.extend(messages.iter().cloned());

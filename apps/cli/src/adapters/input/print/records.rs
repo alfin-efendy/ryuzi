@@ -424,6 +424,7 @@ impl Records {
         // command has no task records, so its Turn's result has none, as before it had them. A
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
+        let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
             let run = (notified.told == Told::Ended)
                 .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
@@ -434,6 +435,8 @@ impl Records {
             ];
             object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
+        // A Turn an observer's report started names that observer.
+        let origin = origin.or_else(|| report.map(super::report_origin));
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -498,6 +501,9 @@ impl Records {
         }
         // With the ends told just now.
         self.count_agents(model);
+        for used in actions.take_observer_usage() {
+            self.count(model, &used);
+        }
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
             self.count(&helper, &usage);
@@ -1131,9 +1137,12 @@ impl Records {
             }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch; the Cron tools' refusals in
-            // fixtures/background/cron-print.json, main).
+            // fixtures/background/cron-print.json, main; Workflow's in
+            // fixtures/background/workflow-paths-print.json, refused).
             Report::Refused
-                if tools::worktree::is_tool(&call.name) || tools::cron::is_tool(&call.name) =>
+                if tools::worktree::is_tool(&call.name)
+                    || tools::cron::is_tool(&call.name)
+                    || call.name == tools::workflow::SPEC.name =>
             {
                 let text = result
                     .content
@@ -1843,13 +1852,15 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 /// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line reports
 /// the configuration's rule (fixtures/context/tool-input-key-order-print.json and
 /// fixtures/extensions/tool-use-hooks-print.json); a Session grant is temporary; the mode or
-/// the workspace is the configuration's.
+/// the workspace is the configuration's, and so is the leave to change a saved workflow script,
+/// for a reason of its own (fixtures/background/workflow-paths-print.json, own).
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
         Grant::Rule(Source::CliArg) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
+        Grant::SavedScript => ("config", "other"),
     };
     accepted(source, reason)
 }
@@ -3177,6 +3188,7 @@ mod tests {
             (Grant::Mode, "config", "mode"),
             (Grant::PlanFile, "config", "mode"),
             (Grant::Workspace, "config", "mode"),
+            (Grant::SavedScript, "config", "other"),
         ] {
             assert_eq!(decision(grant), expected(source, reason));
         }

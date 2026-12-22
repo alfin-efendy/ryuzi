@@ -376,6 +376,8 @@ impl Progressed {
 pub struct Header {
     pub task: String,
     pub script: String,
+    /// The file of the script: the one the launching call named, or the copy saved for it.
+    pub script_path: Option<String>,
     pub args: Option<Value>,
     pub name: String,
     pub description: String,
@@ -414,6 +416,9 @@ pub fn snapshot(
     put("timestamp", json!(book.time(now())));
     put("taskId", json!(header.task));
     put("script", json!(header.script));
+    if let Some(path) = &header.script_path {
+        put("scriptPath", json!(path));
+    }
     if let Some(args) = &header.args {
         put("args", args.clone());
     }

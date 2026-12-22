@@ -1005,3 +1005,41 @@ fn remote_isolation_is_refused_before_an_agent_or_a_worktree() {
         .join(".ryuzi/worktrees")
         .exists());
 }
+
+/// A call with both options gets both (not recorded together: each follows its own recording,
+/// and the reference makes the two apart, chunk-dy1shxyf.js `Pn`): the agent is told of its
+/// worktree and offered StructuredOutput with the instructions that ask for that call, and the
+/// script reads its object. The worktree, unchanged, is removed.
+#[test]
+fn an_isolated_agent_with_a_schema_returns_its_object_from_its_worktree() {
+    let case = case("iso-noop");
+    let mut queue = replies(&case);
+    let script = case["queue"][0]["toolUse"]["input"]["script"]
+        .as_str()
+        .unwrap();
+    let schema = "schema: { type: 'object', properties: { count: { type: 'number' } } }";
+    let both = script.replace(
+        "isolation: 'worktree'",
+        &format!("isolation: 'worktree', {schema}"),
+    );
+    assert_ne!(both, script);
+    let input = json!({"script": both}).to_string();
+    let call = tool_use_script("msg_50_0", "toolu_wf50", "Workflow", &input);
+    queue[0] = format!("@match {OFFERS_WORKFLOW}\n\n{call}");
+    let answer = tool_use_script("msg_so", "toolu_so50", "StructuredOutput", r#"{"count":3}"#);
+    queue.splice(2..4, [format!("@unless {OFFERS_WORKFLOW}\n\n{answer}")]);
+    let finished = Running::start(&case, &queue, &[]).finish();
+    assert_eq!(finished.output.status.code(), Some(0));
+    assert_eq!(returned(&finished), json!({"answer": {"count": 3}}));
+    check_ran_isolated(&case, &finished);
+    let agents: Vec<&Value> = finished.bodies.iter().filter(|body| agent(body)).collect();
+    assert_eq!(agents.len(), 1);
+    let tools = agents[0]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "StructuredOutput"));
+    let system = agents[0]["system"].to_string();
+    assert!(system.contains("StructuredOutput tool"), "{system}");
+    assert_eq!(
+        finished.run.repository(),
+        ryuzi_value(&case["expect"]["repository"])
+    );
+}

@@ -31,6 +31,7 @@ pub mod loopback;
 pub mod mcp;
 pub mod openai;
 pub mod opencode;
+pub mod patterns;
 pub mod peers;
 pub mod plan;
 pub mod plugins;

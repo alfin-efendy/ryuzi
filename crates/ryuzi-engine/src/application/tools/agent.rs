@@ -11,6 +11,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::messaging::{Inbox, Listed, Status};
+use super::structured_output;
 use super::workflow::agents::{Isolate, Isolation};
 
 use super::coordinator::Coordinator;
@@ -29,6 +30,7 @@ use crate::domain::turn::{failure, reminder, Usage};
 use crate::domain::worktree;
 
 mod nesting;
+pub mod observers;
 pub use nesting::Limits;
 mod progress;
 pub use progress::{summarize, Clock, Label, Summaries, Watch, Watched};
@@ -318,6 +320,8 @@ pub struct Switches {
     /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
     /// background.
     pub no_background: bool,
+    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: print mode runs the observers agent types declare.
+    pub observers: bool,
     /// Coordinator mode, which no variable of these switches: worker is the one built-in type
     /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
     /// coord-fork).
@@ -341,6 +345,7 @@ impl Switches {
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
             no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
+            observers: truthy("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS"),
             coordinator: false,
         }
     }
@@ -528,6 +533,14 @@ pub struct Runner {
     /// Background ancestors of this worker, even across print mode's hand-over.
     ancestors: Vec<(String, Cancel)>,
     parked: bool,
+    /// Whether the launch turned observers on ([`Switches::observers`]), and once a client runs
+    /// them ([`Actions::observe_with`]) the Session's observers.
+    observers_on: bool,
+    pub(super) observing: Option<observers::Observing>,
+    /// The definition of the agent the main conversation runs as ([`Actions::run_as`]).
+    main: Option<Agent>,
+    /// The observer whose own turn these Actions run.
+    pub(super) watching: Option<Arc<observers::Pairing>>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -633,6 +646,9 @@ impl<E: Effects> Actions<E> {
     /// The Session ended. Even if a Client still shares these Actions, a launch or a
     /// hand-over waiting in the channel must not keep a task alive.
     pub(in crate::application) fn discard_agents(&mut self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.stop();
+        }
         self.agents.discard_launches();
         // Their ends are dropped below, so the listing learns of the stop here.
         while let Some(active) = self.agents.active.pop() {
@@ -823,6 +839,10 @@ struct Child {
     isolated: bool,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
+    /// An observer's conversation so far with what it is sent now, in the place of the prompt.
+    opening: Vec<Message>,
+    /// What watches its conversation.
+    tap: Option<observers::Tap>,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -1050,6 +1070,8 @@ impl<E: Effects> Actions<E> {
             false => fork,
         };
         let foreground = switches.no_background && !shell;
+        // An observer is a background sub-agent: none where nothing runs in the background.
+        let observers_on = switches.observers && !shell && !switches.no_background;
         {
             let mut judged = self.judged();
             judged.agents = Scope::Main;
@@ -1091,6 +1113,7 @@ impl<E: Effects> Actions<E> {
             foreground,
             max_turns,
             stats: Stats::default(),
+            observers_on,
             ..Runner::default()
         };
     }
@@ -1116,6 +1139,7 @@ impl<E: Effects> Actions<E> {
         let Some(agent) = agent else {
             return Ok(());
         };
+        self.agents.main = Some(agent.clone());
         let shell = self.has_shell();
         let mut judged = self.judged();
         // No tool left is no refusal for the main conversation (main-zero).
@@ -1703,7 +1727,9 @@ fn prepare<E: Effects>(
         messages.push(Message::UserBlocks(blocks));
         let description = call.text("description").unwrap_or_default();
         let named = (call.id.as_str(), name, description);
-        return Ok(fork_child(
+        let watched_as = call.text("name").unwrap_or(FORK);
+        let watched = observers::watch_sub_agent(actions, None, FORK, &id, watched_as);
+        let mut child = fork_child(
             actions,
             (id, started),
             place,
@@ -1711,7 +1737,9 @@ fn prepare<E: Effects>(
             prompt,
             messages,
             model,
-        ));
+        );
+        child.tap = watched;
+        return Ok(child);
     }
     let shell = actions.has_shell();
     let mut context = actions.agents.context.clone();
@@ -1765,6 +1793,8 @@ fn prepare<E: Effects>(
             .reminders
             .retain(|reminder| *reminder != attribution);
     }
+    let watched_as = call.text("name").unwrap_or(name);
+    let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
     Ok(Child {
         turn,
         call: call.id.clone(),
@@ -1788,6 +1818,8 @@ fn prepare<E: Effects>(
         place,
         isolated,
         inbox: Default::default(),
+        opening: Vec::new(),
+        tap: watched,
     })
 }
 
@@ -1832,6 +1864,19 @@ Your final message goes back to the script word for word, as the value its agent
 - When the task asks for JSON, write the JSON alone: no code fence, no words before or after it.
 - Give your answer in your final message, not in any other way.
 - Keep it short: the script parses what you write.
+
+That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
+
+/// The instructions of a workflow agent whose call gave a schema, before [`FRAME`]: Ryuzi's own
+/// words for the facts the comparator's carry
+/// (fixtures/background/workflow-schema-print.json, valid, agentRequest.system).
+const WORKFLOW_SCHEMA: &str = "You are an agent that a workflow script started. Use your tools to carry out the task.
+
+You must give your final answer through the StructuredOutput tool: call it exactly once, with the whole answer as its input. The tool's input schema is the shape the answer must have.
+- Do the work first (read files, run commands and so on), then call StructuredOutput with your answer.
+- Do not put the answer in a text response: the script reads the StructuredOutput call alone.
+- When the input fails the schema, read the error and call StructuredOutput again with the shape corrected.
+- Once a call of StructuredOutput succeeds, end your turn: no confirmation is needed.
 
 That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
 
@@ -1949,17 +1994,27 @@ impl Template {
 
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by. An isolated agent works in the worktree at
-    /// `folder`.
+    /// agent as the task the runner names it by. With `structured`, the tool of a call with
+    /// `schema`, the agent is offered it and told to answer through it. An isolated agent works
+    /// in the worktree at `folder`.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        structured: Option<structured_output::Structured>,
         folder: Option<&Path>,
     ) -> (Actions<E>, Background) {
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
-        let judgement = Arc::new(Mutex::new(self.judgement.clone()));
+        let mut context = self.context.clone();
+        let mut judgement = self.judgement.clone();
+        if let Some(structured) = structured {
+            if let Some(main) = Arc::make_mut(&mut context).system.get_mut(2) {
+                main.text = format!("{WORKFLOW_SCHEMA}\n\n{FRAME}");
+            }
+            judgement.structured = Some(structured);
+        }
+        let judgement = Arc::new(Mutex::new(judgement));
         worker.judgement = judgement.clone();
         worker.agents = self.runner.for_worker();
         worker.agents.live = Some(self.live.clone());
@@ -1978,16 +2033,18 @@ impl Template {
             kind: super::workflow::agents::NAME.to_owned(),
             built_in: true,
             prompt,
-            context: self.context.clone(),
+            context,
             judgement,
             shell: self.shell,
             limit: self.runner.max_turns,
             one_shot: false,
             background: false,
             fork: None,
-            place: nesting::Place::workflow(),
+            place: nesting::Place::outside_the_count(),
             isolated: false,
             inbox: Default::default(),
+            opening: Vec::new(),
+            tap: None,
         };
         // The call's worktree is already made ([`Template::isolator`]), and settled by the call.
         if let Some(folder) = folder {
@@ -2051,6 +2108,8 @@ fn fork_child<E: Effects>(
         place,
         isolated: false,
         inbox: Default::default(),
+        opening: Vec::new(),
+        tap: None,
     }
 }
 
@@ -2376,7 +2435,12 @@ fn drive<E: Effects>(
     ask: &mut Ask<'_>,
     record: &mut super::RecordMessage<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
+    tap: Option<observers::Tap>,
 ) -> Result<Ended, TurnError> {
+    let parent_tap = std::mem::replace(&mut actions.tap, tap);
+    if let Some(tap) = &mut actions.tap {
+        tap.begin(Some(child.prompt.clone()));
+    }
     let parent_owner = actions.agent_owner.replace(Owner {
         id: child.turn.id.clone(),
         foreground: !apart,
@@ -2419,8 +2483,14 @@ fn drive<E: Effects>(
     let mut terminated = false;
     let mut messages = match &child.fork {
         Some((messages, _)) => messages.clone(),
-        None => vec![Message::User(child.prompt.clone())],
+        None if child.opening.is_empty() => vec![Message::User(child.prompt.clone())],
+        None => child.opening.clone(),
     };
+    // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
+    // or its retries ran out, before the next request.
+    let structured = actions.structured_agent_turn();
+    let answered =
+        || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let result = loop {
         let result = run_with_hooks(
             actions,
@@ -2433,6 +2503,9 @@ fn drive<E: Effects>(
                 let conversation = matches!(request, TurnRequest::Conversation(..));
                 let (messages, tools, context, turn) = match request {
                     TurnRequest::Conversation(wire, ..) => {
+                        if answered() {
+                            return Err(TurnError::Invalid("structured output".into()));
+                        }
                         if limit == Some(rounds) {
                             return Err(TurnError::Invalid(format!(
                                 "Error: Reached max turns ({rounds})"
@@ -2526,9 +2599,26 @@ fn drive<E: Effects>(
             record,
             before,
         );
+        // One that ends with text before an accepted call is reminded once, and goes on
+        // (fixtures/background/workflow-schema-print.json, text-valid).
+        let remind = result.as_ref().is_ok_and(|turn| !turn.stopped)
+            && !cancel.is_cancelled()
+            && (structured.as_ref()).is_some_and(structured_output::Turn::remind);
         // The shell's background sub-agent waits for its own sub-agents once its Turn has ended, and
         // hears of their ends in a Turn of its own (nested-agents-held-120x40.json).
         let turn = match result {
+            Ok(turn) if remind => {
+                let reminder =
+                    Message::UserBlocks(vec![Content::Text(structured_output::REMINDER.into())]);
+                if let Err(why) = record(&reminder, None) {
+                    break Err(TurnError::Failed(format!(
+                        "the Session could not be recorded: {why}"
+                    )));
+                }
+                messages.extend(turn.messages);
+                messages.push(reminder);
+                continue;
+            }
             Ok(turn)
                 if apart && !turn.stopped && !cancel.is_cancelled() && nesting::waits(actions) =>
             {
@@ -2557,6 +2647,23 @@ fn drive<E: Effects>(
             (observe.borrow_mut())(Step::Stopped(&stopped), Meta::Ordinary);
         }
     }
+    // Its observers are told how its turn ended, and it takes no further report.
+    if let Some(tap) = std::mem::replace(&mut actions.tap, parent_tap) {
+        let reason = match &result {
+            Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
+            Ok(_) => "completed",
+            Err(TurnError::Failed(why) | TurnError::Invalid(why))
+                if why.starts_with("Error: Reached max turns") =>
+            {
+                "max_turns"
+            }
+            Err(_) => "model_error",
+        };
+        tap.finish(&child.turn.id, reason);
+    }
+    if let (Ok(turn), Some(observer)) = (&result, &actions.agents.watching) {
+        observer.keep(&messages, &turn.messages);
+    }
     actions.agent_owner = parent_owner;
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
@@ -2565,6 +2672,10 @@ fn drive<E: Effects>(
     actions.read = reads;
     actions.plan_profile = profile;
     match result {
+        Err(TurnError::Invalid(_)) if answered() && !cancel.is_cancelled() => {
+            actions.agents.stats.completed += 1;
+            Ok(Ended::Completed(String::new(), tokens(&last), calls))
+        }
         Ok(turn) if turn.stopped || cancel.is_cancelled() => Ok(Ended::Stopped),
         Ok(turn) => {
             actions.agents.stats.completed += 1;
@@ -2713,6 +2824,7 @@ pub(super) fn run_with_questions<E: Effects>(
     if let Some(started) = &delegated {
         observe(Step::Delegated(started), Meta::Ordinary);
     }
+    let tap = child.tap.take();
     let mut ended = drive(
         actions,
         &child,
@@ -2725,6 +2837,7 @@ pub(super) fn run_with_questions<E: Effects>(
         ask,
         &mut |_, _| Ok(()),
         observe,
+        tap,
     );
     let kept = settle(actions, &child.turn.id, made, &mut ended);
     let ended = ended?;
@@ -2811,6 +2924,7 @@ fn run_launched<E: Effects>(
     while let Some(mut queued) = actions.agents.queued.pop_front() {
         let (ended, kept) = match isolate(actions, &mut queued.child) {
             Ok(made) => {
+                let tap = queued.child.tap.take();
                 let mut ended = drive(
                     actions,
                     &queued.child,
@@ -2823,6 +2937,7 @@ fn run_launched<E: Effects>(
                     ask,
                     record,
                     observe,
+                    tap,
                 );
                 let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
                 (ended, kept)

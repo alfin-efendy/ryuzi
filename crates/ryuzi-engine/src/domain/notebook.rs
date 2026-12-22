@@ -142,7 +142,7 @@ fn truthy(value: Option<&Value>) -> bool {
 /// A number as JavaScript prints it: the shortest digits that give the number back, as a whole
 /// number or a decimal from 1e-6 up to 1e21 and with an exponent outside that
 /// (written-form: 2.0 is '2', 1e21 '1e+21', 12345678901234567890 '12345678901234567000').
-fn js_number(number: f64) -> String {
+pub(super) fn js_number(number: f64) -> String {
     if number == 0.0 {
         return "0".to_owned();
     }
