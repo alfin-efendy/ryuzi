@@ -22,10 +22,10 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
-    keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
-    wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
-    PRODUCT, TEMPORARY, VERSION,
+    composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs,
+    keys, keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit,
+    wait_for, wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_gone, Capture, Probe,
+    Step, PRODUCT, TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
