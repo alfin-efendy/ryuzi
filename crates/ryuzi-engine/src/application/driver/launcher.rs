@@ -717,9 +717,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             if let Some(chosen) = &launched.model {
                 model.id.clone_from(chosen);
             }
-            // In one order, whatever ToolSearch loaded before the run.
-            let mut tools = lock(&template).names();
-            tools.sort_unstable();
+            let tools = lock(&template).names();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
             // starts, and is recorded, once the wait ended.
             let entered = (attempt.hold)(&Resolved {

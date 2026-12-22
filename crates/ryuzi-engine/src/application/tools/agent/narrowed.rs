@@ -145,14 +145,18 @@ impl Template {
         })
     }
 
-    /// The names of the Session's tools, those no workflow agent has among them.
+    /// The names of the Session's tools, those no workflow agent has among them: each once and in
+    /// one order, whatever ToolSearch loaded, which is offered and still in the pool.
     pub fn names(&self) -> Vec<&'static str> {
         let mut session = self.judgement.clone();
         session.agents = Scope::Main;
-        (session.offered(self.shell).iter())
+        let mut names: Vec<_> = (session.offered(self.shell).iter())
             .chain(&session.pool())
             .map(|tool| tool.name)
-            .collect()
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 
     /// The type named exactly `given` among those the rules of `policy` leave. Otherwise the
@@ -205,6 +209,23 @@ mod tests {
     use crate::application::tools::tests::{hook_command, Memory};
     use crate::application::tools::{Actions, Check, Report};
     use crate::domain::permission::{self, Clamp, Places, Rule, Source};
+
+    /// The names are part of the prompt prefix a workflow's agents wait by: they are the same
+    /// before and after ToolSearch loaded one of the tools, each once
+    /// (chunk-dy1shxyf.js `mi`, whose `Mt` is the whole pool).
+    #[test]
+    fn a_loaded_tool_changes_no_name_of_the_sessions_tools() {
+        let mut session = Memory::default();
+        let places = Places {
+            working: vec![std::env::current_dir().unwrap()],
+            home: None,
+        };
+        let main = Actions::new(Policy::default(), places, &mut session);
+        let before = main.workflow_template("toolu_1").names();
+        assert!(before.contains(&"WebFetch"), "{before:?}");
+        main.judged().discovery.loaded.insert("WebFetch");
+        assert_eq!(main.workflow_template("toolu_2").names(), before);
+    }
 
     /// On a mock of the effects, so nothing runs: what a clamp admits is judged by the Session's
     /// rules as without it, and what it does not admit is denied although a rule allows it.
