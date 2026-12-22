@@ -184,6 +184,13 @@ impl<E: Effects> Actions<E> {
         self.workflow_agents = Some((spawner, limit));
     }
 
+    /// How long a workflow's agent waits at most for the first reply to a sibling of the same
+    /// prompt prefix, in place of 5000 ms ([`workflow::stagger::hold`]). Set before the first
+    /// run.
+    pub fn hold_workflow_agents_for(&mut self, hold: std::time::Duration) {
+        self.workflows.warmth = std::sync::Arc::new(workflow::stagger::Warmth::new(hold));
+    }
+
     /// Keeps the records of each workflow run that has agents with `keeping`, in the Session's
     /// folder ([`workflow::records`]).
     pub fn keep_workflow_records(&mut self, keeping: workflow::records::Keeping) {
@@ -709,7 +716,9 @@ impl<E: Effects> Actions<E> {
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
-            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall());
+            agents.warm_with(self.workflows.warmth.clone());
+            agents
         });
         if let (Some(agents), Some(keeping), Some(folder), Some(session)) =
             (&agents, &self.workflow_records, &folder, &session)

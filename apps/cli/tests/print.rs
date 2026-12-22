@@ -60,6 +60,9 @@ mod workflow_journal;
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
 #[cfg(windows)]
+#[path = "print/workflow_stagger.rs"]
+mod workflow_stagger;
+#[cfg(windows)]
 #[path = "print/workflow_stop.rs"]
 mod workflow_stop;
 #[cfg(windows)]

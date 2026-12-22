@@ -2,7 +2,9 @@
 //! the default `workflow-subagent` type on the Session's shared child runner, beside the main
 //! conversation and the run's other agents. One counting gate per run lets at most its limit of
 //! them execute at once: a further call waits, in the order of the calls, until one of them
-//! ended, whether it completed, failed or was stopped. An agent creates no Agent-tool Task and
+//! ended, whether it completed, failed or was stopped. A call that has its slot may still wait
+//! before it starts, for the first reply to a sibling of the same prompt prefix
+//! ([`super::stagger`]; ticket 52). An agent creates no Agent-tool Task and
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
@@ -17,7 +19,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -28,6 +30,7 @@ use super::super::agent::{Template, TERMINATED};
 use super::super::bash::{cut_middle, utf16_len};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
+use super::stagger::{self, Entered, Prefix, Warmth};
 use crate::application::session::Recorder;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Helper, Progress, Reference, Resolution,
@@ -106,7 +109,24 @@ pub struct Attempt {
     pub stall: Option<Duration>,
     pub cancel: Cancel,
     pub begin: Begin,
+    /// Holds the attempt's agent before its first request.
+    pub hold: Hold,
 }
+
+/// What the Session resolved for an attempt's agent before it starts.
+pub struct Resolved {
+    /// The Provider and the Model its requests go to.
+    pub model: String,
+    pub effort: String,
+    /// The names of the tools its requests offer, in order.
+    pub tools: Vec<String>,
+    pub cwd: PathBuf,
+}
+
+/// Told what the Session resolved for an attempt's agent, before the agent starts: waits while a
+/// sibling of the same prompt prefix has no reply yet ([`stagger`]), and gives the attempt's part
+/// in the prefix, to be told of the agent's replies and dropped when the attempt ended.
+pub type Hold = Box<dyn FnOnce(&Resolved) -> Entered + Send>;
 
 /// Told the ID of an attempt's agent and the Model it goes to, before its first request: what
 /// records its conversation, if anything does.
@@ -315,6 +335,8 @@ struct Crew {
     stopped: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
+    /// Which prefixes are warm: the Session's table, once the run shares it.
+    warmth: OnceLock<Arc<Warmth>>,
 }
 
 #[derive(Default)]
@@ -384,7 +406,14 @@ impl Agents {
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
             children: OnceLock::new(),
+            warmth: OnceLock::new(),
         }))
+    }
+
+    /// Shares `warmth`, the Session's table of warm prefixes, with its other runs; without it
+    /// the run has a table of its own. Set before the run's launch.
+    pub fn warm_with(&self, warmth: Arc<Warmth>) {
+        let _ = self.0.warmth.set(warmth);
     }
 
     /// Keeps the run's records with `keeping` in the Session's folder `place`, from its launch.
@@ -487,6 +516,8 @@ impl Agents {
         for (_, cancel) in lock(&self.0.running).iter() {
             cancel.stop();
         }
+        // An attempt that waits for a sibling's reply looks at its handle again.
+        self.0.warmth().wake();
         self.0.gate.shut();
     }
 
@@ -598,6 +629,46 @@ impl Crew {
         })
     }
 
+    /// The table of warm prefixes: the Session's once shared ([`Agents::warm_with`]), else the
+    /// run's own.
+    fn warmth(&self) -> &Arc<Warmth> {
+        self.warmth.get_or_init(Default::default)
+    }
+
+    /// What holds an attempt of `call`. A `first` attempt waits for a sibling's reply, until
+    /// `cancel` stops it; one that starts again after a stall does not (chunk-dy1shxyf.js `Un`).
+    /// Told in `released` when the agent may start.
+    fn hold(
+        self: &Arc<Self>,
+        call: &Keyed,
+        first: bool,
+        cancel: Cancel,
+        released: &Arc<AtomicU64>,
+    ) -> Hold {
+        let warmth = self.warmth().clone();
+        let released = released.clone();
+        let (schema, head) = (call.schema.clone(), call.head.clone());
+        Box::new(move |resolved| {
+            let key = Prefix {
+                model: &resolved.model,
+                effort: &resolved.effort,
+                agent_type: NAME,
+                tools: &resolved.tools,
+                schema: schema.as_ref(),
+                cwd: &resolved.cwd,
+                head: head.as_deref(),
+            }
+            .key();
+            let entered = if first {
+                warmth.enter(key, &|| cancel.is_cancelled())
+            } else {
+                warmth.follow(key)
+            };
+            released.store(records::now(), Ordering::SeqCst);
+            entered
+        })
+    }
+
     /// Journals that the call with `key` failed, for its last agent `agent`, if one started. A
     /// run that is being stopped leaves the call started (chunk-dy1shxyf.js `dt`).
     fn journal_failure(&self, key: &str, agent: &str) {
@@ -689,17 +760,20 @@ impl Crew {
             // The snapshot names the call by its latest attempt; its journal and metadata keep
             // the call's own label.
             self.tell(index, |told| told.label.clone_from(&named));
+            // The attempt's time starts once its hold ended.
+            let started = Arc::new(AtomicU64::new(asked));
             let waiting = (self.start)(Attempt {
                 prompt: framed(prompt),
                 label: named,
                 stall,
+                hold: self.hold(call, attempt == 1, cancel.clone(), &started),
                 cancel,
                 begin: self.begin(index, key, label),
             });
             let spawned = waiting();
             last.clone_from(&spawned.id);
             lock(&self.running).retain(|(running, _)| *running != index);
-            let took = records::now().saturating_sub(asked);
+            let took = records::now().saturating_sub(started.load(Ordering::SeqCst));
             self.tell(index, |told| {
                 told.tokens += spawned.tokens;
                 told.tool_calls += spawned.tool_uses;
@@ -799,9 +873,14 @@ impl Crew {
     }
 }
 
-/// A call as the journal knows it.
+/// What stays the same over a call's attempts.
 struct Keyed {
+    /// The key the journal knows the call by.
     key: String,
+    /// The schema it names, if it names one, and the shared head of its task, if the call names
+    /// one that splits it: parts of its prompt prefix.
+    schema: Option<Value>,
+    head: Option<String>,
     /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
     refused: Vec<String>,
 }
@@ -859,8 +938,13 @@ impl Callbacks for Agents {
             Some(value) => stall_ms(value),
         };
         let prompt = call.prompt;
+        let length = options.and_then(|options| options.get("sharedHeadLength"));
         let call = Keyed {
             key: call.key,
+            schema: (options.and_then(|options| options.get("schema")))
+                .filter(|schema| !schema.is_null())
+                .cloned(),
+            head: stagger::shared_head(&prompt, length).map(str::to_owned),
             refused,
         };
         let running = crew.clone();

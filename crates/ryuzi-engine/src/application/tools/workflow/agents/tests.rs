@@ -4,6 +4,7 @@
 //! chunk-dy1shxyf.js `ro`, `Bs`), with the recorded label of a call
 //! (fixtures/background/workflow-agents-print.json, task_progress records).
 
+mod holds;
 mod records;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
