@@ -44,7 +44,7 @@ use std::time::{Duration, SystemTime};
 use common::fetch::FetchReceiver;
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
-use common::{FreshDirs, OFFERED};
+use common::{FreshDirs, OFFERED, SUBAGENT_OFFERED};
 use serde_json::json;
 use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 
@@ -865,6 +865,8 @@ fn tool_search_disabled() {
                 "TaskStop",
                 "WebFetch",
                 "WebSearch",
+                // fixtures/background/workflow-inline-print.json offers Workflow eagerly.
+                "Workflow",
                 "Write",
             ]
         );
@@ -912,6 +914,7 @@ fn tool_search_disabled_for_a_model_without_it() {
         "TaskUpdate",
         "WebFetch",
         "WebSearch",
+        "Workflow",
         "Write",
     ]
     .into_iter()
@@ -974,8 +977,9 @@ fn tool_search_reopens_in_print() {
     for request in &received[2..] {
         let body = Json::parse(request["bodyUtf8"].str());
         // fixtures/extensions/skill-tool-print.json adds Skill to the eager definitions.
-        // fixtures/background/subagent-offer-print.json adds the eager Agent.
-        assert_eq!(body["tools"].array().len(), 12);
+        // fixtures/background/subagent-offer-print.json adds the eager Agent, and
+        // fixtures/background/workflow-inline-print.json the eager Workflow.
+        assert_eq!(body["tools"].array().len(), 13);
         assert_eq!(
             body["messages"]
                 .to_text()

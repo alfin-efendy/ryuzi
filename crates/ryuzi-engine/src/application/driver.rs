@@ -2397,6 +2397,22 @@ impl<E: Effects + Send + 'static> Handle<E> {
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
 
+    /// Starts the agents of each workflow run of the Session's main conversation on the shared
+    /// child runner, beside the main conversation, at most `limit` of a run's agents at once
+    /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
+    /// on the Provider, account and Model that answered the Session's last Turn.
+    pub fn start_workflow_agents(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        limit: usize,
+    ) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let spawner = launcher::workflow_spawner(self.owner.session.clone(), Arc::new(effects));
+        lock(actions).start_workflow_agents_with(spawner, limit);
+    }
+
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the
     /// Session's Actions, whose requests go out on that Turn's `outgoing` ([`Event::End`]).
     pub fn launcher(

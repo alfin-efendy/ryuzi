@@ -452,7 +452,7 @@ impl Records {
         );
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
-        if self.holds && completed && actions.agents.active().next().is_some() {
+        if self.holds && completed && super::runs_beside(&actions) {
             self.held.push(members);
         } else {
             self.release(prices, &actions.agents.stats);
@@ -536,6 +536,10 @@ impl Records {
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
+        // A workflow's task records are F01's shapes, not written yet (R66's gap).
+        if notification.workflow {
+            return;
+        }
         if (notification.agent
             && !self
                 .began
@@ -566,6 +570,47 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+    }
+
+    /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
+    /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
+    /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
+    /// counts the agent's request). The calls its agents were denied join the result still held
+    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
+    /// the next result written.
+    pub(super) fn workflow_ended(
+        &mut self,
+        notification: &Notification,
+        runs: &[tools::workflow::Run],
+    ) {
+        let task = &notification.ended.task.id;
+        let Some(run) = runs
+            .iter()
+            .find(|run| notification.workflow && run.task == *task)
+        else {
+            return;
+        };
+        self.agent_usage.borrow_mut().push(run.usage());
+        let denials = run.denials();
+        if denials.is_empty() {
+            return;
+        }
+        let held = self.held.last_mut().and_then(|members| {
+            let member = members
+                .iter_mut()
+                .find(|(name, _)| *name == "permission_denials");
+            member.map(|(_, value)| value)
+        });
+        match held {
+            Some(value) => {
+                let added = super::denials(&denials);
+                *value = match (value.as_str(), &added[1..added.len() - 1]) {
+                    ("[]", _) => added,
+                    (listed, more) => format!("{},{more}]", &listed[..listed.len() - 1]),
+                };
+            }
+            None => self.agent_denials.borrow_mut().extend(denials),
+        }
     }
 
     /// Writes the records of a background command's end: the task's change to the status
@@ -940,6 +985,13 @@ impl Records {
                 };
                 (record.to_string(), entry(("permission_decision", decision)))
             }
+            // A Workflow launch reports its object, and so does a script that did not compile,
+            // with the rule that let it run (fixtures/background/workflow-inline-print.json,
+            // wf-quick and v-reserved, toolUseResults).
+            Report::Workflow { grant, record } => (
+                record.to_string(),
+                entry(("permission_decision", decision(*grant))),
+            ),
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch; the Cron tools' refusals in
             // fixtures/background/cron-print.json, main).
@@ -2127,9 +2179,10 @@ fn reported(call: &ToolUse, hook: Meta) -> Meta {
             Meta::Unanswered
         }
         // A worktree call's own question, in any mode
-        // (fixtures/background/worktree-tools-print.json, switch-unknown).
+        // (fixtures/background/worktree-tools-print.json, switch-unknown), and a workflow's
+        // review (fixtures/background/workflow-inline-print.json, p-none).
         Meta::Unasked {
-            approval: Approval::Worktree,
+            approval: Approval::Worktree | Approval::Workflow,
             child: false,
             ..
         } => Meta::Unanswered,

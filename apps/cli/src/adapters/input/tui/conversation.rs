@@ -118,7 +118,7 @@ pub type SaveRule = Box<dyn FnMut(&Rule)>;
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
 /// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
 const SPINNER: [char; 12] = ['·', '✢', '*', '✶', '✻', '✽', '✽', '✻', '✶', '*', '✢', '·'];
-const SPIN: Duration = Duration::from_millis(120);
+pub(super) const SPIN: Duration = Duration::from_millis(120);
 /// How long a Turn runs before the spinner shows its elapsed seconds with no reply text yet, as
 /// the comparator's did (evidence 4732bd02-3b6b-4d20-b5b0-cdd6bd633eed, claude-b-stream-one-line
 /// run 2; its bundle's spinner, static reading).
@@ -136,6 +136,15 @@ const BLINK: Duration = Duration::from_millis(500);
 /// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
 /// cells still (fixtures/terminal/reduced-motion-120x40.json).
 const STILL: char = '●';
+
+/// The spinner shared by a running Turn and its row in the agent view.
+pub(super) fn spinner_frame(elapsed: Duration, reduced_motion: bool) -> char {
+    if reduced_motion {
+        return STILL;
+    }
+    let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
+    SPINNER[frame]
+}
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
 /// and two spaces every [`BLINK`], or held at '● ' when `still`.
@@ -167,6 +176,8 @@ pub type Save =
 pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
+    /// Whether a background worker hosts this Session, even while a Client is attached.
+    pub(super) hosted: bool,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -1732,6 +1743,7 @@ impl Conversation {
     ) -> Conversation {
         let go_lost = Self::launch_go_account(&chat);
         Conversation {
+            hosted: false,
             chat,
             memory: Default::default(),
             effort: Effort::default(),
@@ -2800,11 +2812,7 @@ impl Conversation {
             return Some(wait.row(now));
         }
         let elapsed = now.saturating_duration_since(running.started);
-        let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
-        let glyph = match self.reduced_motion {
-            true => STILL,
-            false => SPINNER[frame],
-        };
+        let glyph = spinner_frame(elapsed, self.reduced_motion);
         let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
@@ -2913,13 +2921,16 @@ impl Conversation {
                         (Phase::Asking, "Write") | (Phase::Running, "Bash")
                     ) && writes.peek().is_some();
                     let still = self.reduced_motion;
-                    let mut rows = call.rows(now, &running.cancel, width, batch, still);
+                    let rows_for = |call: &Call, batch| {
+                        call.rows(now, &running.cancel, width, batch, still, self.hosted)
+                    };
+                    let mut rows = rows_for(call, batch);
                     if batch {
                         // The move shortcut belongs below the whole group.
                         let hint = rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(next.rows(now, &running.cancel, width, false, still));
+                            rows.extend(rows_for(next, false));
                         }
                         rows.extend(hint);
                     }
@@ -3774,13 +3785,56 @@ mod tests {
         call.phase = Phase::Asking;
         let row = |call: &Call, seconds| {
             let now = start + Duration::from_secs(seconds);
-            call.rows(now, &Cancel::default(), 120, false, false)[0].replacen('●', " ", 1)
+            call.rows(now, &Cancel::default(), 120, false, false, false)[0].replacen('●', " ", 1)
         };
         assert_eq!(row(&call, 1), "  Calling probe…");
         assert_eq!(row(&call, 12), "  Calling probe…");
         call.begin_execution(start + Duration::from_secs(12));
         assert_eq!(row(&call, 12), "  Calling probe…");
         assert_eq!(row(&call, 24), "  Calling probe · 12s…");
+    }
+
+    /// A background Session has no headline, while its call waits or runs: its only classifier
+    /// surface is `bg` (chunk-zq5ajjkk.js `zhc`, `Ghc`), so the active group shows its count and
+    /// then its time (chunk-d6s07s7y.js `dR`, no `Wf`; bg-worktree-permission.json attach row 8:
+    /// '{blinkGlyph} Running 1 shell command…'). An interactive Session keeps the description's
+    /// -ing form (fixtures/authorization/bash-prompt-deny-120x40.json).
+    #[test]
+    fn a_hosted_sessions_bash_row_shows_its_count() {
+        let start = Instant::now();
+        let mut call = Call::streaming("Bash".into(), start, &McpTools::new());
+        let input = serde_json::json!({
+            "command": "mkdir marker",
+            "description": "Create a marker directory"
+        });
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let id = "toolu_c12_bash01";
+        let use_ = ToolUse {
+            id: id.into(),
+            name: "Bash".into(),
+            input,
+        };
+        call.describe(&use_, None, Mode::Default);
+        let cancel = Cancel::default();
+        let row = |call: &Call, hosted| {
+            let now = start + Duration::from_secs(3);
+            call.rows(now, &cancel, 120, false, true, hosted)[0].clone()
+        };
+        for phase in [Phase::Asking, Phase::Running] {
+            call.phase = phase;
+            assert_eq!(row(&call, false), "● Creating a marker directory");
+            assert_eq!(row(&call, true), "● Running 1 shell command…", "{phase:?}");
+        }
+        *cancel.foreground() = Some(crate::application::tools::bash::Foreground {
+            call: id.to_owned(),
+            started: start,
+            lines: 0,
+            requested: None,
+        });
+        assert_eq!(row(&call, false), "● Creating a marker directory · 3s");
+        assert_eq!(row(&call, true), "● Running 1 shell command · 3s…");
     }
 
     fn check_mcp_rows(keys: usize, value_size: usize, description_size: usize) {

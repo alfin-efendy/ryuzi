@@ -106,8 +106,21 @@ impl Drop for Slot {
 pub(super) struct Place {
     pub(super) depth: usize,
     pub(super) parent: Option<String>,
-    /// Held until the sub-agent ends: dropping it gives the place up.
-    _slot: Slot,
+    /// Held until the sub-agent ends: dropping it gives the place up. A workflow's agent holds
+    /// none: its run's own gate limits it ([`Place::workflow`]).
+    _slot: Option<Slot>,
+}
+
+impl Place {
+    /// A workflow agent's place: the main conversation's sub-agent, outside the Agent tool's
+    /// count of sub-agents running (F12 R66; ticket 44).
+    pub(super) fn workflow() -> Place {
+        Place {
+            depth: 1,
+            parent: None,
+            _slot: None,
+        }
+    }
 }
 
 impl Runner {
@@ -191,7 +204,7 @@ pub(super) fn place<E: Effects>(actions: &mut Actions<E>) -> Result<Place, Strin
     Ok(Place {
         depth: owner.map_or(1, |owner| owner.depth + 1),
         parent: owner.map(|owner| owner.id.clone()),
-        _slot: slot,
+        _slot: Some(slot),
     })
 }
 

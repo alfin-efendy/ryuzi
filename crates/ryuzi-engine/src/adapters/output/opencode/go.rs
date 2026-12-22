@@ -17,7 +17,7 @@ use crate::domain::{
 };
 use flate2::{write::GzEncoder, Compression};
 use serde_json::Value;
-use std::{cell::RefCell, io::Read, net::Shutdown, time::Instant};
+use std::{cell::RefCell, io::Read, time::Instant};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 impl OpenCodeGo {
@@ -180,13 +180,7 @@ impl OpenCodeGo {
             &endpoint.target(&route.path),
             &headers,
             &bytes,
-            &mut |socket| {
-                if let Ok(socket) = socket.try_clone() {
-                    interrupt.on_set(Box::new(move || {
-                        let _ = socket.shutdown(Shutdown::Both);
-                    }));
-                }
-            },
+            interrupt,
         )
         .map_err(http::unreached)
         .and_then(|response| {
@@ -225,7 +219,6 @@ impl OpenCodeGo {
                 other => other,
             })
         });
-        interrupt.clear_close();
         if interrupt.is_set() {
             Err(TurnError::Interrupted)
         } else {

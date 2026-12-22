@@ -222,8 +222,8 @@ fn run_2() {
     }
     assert_eq!(run.offered()[0], OFFERED);
     // As recorded (subagent-run-print.json, run-2, request 2): Agent too, below the spawn depth
-    // limit (f12-background-and-delegated-work/02).
-    assert_eq!(run.offered()[1], OFFERED);
+    // limit (f12-background-and-delegated-work/02); no Workflow (43).
+    assert_eq!(run.offered()[1], SUBAGENT_OFFERED);
     assert_eq!(first["tools"], last["tools"]);
     assert_eq!(first["system"], last["system"]);
     assert!(child["system"][2]["text"]
@@ -393,7 +393,7 @@ fn forged_agent() {
     };
     let run = delegated_tool(&setup, "Agent", input());
     assert_eq!(run.requests.len(), 4);
-    assert_eq!(run.offered()[1], OFFERED[1..]);
+    assert_eq!(run.offered()[1], SUBAGENT_OFFERED[1..]);
     assert_eq!(
         run.tool_results(2)[0]["content"].str(),
         not_offered("Agent")
@@ -573,7 +573,7 @@ fn run_1() {
         .unwrap()
         .starts_with("You are a sub-agent:"));
     // As recorded (run-1, request 3): Agent too (f12-background-and-delegated-work/02).
-    assert_eq!(run.offered()[at[2]], OFFERED);
+    assert_eq!(run.offered()[at[2]], SUBAGENT_OFFERED);
     assert_eq!(child["messages"].as_array().unwrap().len(), 2);
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
@@ -1040,7 +1040,16 @@ fn a_background_sub_agents_call_runs_its_sub_agent_within_the_call() {
 #[test]
 fn a_turn_that_reaches_max_turns_leaves_its_launched_sub_agent() {
     let argv = [ARGS, &["--max-turns", "1"]].concat();
-    let run = ToolRun::new(&argv, &Setup::default(), |_| vec![delegate(unset())]);
+    let run = ToolRun::new(&argv, &Setup::default(), |workspace| {
+        // Keep the child outstanding until shutdown closes its connection. The mock's
+        // default reply could otherwise finish it before the main Turn reaches its limit.
+        let gate = workspace.join("child.gate");
+        let reply = text_script("msg_child", "SUB_ALPHA");
+        vec![
+            delegate(unset()),
+            format!("@match {CHILD}\n@hold {}\n\n{reply}", gate.display()),
+        ]
+    });
     let main = run
         .requests
         .iter()
@@ -1661,7 +1670,7 @@ fn cli_exclusions() {
     let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
     for (fields, expected) in [
         ("tools: Read, Bash", &["Read"][..]),
-        ("tools: \"*\"", &OFFERED[..]),
+        ("tools: \"*\"", &SUBAGENT_OFFERED[..]),
     ] {
         let run = ToolRun::new(&args, &probe(fields), |_| {
             vec![delegate(typed("probe-agent")), text_script("msg_sub", "ok")]
@@ -1870,7 +1879,7 @@ fn undeclared_tools_give_the_usual_offer() {
     let run = started(&files(&[PROBE, HELPER, SKILL]), typed("user-helper"), &[]);
     assert_eq!(run.requests.len(), 3);
     let child = body(&run, 1);
-    assert_eq!(tools_of(&child), OFFERED);
+    assert_eq!(tools_of(&child), SUBAGENT_OFFERED);
     assert_eq!(
         child["system"][2]["text"],
         format!("USER_HELPER_BODY\n\n{FRAME}")
@@ -1913,7 +1922,7 @@ fn star_declares_nothing() {
     let run = started(&files(&[star]), typed("star-agent"), &[]);
     let [first, child] = [0, 1].map(|i| body(&run, i));
     assert!(environment(&first).contains("- star-agent: STAR_DESC (Tools: All tools)"));
-    assert_eq!(tools_of(&child), OFFERED);
+    assert_eq!(tools_of(&child), SUBAGENT_OFFERED);
 }
 
 #[test]

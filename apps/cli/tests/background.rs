@@ -8,7 +8,11 @@
 //! that none of them is left; a guard does the same when a test fails.
 #![cfg(windows)]
 
+#[path = "background/attach.rs"]
+mod attach;
 mod common;
+#[path = "background/worktree.rs"]
+mod worktree;
 
 use std::ffi::c_void;
 use std::fs;

@@ -46,6 +46,10 @@ mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[path = "print/workflow.rs"]
+mod workflow;
+#[path = "print/workflow_agents.rs"]
+mod workflow_agents;
 #[cfg(windows)]
 #[path = "print/worktree.rs"]
 mod worktree;
@@ -4200,6 +4204,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",
+                        "Workflow",
                         "Write",
                     ]
                     .map(|name| Json::String(name.to_owned()));

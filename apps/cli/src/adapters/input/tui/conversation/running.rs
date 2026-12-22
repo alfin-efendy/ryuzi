@@ -666,8 +666,9 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool yet; a worktree call would show as any other.
-            Report::Ran { .. } | Report::Worktree { .. } => {
+            // The shell offers no worktree tool and no Workflow yet; such a call would show as
+            // any other.
+            Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
             }
@@ -1063,6 +1064,7 @@ impl Call {
         width: usize,
         batch: bool,
         still: bool,
+        hosted: bool,
     ) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
@@ -1097,13 +1099,11 @@ impl Call {
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
-        let title = match (
-            self.phase,
-            &self.description,
-            reading,
-            changing,
-            &self.pattern,
-        ) {
+        // A background Session has no headline: its only classifier surface is `bg`, whose sink
+        // is the job's state (chunk-zq5ajjkk.js zhc/Ghc). Its active group then shows its count in
+        // every phase (chunk-d6s07s7y.js dR, no `Wf`; bg-worktree-permission.json, attach row 8).
+        let headline = self.description.as_ref().filter(|_| !hosted);
+        let title = match (self.phase, headline, reading, changing, &self.pattern) {
             // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
             (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
                 ("Grep", true) => "Searching".to_owned(),
@@ -1136,7 +1136,8 @@ impl Call {
                 .and_then(|shell| shell.progress(now));
             if let Some((elapsed, lines)) = progress {
                 let time = duration(elapsed);
-                if batch {
+                // The count comes before the time, then the ellipsis (chunk-d6s07s7y.js dR).
+                if batch || hosted {
                     rows[0] = format!("{blink}Running 1 shell command · {time}…");
                 } else {
                     rows[0].push_str(&format!(" · {time}"));

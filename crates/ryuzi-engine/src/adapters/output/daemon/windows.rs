@@ -10,6 +10,7 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::pipe::{self, Connection, Listener};
-use super::terminal::Terminal;
+use super::terminal::{Frames, Terminal, INPUT, RESIZE};
 use super::{
     fault, write_json, Accepted, Failure, Holder, Keys, Log, Profile, ACKNOWLEDGEMENT_WAIT,
     COLD_WAIT, JOB_VARIABLE, REGISTRATION_WAIT,
@@ -336,8 +337,8 @@ struct Worker {
     /// Its input, which the worker reads until the service closes it: `start` lets the
     /// Session's process run once the Client has the acknowledgement.
     input: Option<ChildStdin>,
-    /// The Session's terminal: its output, input and size.
-    terminal: Terminal,
+    /// The Session's terminal: its output, input and size, and the Client attached to it.
+    terminal: Arc<Terminal>,
     /// Its roster entry.
     entry: Value,
 }
@@ -359,6 +360,10 @@ struct Service {
     changed: Condvar,
     /// When the service started, for its uptime.
     began: Instant,
+    /// The number of the next Client that attaches.
+    clients: AtomicU64,
+    /// Held while a stopped Session is woken, so that it is woken once.
+    waking: Mutex<()>,
 }
 
 /// The service's launches and Sessions, which keep it running.
@@ -409,6 +414,8 @@ impl Service {
             activity: Mutex::new(Activity::default()),
             changed: Condvar::new(),
             began: Instant::now(),
+            clients: AtomicU64::new(1),
+            waking: Mutex::new(()),
         }
     }
 
@@ -507,6 +514,8 @@ impl Service {
             }
             Some("dispatch") => self.dispatch(connection, &request["d"]),
             Some("resize") => self.resize(&mut connection, &request),
+            Some("attach") => self.attach(connection, &request),
+            Some("wake") => self.wake(connection, &request),
             Some("list") => self.list(&mut connection),
             Some("kill") => self.kill(&mut connection, &request),
             #[cfg(feature = "testing")]
@@ -548,7 +557,9 @@ impl Service {
             };
             return refuse(&mut connection, "ETAKEN", &error);
         }
-        let (worker, mut child) = match self.start_worker(&launch) {
+        let arguments = launch.arguments();
+        let mode = json!({"mode": "prompt", "args": arguments});
+        let (worker, mut child) = match self.start_worker(&launch, &arguments, (200, 50), mode) {
             Ok(worker) => worker,
             Err(error) => {
                 let _ = fs::remove_dir_all(&job);
@@ -612,9 +623,9 @@ impl Service {
             return;
         }
         self.activity().had_client = true;
-        // The Client closes the pipe before it prints the block. Wait for its actual exit
-        // unless a stop has already ended the suspended worker.
-        if let Ok(client) = client {
+        // A `--bg` Client closes the pipe before it prints the block. Wait for its actual exit
+        // unless a stop has already ended the suspended worker; the agent view stays open.
+        if let (Ok(client), true) = (client, launch.waits_for_client()) {
             let handles = [client.as_raw_handle(), child.as_raw_handle()];
             // SAFETY: both process handles remain open through the wait.
             unsafe {
@@ -636,21 +647,214 @@ impl Service {
                     .get(&short)
                     .is_some_and(|worker| worker.killed.is_none())
         });
-        self.start(&short);
-        // This dispatch thread owns the child handle. Wait outside the workers lock so other
-        // Sessions and requests keep running. The job survives the worker (ADR 0089).
-        match self.wait(&short, &mut child) {
+        self.run(&short, &mut child);
+    }
+
+    /// Lets the Session of `short` run and waits for its worker to end. The thread that started
+    /// the worker owns its handle; it waits outside the workers lock so that other Sessions and
+    /// requests keep running. The job survives the worker (ADR 0089).
+    fn run(&self, short: &str, child: &mut Child) {
+        self.start(short);
+        match self.wait(short, child) {
             Ok(()) => {
-                if self.unregister(&short, true) {
+                if self.unregister(short, true) {
                     self.log.line(&format!("bg settled {short} (killed)"));
                 }
             }
             Err(error) => {
                 self.log.line(&format!("bg {short} wait failed: {error}"));
-                end(&mut child);
-                self.unregister(&short, false);
+                end(child);
+                self.unregister(short, false);
             }
         }
+    }
+
+    /// `attach`: makes the requesting Client the one attached to the Session `short` names, in
+    /// place of any other, which is told and leaves. The answer carries what the Client writes
+    /// to take on the Session's modes; then the connection carries the console's output to the
+    /// Client and its keys and size to the console, which is given the Client's size and so
+    /// draws its whole screen again. The journal stays with the Session's process (D23).
+    fn attach(&self, mut connection: Connection, request: &Value) {
+        let Some(short) = requested_short(request) else {
+            return refuse(
+                &mut connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        let Some((columns, rows)) = dimensions(request) else {
+            return refuse(
+                &mut connection,
+                "EUNKNOWN",
+                "malformed request: dimensions must be integers from 1 to 10000",
+            );
+        };
+        let terminal = match self.workers().get(short) {
+            Some(worker) => Arc::clone(&worker.terminal),
+            None => return refuse(&mut connection, "ENOJOB", ENDED),
+        };
+        let client = self.clients.fetch_add(1, Ordering::Relaxed);
+        // A Client joining an already open permission prompt keeps its console title until
+        // the Session next sets one (bg-worktree-permission.json, attach steps 0 and 1).
+        let asking = self.profile.live_registrations().iter().any(|session| {
+            session["jobId"] == short && session["waitingFor"] == super::PERMISSION_PROMPT
+        });
+        let (enter, output) = terminal.attach(client, !asking);
+        let answer = json!({"ok": true, "op": "attach", "short": short, "enter": enter});
+        if connection.send(&answer).is_err() {
+            return terminal.detach(client);
+        }
+        let mut file = connection.into_file();
+        let Ok(sending) = file.try_clone() else {
+            return terminal.detach(client);
+        };
+        thread::spawn({
+            let terminal = Arc::clone(&terminal);
+            move || terminal.forward(sending, output, client)
+        });
+        #[cfg(feature = "testing")]
+        held_while(|| {
+            self.profile
+                .root
+                .join(format!("hold-attach-{client}"))
+                .exists()
+        });
+        if terminal.resize_for(client, columns, rows).is_err() {
+            return terminal.detach(client);
+        }
+        self.log
+            .line(&format!("bg {short} attached (client {client})"));
+        let mut frames = Frames::default();
+        loop {
+            let frame = match frames.next(&mut file, LINE_WAIT) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => continue,
+                Err(_) => break,
+            };
+            let driven = match frame {
+                (INPUT, bytes) => terminal.drive(client, INPUT, &bytes),
+                (RESIZE, size) => match size[..] {
+                    [c0, c1, r0, r1] => {
+                        let columns = u16::from_le_bytes([c0, c1]);
+                        let rows = u16::from_le_bytes([r0, r1]);
+                        match (1..=10_000).contains(&columns) && (1..=10_000).contains(&rows) {
+                            true => terminal.resize_for(client, columns, rows),
+                            false => Ok(()),
+                        }
+                    }
+                    _ => Ok(()),
+                },
+                _ => Ok(()),
+            };
+            if driven.is_err() {
+                break;
+            }
+        }
+        terminal.detach(client);
+        self.log
+            .line(&format!("bg {short} detached (client {client})"));
+    }
+
+    /// `wake`: starts a worker again for the stopped Session `short` names, resuming its
+    /// conversation from its journal at the Client's size, with no prompt. A Session that runs is
+    /// left as it is.
+    fn wake(&self, mut connection: Connection, request: &Value) {
+        let Some(_live) = self.live() else {
+            return refuse(
+                &mut connection,
+                "EEXITING",
+                "the background service is shutting down",
+            );
+        };
+        let Some(short) = requested_short(request).map(str::to_owned) else {
+            return refuse(
+                &mut connection,
+                "EUNKNOWN",
+                "malformed request: invalid short id",
+            );
+        };
+        let Some(size) = dimensions(request) else {
+            return refuse(
+                &mut connection,
+                "EUNKNOWN",
+                "malformed request: dimensions must be integers from 1 to 10000",
+            );
+        };
+        let waking = self.waking.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = (self.workers().get(&short)).map(|worker| worker.entry["pid"].clone());
+        if let Some(pid) = running {
+            drop(waking);
+            let answer = json!({"ok": true, "op": "wake", "short": short, "pid": pid});
+            let _ = reply(&mut connection, &answer);
+            return;
+        }
+        let Some(job) = self.profile.job_record(&short) else {
+            return refuse(&mut connection, "ENOJOB", ENDED);
+        };
+        // A saved job must still name this Session and a trusted Workspace (ADR 0089).
+        if job
+            .get("resumeSessionId")
+            .is_some_and(|id| id != &job["sessionId"])
+        {
+            return refuse(
+                &mut connection,
+                "EPROTO",
+                "the job and its conversation name different Sessions",
+            );
+        }
+        let launch = match requested_launch(&json!({
+            "proto": 1, "short": short, "sessionId": job["sessionId"],
+            "cwd": job["cwd"], "createdAt": job["createdAt"], "options": [],
+        })) {
+            Ok(launch) => launch,
+            Err(error) => return refuse(&mut connection, "EPROTO", &error),
+        };
+        let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
+        let mode = json!({
+            "mode": "resume",
+            "sessionId": launch.session_id,
+            "fork": false,
+            "flagArgs": [],
+        });
+        let (worker, mut child) = match self.start_worker(&launch, &arguments, size, mode) {
+            Ok(worker) => worker,
+            Err(error) => {
+                self.log.line(&format!("bg wake {short} failed: {error}"));
+                return refuse(
+                    &mut connection,
+                    "ESPAWN",
+                    &format!("its worker didn't start: {error}"),
+                );
+            }
+        };
+        let worker_pid = child.id();
+        let path = self.profile.job(&short).join("state.json");
+        // Publish the working job last, while another wake still waits for this registration.
+        let registered = write_text(&self.profile.pid_file(&short), &worker_pid.to_string())
+            .and_then(|()| {
+                let mut workers = self.workers();
+                workers.insert(short.clone(), worker);
+                self.write_registrations(&workers)?;
+                write_json(&path, &background::woken(&job, process::now_ms()))
+            });
+        if let Err(error) = registered {
+            self.unregister(&short, false);
+            end(&mut child);
+            drop(waking);
+            return refuse(
+                &mut connection,
+                "EREGISTER",
+                &format!("its worker could not register: {error}"),
+            );
+        }
+        drop(waking);
+        self.activity().had_client = true;
+        self.log
+            .line(&format!("bg woke {short} (worker {worker_pid})"));
+        let answer = json!({"ok": true, "op": "wake", "short": short, "pid": worker_pid});
+        let _ = reply(&mut connection, &answer);
+        drop(connection);
+        self.run(&short, &mut child);
     }
 
     /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
@@ -750,20 +954,6 @@ impl Service {
 
     /// `resize`: gives the terminal of the Session `short` names `cols` by `rows`.
     fn resize(&self, connection: &mut Connection, request: &Value) {
-        // chunk-fhsb242g.js sOa, chunk-t8487kje.js Mxt.
-        // A whole number written with a fraction (`80.0`) is an integer there too.
-        let size = |key: &str| {
-            let whole = |value: &f64| value.fract() == 0.0 && (1.0..=10_000.0).contains(value);
-            (request[key].as_u64())
-                .or_else(|| {
-                    request[key]
-                        .as_f64()
-                        .filter(whole)
-                        .map(|value| value as u64)
-                })
-                .and_then(|value| u16::try_from(value).ok())
-                .filter(|value| (1..=10_000).contains(value))
-        };
         let Some(short) = requested_short(request) else {
             return refuse(
                 connection,
@@ -771,7 +961,7 @@ impl Service {
                 "malformed request: invalid short id",
             );
         };
-        let (Some(columns), Some(rows)) = (size("cols"), size("rows")) else {
+        let Some((columns, rows)) = dimensions(request) else {
             return refuse(
                 connection,
                 "EUNKNOWN",
@@ -871,8 +1061,16 @@ impl Service {
         killed
     }
 
-    /// Starts the worker of `launch` and waits for its registration line.
-    fn start_worker(&self, launch: &Launch) -> io::Result<(Worker, Child)> {
+    /// Starts the worker of `launch`, whose Session's process takes `session` as its arguments
+    /// in a console of `columns` by `rows`, and waits for its registration line. `mode` is how
+    /// the roster records the Session's start.
+    fn start_worker(
+        &self,
+        launch: &Launch,
+        session: &[String],
+        (columns, rows): (u16, u16),
+        mode: Value,
+    ) -> io::Result<(Worker, Child)> {
         let program = env::current_exe()?;
         let worker = if fault("worker") {
             self.profile.root.join("no-such-worker.exe")
@@ -884,9 +1082,9 @@ impl Service {
         let mut child = Command::new(worker)
             .arg("--bg-pty-host")
             .arg(&terminal)
-            .args(["200", "50", "--"])
+            .args([columns.to_string(), rows.to_string(), "--".to_owned()])
             .arg(&program)
-            .args(launch.arguments())
+            .args(session)
             .current_dir(&launch.workspace)
             .env(JOB_VARIABLE, short)
             .stdin(Stdio::piped())
@@ -910,9 +1108,7 @@ impl Service {
             .and_then(|line| line["sessionPid"].as_u64())
             .and_then(|pid| u32::try_from(pid).ok())
             .filter(|pid| *pid != 0);
-        let Some((arguments, session_pid)) = arguments
-            .filter(|args| *args == launch.arguments())
-            .zip(session_pid)
+        let Some((_, session_pid)) = arguments.filter(|args| *args == session).zip(session_pid)
         else {
             let _ = child.kill();
             let _ = child.wait();
@@ -922,7 +1118,7 @@ impl Service {
         };
         let pid = child.id();
         let console = match Terminal::connect(&terminal, pid, &self.keys.control) {
-            Ok(console) => console,
+            Ok(console) => Arc::new(console),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -943,9 +1139,9 @@ impl Service {
                 "short": short,
                 "sessionId": launch.session_id,
                 "createdAt": launch.created_at,
-                "source": "shell",
+                "source": launch.source.name(),
                 "cwd": launch.workspace,
-                "launch": {"mode": "prompt", "args": arguments},
+                "launch": mode,
             },
         });
         Ok((
@@ -994,11 +1190,27 @@ fn requested_short(request: &Value) -> Option<&str> {
         .filter(|short| background::is_short(short))
 }
 
+/// The `cols` and `rows` a request names: whole numbers from 1 to 10,000, one written with a
+/// fraction (`80.0`) included (chunk-fhsb242g.js `sOa`, chunk-t8487kje.js `Mxt`).
+fn dimensions(request: &Value) -> Option<(u16, u16)> {
+    let size = |key: &str| {
+        let whole = |value: &f64| value.fract() == 0.0 && (1.0..=10_000.0).contains(value);
+        (request[key].as_u64())
+            .or_else(|| {
+                request[key]
+                    .as_f64()
+                    .filter(whole)
+                    .map(|value| value as u64)
+            })
+            .and_then(|value| u16::try_from(value).ok())
+            .filter(|value| (1..=10_000).contains(value))
+    };
+    Some((size("cols")?, size("rows")?))
+}
+
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    if !launch.options.is_empty() {
-        return Err("background Session options are not supported yet".into());
-    }
+    background::session_options(&launch.options)?;
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
         return Err("the Workspace is not trusted".into());
@@ -1060,6 +1272,7 @@ mod tests {
             prompt: Some("hello".into()),
             options: vec![],
             created_at: 7,
+            source: crate::domain::background::Source::Shell,
         }
     }
 
@@ -1132,7 +1345,8 @@ mod tests {
                 frames.send(frame).unwrap();
             }
         });
-        let terminal = Terminal::connect(&name, std::process::id(), &keys.control).unwrap();
+        let terminal =
+            Arc::new(Terminal::connect(&name, std::process::id(), &keys.control).unwrap());
         let control = keys.pipe("control");
         let auth = keys.control.clone();
         let log = Log(profile.log());

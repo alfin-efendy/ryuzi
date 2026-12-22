@@ -56,6 +56,7 @@ mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
+pub mod workflow;
 pub mod worktree;
 
 use std::io;
@@ -141,6 +142,12 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// The Session's workflow runs.
+    workflows: workflow::Runs,
+    /// What starts the agents of a workflow run on the Session's shared child runner, and how
+    /// many of a run's agents run at once, when the client set one
+    /// ([`Actions::start_workflow_agents_with`]).
+    workflow_agents: Option<(workflow::agents::Spawner, usize)>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -3448,6 +3455,7 @@ mod tests {
     /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     pub(super) struct Memory {
+        pub(super) workflows: bool,
         no_shell: bool,
         no_output: bool,
         code: i32,
@@ -3472,6 +3480,13 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn workflow_runner(
+            &self,
+        ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
+            self.workflows
+                .then(|| Arc::new(crate::adapters::output::workflow::QuickJs::default()) as Arc<_>)
+        }
+
         fn has_shell(&self) -> bool {
             !self.no_shell
         }

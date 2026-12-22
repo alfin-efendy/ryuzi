@@ -23,8 +23,24 @@ use json::Json;
 
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
 /// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
-/// fixtures/background/subagent-offer-print.json offers Agent first.
-pub const OFFERED: [&str; 9] = [
+/// fixtures/background/subagent-offer-print.json offers Agent first, and Workflow between
+/// ToolSearch and Write (fixtures/background/workflow-inline-print.json, wf-quick).
+pub const OFFERED: [&str; 10] = [
+    "Agent",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Skill",
+    "ToolSearch",
+    "Workflow",
+    "Write",
+];
+/// A sub-agent's offer in fixtures/background/subagent-run-print.json, restricted to Ryuzi: Agent
+/// too, below the spawn depth limit (f12-background-and-delegated-work/02), and no Workflow, which
+/// only the main conversation is offered (f12-background-and-delegated-work/43).
+pub const SUBAGENT_OFFERED: [&str; 9] = [
     "Agent",
     "Bash",
     "Edit",
