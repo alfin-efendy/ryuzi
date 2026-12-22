@@ -1,0 +1,3261 @@
+{
+ "case": "title-cadence-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "fdefabbf-abf5-4ddf-a092-127d497491f1",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "conditions": [
+  "each case has its own fresh profile, home, app data, temporary directory and workspace; the workspace is trusted and onboarding is done",
+  "environment built from scratch: system variables, a minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; a dummy API key, ANTHROPIC_BASE_URL at a loopback mock, ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-5-5; the proxy variables name a dead loopback port",
+  "the mock answers each session-title request (the request whose system prompt names a coding session) with the case's next titleReplies entry; the reference repeats a refused request at once without one beta header, and the mock refuses that repeat too without taking an entry, so titleRequests lists each attempt"
+ ],
+ "inputs": "case file f02_97_title.py with f02_97_mock.py, run as stock-run.ps1 -Dir .../f02-97 -File driver/f02_97_title.py -Case <name>; fixture built by f02_97_build.py",
+ "stepsLegend": "per snapshot: the inputs since the one before, the terminal title, the title requests' prompt text (inside <session> tags on the wire), the main requests with the typed prompts their newest message carries, and the ai-title records that are new (the reference writes the same ai-title 1 to 3 times as metadata; only the first is listed)",
+ "static": "chunk-7efwbsvy.js _runImpl sets _haikuTitleAttempted when it asks and clears it on a reply that is not titled; resetForConversation drops the open request on a cleared, resumed or rewound conversation. chunk-7sw1rd8g.js mjr takes a prompt of at least 10 characters after trimming, else the earlier prompt that still waits; hjr keeps that text after a failed request and drops it after the second unusable reply; Q8l takes the first new prompt of a run; dla reads CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
+ "normalizations": [
+  "{productName} is the reference's product name and {command} its command name. The reference's title glyph ✳ is Ryuzi's ▜ (ADR 0082). ◐ and ◑ are the Turn's frames; which of the two a snapshot shows is timing.",
+  "{executable} is the conhost title of a process that never sets one.",
+  "S1 and S2 are the case's Sessions in the order their records appeared."
+ ],
+ "cases": [
+  {
+   "name": "two-titled",
+   "about": "two prompts, a title reply to the first",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "unusable-titled",
+   "about": "a text reply ok to the first title request, a title reply to the second",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "ok"
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "third",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "error-titled",
+   "about": "an error reply to the first title request, a title reply to the second",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "third",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held",
+   "about": "a title reply held until after the Turn's end",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 8000
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-second",
+   "about": "a second prompt sent while the title reply is held",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 14000
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-clear",
+   "about": "/clear while the title reply is held",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 10000
+    },
+    {
+     "text": "{\"title\": \"Charlie title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "clear",
+      "input": [
+       {
+        "text": "/clear",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "third",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Charlie title",
+      "titleRequests": [
+       "Charlie topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Charlie title"
+       }
+      ]
+     },
+     {
+      "step": "fourth",
+      "input": [
+       {
+        "text": "Delta topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Charlie title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Delta topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Charlie title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-exit",
+   "about": "an exit while the title reply is held",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 12000
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-resume",
+   "about": "/resume of an earlier titled Session while the title reply is held",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Older title\"}"
+    },
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 14000
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    49374,
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "older",
+      "input": [
+       {
+        "text": "Older session topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Older title",
+      "titleRequests": [
+       "Older session topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Older session topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Older title"
+       }
+      ]
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ],
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "resume",
+      "input": [
+       {
+        "text": "/resume",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "pick",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Older title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Older title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Older title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Older title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-rewind",
+   "about": "/rewind to before the first prompt while its title reply is held, then Enter",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 14000
+    },
+    {
+     "text": "{\"title\": \"Again title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rewind",
+      "input": [
+       {
+        "text": "/rewind",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "up",
+      "input": [
+       {
+        "keys": [
+         "Up"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "choose",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "confirm",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "again",
+      "input": [
+       {
+        "text": "",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Again title",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Again title"
+       }
+      ]
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Again title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "third",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Again title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Again title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "held-esc",
+   "about": "Esc before the reply's first event while the title reply is held, then Enter",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 8000
+    },
+    {
+     "text": "{\"title\": \"Again title\"}"
+    }
+   ],
+   "mainReplies": "the first reply held 10000 ms",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◑ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "esc",
+      "input": [
+       {
+        "keys": [
+         "Escape"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "again",
+      "input": [
+       {
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Again title",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Again title"
+       }
+      ]
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-before-unset",
+   "about": "/rename before the first prompt, terminalTitleFromRename unset",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-before-false",
+   "about": "/rename before the first prompt, terminalTitleFromRename false",
+   "userSettings": {
+    "theme": "auto",
+    "terminalTitleFromRename": false
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-held-unset",
+   "about": "/rename while the title reply is held, terminalTitleFromRename unset",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 9000
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-held-false",
+   "about": "/rename while the title reply is held, terminalTitleFromRename false",
+   "userSettings": {
+    "theme": "auto",
+    "terminalTitleFromRename": false
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Alpha title\"}",
+     "heldMs": 9000
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    49374
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "late",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-failed-unset",
+   "about": "/rename between two prompts after a failed title request, terminalTitleFromRename unset",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Beta name",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "rename-failed-false",
+   "about": "/rename between two prompts after a failed title request, terminalTitleFromRename false",
+   "userSettings": {
+    "theme": "auto",
+    "terminalTitleFromRename": false
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "rename",
+      "input": [
+       {
+        "text": "/rename Beta name",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "disabled",
+   "about": "the title variable set to 1",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"
+   },
+   "titleReplies": [],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "{executable}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "{executable}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "{executable}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "{executable}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "queued",
+   "about": "a prompt queued while the Turn runs, sent after it",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "the first reply held 20000 ms",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "running",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◐ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "queued",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◐ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "done",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "queued-two",
+   "about": "two prompts queued while the Turn runs, sent after it in one request",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "the first reply held 22000 ms",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "running",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◑ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "queued",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◐ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "queued-too",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic.",
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "done",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "queued-absorbed",
+   "about": "a prompt queued while the Turn runs a tool call, so it joins that Turn",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Bravo title\"}"
+    }
+   ],
+   "mainReplies": "a Read call held 20000 ms, then text replies",
+   "exitCodes": [
+    49374
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "running",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◐ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "queued",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "◐ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "done",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": true
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "third",
+      "input": [
+       {
+        "text": "Charlie topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Bravo title",
+      "titleRequests": [
+       "Charlie topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Charlie topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Bravo title"
+       }
+      ]
+     },
+     {
+      "step": "after",
+      "input": [],
+      "title": "✳ Bravo title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "short-alone",
+   "about": "prompts of 7, 9, 9 with surrounding spaces, and 10 characters",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Ten title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "seven",
+      "input": [
+       {
+        "text": "Say hi.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Say hi."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "nine",
+      "input": [
+       {
+        "text": "abcdefghi",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "abcdefghi",
+         "   abcdefghi   "
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "padded",
+      "input": [
+       {
+        "text": "   abcdefghi   ",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "abcdefghi",
+         "   abcdefghi   "
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "ten",
+      "input": [
+       {
+        "text": "abcdefghij",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Ten title",
+      "titleRequests": [
+       "abcdefghij"
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "abcdefghi",
+         "   abcdefghi   ",
+         "abcdefghij"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Ten title"
+       }
+      ]
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Ten title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "short-failed",
+   "about": "two short prompts after a failed title request",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "status": 400
+    },
+    {
+     "status": 400
+    },
+    {
+     "text": "{\"title\": \"Alpha title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "short",
+      "input": [
+       {
+        "text": "go on",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic.",
+       "Alpha topic.",
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "go on"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "short2",
+      "input": [
+       {
+        "text": "more",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "more"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Alpha title"
+       }
+      ]
+     },
+     {
+      "step": "after",
+      "input": [
+       {
+        "text": "Delta topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Delta topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Alpha title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "unusable-twice",
+   "about": "two replies that are no title, then short and long prompts",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "ok"
+    },
+    {
+     "text": "ok"
+    },
+    {
+     "text": "{\"title\": \"Delta title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "short",
+      "input": [
+       {
+        "text": "go on",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "go on"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "short2",
+      "input": [
+       {
+        "text": "more",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "more"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "after",
+      "input": [
+       {
+        "text": "Delta topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Delta title",
+      "titleRequests": [
+       "Delta topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Delta topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Delta title"
+       }
+      ]
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Delta title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "unusable-then-short",
+   "about": "a new long prompt after one unusable reply, then a short prompt",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "ok"
+    },
+    {
+     "text": "ok"
+    },
+    {
+     "text": "{\"title\": \"Late title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "first",
+      "input": [
+       {
+        "text": "Alpha topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Alpha topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Alpha topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ {productName}",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "short",
+      "input": [
+       {
+        "text": "go on",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Late title",
+      "titleRequests": [
+       "Bravo topic."
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "go on"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Late title"
+       }
+      ]
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Late title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  },
+  {
+   "name": "command",
+   "about": "a project prompt command (.claude/commands/greet.md), then a plain prompt",
+   "userSettings": {
+    "theme": "auto"
+   },
+   "env": {},
+   "titleReplies": [
+    {
+     "text": "{\"title\": \"Greet title\"}"
+    }
+   ],
+   "mainReplies": "a text reply ANSWER-<letter> at once, one per main request",
+   "exitCodes": [
+    0
+   ],
+   "launches": [
+    [
+     {
+      "step": "start",
+      "input": [],
+      "title": "✳ {productName}",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "command",
+      "input": [
+       {
+        "text": "/greet",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Greet title",
+      "titleRequests": [
+       "/greet\nGreets the team warmly"
+      ],
+      "mainRequests": [
+       {
+        "prompts": [
+         "/greet"
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": [
+       {
+        "session": "S1",
+        "aiTitle": "Greet title"
+       }
+      ]
+     },
+     {
+      "step": "second",
+      "input": [
+       {
+        "text": "Bravo topic.",
+        "keys": [
+         "Enter"
+        ]
+       }
+      ],
+      "title": "✳ Greet title",
+      "titleRequests": [],
+      "mainRequests": [
+       {
+        "prompts": [
+         "Bravo topic."
+        ],
+        "joinedTheRunningTurn": false
+       }
+      ],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "end",
+      "input": [],
+      "title": "✳ Greet title",
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     },
+     {
+      "step": "exit",
+      "input": [
+       {
+        "keys": [
+         "Ctrl+C",
+         "Ctrl+C"
+        ]
+       }
+      ],
+      "titleRequests": [],
+      "mainRequests": [],
+      "aiTitleRecords": []
+     }
+    ]
+   ]
+  }
+ ],
+ "coverage": "One run per case. queued-absorbed: Ctrl+C twice did not end that launch and the harness ended it after the last snapshot; nothing compared depends on the exit. Not measured: a prompt over the input cap, a title reply that is JSON without a title field (static: unusable), a title reply after an exit (the process is gone), a Session opened by --continue, --resume, a fork or the picker at launch (static and tests/fixtures/sessions), print mode, Windows Terminal itself."
+}

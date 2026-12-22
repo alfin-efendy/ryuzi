@@ -143,11 +143,11 @@ impl Conversation {
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                let titles = if self.generate_titles && invocation.is_none() {
-                    TitleRequests::start(&outgoing, submission.request)
-                } else {
-                    None
-                };
+                let asked_title = self.generate_titles
+                    && invocation.is_none()
+                    && !self.named()
+                    && super::super::terminal::title_enabled()
+                    && self.titles.ask(&outgoing, &submission.request);
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()
@@ -177,7 +177,7 @@ impl Conversation {
                     hooks,
                     now,
                 );
-                running.titles = titles;
+                running.asked_title = asked_title;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -210,7 +210,13 @@ impl Conversation {
     /// it, and the row under it says why; a background command's notification leaves only its
     /// row ([`Conversation::notify`]).
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut [Entry]) {
-        let draft = self.running.take().and_then(|running| running.prompt);
+        let running = self.running.take();
+        // A prompt that was not sent names no Session.
+        if running.as_ref().is_some_and(|running| running.asked_title) {
+            self.titles = TitleRequests::default();
+            self.unrecorded_title = None;
+        }
+        let draft = running.and_then(|running| running.prompt);
         self.chat.fail();
         // The journal did not take the prompt, so it has no number there.
         self.prompts = self.prompts.saturating_sub(1);
@@ -828,6 +834,8 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
+        // The prompt goes back to the composer, so it no longer waits for a title.
+        self.titles.withdraw();
         // stop_turn acknowledged the prompt and fenced further worker writes.
         // Leave its row on disk, but reuse its parent and checkpoint index.
         let index = self.prompts - 1;
@@ -932,8 +940,7 @@ pub(super) fn start(
         log: log.clone(),
     });
     Running {
-        titles: None,
-        generated_title: None,
+        asked_title: false,
         stopping: None,
         delivered: false,
         before_command: None,

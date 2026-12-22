@@ -88,16 +88,20 @@ impl Conversation {
                 }
             }
         }
+        if let Some(title) = self.titles.take_title() {
+            // A name given first wins: the title is neither shown nor recorded.
+            if !self.named() {
+                self.session_title = Some(title.clone());
+                self.unrecorded_title = Some(title);
+                took = true;
+            }
+        }
+        if self.running.is_none() {
+            self.record_title();
+        }
         let Some(running) = &mut self.running else {
             return self.notify(now, transcript) || took;
         };
-        if let Some(title) = running.titles.as_ref().and_then(TitleRequests::take_title) {
-            if self.session_name.is_none() || !self.title_from_rename {
-                self.session_title = Some(title.clone());
-            }
-            running.generated_title = Some(title);
-            took = true;
-        }
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);
         let mut launched = None;
@@ -321,11 +325,6 @@ impl Conversation {
                         notes: notes.next().unwrap_or_default(),
                     });
                     if reply.send(Ok(batch.collect())).is_ok() {
-                        if let Some(titles) = &mut running.titles {
-                            for prompt in &prompts {
-                                titles.submit(prompt.request());
-                            }
-                        }
                         queue.drain(..prompts.len());
                         running.collapse_call(transcript);
                         transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
@@ -443,11 +442,8 @@ impl Conversation {
         }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
-        let generated_title = running.generated_title.take();
         self.running = None;
-        if let Some(title) = generated_title {
-            self.record(|journal| journal.append(Record::AiTitle(title)));
-        }
+        self.record_title();
         if matches!(ended, Ok(Some(_))) && !stopped {
             if let Some(places) = &self.places {
                 match spinner::pick(places.root()) {

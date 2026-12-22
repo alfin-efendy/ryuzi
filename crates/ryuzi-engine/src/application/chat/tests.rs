@@ -3943,3 +3943,163 @@ fn the_compaction_heartbeat_beats_until_its_work_returns() {
     assert_eq!(beats.load(std::sync::atomic::Ordering::SeqCst), counted);
     assert_eq!(COMPACTING_STATUS_EVERY, std::time::Duration::from_secs(30));
 }
+
+/// An OpenAI chat whose Provider gives its n-th request `replies[n - 1]`, and a request's route
+/// for the title requests; OpenAI needs no helper Model (ADR 0007).
+fn title_route(replies: &[&str], failing: &[usize]) -> (Outgoing, Arc<Recording>) {
+    let recording =
+        Arc::new(Recording::new("openai", "OpenAI", &["gpt"], Some("gpt")).replying(replies));
+    let provider = Arc::new(Failing {
+        inner: recording.clone(),
+        failing: failing
+            .iter()
+            .map(|&n| (n, answer_of(400, false, "refused")))
+            .collect(),
+    });
+    let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+    let mut chat = Chat::new(vec![provider as Arc<dyn Provider>], Box::new(store));
+    assert_eq!(chat.login_all(), []);
+    (chat.submit("Main prompt.").unwrap(), recording)
+}
+
+/// Waits for the open title request's reply and returns the title it gave.
+fn settle(titles: &mut TitleRequests) -> Option<String> {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(title) = titles.take_title() {
+            return Some(title);
+        }
+        if !titles.is_open() {
+            return None;
+        }
+        assert!(started.elapsed().as_secs() < 30, "no title reply");
+        std::thread::yield_now();
+    }
+}
+
+/// The prompt text each title request carried.
+fn asked_texts(recording: &Recording) -> Vec<String> {
+    recording
+        .requests()
+        .iter()
+        .map(|request| match &request.messages[..] {
+            [Message::User(prompt)] => prompt.split_once("User prompt:\n").unwrap().1.to_owned(),
+            other => panic!("not a title request: {other:?}"),
+        })
+        .collect()
+}
+
+const TITLED: &str = r#"{"title": "A title"}"#;
+
+#[test]
+fn a_title_is_asked_for_ten_characters_after_trimming_and_not_for_nine() {
+    let (route, recording) = title_route(&[TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    for short in ["abcdefghi", "   abcdefghi \n", ""] {
+        assert!(!titles.ask(&route, &user(short)), "{short:?}");
+    }
+    assert!(titles.ask(&route, &user("  abcdefghij  ")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["abcdefghij"]);
+}
+
+#[test]
+fn a_titled_reply_ends_the_asking() {
+    let (route, recording) = title_route(&[TITLED, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert!(!titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."]);
+}
+
+#[test]
+fn one_title_request_is_open_at_a_time() {
+    let (route, recording) = title_route(&["ok", TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    // Open until its reply is taken, however long ago it arrived.
+    assert!(!titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(settle(&mut titles), None);
+    assert!(titles.ask(&route, &user("Charlie topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic.", "Charlie topic."]);
+}
+
+#[test]
+fn the_second_reply_that_is_no_title_drops_the_waiting_text() {
+    let (route, recording) = title_route(&["ok", r#"{"title": " "}"#, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    assert_eq!(settle(&mut titles), None);
+    // A short prompt asks for the text that still waits.
+    assert!(titles.ask(&route, &user("go on")));
+    assert_eq!(settle(&mut titles), None);
+    assert!(!titles.ask(&route, &user("more")));
+    assert!(titles.ask(&route, &user("Delta topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(
+        asked_texts(&recording),
+        ["Alpha topic.", "Alpha topic.", "Delta topic."]
+    );
+}
+
+#[test]
+fn a_new_long_prompt_takes_the_waiting_texts_place_with_both_replies_left() {
+    let (route, recording) = title_route(&["ok", "ok", "ok"], &[]);
+    let mut titles = TitleRequests::default();
+    for prompt in ["Alpha topic.", "Bravo topic.", "go on"] {
+        assert!(titles.ask(&route, &user(prompt)), "{prompt}");
+        assert_eq!(settle(&mut titles), None);
+    }
+    assert!(!titles.ask(&route, &user("more")));
+    assert_eq!(
+        asked_texts(&recording),
+        ["Alpha topic.", "Bravo topic.", "Bravo topic."]
+    );
+}
+
+#[test]
+fn a_failed_title_request_keeps_the_waiting_text() {
+    let (route, recording) = title_route(&["", "", "", TITLED], &[1, 2, 3]);
+    let mut titles = TitleRequests::default();
+    for prompt in ["Alpha topic.", "go on", "more"] {
+        assert!(titles.ask(&route, &user(prompt)), "{prompt}");
+        assert_eq!(settle(&mut titles), None);
+    }
+    assert!(titles.ask(&route, &user("yes")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."; 4]);
+}
+
+#[test]
+fn a_batch_of_prompts_asks_with_the_first() {
+    let (route, recording) = title_route(&[TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    let batch = Message::UserBlocks(vec![
+        Content::Text(USER_INTERRUPT.into()),
+        Content::Text("Alpha topic.".into()),
+        Content::Text("Bravo topic.".into()),
+    ]);
+    assert!(titles.ask(&route, &batch));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."]);
+}
+
+#[test]
+fn a_withdrawn_title_request_is_forgotten_and_the_next_prompt_asks() {
+    let (route, recording) = title_route(&[TITLED, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    while recording.requests().is_empty() {
+        std::thread::yield_now();
+    }
+    titles.withdraw();
+    assert!(!titles.is_open());
+    assert_eq!(titles.take_title(), None);
+    // The withdrawn text waits no more.
+    assert!(!titles.ask(&route, &user("go on")));
+    assert!(titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic.", "Bravo topic."]);
+}

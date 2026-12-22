@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    keys, post, quick, sleep, text, wait_for, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT,
-    VERSION,
+    checkpoint, keys, post, quick, sleep, text, wait_for, wait_gone, Capture, Probe, Step, COMMAND,
+    PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1005,5 +1005,321 @@ fn session_title_replaces_the_product_during_the_first_turn() {
         capture.screen("after-console-close")["title"].str(),
         expect["titleAfterExit"].str()
     );
-    assert_prompt_pairs(mock, &["Alpha topic.", "Say more."]);
+    // The first prompt's title ends the asking: the second sends no title request
+    // (title-cadence-120x40.json, two-titled).
+    let models = models(&mock);
+    assert_eq!(models, [HELPER, MAIN, MAIN]);
+    let asked = mock.finish()[0]["bodyUtf8"].str().to_owned();
+    assert!(asked.contains("Alpha topic."));
+}
+
+/// The words of Ryuzi's title request (ADR 0025), which the mock matches.
+const TITLE_REQUEST: &str = "Name this conversation";
+
+/// A title without the frame or the idle glyph before it.
+fn title_name(title: &str) -> &str {
+    let glyph = |c| FRAMES.contains(&c) || c == '✳' || GLYPH.starts_with(c);
+    match title.strip_prefix(glyph) {
+        Some(rest) => rest.trim_start(),
+        None => title,
+    }
+}
+
+/// The prompt each title request of the mock's log carries, in the order they arrived.
+fn title_prompts(mock: &MockProvider) -> Vec<String> {
+    mock.log()
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .filter_map(|r| {
+            let body = Json::parse(r["bodyUtf8"].str());
+            let content = &body["messages"].array()[0]["content"];
+            let prompt = match content {
+                Json::String(text) => text.clone(),
+                blocks => blocks.array()[0].get("text")?.str().to_owned(),
+            };
+            if !prompt.starts_with(TITLE_REQUEST) {
+                return None;
+            }
+            assert_eq!(body["model"].str(), HELPER);
+            Some(prompt.split_once("User prompt:\n").unwrap().1.to_owned())
+        })
+        .collect()
+}
+
+/// The title request prompts a recorded step shows. The reference repeats a refused request at
+/// once without one of its beta headers, which is one request of the Session.
+fn asked(step: &Json) -> Vec<String> {
+    let mut prompts = step["titleRequests"].strings();
+    prompts.dedup();
+    prompts
+}
+
+/// One case of title-cadence-120x40.json replayed: its inputs, the title at each step, the title
+/// requests sent by then and the `ai-title` records left.
+fn replay_cadence(fixture: &Json, name: &str) {
+    let spec = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&spec["userSettings"].to_text());
+    std::fs::write(ws.join("notes.txt"), "synthetic notes\n").unwrap();
+    let dir = probe.dir("mock");
+    let mut args = vec![
+        "--reply".to_owned(),
+        r#"{"title": "Unscripted title"}"#.to_owned(),
+    ];
+    let mut queue = |file: String, script: String| {
+        let path = dir.join(file);
+        std::fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    };
+    let mut title_gates = Vec::new();
+    for (index, reply) in spec["titleReplies"].array().iter().enumerate() {
+        let mut directives = format!("@match {TITLE_REQUEST}\n");
+        if reply.get("heldMs").is_some() {
+            let gate = dir.join(format!("title-gate-{index}"));
+            directives += &format!("@hold {}\n", gate.display());
+            title_gates.push(gate);
+        }
+        let text = match reply.get("status") {
+            Some(status) => {
+                directives += &format!("@status {}\n", status.integer());
+                ""
+            }
+            None => reply["text"].str(),
+        };
+        let events = common::mock::text_script("title", text);
+        queue(
+            format!("title-{index}.sse"),
+            format!("{directives}\n{events}"),
+        );
+    }
+    let main_gate = dir.join("main-gate");
+    // The recordings that hold the first main reply.
+    let holds_main = ["held-esc", "queued", "queued-two", "queued-absorbed"].contains(&name);
+    let steps_of = || spec["launches"].array().iter().flat_map(Json::array);
+    let mains: usize = steps_of()
+        .map(|step| step["mainRequests"].array().len())
+        .sum();
+    let answer = |n: usize| format!("ANSWER-{n}.");
+    // A tool call takes the first reply of the joined Turn, and Esc leaves one unread.
+    for n in 1..=mains + 1 {
+        let mut directives = format!("@unless {TITLE_REQUEST}\n");
+        if n == 1 && holds_main {
+            directives += &format!("@hold {}\n", main_gate.display());
+        }
+        let events = if n == 1 && name == "queued-absorbed" {
+            let notes = ws.join("notes.txt").display().to_string();
+            let input = format!(r#"{{"file_path":"{}"}}"#, notes.replace('\\', "\\\\"));
+            tool_use_script("msg_read", "toolu_read", "Read", &input)
+        } else {
+            common::mock::text_script(&format!("main-{n}"), &answer(n))
+        };
+        queue(format!("main-{n}.sse"), format!("{directives}\n{events}"));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let mut extra = title_env(&mock).to_vec();
+    if spec["env"]
+        .get("CLAUDE_CODE_DISABLE_TERMINAL_TITLE")
+        .is_some()
+    {
+        // ADR 0004: the comparator's variable under Ryuzi's name.
+        extra.push(("RYUZI_DISABLE_TERMINAL_TITLE", "1".into()));
+    }
+
+    // The number of the last main reply asked for, a tool call or a withdrawn one included.
+    let mut answered = 0;
+    let mut expected: Vec<String> = Vec::new();
+    let mut main_held = holds_main;
+    let launches = spec["launches"].array();
+    for (number, recorded) in launches.iter().enumerate() {
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("start", 500),
+        ];
+        // The step whose record releases each gate, and what each step shows.
+        let mut releases: Vec<(String, std::path::PathBuf)> = Vec::new();
+        let mut checkpoints: Vec<(String, String, Vec<String>, bool)> = Vec::new();
+        let mut last = "start".to_owned();
+        for step in recorded.array() {
+            let label = step["step"].str();
+            if label == "start" || label == "exit" {
+                continue;
+            }
+            let inputs = step["input"].array();
+            let mut released = false;
+            if inputs.is_empty() {
+                // The recording waited here for what it had held.
+                if number + 1 == launches.len() {
+                    for gate in title_gates.drain(..) {
+                        releases.push((last.clone(), gate));
+                    }
+                }
+                if main_held && name != "held-esc" {
+                    releases.push((last.clone(), main_gate.clone()));
+                    main_held = false;
+                    released = true;
+                }
+            }
+            let typed = inputs.first().and_then(|input| input.get("text"));
+            let typed = typed.map(Json::str);
+            for (i, input) in inputs.iter().enumerate() {
+                let id = format!("{label} {i}");
+                if let Some(typed) = input.get("text").map(Json::str) {
+                    steps.push(text(&id, typed));
+                    steps.push(wait_for(&format!("{id} typed"), typed.trim()));
+                }
+                let pressed = input.get("keys").map(Json::strings).unwrap_or_default();
+                for key in &pressed {
+                    let key = if key == "Escape" { "Esc" } else { key };
+                    let send = keys(&format!("{id} {key}"), &[key]);
+                    // A held reply keeps the spinner drawing, so the output does not go quiet.
+                    steps.push(if main_held && key == "Enter" {
+                        quick(send)
+                    } else {
+                        send
+                    });
+                }
+            }
+            let done = format!("{label} done");
+            match typed {
+                Some("/clear") => steps.push(wait_gone(&done, "ANSWER-")),
+                Some("/rename Beta name") => {
+                    steps.push(wait_for(&done, "Session renamed to: Beta name"))
+                }
+                Some("/resume") => steps.push(wait_for(&done, "Resume session")),
+                _ => {}
+            }
+            let replies = step["mainRequests"].array().len();
+            answered += replies;
+            if label == "esc" {
+                // Esc withdraws the held request: the next one is answered at once.
+                main_held = false;
+                steps.push(wait_gone(&done, "esc to interrupt"));
+            } else if label == "pick" {
+                steps.push(wait_for(&done, &answer(1)));
+            } else if (replies > 0 && !main_held) || released {
+                // `queued-absorbed` sends the queued prompt with its tool call's follow-up.
+                steps.push(wait_for(&done, &answer(answered)));
+            }
+            // The recording gave each reply time to reach the title before the next input. The
+            // harness holds that input until the requests sent by then are counted.
+            steps.push(checkpoint(sleep(label, 1000)));
+            expected.extend(asked(step));
+            checkpoints.push((
+                label.to_owned(),
+                step["title"].str().to_owned(),
+                expected.clone(),
+                main_held,
+            ));
+            last = label.to_owned();
+        }
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let mut sent = Vec::new();
+        let capture = probe.launch_observed(&[], &ws, SIZE, &steps, &extra, |record| {
+            let label = record["label"].str();
+            if checkpoints.iter().any(|(step, ..)| step == label) {
+                sent.push(title_prompts(&mock));
+            }
+            for (_, gate) in releases.iter().filter(|(step, _)| step == label) {
+                std::fs::write(gate, "").unwrap();
+            }
+        });
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        for ((label, title, expected, held), sent) in checkpoints.iter().zip(&sent) {
+            let shown = capture.screen(label)["title"].str();
+            if title == "{executable}" {
+                assert!(shown.ends_with(".exe"), "{name} {label}: {shown}");
+                assert_eq!(sent, expected, "{name} {label}: title requests");
+                continue;
+            }
+            let title = ours(title);
+            // A queued prompt leaves only when the held Turn ends, which here is after the
+            // recorded step: what its title request changes shows from then on.
+            if !held || title_name(&title) == PRODUCT {
+                assert_eq!(
+                    title_name(shown),
+                    title_name(&title),
+                    "{name} {label}: title"
+                );
+            }
+            if !held {
+                assert_eq!(sent, expected, "{name} {label}: title requests");
+            }
+        }
+    }
+    assert_eq!(title_prompts(&mock), expected, "{name}: title requests");
+    let mut recorded: Vec<String> = steps_of()
+        .flat_map(|step| step["aiTitleRecords"].array())
+        .map(|record| record["aiTitle"].str().to_owned())
+        .collect();
+    let mut written = titles_on_disk(&probe);
+    written.sort();
+    recorded.sort();
+    assert_eq!(written, recorded, "{name}: ai-title records");
+}
+
+fn cadence(names: &[&str]) {
+    let fixture = common::fixture("terminal/title-cadence-120x40.json");
+    for name in names {
+        replay_cadence(&fixture, name);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_is_asked_until_one_titled_reply() {
+    cadence(&["two-titled", "unusable-titled", "error-titled"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_held_past_its_turn_names_the_session_that_asked() {
+    cadence(&["held", "held-second", "held-clear", "held-exit"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_held_is_dropped_by_resume_rewind_and_esc() {
+    cadence(&["held-resume", "held-rewind", "held-esc"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_is_not_asked_for_a_named_session() {
+    cadence(&[
+        "rename-before-unset",
+        "rename-before-false",
+        "rename-held-unset",
+        "rename-held-false",
+    ]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_after_a_name_or_with_titles_off() {
+    cadence(&["rename-failed-unset", "rename-failed-false", "disabled"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_of_queued_prompts() {
+    cadence(&["queued", "queued-two", "queued-absorbed"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_needs_ten_characters_or_an_earlier_prompt() {
+    cadence(&["short-alone", "short-failed"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_drops_the_text_after_two_unusable_replies() {
+    cadence(&["unusable-twice", "unusable-then-short"]);
 }

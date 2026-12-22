@@ -719,3 +719,131 @@ fn resume_permission_mode_picker() {
     assert!(messages.contains(&user("alpha one")));
     assert!(!messages.contains(&user("own one")));
 }
+
+/// A new Session on OpenAI, whose title requests need no helper Model, and the release of the
+/// title request for `prompt`.
+fn titled_launch<'a>(
+    boot: &'a mut Boot,
+    store: &Projects,
+    prompt: &str,
+) -> (Shell<'a>, std::sync::mpsc::Sender<Vec<Content>>) {
+    let mut provider = openai();
+    // The request's wording is Ryuzi's own (ADR 0025).
+    let release = provider.hold_prompt(&format!(
+        "Name this conversation in a few words in the user's language. \
+         Return only a JSON object with a single string field called \"title\".\n\n\
+         User prompt:\n{prompt}"
+    ));
+    let mut chat = chat(&[provider.shared()]);
+    chat.login("openai").unwrap();
+    let mut shell = shell(boot, talk(chat).0);
+    shell.session_data = Some(store.data.clone());
+    shell.session = "asked".into();
+    shell.transcript = shell
+        .conversation
+        .open_launch(Recorder::new(store.create("asked")), &Reopened::default());
+    (shell, release)
+}
+
+/// Each `ai-title` record of the project's journals, with the Session it names.
+fn ai_titles(store: &Projects) -> Vec<(String, String)> {
+    let mut titles = Vec::new();
+    for id in ["asked", "next"] {
+        let Some(found) = store.find(id) else {
+            continue;
+        };
+        for line in fs::read_to_string(found.location).unwrap().lines() {
+            let record: Value = serde_json::from_str(line).unwrap();
+            if record["type"] == "ai-title" {
+                titles.push((id.to_owned(), record["aiTitle"].as_str().unwrap().into()));
+            }
+        }
+    }
+    titles
+}
+
+fn title_reply(title: &str) -> Vec<Content> {
+    vec![Content::Text(format!("{{\"title\": \"{title}\"}}"))]
+}
+
+/// Polls the shell for as long as a released reply needs to arrive.
+fn poll_a_while(shell: &mut Shell<'_>) {
+    for _ in 0..50 {
+        shell.tick(Instant::now());
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn title_after_the_turn_is_recorded_once_in_the_session_that_asked() {
+    let scratch = Scratch::new("late-title");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, release) = titled_launch(&mut boot, &store, "Alpha topic.");
+    shell.prompt("Alpha topic.");
+    assert_eq!(shell.conversation.session_title, None);
+    release.send(title_reply("Late title")).unwrap();
+    shell.wait(|shell| shell.conversation.session_title.as_deref() == Some("Late title"));
+    poll_a_while(&mut shell);
+    assert_eq!(
+        ai_titles(&store),
+        [("asked".to_owned(), "Late title".to_owned())]
+    );
+}
+
+#[test]
+fn title_and_the_turns_end_in_one_poll_record_once() {
+    let scratch = Scratch::new("same-poll-title");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, release) = titled_launch(&mut boot, &store, "Alpha topic.");
+    release.send(title_reply("Quick title")).unwrap();
+    shell.enter("Alpha topic.");
+    // Both replies arrive before the shell looks.
+    thread::sleep(Duration::from_millis(300));
+    shell.wait(|shell| !shell.conversation.busy());
+    poll_a_while(&mut shell);
+    assert_eq!(
+        shell.conversation.session_title.as_deref(),
+        Some("Quick title")
+    );
+    assert_eq!(
+        ai_titles(&store),
+        [("asked".to_owned(), "Quick title".to_owned())]
+    );
+}
+
+#[test]
+fn title_after_clear_changes_no_session() {
+    let scratch = Scratch::new("title-after-clear");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, release) = titled_launch(&mut boot, &store, "Alpha topic.");
+    shell.prompt("Alpha topic.");
+    shell
+        .conversation
+        .clear(Recorder::new(store.create("next")));
+    // The dropped request may be gone already.
+    let _ = release.send(title_reply("Late title"));
+    poll_a_while(&mut shell);
+    assert_eq!(shell.conversation.session_title, None);
+    assert_eq!(ai_titles(&store), []);
+}
+
+#[test]
+fn title_after_a_name_is_neither_shown_nor_recorded() {
+    let scratch = Scratch::new("title-after-name");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, release) = titled_launch(&mut boot, &store, "Alpha topic.");
+    shell.prompt("Alpha topic.");
+    shell.enter("/rename Beta name");
+    // The dropped request may be gone already.
+    let _ = release.send(title_reply("Late title"));
+    poll_a_while(&mut shell);
+    assert_eq!(
+        shell.conversation.session_title.as_deref(),
+        Some("Beta name")
+    );
+    assert_eq!(ai_titles(&store), []);
+}
