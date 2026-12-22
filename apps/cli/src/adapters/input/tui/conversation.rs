@@ -339,7 +339,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
-    mode: Mode,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
@@ -466,7 +465,7 @@ fn transcript(
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places, mode);
+                            shown.describe(call, places);
                             shown.phase = Phase::Running;
                             shown.change = points
                                 .last()
@@ -659,7 +658,6 @@ pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     transcript(
         records,
         None,
-        Mode::Default,
         &McpTools::new(),
         &recorder,
         &mut Vec::new(),
@@ -1980,7 +1978,6 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
-            self.mode(),
             &self.mcp,
             &recorder,
             &mut points,
@@ -3828,7 +3825,7 @@ mod tests {
             name: "Bash".into(),
             input,
         };
-        call.describe(&use_, None, Mode::Default);
+        call.describe(&use_, None);
         let cancel = Cancel::default();
         let row = |call: &Call, hosted| {
             let now = start + Duration::from_secs(3);
