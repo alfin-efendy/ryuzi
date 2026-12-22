@@ -930,6 +930,11 @@ impl Effects for Local {
         Some(std::sync::Arc::new(scripts::Files))
     }
 
+    /// A schema's patterns are read by the same engine.
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        super::patterns::test
+    }
+
     /// The workflow files of the profile and the projects (ticket 45).
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         super::workflows::discover(cwd, print).found

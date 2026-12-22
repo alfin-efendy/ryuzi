@@ -310,6 +310,11 @@ pub trait Effects {
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         None
     }
+    /// What reads a schema's `pattern` as a regular expression: without an engine, every text
+    /// matches every pattern.
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        |_, _, _| Ok(true)
+    }
     /// The custom workflows a Workflow call's `name` can run from `cwd`, as print mode (`print`)
     /// or the shell reads them (F12 R66, ticket 45): none without a file system.
     fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
@@ -699,6 +704,9 @@ impl Effects for Box<dyn Effects + Send> {
         &self,
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         (**self).workflow_runner()
+    }
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        (**self).patterns()
     }
 
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {

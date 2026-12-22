@@ -682,13 +682,29 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
+            // (fixtures/background/workflow-schema-print.json, deny).
+            if name == structured_output::NAME && judged.structured_for_agent() {
+                let text = format!("Permission to use {name} has been denied.");
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
             // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
             let withheld = judged.withheld_by_agent(name);
+            let kept = judged.kept_from_coordinator(name);
+            let hands_over = kept && self.callable(agent::SPEC.name, &judged, model);
             judged.agent_tools = None;
             judged.agent_exclusions.clear();
-            let undeclared =
-                withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            judged.coordinator = None;
+            let undeclared = (withheld || kept)
+                && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            // A worker's tool that coordinator mode alone keeps from the coordinator, while the
+            // coordinator can start a worker (fixtures/background/coordinator-print.json,
+            // coord-direct and coord-direct-more).
+            if undeclared && hands_over && coordinator::is_workers(name) {
+                let result = ToolResult::not_run(&call.id, coordinator::refused(name));
+                return Check::Refuse(result, Report::Refused);
+            }
             // So is Monitor where only a deny rule for the whole Bash tool takes it away.
             let undeclared = undeclared
                 || (name == monitor::SPEC.name
@@ -759,6 +775,22 @@ impl<E: Effects> Actions<E> {
         }
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
+        }
+        // ObserverReport takes one report that says something, and nothing else
+        // (fixtures/background/observer-print.json, report-bad).
+        if name == agent::observers::SPEC.name {
+            let Some(report) = call.input.get("report").and_then(Value::as_str) else {
+                return invalid();
+            };
+            if let Some(parameter) = call.input.keys().find(|key| *key != "report") {
+                return refused(format!(
+                    "InputValidationError: {name} failed due to the following issue:\nAn \
+                     unexpected parameter `{parameter}` was provided"
+                ));
+            }
+            if report.is_empty() {
+                return refused(EMPTY_REPORT.into());
+            }
         }
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
@@ -940,9 +972,15 @@ impl<E: Effects> Actions<E> {
                 expand(command, call.text("args").unwrap_or_default())
                     .map(|prompt| (command, prompt))
             });
+            // The coordinator's load only reads: it runs nothing and grants nothing, so the tools
+            // a skill declares ask nothing of it. A deny or an ask rule still holds
+            // (fixtures/background/coordinator-print.json, coord-skill-call; chunk-zd8df33b.js,
+            // `checkPermissions`, where only the last step lets it through).
+            let coordinating = judged.coordinating();
             let (error, disabled) = match loaded {
                 Ok((command, prompt)) => {
-                    if one_call && !prompt.declares_tools {
+                    let declares_tools = prompt.declares_tools && !coordinating;
+                    if one_call && !declares_tools {
                         judged.policy.allow(
                             Rule {
                                 tool: name.into(),
@@ -955,7 +993,7 @@ impl<E: Effects> Actions<E> {
                         Call::Skill {
                             name: &command.name,
                             description: &command.description,
-                            declares_tools: prompt.declares_tools,
+                            declares_tools,
                         },
                         &judged.places,
                     );
@@ -965,7 +1003,10 @@ impl<E: Effects> Actions<E> {
                         Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
                     };
                     drop(judged);
-                    self.skill_body = Some(prompt.body);
+                    self.skill_body = Some(match coordinating {
+                        true => coordinator::read_only(&prompt.body),
+                        false => prompt.body,
+                    });
                     return check;
                 }
                 Err(SkillError::Unknown) => (format!("Unknown skill: {skill}"), false),
@@ -1099,6 +1140,7 @@ impl<E: Effects> Actions<E> {
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
                 (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
+                (name, ..) if name == agent::observers::SPEC.name => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -1429,6 +1471,20 @@ pub(super) fn read_aliases(call: &ToolUse) -> (ToolUse, Option<String>) {
         None => (call.clone(), None),
     }
 }
+
+/// The comparator's refusal of an empty report (observer-print.json, report-bad).
+const EMPTY_REPORT: &str = r#"InputValidationError: [
+  {
+    "origin": "string",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "report"
+    ],
+    "message": "Too small: expected string to have >=1 characters"
+  }
+]"#;
 
 /// Bash's command refinement (chunk-apeq4vjx.js, "command contains control characters")
 /// rejects C0 except tab and LF, DEL and C1 (chunk-aesextkh.js, iH). TW in

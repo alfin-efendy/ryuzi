@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::application::tools::structured_output::Outcome;
 use crate::application::workflow::lookup::{Definition, Found, Source};
 use crate::application::workflow::{Call, Settlement};
 
@@ -761,4 +762,210 @@ fn stopping_the_agents_stops_the_running_attempts_and_drops_the_waiting_calls() 
     assert!(late.unanswered());
     assert!(workers.attempts.try_recv().is_err());
     assert_eq!(agents.counts().stopped, 1);
+}
+
+// A call with `schema` (ticket 51; fixtures/background/workflow-schema-print.json).
+
+/// A start whose attempts call StructuredOutput with `inputs`, in their order, until the calls
+/// ran out or the tool takes no more, and then end as `end`. It keeps, for each attempt that
+/// started, whether it was offered the tool.
+fn calling(inputs: Vec<Value>, end: End) -> (Start, Arc<Mutex<Vec<bool>>>) {
+    let offered = Arc::new(Mutex::new(Vec::new()));
+    let seen = offered.clone();
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        lock(&seen).push(attempt.structured.is_some());
+        if let Some(tool) = &attempt.structured {
+            let turn = tool.begin();
+            for input in &inputs {
+                if matches!(turn.outcome(), Some(Outcome::Exhausted { .. })) {
+                    break;
+                }
+                tool.run(&ToolUse {
+                    id: "toolu_so".into(),
+                    name: "StructuredOutput".into(),
+                    input: input.as_object().unwrap().clone(),
+                });
+            }
+        }
+        let spawned = ended(end.clone(), 13, 0);
+        Box::new(move || spawned)
+    });
+    (start, offered)
+}
+
+fn schema() -> Value {
+    json!({"schema": {
+        "type": "object",
+        "properties": {"count": {"type": "integer"}, "list": {"type": "array"}},
+    }})
+}
+
+fn done() -> End {
+    End::Completed(String::new())
+}
+
+fn thrown(settlement: Settlement) -> String {
+    match settlement {
+        Settlement::Error(message) => message,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What the run counts: agents, done, errors and empty results.
+fn counted(agents: &Agents) -> (usize, usize, usize, usize) {
+    let counts = agents.counts();
+    (counts.agents, counts.done, counts.errors, counts.empty)
+}
+
+#[test]
+fn a_schema_call_answers_with_the_last_accepted_input() {
+    let inputs = vec![
+        json!({"count": "one"}),
+        json!({"count": 1}),
+        json!({"count": "2"}),
+    ];
+    let (start, offered) = calling(inputs, done());
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "Count.", Some(schema()), None);
+    // A numeral string is the number its member asks for.
+    assert_eq!(
+        pending.answer(),
+        Settlement::Value(Some(json!({"count": 2})))
+    );
+    assert_eq!(*lock(&offered), [true]);
+    agents.stop();
+    assert_eq!(counted(&agents), (1, 1, 0, 0));
+}
+
+#[test]
+fn an_accepted_input_of_one_empty_list_counts_as_an_empty_result() {
+    let (start, _) = calling(vec![json!({"list": []})], done());
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "List.", Some(schema()), None);
+    assert_eq!(
+        pending.answer(),
+        Settlement::Value(Some(json!({"list": []})))
+    );
+    agents.stop();
+    assert_eq!(counted(&agents), (1, 1, 0, 1));
+}
+
+#[test]
+fn a_schema_call_without_an_accepted_input_throws_and_counts_as_done_and_empty() {
+    let (start, _) = calling(Vec::new(), End::Completed("PLAIN".into()));
+    let agents = Agents::new(start, 1, None, None);
+    let message = thrown(call(&agents, "Count.", Some(schema()), None).answer());
+    for fact in [
+        "agent({schema})",
+        "without calling StructuredOutput",
+        "reminder",
+    ] {
+        assert!(message.contains(fact), "{fact}: {message}");
+    }
+    agents.stop();
+    assert_eq!(counted(&agents), (1, 1, 0, 1));
+}
+
+#[test]
+fn a_schema_call_whose_calls_all_failed_throws_the_retry_cap_and_counts_as_an_error() {
+    let (start, _) = calling(vec![json!({"count": "x"}); 7], done());
+    let agents = Agents::new(start, 1, None, None);
+    let message = thrown(call(&agents, "Count.", Some(schema()), None).answer());
+    for fact in [
+        "agent({schema})",
+        "retry cap (5)",
+        "5 failed calls",
+        "Output does not match required schema: /count: must be integer",
+    ] {
+        assert!(message.contains(fact), "{fact}: {message}");
+    }
+    agents.stop();
+    assert_eq!(counted(&agents), (1, 0, 1, 0));
+}
+
+/// The last failure a thrown error repeats is cut at 600 UTF-16 code units
+/// (workflow-schema-print.json, wide-error).
+#[test]
+fn a_long_last_failure_is_cut_in_the_thrown_error() {
+    let long = json!({"schema": {"type": "object", "additionalProperties": false}});
+    let extra: serde_json::Map<String, Value> =
+        (0..40).map(|n| (format!("extra-{n}"), json!(1))).collect();
+    let (start, _) = calling(vec![Value::Object(extra); 5], done());
+    let agents = Agents::new(start, 1, None, None);
+    let message = thrown(call(&agents, "Pick.", Some(long), None).answer());
+    let (_, last) = message.split_once("The last error: ").unwrap();
+    assert!(last.starts_with("Output does not match required schema: root: must NOT have"));
+    assert_eq!(last.chars().count(), 601, "{last}");
+    assert!(last.ends_with("\u{2026}"), "{last}");
+    agents.stop();
+}
+
+/// An agent that stalled on every attempt after calls that failed its schema throws with the
+/// number of those calls on the last attempt (workflow-schema-print.json, stalled).
+#[test]
+fn a_stalled_schema_agent_names_its_failed_calls() {
+    let wrong = json!({"count": "x"});
+    for (inputs, failed) in [
+        (
+            vec![wrong.clone()],
+            Some("1 failed StructuredOutput call on the last one"),
+        ),
+        (vec![wrong; 2], Some("2 failed StructuredOutput calls on")),
+        (Vec::new(), None),
+    ] {
+        let (start, offered) = calling(inputs, End::Stalled);
+        let agents = Agents::new(start, 1, None, Some(Duration::from_millis(50)));
+        let message = thrown(call(&agents, "Count.", Some(schema()), None).answer());
+        assert!(message.contains("stalled on all 6 attempts"), "{message}");
+        match failed {
+            Some(failed) => assert!(message.contains(failed), "{message}"),
+            None => assert!(!message.contains("StructuredOutput"), "{message}"),
+        }
+        assert_eq!(lock(&offered).len(), 6);
+        agents.stop();
+    }
+}
+
+/// A failed agent gives its call null, with a schema too (chunk-dy1shxyf.js,
+/// `if(A.apiError){...return null}`).
+#[test]
+fn a_failed_schema_agent_answers_null() {
+    let (start, _) = calling(Vec::new(), End::Failed("the Provider refused".into()));
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "Count.", Some(schema()), None);
+    assert_eq!(pending.answer(), Settlement::Value(Some(Value::Null)));
+    agents.stop();
+    assert_eq!(counted(&agents), (1, 0, 1, 0));
+}
+
+#[test]
+fn a_refused_schema_starts_no_attempt_and_counts_as_an_agent_and_an_error() {
+    for (refused, fact) in [
+        (json!("text"), "is not a valid JSON Schema"),
+        (json!({"type": "string"}), "unusable JSON Schema"),
+    ] {
+        let (start, offered) = calling(Vec::new(), done());
+        let agents = Agents::new(start, 1, None, None);
+        let options = json!({ "schema": refused });
+        let message = thrown(call(&agents, "Count.", Some(options), None).answer());
+        assert!(message.contains("agent({schema})"), "{message}");
+        assert!(message.contains(fact), "{message}");
+        assert!(lock(&offered).is_empty());
+        agents.stop();
+        assert_eq!(counted(&agents), (1, 0, 1, 0));
+    }
+}
+
+/// A schema that is false in a script's eyes is none: the text path.
+#[test]
+fn a_false_null_zero_or_empty_schema_is_none() {
+    for none in [json!(null), json!(false), json!(0), json!("")] {
+        let (start, offered) = calling(Vec::new(), End::Completed("plain".into()));
+        let agents = Agents::new(start, 1, None, None);
+        let options = json!({ "schema": none });
+        let pending = call(&agents, "Say.", Some(options), None);
+        assert_eq!(pending.answer(), Settlement::Value(Some(json!("plain"))));
+        assert_eq!(*lock(&offered), [false]);
+        agents.stop();
+    }
 }

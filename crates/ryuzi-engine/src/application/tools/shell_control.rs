@@ -58,6 +58,8 @@ pub enum Told {
     Ended,
     /// A monitor that still runs sent an event.
     Event,
+    /// An observer's report waited for the main conversation.
+    Report,
     /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
     /// its last event.
     Expired,
@@ -163,11 +165,47 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
+        self.works() || self.observing()
+    }
+
+    /// As [`Actions::running`], the observers aside.
+    fn works(&self) -> bool {
         !self.tasks.is_empty()
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
             || !self.mcp_tasks.is_empty()
+    }
+
+    /// Whether an observer still has work, or a report of one waits for the main conversation.
+    pub fn observing(&self) -> bool {
+        (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
+    }
+
+    /// Whether nothing runs beside the observers, which may themselves have just ended.
+    pub fn only_observers(&self) -> bool {
+        !self.works()
+    }
+
+    /// Nothing runs beside the observers: what was held for one is sent once another's work has
+    /// kept the run going long enough.
+    pub fn recheck_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.start_waiting();
+        }
+    }
+
+    /// The run goes on after the Turn that ended: its observers are sent what was held then.
+    pub fn resume_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.resume();
+        }
+    }
+
+    /// Stops the observers, which have no task records of their own: those that were at work,
+    /// each with when it was set up and its description.
+    pub fn stop_observers(&self) -> Vec<(Instant, String)> {
+        (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -235,6 +273,7 @@ impl<E: Effects> Actions<E> {
     pub fn awaits_agent_turn(&self) -> bool {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+            || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
     /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
@@ -302,7 +341,8 @@ impl<E: Effects> Actions<E> {
         (!self.tasks.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
-            || !self.mcp_tasks.is_empty())
+            || !self.mcp_tasks.is_empty()
+            || self.observing())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -487,7 +527,7 @@ impl<E: Effects> Actions<E> {
     /// request 4: three events and the end); print mode gives each its own Turn
     /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
-        let Some(first) = self.notification() else {
+        let Some(first) = self.notification().or_else(|| self.report_notification()) else {
             return Vec::new();
         };
         let mut batch = vec![first];
@@ -720,7 +760,8 @@ impl<E: Effects> Actions<E> {
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
-            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall());
+            let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+                .reading(self.effects.patterns());
             agents.warm_with(self.workflows.warmth.clone());
             agents
         });

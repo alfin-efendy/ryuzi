@@ -228,6 +228,84 @@ fn the_snapshot_tells_phases_logs_and_previews_and_the_journal_the_tools() {
     assert_eq!(second["error"], "API Error: 500 down");
 }
 
+/// How a call with `schema` is recorded (chunk-dy1shxyf.js `Kt`, `dt`, `Mt` and `Dt`; source
+/// only, unmeasured): the accepted object is journaled as the call's result and shown as JSON.
+/// A call that throws is journaled as failed: one whose agent never had a call accepted stands
+/// as done, one whose retries ran out or whose schema was refused as an error with the words it
+/// throws, the latter without an agent.
+#[test]
+fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
+    let start: Start = Arc::new(|attempt: Attempt| {
+        let task = attempt
+            .prompt
+            .rsplit(
+                "
+  ",
+            )
+            .next()
+            .unwrap()
+            .to_owned();
+        let _ = (attempt.begin)(&format!("a-{task}"), "model-1");
+        let tool = attempt.structured.expect("the call has a schema");
+        let inputs = match task.as_str() {
+            "good" => vec![json!({"count": 3})],
+            "never" => Vec::new(),
+            _ => vec![json!({"count": "x"}); 5],
+        };
+        for input in inputs {
+            tool.run(&ToolUse {
+                id: "toolu_so".into(),
+                name: "StructuredOutput".into(),
+                input: input.as_object().unwrap().clone(),
+            });
+        }
+        let id = format!("a-{task}");
+        Box::new(move || Spawned {
+            id,
+            ..completed("", 5, 1)
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let answers: Vec<_> = ["good", "never", "wrong"]
+        .iter()
+        .map(|task| call(&agents, task, Some(schema()), None))
+        .collect();
+    settled(&agents, 3);
+    let refused = json!({"schema": {"type": "string"}});
+    let refused = thrown(call(&agents, "refused", Some(refused), None).answer());
+    drop(answers);
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    assert_eq!(
+        told(&memory),
+        [
+            "launched ",
+            "started a-good",
+            "result a-good",
+            "started a-never",
+            "failed a-never",
+            "started a-wrong",
+            "failed a-wrong",
+            "failed "
+        ]
+    );
+    assert_eq!(memory.journal()[2]["result"], json!({"count": 3}));
+    let snapshot = memory.snapshot();
+    let progress = snapshot["workflowProgress"].as_array().unwrap();
+    let states: Vec<&Value> = progress.iter().map(|entry| &entry["state"]).collect();
+    assert_eq!(states, ["done", "done", "error", "error"]);
+    assert_eq!(progress[0]["resultPreview"], r#"{"count":3}"#);
+    assert_eq!(progress[1].get("resultPreview"), None);
+    assert_eq!(progress[1].get("error"), None);
+    let error = progress[2]["error"].as_str().unwrap();
+    assert!(error.contains("StructuredOutput retry cap"), "{error}");
+    assert_eq!(progress[3]["error"], refused);
+    // A script may catch what a call throws: it is no failure of the run.
+    assert_eq!(snapshot["logs"], json!([]));
+}
+
 fn spend_five(_: &str) -> Spawned {
     let mut spawned = completed("done", 5, 0);
     spawned.usage.output_tokens = 5;

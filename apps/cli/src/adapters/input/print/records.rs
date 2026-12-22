@@ -424,6 +424,7 @@ impl Records {
         // command has no task records, so its Turn's result has none, as before it had them. A
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
+        let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
             let run = (notified.told == Told::Ended)
                 .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
@@ -434,6 +435,8 @@ impl Records {
             ];
             object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
+        // A Turn an observer's report started names that observer.
+        let origin = origin.or_else(|| report.map(super::report_origin));
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -498,6 +501,9 @@ impl Records {
         }
         // With the ends told just now.
         self.count_agents(model);
+        for used in actions.take_observer_usage() {
+            self.count(model, &used);
+        }
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
             self.count(&helper, &usage);
