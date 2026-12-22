@@ -4,6 +4,7 @@
 //! chunk-dy1shxyf.js `ro`, `Bs`), with the recorded label of a call
 //! (fixtures/background/workflow-agents-print.json, task_progress records).
 
+mod holds;
 mod records;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -215,7 +216,7 @@ fn workers() -> (Start, Workers) {
                 Err(RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
                 Err(_) => {
                     return Spawned {
-                        id: String::new(),
+                        id: "a1".into(),
                         tools: Vec::new(),
                         usage: Usage::default(),
                         tokens: 0,

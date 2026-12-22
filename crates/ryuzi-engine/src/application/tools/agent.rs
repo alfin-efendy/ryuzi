@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::messaging::{Inbox, Listed, Status};
 
+use super::coordinator::Coordinator;
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
@@ -23,7 +24,7 @@ use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
-use crate::domain::turn::{failure, Usage};
+use crate::domain::turn::{failure, reminder, Usage};
 use crate::domain::worktree;
 
 mod nesting;
@@ -94,6 +95,31 @@ macro_rules! background {
     };
 }
 
+macro_rules! briefing {
+    () => {
+        "
+
+The sub-agent sees nothing of this conversation, so write its prompt as for a capable colleague who has just arrived: say what you want to achieve and why, what you already know or have ruled out, and enough about the surrounding problem for it to judge for itself instead of following a narrow instruction. Ask for a short answer when you need one. For a lookup, give the exact command; for an investigation, give the question rather than the steps. A curt prompt gets shallow work. A sub-agent that is handed your guess tends to confirm it: for an independent check, give it the problem, not your conclusion."
+    };
+}
+macro_rules! coordinated {
+    ($types:expr) => {
+        concat!(
+            "Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer.",
+            $types,
+            briefing!()
+        )
+    };
+}
+/// The Agent tool's description in coordinator mode, without a general-purpose type and with one:
+/// the types and how to write a prompt, with nothing on waiting for a sub-agent or on doing the
+/// work oneself (fixtures/background/coordinator-print.json; chunk-apeq4vjx.js, `bfd` with
+/// `isCoordinator`).
+const COORDINATED: [&str; 2] = [
+    coordinated!(concat!(required!(), ".")),
+    coordinated!(general!()),
+];
+
 /// The Agent tool while the fork type is offered and a general-purpose type exists.
 pub(super) const SPEC: ToolSpec = ToolSpec {
     name: "Agent",
@@ -162,6 +188,19 @@ const READ_ONLY: [&str; 5] = ["Agent", "ExitPlanMode", "Edit", "Write", "Noteboo
 const EXPLORE_LINE: &str = "- Explore: For finding things fast without changing anything: files by name pattern, code by text or regular expression, and answers about how the code is laid out. Say in the prompt how thorough the search should be: quick, medium or very thorough. (Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit)";
 const PLAN_LINE: &str = "- Plan: For designing how to carry out a task without changing anything: it studies the code, weighs the approaches and gives back a plan in steps with the files that matter most. (Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit)";
 const STATUS_LINE: &str = "- statusline-setup: For setting up or changing the status line of the user's Ryuzi shell. (Tools: Read, Edit)";
+const WORKER_LINE: &str = "- worker: For carrying out a task on its own: research, a change to the code, or checking one. (Tools: *)";
+/// The instructions of the worker, coordinator mode's one built-in type, before [`FRAME`]:
+/// Ryuzi's own words for the facts of the recorded ones
+/// (fixtures/background/coordinator-print.json, coord-launch).
+const WORKER: &str = "You are a worker: a coordinator started you to carry out one task, and it reads your answer in the user's place.
+
+Other workers may be changing the same branch while you work. When you meet changes, file states or merge conflicts that your own work did not make, stop and report them to the coordinator unless your task asks you to settle them, and do not change code you do not understand.
+
+Do exactly what you were asked, with no change beyond what the task needs: name anything else you notice as a follow-up in your answer instead of fixing it. If you changed files, commit them when you are done, with a message that says what changed. Stage only the files you changed, never with `git add .` or `git add -A`, and give the commit hash in your answer. When you have the Agent tool you may use it to split your own work.
+
+When a task can be read in more than one way, take its most likely meaning and say what you assumed. When a task cannot be done, because a file is missing or its requirements conflict, stop and say why. Do not try the same failed approach a second time. When the permission rules refuse a call, report the exact action, the reason and that it needs the user's approval.
+
+Answer with what you did or found, with file paths and line numbers where they help, and end with one sentence the coordinator can pass on to the user.";
 /// What a read-only type may not do, in Explore's and Plan's instructions.
 macro_rules! read_only {
     () => {
@@ -278,6 +317,10 @@ pub struct Switches {
     /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
     /// background.
     pub no_background: bool,
+    /// Coordinator mode, which no variable of these switches: worker is the one built-in type
+    /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
+    /// coord-fork).
+    pub coordinator: bool,
 }
 
 impl Switches {
@@ -297,6 +340,7 @@ impl Switches {
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
             no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
+            coordinator: false,
         }
     }
 }
@@ -308,6 +352,8 @@ enum BuiltIn {
     General,
     Plan,
     StatusLine,
+    /// Coordinator mode's alone, and not one of [`BuiltIn::ALL`].
+    Worker,
 }
 
 impl BuiltIn {
@@ -319,6 +365,7 @@ impl BuiltIn {
             Self::General => GENERAL,
             Self::Plan => "Plan",
             Self::StatusLine => "statusline-setup",
+            Self::Worker => "worker",
         }
     }
 
@@ -328,6 +375,7 @@ impl BuiltIn {
             Self::General => GENERAL_LINE,
             Self::Plan => PLAN_LINE,
             Self::StatusLine => STATUS_LINE,
+            Self::Worker => WORKER_LINE,
         }
     }
 
@@ -339,6 +387,7 @@ impl BuiltIn {
             Self::Explore => (EXPLORE, Tools::All, &READ_ONLY),
             Self::Plan => (PLAN, Tools::All, &READ_ONLY),
             Self::StatusLine => (STATUS, Tools::Only(vec!["Read".into(), "Edit".into()]), &[]),
+            Self::Worker => (WORKER, Tools::All, &[]),
         };
         Some(Agent {
             name: self.name().to_owned(),
@@ -983,14 +1032,18 @@ impl<E: Effects> Actions<E> {
             INSTRUCTIONS.clone_into(&mut main.text);
         }
         let shell = self.judged().entrypoint == Entrypoint::Shell;
-        let built_ins: Vec<BuiltIn> = BuiltIn::ALL
+        let offered = match switches.coordinator {
+            true => vec![BuiltIn::Worker],
+            false => BuiltIn::ALL.to_vec(),
+        };
+        let built_ins: Vec<BuiltIn> = offered
             .into_iter()
             .filter(|_| shell || !switches.no_built_in)
             .filter(|kind| {
                 !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
             })
             .collect();
-        let fork = match shell {
+        let fork = match shell || switches.coordinator {
             true => Fork::Off,
             false => switches.fork,
         };
@@ -1022,6 +1075,14 @@ impl<E: Effects> Actions<E> {
                         (false, _) => 2,
                     }],
                 );
+            }
+            if switches.coordinator {
+                let spec = judged.agent_spec.unwrap_or(SPEC);
+                let description = COORDINATED[usize::from(general)];
+                judged.agent_spec = Some(ToolSpec {
+                    description,
+                    ..spec
+                });
             }
         }
         self.agents = Runner {
@@ -1175,10 +1236,16 @@ fn chosen(
     call: &ToolUse,
     defined: Option<&Definition>,
     defaults: &Defaults,
+    inherit: bool,
 ) -> (Option<String>, Option<String>) {
     let named = |model: &&str| !model.eq_ignore_ascii_case("inherit");
     let variable = defaults.model.as_deref().filter(named);
-    let model = match (defaults.force, call.text("model")) {
+    // RYUZI_COORDINATOR_FORCE_WORKER_INHERIT_MODEL drops the call's model, and nothing else:
+    // the type's Model and the variable still apply
+    // (fixtures/background/coordinator-print.json, coord-model-force, coord-type-force and
+    // coord-force-default).
+    let asked = call.text("model").filter(|_| !inherit);
+    let model = match (defaults.force, asked) {
         (true, _) => variable,
         (false, Some(model)) => Some(model),
         (false, None) => match defined.and_then(|defined| defined.model.as_deref()) {
@@ -1210,6 +1277,37 @@ fn forced(spec: ToolSpec) -> ToolSpec {
     ToolSpec { schema, ..spec }
 }
 
+/// What coordinator mode adds to the description of the Agent tool's model member, without and
+/// with RYUZI_COORDINATOR_FORCE_WORKER_INHERIT_MODEL.
+const MODEL_ASKED: &str = "In coordinator mode, set it only when the user asks for a Model by name, never because a task looks small, simple or cheap";
+const MODEL_IGNORED: &str = "In this session it is ignored: do not set it";
+
+/// The Agent tool `spec` with `note` after the description of its model member, as coordinator
+/// mode offers it; without that member, `spec` as it is. Each schema is made once.
+fn noted(spec: ToolSpec, note: &'static str) -> ToolSpec {
+    static MADE: Mutex<Vec<(&str, &str, &str)>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let known = made
+        .iter()
+        .find(|(from, with, _)| *from == spec.schema && *with == note);
+    let schema = match known {
+        Some((_, _, schema)) => *schema,
+        None => {
+            let member = MODEL_MEMBER.replacen("\"},", &format!(". {note}\"}},"), 1);
+            let schema: &str = Box::leak(
+                spec.schema
+                    .replacen(MODEL_MEMBER, &member, 1)
+                    .into_boxed_str(),
+            );
+            made.push((spec.schema, note, schema));
+            schema
+        }
+    };
+    ToolSpec { schema, ..spec }
+}
+
 /// The model member of the Agent tool's schema in print mode.
 const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"#;
 
@@ -1229,6 +1327,35 @@ impl<E: Effects> Actions<E> {
             effort.and_then(super::workflow::agents::level).is_some(),
         ));
         self.agents.defaults = defaults;
+    }
+
+    /// Takes coordinator mode up for the main conversation of `context`, once the types, the
+    /// sub-agent variables and the limits are: its own tools, the note on the model member and
+    /// the reminder of what a worker can use. The reminder stands before the attribution
+    /// reminder, which the conversation keeps only while the coordinator has Bash
+    /// (fixtures/background/coordinator-print.json, coord, coord-extra and repo-base). The
+    /// context the sub-agents start from keeps it.
+    pub fn enter_coordinator(&mut self, mode: Coordinator, context: &mut Context) {
+        let shell = self.has_shell();
+        let nested = self.agents.limits.depth > 1;
+        let note = match mode.inherit_model {
+            true => MODEL_IGNORED,
+            false => MODEL_ASKED,
+        };
+        let mut judged = self.judged();
+        judged.coordinator = Some(mode.clone());
+        judged.agent_spec = Some(noted(judged.agent_spec.unwrap_or(SPEC), note));
+        let offered = judged.offered(shell);
+        drop(judged);
+        let has = |name: &str| offered.iter().any(|tool| tool.name == name);
+        let told = reminder(&mode.reminder(nested, has("Skill")));
+        let attribution = attribution_reminder();
+        let at = (context.reminders.iter()).position(|text| *text == attribution);
+        if !has("Bash") {
+            context.reminders.retain(|text| *text != attribution);
+        }
+        let at = at.unwrap_or(context.reminders.len());
+        context.reminders.insert(at, told);
     }
 
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
@@ -1631,7 +1758,13 @@ fn prepare<E: Effects>(
     if child.entrypoint == Entrypoint::Shell {
         child.agent_exclusions.push(super::question::SPEC.name);
     }
-    let (model, effort) = chosen(call, defined.map(|d| &**d), &actions.agents.defaults);
+    let inherit = (actions.judged().coordinator.as_ref()).is_some_and(|mode| mode.inherit_model);
+    let (model, effort) = chosen(
+        call,
+        defined.map(|d| &**d),
+        &actions.agents.defaults,
+        inherit,
+    );
     let model = match (model, actions.agents.models.clone()) {
         (Some(selected), Some(models)) => match models(&selected) {
             Ok(id) => Some(id),
@@ -2488,14 +2621,18 @@ pub(super) fn run_with_questions<E: Effects>(
         Err(text) => return refused(text),
     };
     // The disable switch (ticket 13) keeps every sub-agent in the foreground, a print mode
-    // sub-agent's own launch (ticket 02) included.
+    // sub-agent's own launch (ticket 02) included. In coordinator mode every other launch is a
+    // background one, whatever the call asks, a worker's own included
+    // (fixtures/background/coordinator-print.json, coord-foreground and coord-nested).
+    let coordinated = actions.judged().coordinator.is_some();
     let background = !actions.agents.foreground
-        && nesting::headless(actions, call, &child).unwrap_or_else(|| {
-            actions.judged().background_agents
-                || actions.agents.fork == Fork::Apart
-                || child.background
-                || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
-        });
+        && (coordinated
+            || nesting::headless(actions, call, &child).unwrap_or_else(|| {
+                actions.judged().background_agents
+                    || actions.agents.fork == Fork::Apart
+                    || child.background
+                    || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
+            }));
     if background {
         let description = call.text("description").unwrap_or_default();
         let listed = Listed::launched(
@@ -3234,7 +3371,7 @@ mod tests {
         };
         let none = Defaults::default();
         let pick = |call: &ToolUse, defined: Option<&Definition>, defaults: &Defaults| {
-            let (model, effort) = chosen(call, defined, defaults);
+            let (model, effort) = chosen(call, defined, defaults, false);
             (model.unwrap_or_default(), effort.unwrap_or_default())
         };
         let both = |model: &str, effort: &str| (model.to_owned(), effort.to_owned());

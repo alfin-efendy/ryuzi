@@ -567,7 +567,11 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_DISABLE_EXPLORE_PLAN_AGENTS, RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS and
     // RYUZI_FORK_SUBAGENT: the comparator's CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS,
     // CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS and CLAUDE_CODE_FORK_SUBAGENT (ADR 0004).
-    let switches = super::tools::agent::Switches::from_env(environment);
+    let mut switches = super::tools::agent::Switches::from_env(environment);
+    // RYUZI_COORDINATOR_MODE and the variables beside it: the comparator's
+    // CLAUDE_CODE_COORDINATOR_ variables of those names (ADR 0004).
+    let coordinator = super::tools::coordinator::Coordinator::from_env(environment, entrypoint);
+    switches.coordinator = coordinator.is_some();
     actions.enable_agents_with(&context, agents, agent_turns, switches);
     // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE, RYUZI_SUBAGENT_EFFORT and
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
@@ -578,6 +582,9 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
     actions.set_subagent_limits(super::tools::agent::Limits::from_env(environment));
     let mut context = context;
+    if let Some(mode) = coordinator {
+        actions.enter_coordinator(mode, &mut context);
+    }
     match &launch_agents.main {
         Some(MainAgent::Option(name)) => {
             (actions.run_as(&mut context, name)).map_err(|message| Failure { message, code: 1 })?
@@ -655,6 +662,7 @@ pub fn actions<E: Effects>(
     }
     Actions::new(policy, places, effects)
         .with_tool_search(environment)
+        .with_cron(environment)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
         // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and

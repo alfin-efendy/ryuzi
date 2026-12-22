@@ -51,6 +51,7 @@ use agents::{Agents, Counts};
 
 pub mod agents;
 pub mod records;
+pub mod stagger;
 
 /// What every Workflow description tells, before the guidance of the agent() options.
 macro_rules! purpose {
@@ -452,6 +453,8 @@ pub struct Runs {
     pub(super) on_end: fn(),
     /// Writes the line about a `model` option of agent() that was ignored.
     pub(super) on_ignored_model: fn(&str),
+    /// Which prompt prefixes the runs' agents warmed: one table for them all.
+    pub(super) warmth: Arc<stagger::Warmth>,
 }
 
 impl Default for Runs {
@@ -463,6 +466,7 @@ impl Default for Runs {
             ends,
             on_end: || {},
             on_ignored_model: |_| {},
+            warmth: Arc::default(),
         }
     }
 }
