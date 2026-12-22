@@ -91,6 +91,8 @@ fn held_agents(working: mpsc::Sender<std::path::PathBuf>) -> Spawner {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Spawned {
+                id: String::new(),
+                tools: Vec::new(),
                 usage: Usage::default(),
                 tokens: 0,
                 tool_uses: 0,

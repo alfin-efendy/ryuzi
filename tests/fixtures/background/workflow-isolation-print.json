@@ -42,7 +42,7 @@
     "GIT_SSH_COMMAND": "{sshStub}",
     "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
   },
-  "summary": "agent() with isolation worktree in a git repository: the agent runs in a new worktree {ws}\\.claude\\worktrees\\{runId}-<call number> on branch worktree-{runId}-<call number>, locked 'claude agent {runId}-<call number> (pid N)' while it runs, its environment and git reminder those of the worktree, and after its framed task a line of three dashes and a note about the worktree. The agent() call returns the agent's final message alone: neither it nor the notification names a worktree. A worktree with no change is removed with its branch; a changed one stays with its branch, unlocked. Two parallel calls get a worktree each. A stall retry runs in the same worktree. When the script returns while an isolated agent works, the agent is stopped and its worktree settled the same way. When the print wait ceiling stops the run, the process ends before the cleanup and the locked worktree and its branch stay. Outside a git repository agent() throws an Error named WorktreeIsolationError. isolation remote throws 'agent({isolation:'remote'}) is not available in this build' before any agent starts; the call is counted among the run's agents, neither done nor failed.",
+  "summary": "agent() with isolation worktree in a git repository: the agent runs in a new worktree {ws}\\.claude\\worktrees\\{runId}-<call number> on branch worktree-{runId}-<call number>, locked 'claude agent {runId}-<call number> (pid N)' while it runs, its environment and git reminder those of the worktree, and after its framed task a line of three dashes and a note about the worktree. The agent() call returns the agent's final message alone: neither it nor the notification names a worktree. A worktree with no change is removed with its branch; a changed one stays with its branch, unlocked. Two parallel calls get a worktree each. A stall retry runs in the same worktree. When the script returns while an isolated agent works, the agent is stopped and its worktree settled the same way. When the print wait ceiling stops the run, the process ends before the cleanup and the locked worktree and its branch stay. Outside a git repository agent() throws an Error named WorktreeIsolationError. isolation remote throws 'agent({isolation:'remote'}) is not available in this build' before any agent starts; the call is counted among the run's agents, neither done nor failed. In the Session's folder each isolated agent's metadata holds worktreePath and spawnedWithWorktree true (no worktreeBranch, also once the worktree is removed), its transcript rows name the worktree as cwd and its snapshot progress row carries isolation worktree. A worktree that cannot be made is journaled as failed with an empty agentId, and its row has no agent, isolation or attempt; isolation remote journals nothing and has no row.",
   "identity": {
     "undecided": {
       "product": "Claude Code in the comparator name, in the texts of the errors and of the note after the task (Ryuzi's own, ADR 0025 as amended by ADR 0079); the errors name WorktreeCreate hooks, F10 hook events Ryuzi does not run yet.",
@@ -52,6 +52,7 @@
   "normalizations": [
     "{run} is the run root, {ws} = {run}\\ws with backslashes, {wsSlash} the same with forward slashes, {wsPosix} its Git Bash spelling (/d/...), {runSlash} and {runPosix} the run root's, {gitCmd} the folder that holds git.exe, {projectKey} the workspace path with every character but letters and digits as '-'.",
     "{head} is the one commit of the repository and {head7} its short form; {pid} the comparator's process id; {sessionId} the Session's ID, {taskId} the Task ID, {runId} the run ID, {recordRunId} the run_id of the stream records, {agentId} a workflow agent's ID, {hex16} the temporary folder's key, {epochMs} a time in milliseconds and {durationMs} a duration.",
+    "expect.records is read from the same runs' Session folders: the journal lines of subagents/workflows/{runId}/journal.jsonl, each started agent's metadata file and the distinct cwd values of its transcript rows, and the workflow snapshot's progress rows without lastToolSummary, their times as {epochMs} and {durationMs}. Agents are {agent1}, {agent2} in the order the journal started them; iso-two's results are sorted by agent.",
     "requests are the Model requests in the order the mock received them. An agent's first request keeps its task, what follows the task after a line of three dashes (afterTask), its environment lines from the primary working directory to the platform and its git reminder. The launch result (request 2) is cut before its guidance. The notification keeps its task id, tool use id, status, summary, result and usage. workflowProgress keeps each agent row of the task_progress records with its index, label, isolation, state, attempt and error; rows in state progress, which only say that an agent still works, are left out, and each agent's rows are grouped by its index, each distinct row once."
   ],
   "coverage": "Recorded: an isolated agent that changes nothing, one that writes a file with a relative path, two isolated agents at once, a stall and its retry in the same worktree, a call outside a git repository, isolation remote, the script's end while an isolated agent works (unchanged and changed) and the print wait ceiling while one works (unchanged and changed). Two runs of every case agreed on every expected member after the substitutions. Not recorded: a WorktreeCreate hook (F10); a child workflow's isolated agent; an agent that commits in its worktree; an agent that leaves a background command running; a worktree git cannot make in a repository (a branch or folder that exists); an isolation value other than worktree and remote; an agent type whose definition names isolation; a Session that was launched inside a worktree; an interrupt of the run by the Client; the interactive shell.",
@@ -289,6 +290,68 @@
           "branches": ["main"],
           "status": [],
           "kept": {}
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            },
+            {
+              "type": "result",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "result": "WHERE-FIFTY",
+              "remoteControlDeviceReport": false,
+              "toolsUsed": ["Bash"],
+              "sessionId": "{sessionId}"
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "done",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Bash",
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1,
+              "durationMs": "{durationMs}",
+              "resultPreview": "WHERE-FIFTY"
+            }
+          ]
         }
       }
     },
@@ -565,6 +628,68 @@
               "note.txt": "NOTE-50\n"
             }
           }
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            },
+            {
+              "type": "result",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "result": "WROTE-FIFTY",
+              "remoteControlDeviceReport": false,
+              "toolsUsed": ["Write", "Bash"],
+              "sessionId": "{sessionId}"
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "done",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Bash",
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 2,
+              "durationMs": "{durationMs}",
+              "resultPreview": "WROTE-FIFTY"
+            }
+          ]
         }
       }
     },
@@ -872,6 +997,121 @@
           "branches": ["main"],
           "status": [],
           "kept": {}
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:9a8c91b958b9a48836379a1a655de349df611e7a2f75bafc16b569f5916d90e8",
+              "agentId": "{agent1}",
+              "label": "Thunk ZERO: report where you work."
+            },
+            {
+              "type": "started",
+              "key": "v2:796ec4848e95e438e529677ab17892d680babb3c4bf6bf209b9e3d1b4505dbba",
+              "agentId": "{agent2}",
+              "label": "Thunk ONE: report where you work."
+            },
+            {
+              "type": "result",
+              "key": "v2:9a8c91b958b9a48836379a1a655de349df611e7a2f75bafc16b569f5916d90e8",
+              "agentId": "{agent1}",
+              "result": "TWIN-FIFTY",
+              "remoteControlDeviceReport": false,
+              "toolsUsed": ["Bash"],
+              "sessionId": "{sessionId}"
+            },
+            {
+              "type": "result",
+              "key": "v2:796ec4848e95e438e529677ab17892d680babb3c4bf6bf209b9e3d1b4505dbba",
+              "agentId": "{agent2}",
+              "result": "TWIN-FIFTY",
+              "remoteControlDeviceReport": false,
+              "toolsUsed": ["Bash"],
+              "sessionId": "{sessionId}"
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Thunk ZERO: report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            },
+            {
+              "agentId": "{agent2}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-2",
+                "spawnedWithWorktree": true,
+                "description": "Thunk ONE: report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-2"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Thunk ZERO: report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "done",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Bash",
+              "promptPreview": "Thunk ZERO: report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1,
+              "durationMs": "{durationMs}",
+              "resultPreview": "TWIN-FIFTY"
+            },
+            {
+              "type": "workflow_agent",
+              "index": 2,
+              "label": "Thunk ONE: report where you work.",
+              "agentId": "{agent2}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "done",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Bash",
+              "promptPreview": "Thunk ONE: report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1,
+              "durationMs": "{durationMs}",
+              "resultPreview": "TWIN-FIFTY"
+            }
+          ]
         }
       }
     },
@@ -1032,7 +1272,31 @@
           }
         ],
         "stderrUtf8": "",
-        "repository": null
+        "repository": null,
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "failed",
+              "key": "v2:748baf5e6dd52e3b9916f853eb11ec927208a675254f1762052fab146c09b396",
+              "agentId": ""
+            }
+          ],
+          "agents": [],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Work apart.",
+              "model": "claude-opus-5-5",
+              "state": "error",
+              "error": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+              "queuedAt": "{epochMs}",
+              "promptPreview": "Work apart.",
+              "lastProgressAt": "{epochMs}"
+            }
+          ]
+        }
       }
     },
     {
@@ -1192,7 +1456,8 @@
           "branches": ["main"],
           "status": [],
           "kept": {}
-        }
+        },
+        "records": {"journal": [{"type": "launched"}], "agents": [], "progress": []}
       }
     },
     {
@@ -1456,6 +1721,93 @@
           "branches": ["main"],
           "status": [],
           "kept": {}
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            },
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent2}",
+              "label": "Report where you work."
+            },
+            {
+              "type": "result",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent2}",
+              "result": "WHERE-FIFTY",
+              "remoteControlDeviceReport": false,
+              "toolsUsed": ["Bash"],
+              "sessionId": "{sessionId}"
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            },
+            {
+              "agentId": "{agent2}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work. (retry 1)",
+              "agentId": "{agent2}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "done",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 2,
+              "lastAttemptReason": "stalled",
+              "lastToolName": "Bash",
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1,
+              "durationMs": "{durationMs}",
+              "resultPreview": "WHERE-FIFTY"
+            }
+          ]
         }
       }
     },
@@ -1642,6 +1994,54 @@
               "CLAUDE_BASE": "{head}"
             }
           }
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "start",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}"
+            }
+          ]
         }
       }
     },
@@ -1851,6 +2251,57 @@
               "note.txt": "NOTE-50\n"
             }
           }
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "progress",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Write",
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1
+            }
+          ]
         }
       }
     },
@@ -2063,6 +2514,54 @@
           "branches": ["main"],
           "status": [],
           "kept": {}
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "start",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}"
+            }
+          ]
         }
       }
     },
@@ -2315,6 +2814,57 @@
               "note.txt": "NOTE-50\n"
             }
           }
+        },
+        "records": {
+          "journal": [
+            {"type": "launched"},
+            {
+              "type": "started",
+              "key": "v2:7fd7b9efa72a10b609ffe5c760ec660df32596e42b1abb4d8196babc8e227af3",
+              "agentId": "{agent1}",
+              "label": "Report where you work."
+            }
+          ],
+          "agents": [
+            {
+              "agentId": "{agent1}",
+              "meta": {
+                "agentType": "workflow-subagent",
+                "isBuiltIn": true,
+                "worktreePath": "{ws}\\.claude\\worktrees\\{runId}-1",
+                "spawnedWithWorktree": true,
+                "description": "Report where you work.",
+                "spawnDepth": 1,
+                "requestShape": "foreground",
+                "requestNonInteractive": true,
+                "model": "claude-opus-5-5",
+                "modelNotNamed": true,
+                "pickedEffortModel": "claude-opus-5-5",
+                "inWorkflowRun": true
+              },
+              "transcriptCwd": ["{ws}\\.claude\\worktrees\\{runId}-1"]
+            }
+          ],
+          "progress": [
+            {
+              "type": "workflow_agent",
+              "index": 1,
+              "label": "Report where you work.",
+              "agentId": "{agent1}",
+              "isolation": "worktree",
+              "model": "claude-opus-5-5",
+              "state": "progress",
+              "startedAt": "{epochMs}",
+              "queuedAt": "{epochMs}",
+              "attempt": 1,
+              "lastToolName": "Write",
+              "promptPreview": "Report where you work.",
+              "promptFramed": true,
+              "lastProgressAt": "{epochMs}",
+              "tokens": 13,
+              "toolCalls": 1
+            }
+          ]
         }
       }
     }

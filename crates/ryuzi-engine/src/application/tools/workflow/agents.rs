@@ -612,14 +612,21 @@ impl Crew {
     }
 
     /// What an attempt of the call numbered `index` runs once its agent has an ID: it journals
-    /// the start, writes the agent's metadata and gives what records its conversation.
-    fn begin(self: &Arc<Self>, index: usize, key: &str, label: &str) -> Begin {
+    /// the start, writes the agent's metadata and gives what records its conversation. The
+    /// metadata of an agent that works in the worktree `folder` names it, and its conversation
+    /// is one in that folder (workflow-isolation-print.json, records).
+    fn begin(
+        self: &Arc<Self>,
+        index: usize,
+        key: &str,
+        label: &str,
+        folder: Option<PathBuf>,
+    ) -> Begin {
         let crew = self.clone();
         let (key, label) = (key.to_owned(), label.to_owned());
         Box::new(move |agent, model| {
-            let phase = lock(&crew.tally)
-                .rows
-                .get(index - 1)
+            let phase = (lock(&crew.tally).rows.iter())
+                .find(|row| row.index == index)
                 .and_then(|row| row.phase.clone());
             crew.tell(index, |told| {
                 told.agent = Some(agent.to_owned());
@@ -633,11 +640,12 @@ impl Crew {
                 label: &label,
                 phase: phase.as_deref(),
             });
-            let mut meta = json!({
-                "agentType": NAME,
-                "isBuiltIn": true,
-                "description": label,
-            });
+            let mut meta = json!({"agentType": NAME, "isBuiltIn": true});
+            if let Some(folder) = &folder {
+                meta["worktreePath"] = folder.to_string_lossy().into();
+                meta["spawnedWithWorktree"] = true.into();
+            }
+            meta["description"] = label.into();
             if let Some(phase) = phase {
                 meta["workflowPhase"] = phase.into();
             }
@@ -652,7 +660,7 @@ impl Crew {
             ] {
                 meta[name] = value;
             }
-            kept.book.agent(agent, &meta)
+            kept.book.agent(agent, &meta, folder.as_deref())
         })
     }
 
@@ -778,6 +786,15 @@ impl Crew {
                         lock(&self.tally).counts.errors += 1;
                         self.set(index, State::Failed, attempt);
                         let message = format!("agent() did not start an agent: {why}");
+                        // Its row names no agent, worktree or attempt.
+                        self.tell(index, |told| {
+                            told.stage = Stage::Error;
+                            told.error = Some(message.clone());
+                            told.agent_type = None;
+                            told.isolated = false;
+                            told.attempt = 0;
+                        });
+                        self.journal_failure(key, &last);
                         return Some(Settlement::Named(UNISOLATED, message));
                     }
                     None => {}
@@ -806,8 +823,9 @@ impl Crew {
             // The snapshot names the call by its latest attempt; its journal and metadata keep
             // the call's own label.
             self.tell(index, |told| told.label.clone_from(&named));
+            let folder = worktree.as_ref().map(|made| made.folder().to_path_buf());
             let waiting = (self.start)(Attempt {
-                folder: worktree.as_ref().map(|made| made.folder().to_path_buf()),
+                folder: folder.clone(),
                 prompt: match worktree {
                     Some(made) => noted(task, made.as_ref()),
                     None => task,
@@ -815,7 +833,7 @@ impl Crew {
                 label: named,
                 stall,
                 cancel,
-                begin: self.begin(index, key, label),
+                begin: self.begin(index, key, label, folder),
             });
             let spawned = waiting();
             last.clone_from(&spawned.id);
@@ -957,9 +975,13 @@ impl Callbacks for Agents {
         }
         let isolation = isolation.and_then(Value::as_str);
         if isolation == Some("remote") {
-            // The call takes its number and counts among the run's agents, but starts none
-            // (workflow-isolation-print.json, remote).
-            lock(&crew.tally).counts.agents += 1;
+            // The call takes its number, counts among the run's agents and names its phase,
+            // but starts none (workflow-isolation-print.json, remote).
+            let phase = text_option(options, "phase").or(call.phase).map(cut_middle);
+            let mut tally = lock(&crew.tally);
+            tally.counts.agents += 1;
+            tally.progressed.unlisted(phase.as_deref());
+            drop(tally);
             return answer.error(
                 "agent() did not start an agent: isolation 'remote' is not available in this \
                  build.",
@@ -980,6 +1002,7 @@ impl Callbacks for Agents {
                 label: label.clone(),
                 phase: phase.clone(),
                 agent_type: text_option(options, "agentType"),
+                isolated,
                 prompt: records::preview(&call.prompt),
                 model: crew.kept.get().and_then(|kept| kept.model.clone()),
                 queued,

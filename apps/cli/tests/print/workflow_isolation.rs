@@ -382,6 +382,140 @@ fn check_records(case: &Value, finished: &Finished) {
     assert_eq!(kinds, recorded, "{}", case["case"]);
 }
 
+/// Each text of `value` changed by `change`.
+fn each_text(value: &Value, change: &dyn Fn(&str) -> String) -> Value {
+    match value {
+        Value::String(text) => Value::String(change(text)),
+        Value::Array(items) => items.iter().map(|item| each_text(item, change)).collect(),
+        Value::Object(members) => Value::Object(
+            (members.iter())
+                .map(|(name, value)| (name.clone(), each_text(value, change)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn read_json(file: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// What the run left about its workflow's agents in the Session's folder, in the form of the
+/// recording's `records`: the journal, each agent's metadata and the working directories its
+/// transcript rows name, and the snapshot's progress rows. Agents are named in the order of
+/// their worktrees, those of one worktree as the journal started them.
+fn session_records(finished: &Finished) -> Value {
+    let stdout = std::str::from_utf8(&finished.output.stdout).unwrap();
+    let launch = (stdout.lines())
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find_map(|record| record.get("tool_use_result").cloned())
+        .expect("the launch's result");
+    let folder = Path::new(launch["transcriptDir"].as_str().unwrap());
+    let session = folder.ancestors().nth(3).unwrap();
+    let session_id = session.file_name().unwrap().to_string_lossy();
+    let run = launch["runId"].as_str().unwrap();
+    let journal = fs::read_to_string(folder.join("journal.jsonl")).unwrap();
+    let journal: Vec<Value> = (journal.lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let mut agents: Vec<(String, Value)> = (journal.iter())
+        .filter(|entry| entry["type"] == "started")
+        .map(|entry| {
+            let id = entry["agentId"].as_str().unwrap().to_owned();
+            let meta = read_json(&folder.join(format!("agent-{id}.meta.json")));
+            (id, meta)
+        })
+        .collect();
+    agents.sort_by_key(|(_, meta)| meta["worktreePath"].to_string());
+    let named = |text: &str| {
+        let mut text = text.replace(&*session_id, "{sessionId}");
+        for (n, (id, _)) in agents.iter().enumerate() {
+            text = text.replace(id, &format!("{{agent{}}}", n + 1));
+        }
+        finished.run.norm(&text)
+    };
+    let written: Vec<Value> = (agents.iter())
+        .map(|(id, meta)| {
+            let transcript = fs::read_to_string(folder.join(format!("agent-{id}.jsonl")));
+            let mut cwds: Vec<Value> = Vec::new();
+            for row in transcript.expect("a transcript").lines() {
+                let row: Value = serde_json::from_str(row).unwrap();
+                if let Some(cwd) = row.get("cwd") {
+                    if !cwds.contains(cwd) {
+                        cwds.push(cwd.clone());
+                    }
+                }
+            }
+            json!({"agentId": id, "meta": meta, "transcriptCwd": cwds})
+        })
+        .collect();
+    let snapshot = read_json(&session.join("workflows").join(format!("{run}.json")));
+    let mut rows = snapshot["workflowProgress"].clone();
+    for row in rows.as_array_mut().unwrap() {
+        let row = row.as_object_mut().unwrap();
+        for (name, member) in row.iter_mut().filter(|(_, member)| member.is_u64()) {
+            match name.as_str() {
+                "queuedAt" | "startedAt" | "lastProgressAt" => *member = json!("{epochMs}"),
+                "durationMs" => *member = json!("{durationMs}"),
+                _ => {}
+            }
+        }
+        // Ryuzi's rows have no summary of the last tool call (ticket 47).
+        assert!(!row.contains_key("lastToolSummary"));
+    }
+    let records = json!({"journal": journal, "agents": written, "progress": rows});
+    each_text(&records, &named)
+}
+
+/// What a row tells of an agent's replies. Ryuzi's snapshot takes them when an attempt ends, so
+/// the row of an agent that was stopped after a reply lacks them, isolated or not (ticket 47).
+const OF_REPLIES: [&str; 4] = ["state", "lastToolName", "tokens", "toolCalls"];
+
+/// The run's Session folder is the recorded one: the journal with its keys, each agent's
+/// metadata, member for member, with the worktree it worked in, its transcript's working
+/// directory, and the progress rows. A row's error is Ryuzi's own words, checked by the facts
+/// of [`outside_a_repository_worktree_isolation_is_refused_before_an_agent_starts`]; a row of
+/// an agent stopped after a reply is compared without what [`OF_REPLIES`] names.
+fn check_session(case: &Value, finished: &Finished) {
+    let name = case["case"].as_str().unwrap();
+    let Some(recorded) = case["expect"].get("records") else {
+        return;
+    };
+    let mut recorded = ryuzi_value(recorded);
+    let mut got = session_records(finished);
+    for records in [&mut recorded, &mut got] {
+        for row in records["progress"].as_array_mut().unwrap() {
+            if row.get("error").is_some() {
+                row["error"] = json!("{error}");
+            }
+            if ["iso-ceiling-write", "iso-abandon-write"].contains(&name) {
+                for member in OF_REPLIES {
+                    row.as_object_mut().unwrap().remove(member);
+                }
+            }
+        }
+        // Which of two agents that run at once ends first is not ordered.
+        if name == "iso-two" {
+            let kinds = ["launched", "started", "result"];
+            records["journal"]
+                .as_array_mut()
+                .unwrap()
+                .sort_by_key(|entry| {
+                    let kind = kinds.iter().position(|kind| entry["type"] == *kind);
+                    (kind, entry["agentId"].to_string())
+                });
+        }
+    }
+    assert_eq!(got["journal"], recorded["journal"], "{name}: the journal");
+    let pretty = |value: &Value| serde_json::to_string_pretty(value).unwrap();
+    assert_eq!(
+        pretty(&got["agents"]),
+        pretty(&recorded["agents"]),
+        "{name}: the agents"
+    );
+    assert_eq!(got["progress"], recorded["progress"], "{name}: the progress");
+}
+
 /// The run ended well, sent as many requests as recorded, agents' and main conversation's, wrote
 /// the recorded record kinds, told the recorded result and counts, and left the recorded
 /// repository and Session folder.
@@ -425,6 +559,7 @@ fn check(case: &Value, finished: &Finished) {
         ryuzi_value(&case["expect"]["repository"]),
         "{name}: the repository"
     );
+    check_session(case, finished);
 }
 
 /// The result the script returned, as the notification holds it.
@@ -772,6 +907,7 @@ fn the_print_wait_ceiling_leaves_an_isolated_agents_worktree_locked() {
             ryuzi_value(&case["expect"]["repository"]),
             "{name}: the repository"
         );
+        check_session(&case, &finished);
     }
 }
 

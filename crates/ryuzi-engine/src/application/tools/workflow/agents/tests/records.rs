@@ -268,6 +268,45 @@ fn a_call_refused_for_the_budget_is_journaled_as_failed_without_an_agent() {
     assert_eq!(refused.get("agentId"), None);
 }
 
+/// A call with isolation "remote" takes its number and names its phase, but starts no agent and
+/// has no row and no journal line (workflow-isolation-print.json, remote; for the number and the
+/// phase of a later call, chunk-dy1shxyf.js, `je=++x` and `Ho(Ge)` before `fe?.isolation`). So
+/// the next call is the run's second, and its records are its own.
+#[test]
+fn a_call_after_a_remote_one_keeps_its_records_under_its_own_number() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let remote = Some(json!({"isolation": "remote", "phase": "Away"}));
+    let refused = call(&agents, "away", remote, None);
+    let here = call(&agents, "here", None, Some("Here"));
+    settled(&agents, 1);
+    drop((refused, here));
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    let kinds = ["launched ", "started a1", "result a1"];
+    assert_eq!(told(&memory), kinds);
+    assert_eq!(memory.journal()[1]["phase"], "Here");
+    let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+    let meta: Value = serde_json::from_str(&meta).unwrap();
+    assert_eq!(meta["workflowPhase"], "Here");
+    assert_eq!(meta.get("worktreePath"), None);
+    let snapshot = memory.snapshot();
+    assert_eq!(snapshot["agentCount"], 2);
+    let progress: Vec<String> = (snapshot["workflowProgress"].as_array().unwrap().iter())
+        .map(|entry| match entry["title"].as_str() {
+            Some(title) => format!("{} {title}", entry["index"]),
+            None => format!("call {} {} {}", entry["index"], entry["state"], entry["agentId"]),
+        })
+        .collect();
+    assert_eq!(
+        progress,
+        ["1 Away", "2 Here", r#"call 2 "done" "a1""#]
+    );
+    let row = &snapshot["workflowProgress"][2];
+    assert_eq!(row["label"], "here");
+    assert_eq!(row.get("isolation"), None);
+}
+
 /// The journal's lines, each as its type and the agent it names.
 fn told(memory: &Memory) -> Vec<String> {
     (memory.journal().iter())
