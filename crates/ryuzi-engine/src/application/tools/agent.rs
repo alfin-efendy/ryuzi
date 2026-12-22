@@ -1792,9 +1792,6 @@ fn prepare<E: Effects>(
             .reminders
             .retain(|reminder| *reminder != attribution);
     }
-    if let Some(environment) = &mut context.environment {
-        child.append_listings(environment, child.announcement().as_deref());
-    }
     let watched_as = call.text("name").unwrap_or(name);
     let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
     Ok(Child {
@@ -1823,6 +1820,20 @@ fn prepare<E: Effects>(
         opening: Vec::new(),
         tap: watched,
     })
+}
+
+/// Lists for the sub-agent `child` what it can use, once its call settled whether it runs in the
+/// `foreground`: a background one has no Cron tools (fixtures/background/
+/// subagent-worktree-print.json, fg-noop and bg-noop). A fork has the conversation's own list.
+fn announce(child: &mut Child, foreground: bool) {
+    let mut offer = judged(&child.judgement);
+    offer.foreground_child = foreground;
+    if child.fork.is_some() {
+        return;
+    }
+    if let Some(environment) = &mut Arc::make_mut(&mut child.context).environment {
+        offer.append_listings(environment, offer.announcement().as_deref());
+    }
 }
 
 /// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
@@ -2711,6 +2722,7 @@ pub(super) fn run_with_questions<E: Effects>(
                     || child.background
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
+    announce(&mut child, !background);
     if background {
         let description = call.text("description").unwrap_or_default();
         let listed = Listed::launched(
@@ -2730,7 +2742,6 @@ pub(super) fn run_with_questions<E: Effects>(
             Err(text) => refused(text),
         };
     }
-    judged(&child.judgement).foreground_child = true;
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {

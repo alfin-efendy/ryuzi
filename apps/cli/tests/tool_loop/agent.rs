@@ -583,7 +583,9 @@ fn run_1() {
         child["messages"][0]["content"][1]["text"],
         call["input"]["prompt"]
     );
-    assert!(environment(&child).contains(&child_announcement()));
+    // A background sub-agent has no Cron tools (subagent-worktree-print.json, bg-noop).
+    let announced = child_announcement().replace("CronCreate\nCronDelete\nCronList\n", "");
+    assert!(environment(&child).contains(&announced));
 
     let told = &expect["requests"][3]["messages"][5]["blocks"][0];
     let messages = last["messages"].as_array().unwrap();
