@@ -445,6 +445,13 @@ fn timed(since: i64, period: i64, at: i64) -> Option<bool> {
     }
 }
 
+/// The harness time the editor hint of the Ctrl+J written at `key` was first drawn, from which
+/// its 5 s period runs: the program starts the period when it handles the key, which a busy
+/// machine does seconds after the write. `key` when the hint was not drawn.
+fn hint_start(capture: &Capture, key: i64) -> i64 {
+    capture.output_time_of("Notepad", key).unwrap_or(key)
+}
+
 /// A launch's profile and temporary directory after it exits: the seed with
 /// hasUsedBackslashReturn, the prompt history of the `submitted` prompts, and nothing else
 /// (ADR 0015, ADR 0019).
@@ -527,7 +534,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         );
         assert_drawn_cursor(first, size.1 - 3, 2, &context);
 
-        let ctrl_j = capture.input_times("s1 input")[0];
+        let ctrl_j = hint_start(&capture, capture.input_times("s1 input")[0]);
         let block = capture.input_times("s12 input")[0];
         for edit in &edits {
             let screen = capture.screen(&edit.label);
@@ -786,16 +793,17 @@ fn composer_editing_in_the_classic_renderer() {
         let start = classic_rows(columns, 0, &shown, &empty, DEFAULT_FOOTER, None);
         let mut steps = vec![composer(), wait_for_rows("start", &start, size.1)];
         steps.extend(edits_drawn(&edits, size.1, |_| 6));
-        // The frame the clearing Ctrl+C draws, whole: a shortened frame leaves the rows below it
-        // blank, and the draft it replaces was taller.
-        let mut cleared = classic_rows(columns, 0, &shown, &empty, CTRL_C_HINT, None);
+        // The frame the Ctrl+C that clears draws: the hint lasts for the exit window, so its
+        // snapshot is taken as the frame is drawn. The draft it replaces was taller: the rows
+        // below the frame are blank once the paste is gone from the screen.
+        let cleared = classic_rows(columns, 0, &shown, &empty, CTRL_C_HINT, None);
         let below = cleared.last().map_or(0, |(at, _)| at + 1);
-        cleared.extend((below..size.1).map(|at| (at, String::new())));
         steps.extend([
             // As in the fullscreen test: 300 ms past PASTE_HINT for the frame that ends the hint.
             sleep("paste-hint-over", 8300),
             quick(keys("clear-paste", &["Ctrl+C"])),
-            wait_for_rows("clear-1", &cleared, size.1),
+            quick(wait_for_rows("clear-1", &cleared, size.1)),
+            wait_gone("cleared-below", "ABCDEFGHIJ"),
             wait_gone("window-1", CTRL_C_HINT),
             text("kitty", "kitty"),
             quick(raw("kitty-enter", "\x1b[13;2u")),
@@ -817,7 +825,7 @@ fn composer_editing_in_the_classic_renderer() {
             &context,
         );
 
-        let ctrl_j = capture.input_times("s1 input")[0];
+        let ctrl_j = hint_start(&capture, capture.input_times("s1 input")[0]);
         for edit in &edits {
             let screen = capture.screen(&edit.label);
             let at = capture.snapshot_time(&edit.label);
@@ -853,11 +861,26 @@ fn composer_editing_in_the_classic_renderer() {
         }
 
         // A shortened frame leaves the rows below it blank.
-        assert_screen(
-            capture.screen("clear-1"),
-            &classic_rows(columns, 0, &shown, &empty, CTRL_C_HINT, None),
-            &format!("{context}: Ctrl+C clears"),
-        );
+        let clears = capture.screen("clear-1");
+        for index in 0..below {
+            let want = cleared
+                .iter()
+                .find(|(at, _)| *at == index)
+                .map_or("", |(_, text)| text.as_str());
+            assert_eq!(
+                row(clears, index),
+                want,
+                "{context}: Ctrl+C clears: row {index}"
+            );
+        }
+        let gone = capture.screen("cleared-below");
+        for index in below..size.1 {
+            assert_eq!(
+                row(gone, index),
+                "",
+                "{context}: Ctrl+C clears: row {index} below"
+            );
+        }
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
         assert_screen(
             capture.screen("kitty-newline"),
@@ -947,7 +970,7 @@ fn resize_with_a_draft_under_cmd() {
         steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch_under_cmd(&workspace, (120, 40), &steps);
         let at = |label: &str| capture.snapshot_time(label);
-        let ctrl_j = capture.input_times("ctrl-j")[0];
+        let ctrl_j = hint_start(&capture, capture.input_times("ctrl-j")[0]);
         let check_wide = |label: &str, column: usize| {
             let screen = capture.screen(label);
             let hint = timed(ctrl_j, 5000, at(label));
