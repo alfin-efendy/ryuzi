@@ -40,7 +40,7 @@ fn runner() -> (Start, Receiver<Started>) {
             return Box::new(|| super::ended(End::Stopped, 0, 0));
         }
         let id = format!("a-{task}");
-        let _ = (attempt.begin)(&id, "model-1");
+        let _ = (attempt.begin)(&id, "model-1", "model-1");
         let started = Started {
             prompt: task,
             entered,

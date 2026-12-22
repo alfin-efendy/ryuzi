@@ -44,7 +44,8 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_user_shell(now, transcript);
+        let brought = self.receive_peers(transcript);
+        let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
@@ -59,6 +60,8 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
+        // A background agent runs from the call that launched it, beside the Turn.
+        took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
         }
@@ -89,7 +92,10 @@ impl Conversation {
             }
         }
         let Some(running) = &mut self.running else {
-            return self.notify(now, transcript) || took;
+            // Another Session's messages wait for the person's own queued input.
+            let sent = self.notify(now, transcript)
+                || queue.is_empty() && self.submit_peers(now, transcript);
+            return sent || took;
         };
         if let Some(title) = running.titles.as_ref().and_then(TitleRequests::take_title) {
             if self.session_name.is_none() || !self.title_from_rename {
@@ -208,11 +214,7 @@ impl Conversation {
                     // again.
                     let mut search = None;
                     if let Some(shown) = running.call.as_mut().filter(|_| !child) {
-                        shown.describe(
-                            &call,
-                            self.places.as_ref(),
-                            tools::judged(&self.judgement).shell_mode(),
-                        );
+                        shown.describe(&call, self.places.as_ref());
                         shown.flat = self.flat;
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
@@ -293,15 +295,21 @@ impl Conversation {
                             self.blocked_draft = Some(Draft::join(&blocked));
                         }
                     }
-                    if prompts.is_empty() {
+                    // Messages from other Sessions join the same request, after the
+                    // person's own words.
+                    let messages = self.peers.as_ref().map(peers::Desk::messages);
+                    let messages = messages.unwrap_or_default();
+                    if prompts.is_empty() && messages.is_empty() {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
                     );
-                    let recorded =
+                    let mut recorded =
                         tools::waiting_blocks(&prompts.iter().map(Draft::text).collect::<Vec<_>>());
+                    let received = peers::waiting_message_blocks(&messages);
+                    recorded.extend(received.iter().map(|prompt| prompt.block.clone()));
                     let written = running
                         .log
                         .lock()
@@ -320,6 +328,7 @@ impl Conversation {
                         block,
                         notes: notes.next().unwrap_or_default(),
                     });
+                    let batch = batch.chain(received);
                     if reply.send(Ok(batch.collect())).is_ok() {
                         if let Some(titles) = &mut running.titles {
                             for prompt in &prompts {
@@ -327,11 +336,16 @@ impl Conversation {
                             }
                         }
                         queue.drain(..prompts.len());
+                        if let Some(desk) = &mut self.peers {
+                            desk.handed_over(messages.len());
+                        }
                         running.collapse_call(transcript);
                         transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
                             line: line.echo(),
                             result: Vec::new(),
                         }));
+                        transcript
+                            .extend(messages.iter().map(|content| peers::message_entry(content)));
                     }
                 }
                 Event::Unrecorded(why) => {
@@ -359,7 +373,6 @@ impl Conversation {
                     CallContext {
                         model: self.chat.model_id(),
                         places: self.places.as_ref(),
-                        mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
                         flat: self.flat,
                         preferences: &self.preferences,
@@ -458,8 +471,11 @@ impl Conversation {
                 }
             }
         }
-        if let Some(outgoing) = launched {
-            self.launch_agents(outgoing, transcript);
+        // The agents the Turn handed over at its last calls, any it left queued, then their rows.
+        self.take_handed_agents();
+        match launched {
+            Some(outgoing) => self.launch_agents(outgoing, transcript),
+            None => self.draw_launches(transcript),
         }
         if omitted {
             self.drop_failed_point();

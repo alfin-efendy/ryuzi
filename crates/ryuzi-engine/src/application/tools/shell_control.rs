@@ -17,7 +17,9 @@ pub fn start_record(
     let task = &began.task;
     if let Some(launched) = &began.launched {
         let model = launched.model.as_deref().unwrap_or(model);
-        return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
+        let description = &began.shell.description;
+        let resumable = launched.resumable;
+        return agent::launch_record(task, description, model, &launched.prompt, resumable);
     }
     match monitor::input(&call.input, entrypoint) {
         Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
@@ -152,6 +154,7 @@ impl<E: Effects> Actions<E> {
         self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.names = Default::default();
         self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
@@ -218,6 +221,11 @@ impl<E: Effects> Actions<E> {
         self.workflows.on_end = log;
     }
 
+    /// Notify the client's debug log of a workflow agent's `model` option that was ignored.
+    pub fn on_ignored_workflow_model(&mut self, log: fn(&str)) {
+        self.workflows.on_ignored_model = log;
+    }
+
     /// Starts the agents of each workflow run on the Session's shared child runner with
     /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
     /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
@@ -250,7 +258,8 @@ impl<E: Effects> Actions<E> {
     /// The background tasks that run, in the order they started: the commands, and the
     /// sub-agents launched in the background that have not run yet.
     pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
-        let agents = self.agents.queued.iter().map(agent::Queued::shell);
+        let queued = self.agents.queued.iter().chain(&self.agents.resumed);
+        let agents = queued.map(agent::Queued::shell);
         // Print mode's sub-agents run from their calls on ([`Actions::start_agents`]); the
         // shell lists its running ones itself.
         let print = self.judged().entrypoint == Entrypoint::Print;
@@ -761,6 +770,7 @@ impl<E: Effects> Actions<E> {
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let (start, isolate) = spawner(self.workflow_template(&call.id));
             let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+                .choosing(self.workflow_choice(self.workflows.on_ignored_model))
                 .reading(self.effects.patterns());
             agents.warm_with(self.workflows.warmth.clone());
             agents.isolate_with(isolate);
@@ -843,10 +853,12 @@ impl<E: Effects> Actions<E> {
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,
     /// and the run as a task that runs no command. The Session counts the usage of the run's
     /// agents once its end is taken up, as a background sub-agent's
-    /// (fixtures/background/workflow-agents-print.json, one: modelUsage).
+    /// (fixtures/background/workflow-agents-print.json, one: modelUsage), each under the Model it
+    /// ran on (workflow-model-print.json).
     fn workflow_notification(&mut self, ended: workflow::End) -> Notification {
-        let stats = &mut self.agents.stats;
-        stats.usage = std::mem::take(&mut stats.usage) + ended.usage.clone();
+        for (model, usage) in &ended.usage {
+            self.agents.stats.spent(model.as_deref(), usage);
+        }
         let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
         task.shell.started = ended.started;
         task.running = self.running_tasks();

@@ -7,13 +7,15 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::cross_session::same_name;
 use crate::domain::session::{Entrypoint, Message};
+use crate::domain::turn::Usage;
 
 /// How often a sub-agent that waits for the ends of its own sub-agents looks whether it was
 /// stopped.
@@ -79,6 +81,12 @@ impl Running {
         self.0.load(Ordering::SeqCst)
     }
 
+    /// A place among them, whatever their number.
+    fn taken(&self) -> Slot {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Slot(self.0.clone())
+    }
+
     fn slot(&self, limit: usize) -> Option<Slot> {
         // Different workers can prepare launches together. Check and reserve in one update.
         self.0
@@ -97,6 +105,43 @@ struct Slot(Arc<AtomicUsize>);
 impl Drop for Slot {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The agent ID and the name of each sub-agent the conversation started, at any depth: the main
+/// conversation's Actions and each sub-agent's share them, so that a message one sends to
+/// another's name goes to no other Session (chunk-xs97k5af.js `me`, `agentNameRegistry`).
+#[derive(Debug, Default, Clone)]
+pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
+
+#[derive(Debug)]
+struct Named {
+    id: String,
+    name: Option<String>,
+}
+
+impl Names {
+    fn all(&self) -> MutexGuard<'_, Vec<Named>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn add(&self, id: &str, name: Option<&str>) {
+        self.all().push(Named {
+            id: id.to_owned(),
+            name: name.map(str::to_owned),
+        });
+    }
+
+    /// The sub-agent `id` was not started after all.
+    pub(super) fn remove(&self, id: &str) {
+        self.all().retain(|named| named.id != id);
+    }
+
+    /// Whether `to` is the agent ID or the name of one.
+    pub(in super::super) fn hold(&self, to: &str) -> bool {
+        self.all().iter().any(|Named { id, name }| {
+            same_name(to, id) || name.as_deref().is_some_and(|name| same_name(to, name))
+        })
     }
 }
 
@@ -122,14 +167,31 @@ impl Place {
             _slot: None,
         }
     }
+
+    /// Gives up its place among the sub-agents running.
+    pub(super) fn release(&mut self) {
+        self._slot = None;
+    }
 }
 
 impl Runner {
+    /// The place of a resumed sub-agent: one of the main conversation's, counted among those
+    /// running, and past the limit on launches (agent-resume-print.json, p-limit).
+    pub(super) fn resumed_place(&self) -> Place {
+        Place {
+            depth: 1,
+            parent: None,
+            _slot: Some(self.running.taken()),
+        }
+    }
+
     /// The runner of a background sub-agent's own Actions: the agent types, the variables and
     /// the limits of this one, and the same count of running sub-agents, so that the sub-agent
     /// launches sub-agents of its own as these Actions do.
     pub(super) fn for_worker(&self) -> Runner {
         Runner {
+            peers: self.peers.clone(),
+            names: self.names.clone(),
             context: self.context.clone(),
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),
@@ -176,7 +238,26 @@ impl Stats {
                 None => self.by_type.push((name.clone(), *launches)),
             }
         }
-        self.usage = std::mem::take(&mut self.usage) + other.usage.clone();
+        self.spent(None, &other.usage);
+        for (model, usage) in &other.models {
+            self.spent(Some(model), usage);
+        }
+    }
+
+    /// Adds the `usage` of agents on the Model ID `model`, `None` for the main Model.
+    pub(in crate::application::tools) fn spent(&mut self, model: Option<&str>, usage: &Usage) {
+        let total = match model {
+            None => &mut self.usage,
+            Some(model) => {
+                let known = self.models.iter().position(|(known, _)| known == model);
+                let at = known.unwrap_or_else(|| {
+                    self.models.push((model.to_owned(), Usage::default()));
+                    self.models.len() - 1
+                });
+                &mut self.models[at].1
+            }
+        };
+        *total = std::mem::take(total) + usage.clone();
     }
 
     /// Counts a launch at `depth`.

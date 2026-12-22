@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::application::chat::NO_EFFORT;
 use crate::application::tools::structured_output::Outcome;
 use crate::application::workflow::lookup::{Definition, Found, Source};
 use crate::application::workflow::{Call, Settlement};
@@ -327,7 +328,7 @@ fn a_call_starts_one_attempt_with_its_framed_prompt_and_answers_with_the_final_m
         (1, 1, 0, 0)
     );
     assert_eq!((counts.tokens, counts.tool_uses), (13, 0));
-    assert_eq!(agents.usage(), usage(12, 5));
+    assert_eq!(agents.usage_by_model(), [(None, usage(12, 5))]);
     assert_eq!(agents.spent(), 5);
     agents.stop();
 }
@@ -594,6 +595,58 @@ fn a_script_run_by_name_with_agents_launches_a_named_child() {
     }
 }
 
+/// A named child's agent() call is one of the run's own, so its Model and effort are chosen as
+/// the run's are (chunk-dy1shxyf.js: the child's `agent` calls the run's `agent` hook with the
+/// call's options).
+#[test]
+fn a_named_childs_agents_choose_their_model_as_the_runs_own_do() {
+    let (start, chosen) = choosing_start(Vec::new());
+    let agents = choosing(start, Defaults::default());
+    let runner: Arc<dyn crate::application::workflow::Runner + Send + Sync> =
+        Arc::new(crate::adapters::output::workflow::QuickJs::default());
+    let definition = |name: &str, body: &str| Definition {
+        source: Source::Project,
+        name: name.to_owned(),
+        description: format!("Marker {name}"),
+        script: format!(
+            "export const meta = {{ name: '{name}', description: 'Marker {name}' }};\n{body}"
+        ),
+        file: None,
+    };
+    let found = Found {
+        user: Vec::new(),
+        projects: vec![vec![
+            definition("flow", "return await workflow('child');"),
+            definition(
+                "child",
+                "return await agent('task', { model: 'sonnet', effort: 'high' });",
+            ),
+        ]],
+    };
+    let catalog = super::super::catalog(found, runner.as_ref());
+    let tool = super::super::super::tests::call("toolu_wf48", "Workflow", r#"{"name":"flow"}"#);
+    let mut runs = super::super::Runs::default();
+    let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
+    super::super::launch(
+        &tool,
+        runner,
+        &mut runs,
+        None,
+        Some(agents),
+        output,
+        catalog,
+    )
+    .unwrap();
+    let end = runs.ends.recv_timeout(WAIT).expect("the run ended");
+    runs.sender.send(end).unwrap();
+    let told = runs.next_end().expect("the end is told");
+    assert!(told.completed, "{}", told.notice);
+    assert_eq!(
+        *lock(&chosen),
+        [(Some("id-of-sonnet".to_owned()), Some("high".to_owned()))]
+    );
+}
+
 #[test]
 fn a_stalled_attempt_starts_again_as_a_retry_and_its_success_answers() {
     let (start, workers) = workers();
@@ -764,6 +817,152 @@ fn stopping_the_agents_stops_the_running_attempts_and_drops_the_waiting_calls() 
     assert!(late.unanswered());
     assert!(workers.attempts.try_recv().is_err());
     assert_eq!(agents.counts().stopped, 1);
+}
+
+/// The workflow model variable gives no Model when empty or inherit, and under FORCE only when a
+/// managed setting holds the same value. The managed cases are not recorded: source only
+/// (chunk-fm7v07zc.js `vAt`).
+#[test]
+fn the_workflow_model_applies_unless_empty_or_inherit_and_under_force_only_when_managed() {
+    for unset in [None, Some(""), Some("  "), Some("inherit"), Some("Inherit")] {
+        assert_eq!(override_model(unset, false, None), None, "{unset:?}");
+    }
+    let probe = Some("probe".to_owned());
+    assert_eq!(override_model(Some(" probe "), false, None), probe);
+    assert_eq!(override_model(Some("probe"), true, None), None);
+    assert_eq!(override_model(Some("probe"), true, Some("other")), None);
+    assert_eq!(override_model(Some("probe"), true, Some(" probe ")), probe);
+    assert_eq!(override_model(Some("inherit"), true, Some("inherit")), None);
+}
+
+/// The Model and effort each attempt was started with.
+type Chosen = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+
+/// A start that keeps each attempt's Model and effort and ends the attempts as `ends` says, in
+/// order, and then with a text.
+fn choosing_start(ends: Vec<End>) -> (Start, Chosen) {
+    let chosen = Chosen::default();
+    let kept = chosen.clone();
+    let ends = Mutex::new(ends.into_iter());
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        lock(&kept).push((attempt.model, attempt.effort));
+        let end = lock(&ends)
+            .next()
+            .unwrap_or_else(|| End::Completed("ok".into()));
+        Box::new(move || ended(end, 0, 0))
+    });
+    (start, chosen)
+}
+
+/// A resolver that knows `sonnet` and `probe` and refuses every other name.
+fn resolver() -> Models {
+    Arc::new(|name| match name {
+        "sonnet" => Ok("id-of-sonnet".into()),
+        "probe" => Ok("probe".into()),
+        other => Err(format!("No provider offers the model {other}")),
+    })
+}
+
+/// A run that chooses from `defaults`, on attempts `start` starts.
+fn choosing(start: Start, defaults: Defaults) -> Agents {
+    Agents::new(start, 1, None, None).choosing(Choice {
+        defaults,
+        models: Some(resolver()),
+        ignored: None,
+    })
+}
+
+/// One agent of a run that chooses from `defaults`, called with `options`: what its attempt was
+/// started with.
+fn attempt_of(defaults: Defaults, options: Value) -> (Option<String>, Option<String>) {
+    let (start, chosen) = choosing_start(Vec::new());
+    let agents = choosing(start, defaults);
+    let pending = call(&agents, "task", Some(options), None);
+    assert_eq!(pending.answer(), Settlement::Value(Some(json!("ok"))));
+    agents.stop();
+    let chosen = lock(&chosen).clone();
+    assert_eq!(chosen.len(), 1);
+    chosen[0].clone()
+}
+
+/// The call's model goes through the resolver; its effort names a level in any case, `med` for
+/// medium; an integer asks for no effort; anything else leaves RYUZI_SUBAGENT_EFFORT, else the
+/// level in force (workflow-model-print.json, base and sub-effort).
+#[test]
+fn a_call_chooses_its_attempts_model_and_effort() {
+    let none = Defaults::default;
+    let effort = |value: Value| attempt_of(none(), json!({ "effort": value })).1;
+    let named = |level: &str| Some(level.to_owned());
+    assert_eq!(
+        attempt_of(none(), json!({"model": "sonnet", "effort": "HIGH"})),
+        (named("id-of-sonnet"), named("high"))
+    );
+    assert_eq!(effort(json!("med")), named("medium"));
+    assert_eq!(effort(json!(3)), named(NO_EFFORT));
+    assert_eq!(effort(json!("3")), named(NO_EFFORT));
+    for value in [
+        json!("bogus"),
+        json!("ultra"),
+        json!(2.5),
+        json!({}),
+        json!(""),
+    ] {
+        assert_eq!(effort(value.clone()), None, "{value}");
+    }
+    let low = Defaults {
+        effort: Some("LOW".into()),
+        ..none()
+    };
+    assert_eq!(
+        attempt_of(low.clone(), json!({"effort": "bogus"})).1,
+        named("low")
+    );
+    assert_eq!(attempt_of(low, json!({"effort": "max"})).1, named("max"));
+    for value in [json!(""), json!(null), json!(false), json!(0)] {
+        assert_eq!(attempt_of(none(), json!({ "model": value })).0, None);
+    }
+}
+
+/// A Model the resolver refuses fails the call with that refusal (ADR 0036): no attempt starts,
+/// and the call counts as a failed agent, as one whose model is no name does.
+#[test]
+fn a_model_that_cannot_be_sent_fails_the_call_without_an_attempt() {
+    let unknown = "No provider offers the model nosuch";
+    for (options, workflow, expected) in [
+        (json!({"model": "nosuch"}), None, unknown),
+        (json!({}), Some("nosuch"), unknown),
+        (json!({"model": 5}), None, "model"),
+    ] {
+        let (start, chosen) = choosing_start(Vec::new());
+        let defaults = Defaults {
+            workflow: workflow.map(str::to_owned),
+            ..Defaults::default()
+        };
+        let agents = choosing(start, defaults);
+        let pending = call(&agents, "task", Some(options), None);
+        let Settlement::Error(message) = pending.answer() else {
+            panic!("the call did not throw");
+        };
+        assert!(message.contains(expected), "{message}");
+        let counts = agents.counts();
+        assert_eq!((counts.agents, counts.done, counts.errors), (1, 0, 1));
+        assert_eq!(agents.rows()[0].state, State::Failed);
+        assert!(lock(&chosen).is_empty(), "no attempt started");
+        agents.stop();
+    }
+}
+
+/// A stalled agent starts again on the Model and effort its call chose.
+#[test]
+fn a_retried_agent_keeps_its_model_and_effort() {
+    let (start, chosen) = choosing_start(vec![End::Stalled]);
+    let agents = choosing(start, Defaults::default());
+    let options = json!({"model": "probe", "effort": "low"});
+    let pending = call(&agents, "task", Some(options), None);
+    assert_eq!(pending.answer(), Settlement::Value(Some(json!("ok"))));
+    let one = (Some("probe".to_owned()), Some("low".to_owned()));
+    assert_eq!(*lock(&chosen), [one.clone(), one]);
+    agents.stop();
 }
 
 // A call with `schema` (ticket 51; fixtures/background/workflow-schema-print.json).

@@ -2774,7 +2774,13 @@ impl Shell<'_> {
                 }
                 None
             };
-            if let (Some(hint), Some(index)) = (hint, rows.iter().rposition(|row| !row.is_empty()))
+            let title = (rows.iter().position(|row| row == super::peer_review::TITLE))
+                .filter(|_| self.conversation.reviewing());
+            if let (Some(hint), Some(index)) = (hint, title) {
+                let room = width.saturating_sub(1 + super::peer_review::TITLE.len());
+                rows[index].push_str(&format!("{:>room$}", hint.trim_start()));
+            } else if let (Some(hint), Some(index)) =
+                (hint, rows.iter().rposition(|row| !row.is_empty()))
             {
                 rows[index] = hint.to_owned();
                 panel_styles.retain(|(row, ..)| *row != index);

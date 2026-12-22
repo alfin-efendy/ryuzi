@@ -69,6 +69,8 @@ struct Recorder {
     replies: Mutex<HashMap<String, Result<Value, String>>>,
     /// Every agent without a reply is answered with its prompt.
     echo: bool,
+    /// What [`Callbacks::ignores_model`] answers.
+    ignores_model: bool,
     children: Mutex<HashMap<Reference, Result<ChildScript, String>>>,
     held_lookup: Mutex<Option<mpsc::Sender<Resolution>>>,
     spent: AtomicU64,
@@ -230,6 +232,10 @@ impl Recorder {
 }
 
 impl Callbacks for Recorder {
+    fn ignores_model(&self) -> bool {
+        self.ignores_model
+    }
+
     fn agent(&self, mut call: AgentCall, answer: Answer) {
         let key = std::mem::take(&mut call.key);
         self.keys.lock().unwrap().push((call.prompt.clone(), key));

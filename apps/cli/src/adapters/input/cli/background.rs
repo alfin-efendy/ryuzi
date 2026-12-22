@@ -177,7 +177,8 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// The Session's process of the background job `job`: `--session-id <id>`, its Session options
 /// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), with
 /// `--fork-session --resume <value>` before them for a copy of a conversation; or `--resume <id>`
-/// and the prompt after `--` for a Session that goes on or is woken. A Session a shell handed
+/// and the prompt after `--` for a Session that goes on or is woken, or with a restart's
+/// permission mode (domain::background::Launch::restart_arguments). A Session a shell handed
 /// over takes that shell's launch options in place of the Session options, its prompt after `--`
 /// only. `job` is the Session's short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
@@ -209,13 +210,22 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         .filter(|word| *word != background::REPLY_ON_RESUME)
         .collect();
     let (mut options, taken) = background::leading_options(&words).ok()?;
+    // The worktree of a resumed Session is where its worker started it.
+    if resume && options.worktree.is_some() {
+        return None;
+    }
     let mut carried = Vec::new();
     let prompt = match &words[taken..] {
-        [] if !resume || words.is_empty() => marked,
+        [] => marked,
         [prompt] if !resume && marked.is_none() && !prompt.starts_with('-') => Some(*prompt),
         // A shell's launch options, read as that shell read them.
         _ if resume || fork_of.is_some() => {
-            shell_options(&words)?;
+            let Invocation::Interactive { worktree, .. } = shell_options(&words)? else {
+                return None;
+            };
+            if resume && worktree.is_some() {
+                return None;
+            }
             carried = words.iter().map(|word| (*word).to_owned()).collect();
             options = Default::default();
             marked
@@ -716,10 +726,24 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::Ended => {
-                report(format!("Session {short} has exited."));
+                let why = daemon::failure(&profile, &short)
+                    .filter(|why| !why.is_empty())
+                    .map(|why| format!(" ({why})"))
+                    .unwrap_or_default();
+                report(format!("Session {short} has exited{why}."));
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::NoSession if !woken => {
+                // One the service gave up is not woken (chunk-06334fgv.js, the failed job), unless
+                // its Workspace was not trusted: the service checks that again.
+                let why = daemon::failure(&profile, &short);
+                if let Some(why) = why.filter(|why| why != background::UNTRUSTED) {
+                    let why = match why.is_empty() {
+                        true => "it crashed repeatedly",
+                        false => &why,
+                    };
+                    return refuse(&format!("Session {short} can't start — {why}"), 1);
+                }
                 if named.is_some() {
                     return refuse(
                         &format!(
@@ -1216,9 +1240,12 @@ mod tests {
         let mut woken = vec!["--resume", id];
         woken.extend(options);
         assert_eq!(taken(&woken), Some((None, false, model, 1)));
-        // Words no shell could have been launched with are not taken.
-        woken.push("--nonsense");
-        assert_eq!(taken(&woken), None);
+        // Words no shell could have been launched with are not taken, nor a worktree: a resumed
+        // Session works where its worker starts it.
+        for refused in [&["--nonsense"][..], &["-w", "c12wt"]] {
+            let launch = [&woken[..], refused].concat();
+            assert_eq!(taken(&launch), None, "{refused:?}");
+        }
     }
 
     /// The options that name a Session, a worktree, the Model, the mode or this terminal stay
@@ -1291,8 +1318,9 @@ mod tests {
         }
     }
 
-    /// A woken Session's process continues its conversation: `--resume <id>` and nothing else,
-    /// only as the process its worker started for that Session.
+    /// A woken or restarted Session's process continues its conversation: `--resume <id>`, with
+    /// the launch's permission mode on a restart, and only as the process its worker started for
+    /// that Session.
     #[test]
     fn a_woken_sessions_process_resumes_its_conversation() {
         let id = "0c12c12c-1111-4222-8333-c12c12c00001";
@@ -1300,6 +1328,12 @@ mod tests {
             hosted(&["--resume", id], Some("0c12c12c")),
             Some(Invocation::Hosted { session_id, prompt: None, resume: true, fork_of: None, options, .. }) if session_id == id && options == SessionOptions::default()
         ));
+        assert!(matches!(
+            hosted(&["--resume", id, "--permission-mode", "default"], Some("0c12c12c")),
+            Some(Invocation::Hosted { resume: true, prompt: None, options, .. })
+                if options.mode == Some(crate::domain::permission::Mode::Default)
+        ));
+        assert!(hosted(&["--resume", id, "-w", "c12wt"], Some("0c12c12c")).is_none());
         assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
         assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());

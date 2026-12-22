@@ -13,6 +13,10 @@ mod attach;
 mod common;
 #[path = "background/logs.rs"]
 mod logs;
+#[path = "background/messaging.rs"]
+mod messaging;
+#[path = "background/restart.rs"]
+mod restart;
 #[path = "background/resume.rs"]
 mod resume;
 #[path = "background/slash.rs"]
@@ -610,7 +614,7 @@ mod processes {
         end_with(pid, started, 1)
     }
 
-    /// [`end`] with the exit status `code`.
+    /// [`end`], with the exit status `code` for the process it ends.
     pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
@@ -1561,22 +1565,39 @@ fn check_end(first: &str) {
         _ => unreachable!(),
     }
     tree.gone();
-    wait_for(
-        Duration::from_secs(10),
-        "the worker to leave the roster",
-        || {
-            probe.read("daemon/roster.json")["workers"][&short]
-                .is_null()
-                .then_some(())
-        },
-    );
-    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-    assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
-    assert!(probe.session(&short).is_none());
-    assert_eq!(
-        probe.control(json!({"op":"terminal","short":short}))["code"],
-        "ENOJOB"
-    );
+    // A shell that exits on its own releases its registrations. A worker or console host that
+    // is ended is a crash: the service starts another worker for the same Session (ticket 64).
+    let replaced = if first == "shell" {
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the roster",
+            || {
+                probe.read("daemon/roster.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
+        assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        assert!(probe.session(&short).is_none());
+        assert_eq!(
+            probe.control(json!({"op":"terminal","short":short}))["code"],
+            "ENOJOB"
+        );
+        None
+    } else {
+        wait_for(Duration::from_secs(40), "a replacement worker", || {
+            (worker_of(&probe, &short) != tree.worker).then_some(())
+        });
+        registered(&probe, &short);
+        owned.record();
+        let replaced = Tree::record(&probe, &short, &mut owned);
+        assert_eq!(
+            probe.read("daemon/roster.json")["workers"][&short]["attempt"],
+            2
+        );
+        Some(replaced)
+    };
     assert!(probe.exists(&format!("jobs/{short}/state.json")));
     for (pid, started) in [survivor.worker, survivor.shell, survivor.console] {
         assert!(processes::running(pid, started));
@@ -1591,6 +1612,9 @@ fn check_end(first: &str) {
         number(&lock["procStartFt"])
     ));
     survivor.gone();
+    if let Some(replaced) = replaced {
+        replaced.gone();
+    }
     owned.end();
 }
 
@@ -2058,10 +2082,14 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
     assert_eq!(longest_rule(&text_of(&repaint)), 120, "{repaint:?}");
     assert!(!repaint.contains("\u{1b}[41;"), "{repaint:?}");
     thread::sleep(Duration::from_secs(1));
+    // A repaint draws the composer's rules again. The other Session may only take down the effort
+    // notice of its first ten seconds meanwhile.
+    let other = probe.screen_output(&shorts[1]);
+    let since = other.strip_prefix(&second).expect("the kept output");
     assert_eq!(
-        probe.screen_output(&shorts[1]),
-        second,
-        "the other Session changed"
+        longest_rule(&text_of(since)),
+        0,
+        "the other Session changed: {since:?}"
     );
     let unknown =
         probe.control(json!({"op": "resize", "short": "00000000", "cols": 80, "rows": 24}));
@@ -3833,6 +3861,18 @@ impl Console {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Console {
+        Console::host_in(probe, &probe.workspace, mock, owned, args, env)
+    }
+
+    /// [`Console::host`] in the Workspace `cwd`.
+    fn host_in(
+        probe: &Probe,
+        cwd: &Path,
+        mock: &MockProvider,
+        owned: &mut Owned,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Console {
         use std::os::windows::process::CommandExt;
         let pipe = format!(
             r"\\.\pipe\ryuzi-test-{}-{}",
@@ -3842,7 +3882,7 @@ impl Console {
         let program = env!("CARGO_BIN_EXE_ryuzi");
         let mut words = vec!["--bg-pty-host", pipe.as_str(), "200", "50", "--", program];
         words.extend(args);
-        let mut command = probe.command(&probe.workspace, &words, mock);
+        let mut command = probe.command(cwd, &words, mock);
         command.env_remove("RYUZI_BACKGROUND_JOB");
         for (name, value) in env {
             command.env(name, value);
@@ -4287,13 +4327,30 @@ fn a_peer_is_told_once_when_the_session_is_next_idle_and_at_exit() {
 
     // Idle already: told once it settles, with no Turn's end to report.
     let idle = message_id();
-    let message = json!({"type": "user", "message": {"role": "user", "content": "hello"},
-        "from": peer.address(), "msg_id": message_id()});
-    let lines = [auth(&token), message, notify(&peer.address(), &idle)];
-    post(&path, &lines);
+    post(&path, &[auth(&token), notify(&peer.address(), &idle)]);
     let batch = peer.next(Duration::from_secs(20)).expect("the idle notice");
     let notice = peer.notice(&batch, &path, &idle, "idle");
     assert!(notice.get("finished_at").is_none(), "{notice}");
+
+    // A message the Session takes starts a Turn, so a request beside it waits for that
+    // Turn's end.
+    let beside = message_id();
+    let message = json!({"type": "user", "message": {"role": "user", "content": "hello"},
+        "from": peer.address(), "msg_id": message_id()});
+    post(
+        &path,
+        &[auth(&token), message, notify(&peer.address(), &beside)],
+    );
+    wait_for(Duration::from_secs(60), "the message's Turn", || {
+        (status()? == "busy").then_some(())
+    });
+    peer.assert_empty("told before the message's Turn ended");
+    release();
+    let batch = peer
+        .next(Duration::from_secs(60))
+        .expect("the notice after the message's Turn");
+    let notice = peer.notice(&batch, &path, &beside, "idle");
+    assert!(notice["finished_at"].is_u64(), "{notice}");
 
     // Busy: told when the Turn ends.
     turn(&mut console, "Say hello.");

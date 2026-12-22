@@ -39,6 +39,7 @@ mod mermaid;
 mod model_picker;
 mod onboarding;
 mod opener;
+mod peer_review;
 mod permissions;
 mod plan;
 mod plugin_panel;

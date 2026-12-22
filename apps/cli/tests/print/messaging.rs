@@ -247,13 +247,13 @@ impl Replayed {
             let words = theirs["message"].as_str().unwrap();
             let first = &words[..words.find(" tool round.").unwrap() + " tool round.".len()];
             assert!(message.starts_with(first), "{message}");
-            // Facts of the rest: the addressee does not get it if it ends first. No resumption
-            // is promised, and print mode moves nothing.
-            assert!(message.contains("ends before that round"), "{message}");
+            // Facts of the rest: the addressee is resumed with it if it ends first, and print
+            // mode moves nothing.
             assert!(
-                !message.contains("resum") && !message.contains("moved"),
+                message.contains("finishes before that round, it is resumed with the message"),
                 "{message}"
             );
+            assert!(!message.contains("moved"), "{message}");
             let pin = &theirs["pin"];
             let reference = answer["pin"]["ref"].as_str().unwrap();
             assert!(reference.len() == 6 && reference.bytes().all(|b| b.is_ascii_hexdigit()));

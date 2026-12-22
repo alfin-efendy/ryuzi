@@ -50,6 +50,9 @@ mod progress;
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
 #[cfg(windows)]
+#[path = "print/resume.rs"]
+mod resume;
+#[cfg(windows)]
 #[path = "print/stdin.rs"]
 mod stdin;
 #[path = "print/structured_output.rs"]
@@ -60,6 +63,9 @@ mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[path = "print/workflow_model.rs"]
+mod workflow_model;
+
 #[path = "print/workflow.rs"]
 mod workflow;
 #[path = "print/workflow_agents.rs"]

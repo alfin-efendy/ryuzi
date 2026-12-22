@@ -48,7 +48,7 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     let (renderer, mut boot) =
         match reader::Settings::read(launch.screen_reader, |name| env::var(name).ok()) {
             Some(_) => (Renderer::Classic, Boot::default()),
-            None => start_renderer(),
+            None => start_renderer(launch.hosted.is_some()),
         };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -84,7 +84,11 @@ fn start_frame_timing() {
 /// environment starts the fullscreen renderer without reading or writing the boot record. Otherwise
 /// the boot record is read and tidied; when the settings ask for the fullscreen renderer and a
 /// fullscreen start failed, this launch uses the classic one and says why on stderr.
-fn start_renderer() -> (Renderer, Boot) {
+///
+/// A `hosted` shell, a background Session's, is always fullscreen (chunk-2h7h8xbz.js `gm`,
+/// `bg_forced_on`). It leaves the boot record alone too: a worker that crashes or is stopped
+/// says nothing about the renderer. The screen-reader mode is chosen before this function.
+fn start_renderer(hosted: bool) -> (Renderer, Boot) {
     // `RYUZI_NEW_RENDERER`, `RYUZI_DISABLE_VIRTUAL_SCROLL` and `RYUZI_ALT_SCREEN_FULL_REPAINT`
     // leave the buffer, rows and modes unchanged in the recorded launches, including the 60-line
     // reply (renderer-variables-120x40.json, cases e): they are not read.
@@ -96,6 +100,9 @@ fn start_renderer() -> (Renderer, Boot) {
     env::remove_var("RYUZI_TUI_TRIAL");
     // /tui's answer also belongs only to the launch that received it.
     env::remove_var("RYUZI_TUI_ASKED");
+    if hosted {
+        return (Renderer::Fullscreen, Boot::unrecorded());
+    }
     let chosen = renderer::by_environment(&Variables {
         disable_alternate_screen: disable_alternate_screen.as_deref(),
         no_flicker: no_flicker.as_deref(),
@@ -302,16 +309,15 @@ pub struct Hosted {
     pub prompt: Option<String>,
     /// Whether it answers the Turn the shell that handed it over left unanswered.
     pub reply: bool,
-    /// The prompt the job of a handed-over Session is named after.
-    pub intent: Option<String>,
 }
 
 impl Hosted {
-    /// The name the Session registers under: its prompt, or else what a handed-over Session's
-    /// job is named after, or else its job's id.
-    pub fn name(&self) -> &str {
-        let prompt = self.prompt.as_deref().or(self.intent.as_deref());
-        prompt.unwrap_or(&self.job)
+    /// The name the Session registers under: its job's name, the prompt it was launched with, its
+    /// job's first task, or its job's id. A restarted Session so keeps its name.
+    pub fn name(&self) -> String {
+        daemon::job_name(&self.job)
+            .or_else(|| self.prompt.clone())
+            .unwrap_or_else(|| self.job.clone())
     }
 
     /// Registers the Session `session_id` while it waits in `workspace` before its shell opens:
@@ -323,6 +329,7 @@ impl Hosted {
         workspace: &std::path::Path,
         asking: bool,
     ) -> Option<daemon::Registration> {
-        daemon::Registration::before_shell(&self.job, session_id, workspace, self.name(), asking)
+        let name = self.name();
+        daemon::Registration::before_shell(&self.job, session_id, workspace, &name, asking)
     }
 }

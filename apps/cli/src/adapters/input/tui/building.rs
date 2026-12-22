@@ -201,7 +201,7 @@ pub(super) fn session<P: Profile>(
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
     let mut key = launch.key;
-    let mut hosted = launch.hosted;
+    let hosted = launch.hosted;
     let inbox = launch.inbox;
     let home = profile::home_dir();
     // A background Session submits its prompt as soon as its shell opens.
@@ -603,27 +603,18 @@ pub(super) fn session<P: Profile>(
     }
     conversation.job = hosted.as_ref().map(|hosted| hosted.job.clone());
     conversation.relaunch = launch.relaunch;
-    // A Session a shell handed over is named after its job and answers the Turn that shell
-    // left unanswered.
+    // A Session a shell handed over answers the Turn that shell left unanswered.
     let mut opened = opened;
     let mut unanswered = None;
     let record = hosted.as_ref().and_then(|hosted| {
         let profile = daemon::Profile::current()?;
         daemon::job(&profile, &hosted.job)
     });
-    let handed = record.filter(|record| record["interactiveLineage"] == true);
-    if let Some(record) = &handed {
-        if let Some(hosted) = &mut hosted {
-            let intent = record["intent"]
-                .as_str()
-                .filter(|intent| !intent.is_empty());
-            hosted.intent = intent.map(str::to_owned);
-            if hosted.reply {
-                unanswered = opened.reopened.take_unanswered_turn();
-                if unanswered.is_some() {
-                    opened.recorder.resume_unanswered();
-                }
-            }
+    let handed = record.is_some_and(|record| record["interactiveLineage"] == true);
+    if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
+        unanswered = opened.reopened.take_unanswered_turn();
+        if unanswered.is_some() {
+            opened.recorder.resume_unanswered();
         }
     }
     conversation.preferences = settings::transcript::load(&workspace);
@@ -654,7 +645,7 @@ pub(super) fn session<P: Profile>(
     }
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
-    if handed.is_some() {
+    if handed {
         conversation.keep_copy(&mut transcript);
     }
     // The servers saved in the user scope and the local scope start with no dialog once the
@@ -711,7 +702,7 @@ pub(super) fn session<P: Profile>(
     let registration = match hosted {
         Some(hosted) => {
             let name = hosted.name();
-            daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
+            daemon::Registration::start(&hosted.job, &opened.id, &workspace, &name, busy, inbox)
         }
         None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
     };
@@ -759,6 +750,17 @@ pub(super) fn session<P: Profile>(
     if shell.reader.is_some() {
         shell.conversation.read_flat();
     }
+    // The other Sessions of this machine, and what this Session's inbox brings from them.
+    let (peers, inbox) = match &shell.registration {
+        Some(registration) => (
+            registration.peers(),
+            registration.inbox().map(|inbox| (**inbox).clone()),
+        ),
+        None => Default::default(),
+    };
+    shell
+        .conversation
+        .join_peers(peers, inbox, console.waker(), &shell.workspace);
     if let Some(pending) = unanswered {
         shell
             .conversation

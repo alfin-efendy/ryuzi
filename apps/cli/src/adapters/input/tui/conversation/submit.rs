@@ -172,6 +172,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(
                     &mut self.turns,
@@ -277,9 +278,11 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(first) = batch.first() else {
+        if batch.is_empty() {
             return false;
-        };
+        }
+        // A run that went on by itself starts before the Turn of the end before it.
+        self.launch_resumed(transcript);
         let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
@@ -311,19 +314,32 @@ impl Conversation {
             }
             transcript.push(Entry::Wrapped(summary));
         }
+        let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
+        self.send_unprompted(prompts, at, hooks, now);
+        true
+    }
+
+    /// Starts a Turn with `texts`, which no one typed: background commands' notifications, or
+    /// another Session's messages or idle notices. Their rows start the transcript's entry `at`.
+    /// Without a Model, or with a journal that cannot record them, only the rows are drawn.
+    pub(super) fn send_unprompted(
+        &mut self,
+        texts: Vec<String>,
+        at: usize,
+        hooks: Option<driver::TurnHooks>,
+        now: Instant,
+    ) {
+        let Some(line) = texts.first().cloned() else {
+            return;
+        };
         self.placeholder = None;
         // A notice following only a local shell command joins the command's
         // blocks. It is not the first typed prompt (composer-shell-background).
         let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
-        let recorded = if batch.len() == 1 && !shell_first {
-            Message::User(first.prompt.clone())
+        let recorded = if texts.len() == 1 && !shell_first {
+            Message::User(line.clone())
         } else {
-            Message::UserBlocks(
-                batch
-                    .iter()
-                    .map(|n| Content::Text(n.prompt.clone()))
-                    .collect(),
-            )
+            Message::UserBlocks(texts.into_iter().map(Content::Text).collect())
         };
         let outgoing = if shell_first {
             self.shell_request(recorded.clone())
@@ -332,16 +348,17 @@ impl Conversation {
                 .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
-            return true;
+            return;
         };
         self.points.push(Point {
-            line: first.prompt.clone(),
+            line,
             sent: now,
             history: Some(self.chat.history().len()),
             transcript: at,
             index: self.prompts,
         });
         self.prompts += 1;
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
@@ -356,7 +373,6 @@ impl Conversation {
         );
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
-        true
     }
 
     /// Runs the prompt of a Cron job whose time came while nothing runs and no dialog is open:
@@ -667,7 +683,6 @@ impl Conversation {
                 CallContext {
                     model: self.chat.model_id(),
                     places: self.places.as_ref(),
-                    mode: self.mode(),
                     mcp: &self.mcp,
                     flat: self.flat,
                     preferences: &self.preferences,
@@ -742,7 +757,7 @@ impl Conversation {
                     );
                 } else if i != 0 || call.name != "ToolSearch" {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
-                    shown.describe(call, self.places.as_ref(), self.mode());
+                    shown.describe(call, self.places.as_ref());
                     transcript.push(Entry::Rows(shown.not_run()));
                 }
                 Content::ToolResult(ToolResult::not_run(&call.id, reason))
