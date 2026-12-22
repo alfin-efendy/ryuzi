@@ -80,6 +80,8 @@ pub(super) struct Started {
 pub(super) enum Start {
     Asked,
     Moved,
+    /// A message sent to the sub-agent whose command it is moved it.
+    Forwarded,
     Monitor(f64, monitor::Shared),
     /// Print mode moved a command that reached this timeout, after it printed this.
     TimedOut(Duration, String),
@@ -147,6 +149,7 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.discard_agents();
         self.agents.listed.clear();
+        self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
         self.taken.clear();
