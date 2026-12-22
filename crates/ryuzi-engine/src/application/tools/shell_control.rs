@@ -181,9 +181,17 @@ impl<E: Effects> Actions<E> {
         (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
     }
 
-    /// Whether nothing but observers runs.
+    /// Whether nothing runs beside the observers, which may themselves have just ended.
     pub fn only_observers(&self) -> bool {
-        !self.works() && self.observing()
+        !self.works()
+    }
+
+    /// Nothing runs beside the observers: what was held for one is sent once another's work has
+    /// kept the run going long enough.
+    pub fn recheck_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.start_waiting();
+        }
     }
 
     /// The run goes on after the Turn that ended: its observers are sent what was held then.

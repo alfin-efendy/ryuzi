@@ -16,7 +16,7 @@ use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::super::{
     bash, messaging, monitor, question, workflow, Actions, Background, Cancel, Effects, Judgement,
@@ -52,6 +52,10 @@ const OBSERVERS: usize = 4;
 const NAME: usize = 1_024;
 /// How many levels of sub-agents below the observed one share its observer.
 const DEPTH: usize = 2;
+/// How long a held digest waits before it goes out while another observer works. The comparator
+/// began a second delivery 174 ms after the first had ended in one run (observer-print.json,
+/// lead-bg) and had not begun one after 83 ms in another (nested); this leaves room for more.
+const BEGINS: Duration = Duration::from_secs(1);
 
 /// The words that close every delivery. Facts: the digest is for reading only and is data, not
 /// instructions; report only what is really useful; silence is usual.
@@ -166,13 +170,13 @@ impl Observing {
 
     /// The run goes on after the main conversation's Turn: what was held goes out.
     pub(in super::super) fn resume(&self) {
-        let observers = {
-            let mut hub = self.hub();
-            if !std::mem::take(&mut hub.ending) {
-                return;
-            }
-            hub.observers.clone()
-        };
+        self.hub().ending = false;
+        self.start_waiting();
+    }
+
+    /// Has what waits for each observer delivered, unless it is held.
+    pub(in super::super) fn start_waiting(&self) {
+        let observers = self.hub().observers.clone();
         for observer in &observers {
             self.start(observer);
         }
@@ -288,6 +292,8 @@ struct State {
     /// How many digests it was sent.
     sent: usize,
     stopped: bool,
+    /// Since when what waits is held ([`State::held`]).
+    held_since: Option<Instant>,
     /// The observer's conversation so far.
     history: Vec<Message>,
     ended: Option<Instant>,
@@ -300,13 +306,21 @@ impl State {
     /// running only once it has begun, which takes an observer that ran before longer. As
     /// recorded, a first digest goes out (agent-report-late), one behind the first run or for an
     /// idle observer does not (slow-observer, nested, agent, lead-two), and one behind a later
-    /// delivery that still runs does (agent-report, lead-child).
-    fn held(&self, hub: &Hub) -> bool {
+    /// delivery that still runs does (agent-report, lead-child). Another observer at work keeps
+    /// the run going, and what is held then goes out after [`BEGINS`] (chunk-1rt1r4f8.js, `Ae`:
+    /// each observer has a loop of its own; not measured).
+    fn held(&mut self, hub: &Hub) -> bool {
         let goes_out = match self.delivering {
             true => self.sent != 1,
             false => self.sent == 0,
         };
-        hub.ending && !goes_out
+        if goes_out || !hub.ending {
+            self.held_since = None;
+            return false;
+        }
+        let since = *self.held_since.get_or_insert_with(Instant::now);
+        let others = hub.delivering - usize::from(self.delivering);
+        others == 0 || since.elapsed() < BEGINS
     }
 }
 
@@ -388,6 +402,7 @@ impl Pairing {
         }
         drop(hub);
         state.sent += 1;
+        state.held_since = None;
         let segments = std::mem::take(&mut state.waiting);
         let nonce = nonce();
         let head = format!(
@@ -498,9 +513,9 @@ fn nonce() -> String {
 pub(in super::super) struct Tap {
     observing: Observing,
     observers: Vec<Arc<Pairing>>,
-    /// The running turn's prompt, until its first digest went, and, cut as that shows it, for as
-    /// long as it runs.
+    /// The running turn's prompt, until its first digest went.
     prompt: Option<String>,
+    /// The last prompt a turn had, cut as its digest shows it.
     trigger: Option<String>,
     /// What waits for the next digest.
     pending: Vec<Item>,
@@ -529,7 +544,9 @@ impl Tap {
 
     /// A turn starts, with the prompt that started it, if a person or a launch gave one.
     pub(in super::super) fn begin(&mut self, prompt: Option<String>) {
-        self.trigger = prompt.as_deref().map(|text| truncated(text, PROMPT));
+        if let Some(prompt) = &prompt {
+            self.trigger = Some(truncated(prompt, PROMPT));
+        }
         self.prompt = prompt;
         self.pending.clear();
         self.requested = false;
@@ -1126,5 +1143,38 @@ mod tests {
             shown,
             format!("{}\u{2026} [+30 chars truncated]", "p".repeat(16_000))
         );
+    }
+
+    /// A Turn nobody prompted leaves the parent's task as the last prompt gave it
+    /// (chunk-7pst6nva.js, `Te` runs only for a prompt; not measured).
+    #[test]
+    fn a_turn_without_a_prompt_keeps_the_parents_task() {
+        let mut memory = Memory::default();
+        let (mut actions, _observing, _deliveries) = lead(&mut memory);
+        actions.observed_turn_begins(&Message::User("The task".into()), true);
+        actions.observed_turn_ends("completed");
+        actions.observed_turn_begins(&Message::User("A command ended".into()), false);
+        let tap = watch_sub_agent(&actions, None, "worker", "a1", "worker").unwrap();
+        let framing = tap.observers[0].framing();
+        assert!(
+            framing.contains("\nThe task\n</coordinator-task>"),
+            "{framing}"
+        );
+    }
+
+    /// The last delivery can end between print mode's two looks, whether anything runs and
+    /// whether that is observers alone: nothing else runs then, so nothing held goes out.
+    #[test]
+    fn only_observers_are_left_once_their_last_delivery_ended() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        actions.observed_turn_ends("completed");
+        for observer in deliveries.try_iter() {
+            digest(&observer, &observing).unwrap();
+            assert_eq!(digest(&observer, &observing), None);
+        }
+        assert!(!actions.observing());
+        assert!(actions.only_observers());
     }
 }

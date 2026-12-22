@@ -1220,8 +1220,8 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
-/// How long print mode waits after its last Turn for an observer at work once nothing else runs
-/// (chunk-jweyq8hm.js, `hc`, `vD` and `bD`).
+/// How long print mode waits for an observer at work once nothing else runs, the Turns that
+/// reports start meanwhile included (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`).
 const OBSERVER_WAIT: Duration = Duration::from_secs(5);
 
 /// How long print mode waits after its last Turn before it stops the monitors, background
@@ -1292,10 +1292,11 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(|name| env::var(name).ok());
+    // Since when nothing but observers runs.
+    let mut alone: Option<Instant> = None;
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
-        let mut alone: Option<Instant> = None;
         let told = loop {
             if interrupt.is_set() {
                 return Ok(outcome);
@@ -1308,14 +1309,20 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !awaited(&actions) {
                 return Ok(outcome);
             }
-            if !actions.only_observers() {
+            if actions.only_observers() {
+                alone.get_or_insert_with(Instant::now);
+                actions.recheck_observers();
+            } else {
                 alone = None;
                 actions.resume_observers();
-            } else if alone.get_or_insert_with(Instant::now).elapsed() >= OBSERVER_WAIT {
-                actions.stop_observers();
-                return Ok(outcome);
             }
-            if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
+            // A ceiling below the observers' time does not cut it: it is told once that is over.
+            let late = alone.is_some_and(|since| since.elapsed() >= OBSERVER_WAIT);
+            if !ceiling.is_zero()
+                && idle.elapsed() >= ceiling
+                && actions.wait_ceiling_applies()
+                && (alone.is_none() || late)
+            {
                 let observers = actions.stop_observers();
                 stopped.extend(actions.stop_monitors());
                 stopped.extend(actions.stop_agents());
@@ -1366,6 +1373,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
+                return Ok(outcome);
+            }
+            if late {
+                actions.stop_observers();
                 return Ok(outcome);
             }
             drop(actions);

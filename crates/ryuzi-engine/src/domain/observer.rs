@@ -94,18 +94,23 @@ fn invisible(c: char) -> bool {
         | '\u{2060}'..='\u{2064}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
 }
 
+/// What follows the Provider's own tag prefix in `text`, if that opens with it.
+fn unprefixed(text: &str) -> Option<&str> {
+    let mut chars = text.char_indices().filter(|(_, c)| !invisible(*c));
+    let prefixed = (PREFIX.chars())
+        .all(|wanted| (chars.next()).is_some_and(|(_, c)| c.eq_ignore_ascii_case(&wanted)));
+    prefixed.then(|| chars.next().map_or("", |(at, _)| &text[at..]))
+}
+
 /// Whether what follows a `<` reads as the name `tag`: after anything but a name's character or
 /// another bracket and perhaps the Provider's own tag prefix, in any case, any dash or underscore
 /// standing for a dash, and then no more of a name.
 fn names(rest: &str, tag: &str) -> bool {
     let filler = |c| !name_char(c) && !OPENS.contains(&c) && !CLOSES.contains(&c);
-    let rest = rest.trim_start_matches(filler);
-    let rest = match rest.get(..PREFIX.len()) {
-        Some(start) if start.eq_ignore_ascii_case(PREFIX) => {
-            rest[PREFIX.len()..].trim_start_matches(filler)
-        }
-        _ => rest,
-    };
+    let mut rest = rest.trim_start_matches(filler);
+    while let Some(named) = unprefixed(rest) {
+        rest = named.trim_start_matches(filler);
+    }
     let mut chars = rest.chars().filter(|c| !invisible(*c));
     let named = tag.chars().all(|wanted| {
         chars.next().is_some_and(|c| match wanted {
@@ -390,6 +395,13 @@ mod tests {
             ),
             format!("<\\/{prefix}tool-result> <{prefix}tool>")
         );
+        for spelled in [
+            format!("<{prefix}{prefix}tool-result>"),
+            format!("<{}:\u{1}tool-result>", "a\u{1}nt\u{7f}ml"),
+        ] {
+            let inert = spelled.replacen('<', "<\\", 1);
+            assert_eq!(escaped("tool-result", &spelled), inert);
+        }
     }
 
     /// A short text keeps 2000 units and a prompt 16000; the marker counts what was cut

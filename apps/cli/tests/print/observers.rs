@@ -15,6 +15,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// What only the requests of a sub-agent without an agent file hold, and what only those of one
@@ -802,8 +803,9 @@ fn the_run_ends_without_the_digest_behind_an_observers_first() {
 }
 
 /// An observer that never answers holds the end of the run for five seconds (chunk-jweyq8hm.js,
-/// `hc`, `vD` and `bD`; read from source, not measured), or until an earlier wait ceiling, whose
-/// warning names the observer as a running sub-agent (`Nv`).
+/// `hc`, `vD` and `bD`; read from source, not measured). A wait ceiling below that leaves it the
+/// five seconds (`vD` keeps the deadline it set), and one that has passed by then has the warning
+/// name the observer as a running sub-agent (`Nv`).
 #[test]
 fn an_observer_that_never_answers_is_stopped() {
     let name = "slow-observer";
@@ -818,14 +820,20 @@ fn an_observer_that_never_answers_is_stopped() {
     let bound = Duration::from_secs(3)..Duration::from_secs(30);
     assert!(bound.contains(&replayed.after), "{:?}", replayed.after);
 
-    let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
-    let replayed = replay_with(name, &holds, &ceiling);
-    assert_eq!(
-        replayed.stderr,
-        "Background tasks still running 1s after the last turn (subagent \"watcher@worker\"); \
-         stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n"
-    );
-    replayed.check_digests(name);
+    for (ms, shown) in [("1000", "1s"), ("5000", "5s")] {
+        let ceiling = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", ms)];
+        let replayed = replay_with(name, &holds, &ceiling);
+        assert_eq!(
+            replayed.stderr,
+            format!(
+                "Background tasks still running {shown} after the last turn (subagent \
+                 \"watcher@worker\"); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait \
+                 indefinitely.\n"
+            )
+        );
+        assert!(bound.contains(&replayed.after), "{:?}", replayed.after);
+        replayed.check_digests(name);
+    }
 }
 
 /// The recorded call results of conversation `key`, their run-dependent parts normalized, are
@@ -1117,58 +1125,149 @@ fn the_main_conversations_turns_are_observed() {
     }
 }
 
-/// While stdin is open the run goes on after a Turn, so an idle observer is sent the Turn's end
-/// (chunk-jweyq8hm.js, `park`: it waits for more input; not measured).
-#[test]
-fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
+/// A case that is not recorded: the main conversation runs as `lead`, watched by the observers
+/// `observer` names, and is answered by `replies`, each with the route it answers, the gate that
+/// holds it, if any, and its script.
+fn led(observer: &str, replies: &[(&str, &str, String)]) -> Case {
     let dirs = FreshDirs::new();
     let agents = dirs.workspace.join(".ryuzi/agents");
     fs::create_dir_all(&agents).unwrap();
     let files = recording()["files"]["agents"].clone();
-    for name in ["lead.md", "watcher.md"] {
-        let text = files[format!(".claude/agents/{name}")].as_str().unwrap();
-        fs::write(agents.join(name), text).unwrap();
+    let file = |name: &str| files[format!(".claude/agents/{name}.md")].as_str().unwrap();
+    let lead = file("lead").replace("observer: watcher", &format!("observer: {observer}"));
+    let second = file("watcher").replace("watcher", "second");
+    let second = second.replace("OBS_WATCHER", "OBS_SECOND");
+    for (name, text) in [
+        ("lead", lead.as_str()),
+        ("watcher", file("watcher")),
+        ("second", &second),
+    ] {
+        fs::write(agents.join(format!("{name}.md")), text).unwrap();
     }
     fs::write(dirs.workspace.join("note.txt"), "NOTE\n").unwrap();
+    let queue: Vec<String> = (replies.iter())
+        .map(|(route, gate, script)| {
+            let mut lines = rules(route, true);
+            if !gate.is_empty() {
+                lines.push(format!("@hold {}", Case::gate(&dirs, gate).display()));
+            }
+            format!("{}\n\n{script}", lines.join("\n"))
+        })
+        .collect();
+    Case::new(dirs, &queue)
+}
+
+/// The arguments of a run of [`led`], a prompt or an input format aside.
+const LED: [&str; 8] = [
+    "-p",
+    "--agent",
+    "lead",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    MODEL,
+];
+
+fn observed(command: &mut Command) {
+    command.env("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS", "1");
+}
+
+/// While stdin is open the run goes on after a Turn, so an idle observer is sent the Turn's end
+/// (chunk-jweyq8hm.js, `park`: it waits for more input; not measured).
+#[test]
+fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
     let read = json!({"file_path": "note.txt"}).to_string();
-    let lead = rules("main", true).join("\n");
-    let gate = Case::gate(&dirs, "main");
-    let queue = [
-        format!(
-            "{lead}\n\n{}",
-            tool_use_script("msg_1", "toolu_1", "Read", &read)
-        ),
-        format!(
-            "{lead}\n@hold {}\n\n{}",
-            gate.display(),
-            text_script("msg_2", "LEAD_DONE")
-        ),
-        format!("@match {OBSERVER}\n\n{}", text_script("msg_3", "OBS_ONE")),
-    ];
-    let case = Case::new(dirs, &queue);
-    let argv = [
-        "-p",
-        "--agent",
-        "lead",
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--model",
-        MODEL,
-    ];
+    let read = tool_use_script("msg_1", "toolu_1", "Read", &read);
+    let case = led(
+        "watcher",
+        &[
+            ("main", "", read),
+            ("main", "main", text_script("msg_2", "LEAD_DONE")),
+            ("OBS_WATCHER", "", text_script("msg_3", "OBS_ONE")),
+        ],
+    );
+    let argv = [&LED[..], &["--input-format", "stream-json"]].concat();
     let prompt = json!({"type": "user", "message": {"role": "user", "content": "Read it."}});
-    let mut running = case.run_with(&argv, &format!("{prompt}\n"), false, None, |command| {
-        command.env("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS", "1");
-    });
+    let mut running = case.run_with(&argv, &format!("{prompt}\n"), false, None, observed);
     let first = Until::Answered(&[DIRECT]);
     case.until("the first digest", |case| first.happened(case));
-    fs::write(gate, "").unwrap();
+    case.open("main");
     case.until("the digest of the Turn's end", |case| {
         case.requests(&[DIRECT, "OBS_ONE", "LEAD_DONE"]).len() == 1
     });
     running.end_input();
     let ran = running.finish();
     assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+}
+
+/// While another observer is at work the run goes on, so an idle one is sent the end of the last
+/// Turn too (chunk-1rt1r4f8.js, `Ae`: each observer has a loop of its own; not measured).
+#[test]
+fn the_end_of_the_last_turn_is_sent_while_another_observer_works() {
+    let read = json!({"file_path": "note.txt"}).to_string();
+    let read = tool_use_script("msg_1", "toolu_1", "Read", &read);
+    let case = led(
+        "watcher, second",
+        &[
+            ("main", "", read),
+            ("main", "main", text_script("msg_2", "LEAD_DONE")),
+            ("OBS_WATCHER", "", text_script("msg_3", "OBS_ONE")),
+            ("OBS_SECOND", "second", text_script("msg_4", "OBS_OTHER")),
+        ],
+    );
+    let argv = [&LED[..], &["Read it."]].concat();
+    let running = case.run_with(&argv, "", true, None, observed);
+    let first = Until::Answered(&["OBS_WATCHER", DIRECT]);
+    case.until("the first digest", |case| first.happened(case));
+    case.until("the other's first digest", |case| {
+        case.requests(&["OBS_SECOND", DIRECT]).len() == 1
+    });
+    case.open("main");
+    case.until("the run's wait", |case| Until::Waits.happened(case));
+    let waits = Instant::now();
+    while case
+        .requests(&["OBS_WATCHER", "OBS_ONE", "LEAD_DONE"])
+        .is_empty()
+    {
+        let waited = waits.elapsed();
+        assert!(waited < Duration::from_secs(15), "the last digest was kept");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    case.open("second");
+    let ran = running.finish();
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+}
+
+/// The five seconds an observer at work gets run on through the Turn a report starts
+/// (chunk-jweyq8hm.js, `windDownDeadline`: only other work or an open stdin clears it; not
+/// measured).
+#[test]
+fn the_turn_of_a_report_gives_an_observer_no_more_time() {
+    let report = json!({"report": "REPORT_MARKER_28"}).to_string();
+    let report = tool_use_script("msg_3", "toolu_1", "ObserverReport", &report);
+    let case = led(
+        "watcher",
+        &[
+            ("main", "", text_script("msg_1", "LEAD_DONE")),
+            ("main", "main", text_script("msg_2", "LEAD_MORE")),
+            ("OBS_WATCHER", "report", report),
+            ("OBS_WATCHER", "never", text_script("msg_4", "OBS_ONE")),
+        ],
+    );
+    let argv = [&LED[..], &["Say done."]].concat();
+    let running = case.run_with(&argv, "", true, None, observed);
+    case.until("the run's wait", |case| Until::Waits.happened(case));
+    case.open("report");
+    case.until("the report's Turn", |case| {
+        case.requests(&["BODY_LEAD", "REPORT_MARKER_28"]).len() == 1
+    });
+    std::thread::sleep(Duration::from_millis(5_500));
+    case.open("main");
+    let ended = Instant::now();
+    let ran = running.finish();
+    let after = ended.elapsed();
+    assert!(after < Duration::from_secs(4), "{after:?}");
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+    assert_eq!(ran.records.last().unwrap()["result"], "LEAD_MORE");
 }
