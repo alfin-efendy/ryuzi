@@ -763,6 +763,8 @@ pub fn run_with_hooks<E: Effects>(
                     )
                 } else if tasks::is_task(&call.name) {
                     actions.judged().run_task(call, grant, &mut tool_record)
+                } else if cron::is_tool(&call.name) {
+                    actions.run_cron(call, grant)
                 } else if let Some(structured) = actions
                     .structured()
                     .filter(|_| call.name == structured_output::NAME)
@@ -790,7 +792,9 @@ pub fn run_with_hooks<E: Effects>(
                         plan::unanswered(&call.id)
                     }
                 } else if messaging::is_tool(&call.name) {
-                    actions.run_messaging(call, grant)
+                    let (result, report, sent) = actions.run_messaging(call, grant);
+                    tool_record = sent.map(ToolRecord::Sent);
+                    (result, report)
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();
@@ -1081,6 +1085,12 @@ pub fn run_with_hooks<E: Effects>(
                 let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);
+            }
+            // The messages sent to this sub-agent since its last request.
+            for sent in actions.take_messages() {
+                let sent = Message::System(sent);
+                record(&sent, None)?;
+                messages.push(sent);
             }
         }
         added.extend(messages.iter().cloned());

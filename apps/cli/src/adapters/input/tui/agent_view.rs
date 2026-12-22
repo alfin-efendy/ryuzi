@@ -632,6 +632,7 @@ fn dispatch(
         options: Vec::new(),
         created_at: process::now_ms(),
         source: Source::View,
+        resumed: None,
     };
     let row = Row {
         short: launch.short().to_owned(),

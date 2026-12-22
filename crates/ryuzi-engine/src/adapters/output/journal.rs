@@ -24,7 +24,7 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
-pub use owner_lock::OpenError;
+pub use owner_lock::{held, OpenError};
 pub use projects::{
     find, latest, list, path, project_key, session_of, tool_results, Entrypoint, Projects,
 };

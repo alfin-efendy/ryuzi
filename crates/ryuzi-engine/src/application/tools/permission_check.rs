@@ -769,6 +769,9 @@ impl<E: Effects> Actions<E> {
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
+            if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
+                return invalid();
+            }
             if let Some(text) = messaging::refusal(call) {
                 return refused(text);
             }
@@ -791,6 +794,16 @@ impl<E: Effects> Actions<E> {
                 && !self.stoppable_run(id)
             {
                 return refused(bash::no_task(id));
+            }
+        }
+        // The Cron tools check their input, the expression and what it names before any
+        // permission decision, so a refusal lists no denial and has no meta
+        // (fixtures/background/cron-print.json, main and fifty-one).
+        if cron::is_tool(name) {
+            match self.cron_check(call) {
+                Ok(()) => {}
+                Err(Some(text)) => return refused(text),
+                Err(None) => return invalid(),
             }
         }
         let denied = |denial| {
@@ -1052,6 +1065,7 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
+                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
                 (name, ..)
                     if judged
                         .structured_spec()

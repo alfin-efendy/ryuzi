@@ -16,7 +16,7 @@ use crate::application::tools::workflow::{catalog, launch, Runs};
 
 /// The files a run wrote, by path.
 #[derive(Default)]
-struct Memory(Mutex<BTreeMap<PathBuf, String>>);
+pub(super) struct Memory(Mutex<BTreeMap<PathBuf, String>>);
 
 impl Records for Memory {
     fn append(&self, path: &Path, line: &str) -> Result<(), String> {
@@ -49,7 +49,7 @@ impl Memory {
         files.get(&path).cloned().unwrap_or_default()
     }
 
-    fn journal(&self) -> Vec<Value> {
+    pub(super) fn journal(&self) -> Vec<Value> {
         let journal = self.read("subagents/workflows/wf_1/journal.jsonl");
         let lines = journal.lines();
         lines
@@ -57,14 +57,14 @@ impl Memory {
             .collect()
     }
 
-    fn snapshot(&self) -> Value {
+    pub(super) fn snapshot(&self) -> Value {
         serde_json::from_str(&self.read("workflows/wf_1.json")).unwrap()
     }
 }
 
 /// Agents at most one at once, with the token target `total`, whose attempts end as `ends` says
 /// for their task's last line, and whose records go to a memory.
-fn recording(
+pub(super) fn recording(
     total: Option<u64>,
     header: Header,
     ends: fn(&str) -> Spawned,
@@ -84,7 +84,7 @@ fn recording(
 }
 
 /// Keeps the records of the run `wf_1` of `agents`, launched with `header`, in a memory.
-fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
+pub(super) fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
     let memory = keep(agents);
     agents.launched("wf_1", header);
     memory

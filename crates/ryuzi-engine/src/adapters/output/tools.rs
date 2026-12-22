@@ -1004,6 +1004,14 @@ impl Effects for Local {
         Local::discard_outputs_on_exit(self);
     }
 
+    fn local_offset_ms(&self, at: i64) -> i64 {
+        super::process::local_offset_ms(at)
+    }
+
+    fn process_started(&self) -> Option<u64> {
+        super::process::started(std::process::id())
+    }
+
     fn web_search(
         &mut self,
         search: &Search<'_>,
@@ -1369,6 +1377,13 @@ impl Effects for Local {
             fs::create_dir_all(folder)?;
         }
         fs::write(path, content)
+    }
+
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        super::profile::replace(path, |file| file.write_all(content))
     }
 
     fn write_plan(

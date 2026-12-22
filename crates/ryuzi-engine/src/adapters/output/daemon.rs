@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{files, history, process};
+use super::{files, history, journal, process};
 use crate::domain::{background, peer};
 
 #[cfg(windows)]
@@ -291,6 +291,28 @@ pub fn sessions(profile: &Profile, filter: Option<&Path>) -> Vec<(Value, Value)>
             Some((entry, job))
         })
         .collect()
+}
+
+/// What `--bg --resume value` does with the conversation `value` names
+/// (domain::background::resumption), from the profile's live registrations, the job of its short
+/// id, the workers the service or else the roster holds and the journal's lock.
+pub fn resumption(profile: &Profile, value: &str) -> background::Resumption {
+    // Only a whole id names files of the profile.
+    let holding = if background::is_session_id(value) {
+        let short = background::short_id(value);
+        let recorded = profile.job(short).join("state.json").exists();
+        background::Holding {
+            registrations: profile.live_registrations(),
+            job: recorded.then(|| profile.job_record(short)),
+            worker: held(profile)
+                .unwrap_or_else(|| profile.roster_workers())
+                .contains(short),
+            writer: journal::find(&profile.root, value).is_some_and(|path| journal::held(&path)),
+        }
+    } else {
+        background::Holding::default()
+    };
+    background::resumption(value, holding)
 }
 
 /// The profile's other Sessions that take messages from local peers: each live registration of
@@ -590,6 +612,20 @@ pub struct Registration {
 }
 
 impl Registration {
+    /// Registers this process as the Session of the job `job` before its shell opens: `waiting`
+    /// when it asks a question, else with no status, and with no inbox yet.
+    pub fn before_shell(
+        job: &str,
+        session_id: &str,
+        workspace: &Path,
+        name: &str,
+        asking: bool,
+    ) -> Option<Registration> {
+        let session = (session_id, workspace);
+        let status = asking.then_some("waiting");
+        Registration::write("bg", Some(job), session, name, status, None)
+    }
+
     /// Registers this process as the Session `session_id` of the job `job`, working in
     /// `workspace` under `name`, `busy` or idle, with its `inbox`.
     pub fn start(
@@ -601,7 +637,8 @@ impl Registration {
         inbox: Option<Inbox>,
     ) -> Option<Registration> {
         let session = (session_id, workspace);
-        Registration::write("bg", Some(job), session, name, busy, inbox)
+        let status = Some(status(busy));
+        Registration::write("bg", Some(job), session, name, status, inbox)
     }
 
     /// Registers this process as the interactive shell of the Session `session_id`, working in
@@ -614,7 +651,8 @@ impl Registration {
     ) -> Option<Registration> {
         let name = derived_name(workspace, &random_hex(1).ok()?);
         let session = (session_id, workspace);
-        Registration::write("interactive", None, session, &name, busy, inbox)
+        let status = Some(status(busy));
+        Registration::write("interactive", None, session, &name, status, inbox)
     }
 
     fn write(
@@ -622,7 +660,7 @@ impl Registration {
         job: Option<&str>,
         (session_id, workspace): (&str, &Path),
         name: &str,
-        busy: bool,
+        status: Option<&str>,
         inbox: Option<Inbox>,
     ) -> Option<Registration> {
         let pid = std::process::id();
@@ -642,8 +680,10 @@ impl Registration {
             "pidDomain": pid_domain(),
             "jobId": job,
             "name": name,
-            "status": status(busy),
         });
+        if let Some(status) = status {
+            record["status"] = status.into();
+        }
         if job.is_some() {
             // The worker starts the background Session without an attached Client.
             record["unwatched"] = true.into();
@@ -652,7 +692,7 @@ impl Registration {
         }
         if let Some(inbox) = &inbox {
             record["messagingSocketPath"] = inbox.path().into();
-            inbox.update(busy, session_id);
+            inbox.update(status == Some("busy"), session_id);
         }
         publish(&path, &record).ok()?;
         Some(Registration {
