@@ -148,7 +148,9 @@ impl Conversation {
                     && !self.named()
                     && super::super::terminal::title_enabled();
                 // A blocked prompt is never sent, so the title request waits for the prompt's hooks.
-                let judged = hooks.as_ref().is_some_and(driver::TurnHooks::judges_prompts);
+                let judged = hooks
+                    .as_ref()
+                    .is_some_and(driver::TurnHooks::judges_prompts);
                 let asked_title =
                     asks_title && !judged && self.titles.ask(&outgoing, &submission.request);
                 let unasked_title = (asks_title && judged)
