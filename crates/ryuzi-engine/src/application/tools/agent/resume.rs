@@ -209,8 +209,13 @@ impl<E: Effects> Actions<E> {
         if !goes_on || listed.inbox().stopped_by_person() {
             return None;
         }
-        let message = listed.inbox().next_waiting()?;
-        let queued = self.resumption(id, &message, None).ok()?;
+        let inbox = listed.inbox().clone();
+        let message = inbox.next_waiting()?;
+        let Ok(queued) = self.resumption(id, &message, None) else {
+            // The next send is told why it cannot go on.
+            inbox.wait_on(message);
+            return None;
+        };
         let task = queued.task(None, Vec::new());
         self.agents.resumed.push_back(queued);
         let task = Background {
@@ -424,5 +429,46 @@ mod tests {
             "{}",
             resumed.content
         );
+    }
+
+    /// A message that waited for a run which cannot go on is not lost: it waits on, and once the
+    /// worktree is back it follows the next send.
+    #[test]
+    fn a_waiting_message_outlasts_a_refused_continuation() {
+        let (mut memory, mut other) = (Memory::default(), Memory::default());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        let input = r#"{"name":"alpha","description":"Work","prompt":"Look."}"#;
+        super::super::run(
+            &mut actions,
+            &call("a", "Agent", input),
+            Grant::Mode,
+            &mut |_| panic!("the launch only queues work"),
+            &Cancel::default(),
+            &mut Vec::new(),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        let id = actions.agents.listed[0].id.clone();
+        let inbox = actions.agents.listed[0].inbox().clone();
+        let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+        let message = call("s", "SendMessage", r#"{"to":"alpha","message":"Again."}"#);
+        let told = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| {
+                actions.run_messaging(&message, Grant::Mode);
+                Ok(reply(vec![Content::Text("Report.".into())], "end_turn"))
+            },
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::No,
+            &mut |_, _, _| None,
+        );
+        let mut kept = inbox.take_kept(Duration::ZERO).unwrap();
+        let worktree = PathBuf::from(r"D:\p\ws\.ryuzi\worktrees\agent-a");
+        kept.worktree = Some((worktree, "worktree-agent-a".into()));
+        inbox.keep(kept);
+        actions.finish_agent(&id, told);
+        assert!(!actions.agents.has_launches());
+        assert_eq!(inbox.waiting(), 1);
     }
 }

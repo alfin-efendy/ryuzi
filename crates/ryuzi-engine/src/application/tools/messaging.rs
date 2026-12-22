@@ -176,6 +176,11 @@ impl Inbox {
         (!mail.waiting.is_empty()).then(|| mail.waiting.remove(0))
     }
 
+    /// Puts `message` back as the first that waits.
+    pub(super) fn wait_on(&self, message: String) {
+        self.mail().waiting.insert(0, message);
+    }
+
     /// Drops the messages that waited for a run that was stopped.
     pub(super) fn discard_waiting(&self) {
         self.mail().waiting.clear();
