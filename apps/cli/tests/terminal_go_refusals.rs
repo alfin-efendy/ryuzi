@@ -21,6 +21,20 @@ const REQUIRED: &str = "OpenCode Go subscription required.";
 const PRINT: &[&str] = &["-p", "--model", "opencode-go::Qwen", "Say hello"];
 const USAGE: &[&str] = &["usage", GO, "--account", "home"];
 
+/// The JSON body of a request to the Go destination, which sends it gzip-compressed.
+fn json_body(bytes: &[u8]) -> Value {
+    serde_json::from_reader(flate2::read::GzDecoder::new(bytes)).unwrap()
+}
+
+/// The title request a typed prompt sends beside its Turn: the Active Model, without tools.
+/// Whether it reaches the destination before the Turn ends depends on the threads, so a
+/// test lists the main requests and checks each title request it happens to see.
+fn assert_title_request(body: &Value, prompt: &str) {
+    assert_eq!(body["model"], "Qwen", "{body}");
+    assert!(body.get("tools").is_none(), "{body}");
+    assert!(body["input"].to_string().contains(prompt), "{body}");
+}
+
 fn safe(text: &str) {
     for private in [
         "go-key-0001",
@@ -75,6 +89,7 @@ fn replay_as(
         ("ANTHROPIC_MODEL", "claude-sonnet-4-6".into()),
     ];
     let mut paths = vec![];
+    let mut titles = vec![];
     let output = thread::scope(|scope| {
         let task = scope.spawn(|| {
             if args.is_empty() {
@@ -135,10 +150,23 @@ fn replay_as(
                 .lines()
                 .find_map(|s| s.strip_prefix("Content-Length: "))
                 .map_or(0, |s| s.parse().unwrap());
-            reader.read_exact(&mut vec![0; length]).unwrap();
+            let mut bytes = vec![0; length];
+            reader.read_exact(&mut bytes).unwrap();
             let path = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
-            paths.push(path.to_string());
-            let (code, reply) = if account
+            let title = (path == "POST /inference/go/openai/v1/responses")
+                .then(|| json_body(&bytes))
+                .filter(|body| body.get("tools").is_none());
+            if title.is_none() {
+                paths.push(path.to_string());
+            }
+            let (code, reply) = if let Some(body) = title {
+                // A title request is no part of the refusal: it gets a reply without a title,
+                // and so no sign-in check of its own.
+                let bearer = if account { ACCESS } else { KEY };
+                assert!(head.contains(&format!("Authorization: Bearer {bearer}\r\n")));
+                titles.push(body);
+                (200, json!({}))
+            } else if account
                 && matches!(path, "GET /zen/go/v1/usage" | "GET /console/api/v2/config")
             {
                 assert!(head.contains(&format!("Authorization: Bearer {ACCESS}\r\n")));
@@ -167,6 +195,11 @@ fn replay_as(
     if args == USAGE {
         assert_eq!(paths, ["GET /inference/go/v1/usage"]);
     } else {
+        // Print mode sends no title request; the shell may, if its thread is quick enough.
+        assert!(args.is_empty() || titles.is_empty(), "{titles:?}");
+        for title in &titles {
+            assert_title_request(title, "Say hello");
+        }
         let mut expected = vec![];
         if account {
             expected.extend(["GET /zen/go/v1/usage", "GET /console/api/v2/config"]);

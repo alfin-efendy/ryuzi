@@ -2582,6 +2582,24 @@ fn mermaid_replay(launch: &str, case: &str) -> MermaidReplay {
     let block = &fixture["blocks"][key.str()];
     let columns = mermaid_mode(launch).1 .0;
     let mut rows = block["rows"].strings();
+    let clipped = block.get("clipped").is_some_and(Json::bool);
+    assert_eq!(
+        rows.last().map(|row| row.trim_start()),
+        Some(format!("After {case}").as_str()),
+        "{launch} {case}: incomplete reply"
+    );
+    if !clipped {
+        assert!(
+            rows[0].ends_with(&format!("Before {case}")),
+            "{launch} {case}: missing opening paragraph"
+        );
+    } else {
+        assert_eq!(
+            rows.len(),
+            if launch.contains("classic") { 16 } else { 17 },
+            "{launch} {case}: incomplete suffix"
+        );
+    }
     let mut cells = vec![vec![String::new(); columns]; rows.len()];
     for run in block["styles"].array() {
         let row = run[0].integer() as usize;
@@ -2603,7 +2621,7 @@ fn mermaid_replay(launch: &str, case: &str) -> MermaidReplay {
         reply: input["reply"].str().to_owned(),
         rows,
         cells,
-        clipped: block.get("clipped").is_some_and(Json::bool),
+        clipped,
         columns,
     }
 }
@@ -3068,29 +3086,56 @@ fn mermaid_exchanges_classic_80() {
     mermaid_exchanges_arm("classic", 80);
 }
 
-/// The cases the reader arms replay: the four source cases, and a flowchart and a sequence
-/// diagram, which screen-reader mode keeps as source too (D28).
-const MERMAID_READER_CASES: [&str; 6] = [
-    "flow",
-    "sequence",
-    "unsupported",
-    "malformed",
-    "wide",
-    "ordinary",
-];
+/// The cases of the recorded input list `inputs` (`matrix`, `more80`, `more120`), in
+/// the order the recording typed them.
+fn mermaid_cases(inputs: &str) -> Vec<String> {
+    let names: Vec<String> = mermaid_fixture()["inputs"][inputs]
+        .array()
+        .iter()
+        .map(|input| input["case"].str().to_owned())
+        .collect();
+    // Pin section 1 independently of the fixture. Losing a case and its block together
+    // can leave the number of D28 differences unchanged.
+    let expected: &[&str] = match inputs {
+        "matrix" => &[
+            "flow",
+            "sequence",
+            "branch",
+            "exchange",
+            "unsupported",
+            "malformed",
+            "wide",
+            "fit",
+            "list",
+            "pair",
+            "ordinary",
+        ],
+        "more80" | "more120" => &[
+            "notes", "twice", "self", "group", "cycle", "compact", "edge", "over", "mixed",
+            "verify",
+        ],
+        _ => panic!("unknown Mermaid set {inputs}"),
+    };
+    assert_eq!(names, expected, "{inputs} order");
+    names
+}
 
-/// Ticket 89, AC1 (R82): with `--ax-screen-reader` every fence stays source, flat at column zero
-/// with the reply label in Ryuzi's identity, against the seeded and the fresh-profile reader
-/// launch at `columns`, each compared on its own; the next requests carry the original replies.
+/// Ticket 89, AC1, and ticket 96, AC1 (R82): with `--ax-screen-reader` every fence of the whole
+/// `matrix`, typed in its recorded order, stays source, flat at column zero with the reply label
+/// in Ryuzi's identity, against the seeded and the fresh-profile reader launch at `columns`, each
+/// compared on its own; the next requests carry the original replies. Screen-reader mode keeps
+/// the drawable fences as source too (D28).
 fn mermaid_reader_arm(columns: usize) {
     let seeded = format!("seed-reader-{columns}");
     let fresh = format!("default-reader-{columns}");
-    let (capture, requests, composer) = mermaid_launch(&seeded, &MERMAID_READER_CASES);
-    for case in MERMAID_READER_CASES {
+    let names = mermaid_cases("matrix");
+    let cases: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (capture, requests, composer) = mermaid_launch(&seeded, &cases);
+    for case in &cases {
         assert_mermaid_reply(&capture, &seeded, case, &composer);
         assert_mermaid_reply(&capture, &fresh, case, &composer);
     }
-    assert_original_replies(&requests, &seeded, &MERMAID_READER_CASES);
+    assert_original_replies(&requests, &seeded, &cases);
 }
 
 #[test]
@@ -3149,8 +3194,8 @@ fn mermaid_paths_arm(renderer: &str, columns: usize) {
 /// Each of `cases`, a recorded launch and a case of it, typed in one launch made as the first
 /// case's launch: each reply compared with its own recording through
 /// [`mermaid_path_cell_matches`], the composer unchanged, and each next request carrying the
-/// original replies.
-fn mermaid_drawings_arm(cases: &[(String, &str)]) {
+/// original replies. Returns the capture and the main requests.
+fn mermaid_drawings_arm(cases: &[(String, &str)]) -> (Capture, Vec<Json>) {
     let replays: Vec<MermaidReplay> = cases
         .iter()
         .map(|(launch, case)| mermaid_replay(launch, case))
@@ -3169,6 +3214,7 @@ fn mermaid_drawings_arm(cases: &[(String, &str)]) {
         );
     }
     assert_replies_carried(&requests, launch, &replays);
+    (capture, requests)
 }
 
 #[test]
@@ -3279,6 +3325,159 @@ fn mermaid_returns_classic_80() {
     mermaid_returns_arm("classic", 80);
 }
 
+/// Whether `screen` shows `rows` one under the other, trailing spaces aside.
+fn shows_rows(screen: &Json, rows: &[String]) -> bool {
+    let case = rows
+        .first()
+        .and_then(|line| line.strip_prefix("● Before "))
+        .expect("incomplete source");
+    assert_eq!(
+        rows.last(),
+        Some(&format!("  After {case}")),
+        "incomplete source for {case}"
+    );
+    let shown: Vec<String> = (0..screen["rows"].array().len())
+        .map(|index| row(screen, index))
+        .collect();
+    shown.windows(rows.len()).any(|window| {
+        window
+            .iter()
+            .zip(rows)
+            .all(|(shown, wanted)| shown == wanted.trim_end_matches(' '))
+    })
+}
+
+/// Ticket 96, AC1, AC3 and AC4 (R82 to R86, D28): the whole `matrix` of the seeded launch of
+/// `renderer` at `columns`, typed in its recorded order in one new Session with no Mermaid
+/// control, each reply compared with its recording as the drawings are (the visible suffix of
+/// `exchange` and `pair` at 80, whose tops scrolled off): `pair`'s flowchart and sequence diagram
+/// around Between, the labels, `list` at column 2, `fit` drawn at 120 and source at 80, the
+/// fallbacks and the ordinary control; the composer unchanged and each next request carrying
+/// every earlier reply verbatim, delimiters included. The fresh-profile launch (`default-*`) and
+/// `stock` stay the source evidence of the D28 difference: where they recorded what the seeded
+/// launch recorded, Ryuzi shows it; where they recorded source and the seeded launch a drawing,
+/// Ryuzi shows the drawing and not that source.
+fn mermaid_matrix_arm(renderer: &str, columns: usize) {
+    let seeded = format!("seed-{renderer}-{columns}");
+    let fresh = format!("default-{renderer}-{columns}");
+    let names = mermaid_cases("matrix");
+    let cases: Vec<(String, &str)> = names
+        .iter()
+        .map(|case| (seeded.clone(), case.as_str()))
+        .collect();
+    let (capture, _) = mermaid_drawings_arm(&cases);
+    let mut differences = 0;
+    for case in &names {
+        let drawn = mermaid_replay(&seeded, case).rows;
+        let source = mermaid_replay(&fresh, case).rows;
+        let same = drawn == source;
+        let differs = matches!(
+            case.as_str(),
+            "flow" | "sequence" | "branch" | "exchange" | "list" | "pair"
+        ) || (case == "fit" && columns == 120);
+        assert_eq!(!same, differs, "{seeded} {case}: D28");
+        assert_eq!(
+            shows_rows(capture.screen(case), &source),
+            same,
+            "{fresh} {case}: the fresh profile's rows"
+        );
+        differences += usize::from(!same);
+    }
+    // Every drawable case at 120; `fit` keeps its source at 80 in both recordings.
+    assert_eq!(differences, if columns == 120 { 7 } else { 6 });
+    if (renderer, columns) == ("full", 120) {
+        let stock = mermaid_replay("stock", "flow").rows;
+        assert_eq!(stock, mermaid_replay(&fresh, "flow").rows);
+        assert!(!shows_rows(capture.screen("flow"), &stock));
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_matrix_fullscreen_120() {
+    mermaid_matrix_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_matrix_fullscreen_80() {
+    mermaid_matrix_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_matrix_classic_120() {
+    mermaid_matrix_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_matrix_classic_80() {
+    mermaid_matrix_arm("classic", 80);
+}
+
+/// Ticket 96, AC2 and AC3 (R82 to R86): the whole `more` set of `renderer` at `columns`, typed in
+/// its recorded order in one new Session, each reply compared with its recording as the drawings
+/// are (the visible suffix of the classic `self` and `cycle` at 80): `notes`, `twice`, `self`,
+/// `group`, `cycle`, `compact`, `edge`, `over`, then `mixed` with its first fence drawn, its
+/// tilde fence in its original capitals and its text control, then `verify`, whose request
+/// carries `mixed` verbatim, both kinds of delimiter included. The composer is unchanged and each
+/// next request carries every earlier reply.
+fn mermaid_more_arm(renderer: &str, columns: usize) {
+    let launch = format!("more-{renderer}-{columns}");
+    let names = mermaid_cases(&format!("more{columns}"));
+    let cases: Vec<(String, &str)> = names
+        .iter()
+        .map(|case| (launch.clone(), case.as_str()))
+        .collect();
+    let (_, requests) = mermaid_drawings_arm(&cases);
+    let verify = names.iter().position(|case| case == "verify").unwrap();
+    assert_eq!(names[verify - 1], "mixed");
+    let carried = requests[verify]["messages"]
+        .array()
+        .iter()
+        .rev()
+        .find(|message| message["role"].str() == "assistant")
+        .map(message_text)
+        .unwrap();
+    assert_eq!(carried, mermaid_replay(&launch, "mixed").reply);
+    for delimiters in [
+        "```mermaid\ngraph LR\n",
+        "\n```\n",
+        "~~~Mermaid\npie\n",
+        "\n~~~\n",
+    ] {
+        assert!(
+            carried.contains(delimiters),
+            "{delimiters:?} in {carried:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_more_fullscreen_120() {
+    mermaid_more_arm("full", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_more_fullscreen_80() {
+    mermaid_more_arm("full", 80);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_more_classic_120() {
+    mermaid_more_arm("classic", 120);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn mermaid_more_classic_80() {
+    mermaid_more_arm("classic", 80);
+}
+
 /// The Mermaid reader pairs each launch's block keys with its named inputs in order, resolves
 /// shared blocks by key, and gives the visible rows, the cells and the clipping recorded.
 #[test]
@@ -3316,4 +3515,14 @@ fn the_mermaid_reader_pairs_blocks_with_inputs() {
         mermaid_replay("more-full-120", "notes").prompt,
         "Show notes."
     );
+}
+
+/// Dropping the last paragraph of a source recording must fail before a negative
+/// comparison can mistake missing evidence for the D28 difference.
+#[test]
+#[should_panic(expected = "incomplete source")]
+fn mermaid_rejects_a_truncated_source_comparison() {
+    let mut source = mermaid_replay("default-full-120", "flow").rows;
+    source.pop();
+    shows_rows(&mermaid_fixture()["blocks"]["flow"], &source);
 }

@@ -1,11 +1,6 @@
-//! Text selected with the mouse in the fullscreen transcript, as the comparator selects it
-//! (fixtures/terminal/mouse-selection-120x40.json): a press, motions with the button held and a
-//! release select from the pressed cell to the cell under the pointer; two presses select a word
-//! and three a row. Shift with the arrows, Home and End moves the selection's end (the Scroll
-//! context's `selection:extend*` actions). A cell is a column of one of the transcript's rows
-//! (`Frame::above`), so the selection stays on its text when the transcript scrolls. The first two
-//! cells of an entry's rows, its glyph or indent, are never selected; an entry's blank separator
-//! row is selected from its first cell.
+//! Mouse selection in the fullscreen renderer (mouse-selection-120x40.json and
+//! screen-selection-120x40.json). Screen rows are offset by the scrolled
+//! transcript prefix so a selection can follow its text out of view.
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +11,7 @@ use super::wrap;
 
 /// Two presses within this time and one cell of each other are one more click
 /// (chunk-jejvrp4j.js `GJt` and `ys`).
-const MULTI_CLICK: Duration = Duration::from_millis(500);
+pub(super) const MULTI_CLICK: Duration = Duration::from_millis(500);
 /// The cells at the start of an entry's row that are never selected.
 const GUTTER: usize = 2;
 /// The indent of a call's result rows, whose cells are never selected.
@@ -40,7 +35,7 @@ pub const PLAIN_NOTICE: Duration = Duration::from_millis(2000);
 /// What the footer row ends with while a selection shows and `copyOnSelect` is false.
 pub const COPY_HINT: &str = " · ctrl+c to copy";
 
-/// A cell: a row of the transcript's rows and a column of the screen.
+/// A screen cell, with scrolled transcript rows included in its row number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cell {
     pub row: usize,
@@ -53,6 +48,10 @@ pub struct Selection {
     anchor: Option<Cell>,
     focus: Option<Cell>,
     dragging: bool,
+    anchor_span: Option<(Cell, Cell)>,
+    inset: usize,
+    /// At least one endpoint reached a row outside the scrollable transcript.
+    pub fixed: bool,
     /// The text copied on release, while the selection has not changed since
     /// (chunk-xxmeht65.js `bXt`, its `peek`).
     pub copied: Option<String>,
@@ -72,7 +71,7 @@ impl Selection {
         self.anchor.is_some() && self.focus.is_some()
     }
 
-    /// Whether the button pressed in the transcript is still held.
+    /// Whether the button pressed on the screen is still held.
     pub fn held(&self) -> bool {
         self.dragging
     }
@@ -87,21 +86,13 @@ impl Selection {
         self.anchor = None;
         self.focus = None;
         self.dragging = false;
+        self.fixed = false;
+        self.anchor_span = None;
         self.copied = None;
     }
 
-    /// A press of the left button at `cell` of `rows`, read at `at`: a new selection starts
-    /// there, or, as a second or third press, the word or the row under it is selected.
-    pub fn press(
-        &mut self,
-        cell: Cell,
-        at: Instant,
-        rows: &[String],
-        (width, height): (usize, usize),
-    ) {
-        self.clear();
-        self.screen = (width, height);
-        self.clicks = match self.last_press {
+    fn count(&self, cell: Cell, at: Instant) -> usize {
+        match self.last_press {
             Some((last, previous))
                 if at.duration_since(last) < MULTI_CLICK
                     && previous.row.abs_diff(cell.row) <= 1
@@ -110,66 +101,96 @@ impl Selection {
                 self.clicks + 1
             }
             _ => 1,
-        };
+        }
+    }
+    pub fn needs_word(&self, action: super::keys::MouseAction, cell: Cell, at: Instant) -> bool {
+        use super::keys::MouseAction;
+        match action {
+            MouseAction::Press => self.count(cell, at) == 2,
+            MouseAction::Drag => self.clicks == 2 && self.held(),
+            _ => false,
+        }
+    }
+
+    /// Start a selection in screen cells. A scrollable box can restrict its
+    /// columns. Only a second press needs to read the word under the pointer.
+    pub fn start(
+        &mut self,
+        cell: Cell,
+        at: Instant,
+        screen: (usize, usize),
+        inset: usize,
+        row: (String, usize),
+    ) {
+        self.clear();
+        self.screen = screen;
+        self.inset = inset;
+        self.clicks = self.count(cell, at);
         self.last_press = Some((at, cell));
         self.dragging = true;
-        match self.clicks {
-            1 => self.anchor = Some(cell),
-            2 => {
-                if let Some((from, to)) =
-                    word(rows.get(cell.row).map_or("", String::as_str), cell.column)
-                {
-                    self.anchor = Some(Cell {
-                        row: cell.row,
-                        column: from,
-                    });
-                    self.focus = Some(Cell {
-                        row: cell.row,
-                        column: to,
-                    });
-                }
-            }
-            _ => {
-                self.anchor = Some(Cell {
-                    row: cell.row,
-                    column: 0,
-                });
-                self.focus = Some(Cell {
-                    row: cell.row,
-                    column: width.saturating_sub(1),
-                });
-            }
+        self.anchor = Some(cell);
+        if self.clicks >= 2 {
+            let (lo, hi) = self.span(cell, row);
+            self.anchor = Some(lo);
+            self.focus = Some(hi);
+            self.anchor_span = Some((lo, hi));
         }
     }
 
-    /// A double press past the last character of a painted result selects the
-    /// remaining spaces (result-hover-120x40.json, multi).
-    pub(super) fn select_padding(&mut self, cell: Cell, text: &str) {
-        if self.clicks == 2 && self.anchor.is_none() {
+    fn span(&self, cell: Cell, row: (String, usize)) -> (Cell, Cell) {
+        let end = self.screen.0.saturating_sub(self.inset + 1);
+        let (from, to) = if self.clicks == 2 {
+            let (text, gutter) = row;
             let start = wrap::cells(text.trim_end_matches(' '));
             if cell.column >= start {
-                self.anchor = Some(Cell {
-                    column: start,
-                    ..cell
-                });
-                self.focus = Some(Cell {
-                    column: self.screen.0.saturating_sub(1),
-                    ..cell
-                });
+                (start.max(gutter), end)
+            } else {
+                word(&text, cell.column, gutter).unwrap_or((cell.column, cell.column))
             }
-        }
+        } else {
+            (self.inset, end)
+        };
+        (
+            Cell {
+                column: from.max(self.inset),
+                ..cell
+            },
+            Cell {
+                column: to.min(end),
+                ..cell
+            },
+        )
     }
 
-    /// A motion with the button held, to `cell`.
-    pub fn drag(&mut self, cell: Cell) {
-        if self.dragging && self.anchor.is_some() && self.clicks == 1 {
-            // A motion report can still be inside the pressed cell (chunk-jejvrp4j.js dx).
-            if self.focus.is_none() && self.anchor == Some(cell) {
-                return;
-            }
-            self.focus = Some(cell);
-            self.copied = None;
+    /// Extend by the unit of the initial press, preserving that whole word
+    /// or row when the pointer crosses its anchor (chunk-jejvrp4j.js gx).
+    pub fn motion(&mut self, cell: Cell, row: (String, usize)) {
+        if !self.dragging {
+            return;
         }
+        if let Some((lo, hi)) = self.anchor_span {
+            let (from, to) = self.span(cell, row);
+            let (a, b) = if to < lo {
+                (hi, from)
+            } else if from > hi {
+                (lo, to)
+            } else {
+                (lo, hi)
+            };
+            self.anchor = Some(a);
+            self.focus = Some(b);
+        } else if self.focus.is_some() || self.anchor != Some(cell) {
+            self.focus = Some(cell);
+        }
+        self.copied = None;
+    }
+
+    pub fn highlight(&self) -> Option<Highlight> {
+        Some(Highlight {
+            cells: self.range()?,
+            inset: self.inset,
+            fixed: self.fixed,
+        })
     }
 
     /// The button's release: whether a selection is left to copy. A press with no motion leaves
@@ -194,8 +215,9 @@ impl Selection {
         limit: usize,
     ) -> Option<usize> {
         let width = self.screen.0;
+        let rows = if self.fixed { self.screen.1 } else { rows };
         let last = first + rows.checked_sub(1)?;
-        let can_scroll = (first..=last).contains(&self.anchor?.row);
+        let can_scroll = !self.fixed && (first..=last).contains(&self.anchor?.row);
         let before = self.focus?;
         // A focus scrolled out of view moves from the edge row it is held at: the first cell
         // above, the last below (chunk-jejvrp4j.js vx).
@@ -258,58 +280,90 @@ impl Selection {
         }
         Some(first)
     }
-
-    /// The selected text of `rows`: each row's selected cells without the spaces they end with,
-    /// joined by line feeds.
-    pub fn text(&self, rows: &[String]) -> String {
-        let Some(range) = self.range() else {
-            return String::new();
-        };
-        runs(range, rows, self.screen.0)
-            .iter()
-            .map(|&(row, from, to)| {
-                let mut column = 0;
-                let mut text = String::new();
-                for grapheme in rows[row].graphemes(true) {
-                    if (from..to).contains(&column) {
-                        text.push_str(grapheme);
-                    }
-                    column += wrap::cells(grapheme);
-                }
-                text.trim_end().to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 }
 
-/// The cells of `rows` from `start` to `end` that a selection covers, as their row, first column
-/// and the column after the last, on a screen `width` cells wide: from the first cell of each row
-/// after the first to the last cell of each row before the last.
-pub fn runs(
-    (start, end): (Cell, Cell),
-    rows: &[String],
-    width: usize,
-) -> Vec<(usize, usize, usize)> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    (start.row..=end.row.min(rows.len() - 1))
-        .filter_map(|row| {
-            let first = row_gutter(rows, row);
-            let from = if row == start.row {
-                start.column.max(first)
+/// Transcript rows retain their scroll coordinates. A drag reaching a
+/// fixed part of the screen also includes its cells below the viewport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Highlight {
+    cells: (Cell, Cell),
+    inset: usize,
+    pub fixed: bool,
+}
+
+impl Highlight {
+    /// Half-open column runs for painting and copying. Only the transcript
+    /// has entry gutters. Its empty separators start at the left edge.
+    pub fn runs(
+        self,
+        rows: &[String],
+        width: usize,
+        bottom: usize,
+    ) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+        let (start, end) = self.cells;
+        (start.row..=end.row).filter_map(move |row| {
+            let gutter = if row < bottom && row < rows.len() {
+                row_gutter(rows, row)
             } else {
-                first
+                0
             };
-            let last = if row == end.row {
-                end.column
+            let from = if row == start.row { start.column } else { 0 };
+            let to = if row == end.row {
+                end.column + 1
             } else {
-                width.saturating_sub(1)
+                width
             };
-            (last >= from).then_some((row, from, last + 1))
+            let from = from.max(gutter).max(self.inset);
+            let to = to.min(width.saturating_sub(self.inset));
+            (from < to).then_some((row, from, to))
         })
-        .collect()
+    }
+
+    /// The renderer joins continuations of a single text node and restores
+    /// spaces elided by wrapping. Independently drawn rows (including draft
+    /// rows) keep their line breaks (chunk-jejvrp4j.js Ih, Fh, wx).
+    pub fn text(
+        self,
+        rows: &[String],
+        width: usize,
+        bottom: usize,
+        wraps: &[(usize, usize)],
+        below: &[String],
+    ) -> String {
+        let mut out = String::new();
+        for (i, (row, from, to)) in self.runs(rows, width, bottom).enumerate() {
+            let text = if row < bottom {
+                rows.get(row)
+            } else {
+                below.get(row - bottom)
+            };
+            if i > 0 {
+                if let Some(spaces) = wraps
+                    .binary_search_by_key(&row, |w| w.0)
+                    .ok()
+                    .filter(|_| row < bottom)
+                    .map(|j| wraps[j].1)
+                {
+                    out.extend(std::iter::repeat_n(' ', spaces));
+                } else {
+                    out.push('\n');
+                }
+            }
+            let mut column = 0;
+            let start = out.len();
+            for grapheme in text.map_or("", String::as_str).graphemes(true) {
+                if column >= to {
+                    break;
+                }
+                if column >= from {
+                    out.push_str(grapheme);
+                }
+                column += wrap::cells(grapheme);
+            }
+            out.truncate(start + out[start..].trim_end().len());
+        }
+        out
+    }
 }
 
 /// Whether a selection stays after `key`: the wheel, Esc, the page keys, Ctrl with Home or End
@@ -327,7 +381,7 @@ pub fn kept_by(key: Decoded) -> bool {
 
 /// The cells at the start of `row` that a selection leaves out: an entry's glyph or indent.
 fn gutter(row: &str) -> usize {
-    if row.is_empty() {
+    if row.is_empty() || row.starts_with(super::glyphs::glyphs().pointer) {
         0
     } else {
         GUTTER
@@ -337,7 +391,7 @@ fn gutter(row: &str) -> usize {
 /// The cells at the start of row `index` of `rows` that a selection leaves out: [`gutter`], and
 /// in a call's result the cells before its text, '⎿' and the spaces after it on its first row and
 /// the indent of the result's rows under it (fixtures/terminal/result-clicks-120x40.json, drag).
-fn row_gutter(rows: &[String], index: usize) -> usize {
+pub(super) fn row_gutter(rows: &[String], index: usize) -> usize {
     let result = rows[..=index]
         .iter()
         .rev()
@@ -365,9 +419,8 @@ fn class(grapheme: &str) -> u8 {
 }
 
 /// The first and last columns of the run of characters of one class around `column` of `row`,
-/// outside its first two cells.
-fn word(row: &str, column: usize) -> Option<(usize, usize)> {
-    let first = gutter(row);
+/// outside the excluded cells.
+fn word(row: &str, column: usize, first: usize) -> Option<(usize, usize)> {
     if column < first {
         return None;
     }
@@ -396,6 +449,33 @@ fn word(row: &str, column: usize) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Selection {
+        fn press(&mut self, cell: Cell, at: Instant, rows: &[String], screen: (usize, usize)) {
+            let line = rows.get(cell.row).map_or_else(Default::default, |text| {
+                (text.clone(), row_gutter(rows, cell.row))
+            });
+            self.start(cell, at, screen, 0, line);
+        }
+        fn drag(&mut self, cell: Cell) {
+            self.motion(cell, Default::default());
+        }
+        fn text(&self, rows: &[String]) -> String {
+            self.highlight()
+                .unwrap()
+                .text(rows, self.screen.0, rows.len(), &[], &[])
+        }
+    }
+
+    fn runs(cells: (Cell, Cell), rows: &[String], width: usize) -> Vec<(usize, usize, usize)> {
+        Highlight {
+            cells,
+            inset: 0,
+            fixed: false,
+        }
+        .runs(rows, width, rows.len())
+        .collect()
+    }
 
     /// The recorded reply's rows (fixtures/terminal/mouse-selection-120x40.json) from row 8.
     fn rows() -> Vec<String> {

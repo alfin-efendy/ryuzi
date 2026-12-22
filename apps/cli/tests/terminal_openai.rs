@@ -122,7 +122,22 @@ fn assert_fixture_rows(screen: &Json, rows: &Json, context: &str) {
     }
 }
 
-/// The one request a prompt sent: to the Chat Completions route, for the Model ID as named,
+/// The title requests share the Active Model but never offer tools.
+fn main_requests(mock: MockProvider, count: usize) -> Vec<Json> {
+    let (main, titles): (Vec<_>, Vec<_>) = mock.finish().into_iter().partition(|request| {
+        Json::parse(request["bodyUtf8"].str())
+            .get("tools")
+            .is_some()
+    });
+    assert_eq!(titles.len(), count);
+    for request in titles {
+        assert_eq!(request["path"].str(), "/v1/chat/completions");
+        assert_eq!(Json::parse(request["bodyUtf8"].str())["model"].str(), MODEL);
+    }
+    main
+}
+
+/// The main request a prompt sent: to the Chat Completions route, for the Model ID as named,
 /// with the history and the prompt, and the saved key as a bearer token.
 fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)]) {
     assert_eq!(request["method"].str(), "POST");
@@ -201,7 +216,7 @@ fn exit_steps() -> [Step; 3] {
 /// content_block_stop, the usage chunk to message_delta and [DONE] to message_stop). The spinner
 /// counts the received text from the first content chunk (2, then 3 tokens), the reply is drawn
 /// once, at the finish_reason, two rows below the prompt, and [DONE] draws the completion row
-/// and ends the spinner. One request goes to the OpenAI Provider, none elsewhere.
+/// and ends the spinner. Both requests go to the OpenAI Provider.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_openai_reply_streams_as_the_two_chunk_fixture_at_120x40() {
@@ -216,6 +231,7 @@ fn an_openai_reply_streams_as_the_two_chunk_fixture_at_120x40() {
             &[
                 "--reply",
                 "ok",
+                "--target-tools",
                 "--manual-ticks",
                 "--target-model",
                 MODEL,
@@ -285,7 +301,7 @@ fn an_openai_reply_streams_as_the_two_chunk_fixture_at_120x40() {
             assert_eq!(row(screen, completion - 1), "", "{context} {step}");
             blank(completion + 1..=34, screen, step);
         }
-        let requests = mock.finish();
+        let requests = main_requests(mock, 1);
         assert_eq!(requests.len(), 1, "{context}: {requests:?}");
         assert_chat_request(&probe, &requests[0], &[("user", "Say hello.")]);
         probe.assert_no_provider_request();
@@ -345,7 +361,7 @@ fn an_openai_markdown_reply_is_drawn_rendered_and_pages_at_120x40() {
         &fixture_steps[4]["rows"],
         "PageDown",
     );
-    let requests = mock.finish();
+    let requests = main_requests(mock, 1);
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert_chat_request(&probe, &requests[0], &[("user", "Show the release notes.")]);
     probe.assert_no_provider_request();
@@ -373,6 +389,7 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
         &[
+            "--target-tools",
             "--respond",
             &plans[0],
             "--respond",
@@ -419,7 +436,7 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
     ] {
         assert_fixture_rows(capture.screen(label), &fixture_steps[index]["rows"], label);
     }
-    let requests = mock.finish();
+    let requests = main_requests(mock, 3);
     assert_eq!(requests.len(), 3, "{requests:?}");
     assert_chat_request(&probe, &requests[0], &[("user", "First prompt.")]);
     assert_chat_request(
@@ -460,6 +477,7 @@ fn openai_errors_show_one_display_each_at_120x40() {
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
         &[
+            "--target-tools",
             "--tick-ms",
             "50",
             "--respond",
@@ -556,7 +574,7 @@ fn openai_errors_show_one_display_each_at_120x40() {
         rows.iter().all(|text| !text.starts_with("✻ ")),
         "a completion row: {rows:#?}"
     );
-    let requests = mock.finish();
+    let requests = main_requests(mock, 4);
     let paths: Vec<&str> = requests
         .iter()
         .map(|request| request["path"].str())

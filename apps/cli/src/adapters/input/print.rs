@@ -885,7 +885,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             && !crate::adapters::output::journal::matches_recipient(
                 reopened,
                 run.recipient.as_deref(),
-                false,
+                // A title can name a shell Session. Accept its shell marker only
+                // with the same bound account, endpoint and Session ID.
+                matches!(&options.reopen, Reopen::Resume(value) if !session::is_uuid(value)),
             )
         {
             return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
