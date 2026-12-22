@@ -1445,9 +1445,7 @@ fn held_writer(replies: &[&str]) -> Case {
     let dirs = FreshDirs::new();
     let gate = Case::gate(&dirs, "agent");
     let file = dirs.workspace.join("agent.txt");
-    let script = "export const meta = { name: 'writer', description: 'Write a file' };
-return await agent('Write the file.');
-";
+    let script = "export const meta = { name: 'writer', description: 'Write a file' };\nreturn await agent('Write the file.');\n";
     let launch = json!({ "script": script }).to_string();
     let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
     let main = [r#"@match "name":"Workflow""#.to_owned()];
@@ -1492,8 +1490,7 @@ fn counted(ran: &Ran) -> Vec<(Value, Vec<Value>, (Value, Value))> {
 fn a_workflow_told_while_the_input_is_open_is_counted_once() {
     let case = held_writer(&["MAIN-DONE", "NOTIFIED", "EXTRA"]);
     let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
-    let line = format!("{}
-", piped().lines().next().unwrap());
+    let line = format!("{}\n", piped().lines().next().unwrap());
     let mut running = case.run_with(&PIPED, &line, false, Some(rules), |_| {});
     case.logged("[engine] turn 1 end", 1);
     case.open("agent");
