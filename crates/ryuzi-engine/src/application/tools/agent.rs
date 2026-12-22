@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::messaging::{Inbox, Listed, Status};
 use super::structured_output;
+use super::workflow::agents::{Isolate, Isolation};
 
 use super::coordinator::Coordinator;
 use super::{
@@ -33,6 +34,8 @@ pub mod observers;
 pub use nesting::Limits;
 mod progress;
 pub use progress::{summarize, Clock, Label, Summaries, Watch, Watched};
+mod resume;
+pub(super) use resume::{run_within, Kept};
 
 /// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
 /// give property types and enums but only lengths for prose.
@@ -200,7 +203,9 @@ Other workers may be changing the same branch while you work. When you meet chan
 
 Do exactly what you were asked, with no change beyond what the task needs: name anything else you notice as a follow-up in your answer instead of fixing it. If you changed files, commit them when you are done, with a message that says what changed. Stage only the files you changed, never with `git add .` or `git add -A`, and give the commit hash in your answer. When you have the Agent tool you may use it to split your own work.
 
-When a task can be read in more than one way, take its most likely meaning and say what you assumed. When a task cannot be done, because a file is missing or its requirements conflict, stop and say why. Do not try the same failed approach a second time. When the permission rules refuse a call, report the exact action, the reason and that it needs the user's approval.
+When a task can be read in more than one way, take its most likely meaning and say what you assumed. When a task cannot be done, because a file is missing or its requirements conflict, stop and say why. Do not try the same failed approach a second time. When the permission rules refuse a call, report the exact action, the reason and that it needs the user's approval. If the coordinator then sends you that approval, try the call again, without retelling the refusal.
+
+The coordinator may give you more to do after you finish. You then keep what you learned: build on it, and read a file again only when it may have changed. Such an instruction can be short on purpose, so do not take it as unclear for that.
 
 Answer with what you did or found, with file paths and line numbers where they help, and end with one sentence the coordinator can pass on to the user.";
 /// What a read-only type may not do, in Explore's and Plan's instructions.
@@ -453,10 +458,18 @@ impl Scope {
 /// What a background sub-agent's notification says before its task, in the place of
 /// [`bash::NOTICE`]: Ryuzi's own words, as those are (ADR 0025).
 pub(super) const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
-/// What the notification says of the sub-agent after its summary. Ryuzi's own words: the
-/// comparator's note tells of sending the sub-agent a message and resuming it, which Ryuzi does
-/// not do.
-const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
+/// What the notification says of the sub-agent after its summary. Ryuzi's own words for the
+/// comparator's facts (agent-resume-print.json, p-done): a message resumes it, and the same task
+/// notifies again.
+const NOTE: &str = "A message sent to it with SendMessage resumes it: the same task ID then notifies again when it ends. The user has not seen what it wrote.";
+/// The same of one that goes on at once with a message that still waited (the recorded note of
+/// p-race's first notification; facts: the message came too late for this result, the sub-agent
+/// is being resumed with it and notifies again, and the sender waits for that before it sends
+/// again).
+const NOTE_GOES_ON: &str = "A message sent to it came too late for this result. It is being resumed with that message, and the same task ID notifies again when it ends: wait for that notification before you send the message again. The user has not seen what it wrote.";
+/// The same of a sub-agent no message resumes: one a sub-agent launched, a /subtask fork, or
+/// one of a conversation without SendMessage.
+const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// What the reason of a sub-agent that a failed request ended says before the Provider's error:
 /// the comparator's words, the whole text of the call's error result, of the task's error and of
 /// the notification's summary (fixtures/background/failed-subagent-request.json).
@@ -483,8 +496,11 @@ pub struct Stats {
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
     /// The usage of the replies of the sub-agents that ran on threads of their own and whose
-    /// ends were taken up ([`Launched::usage`]).
+    /// ends were taken up ([`Launched::usage`]), and of a workflow's agents on the main Model.
     pub usage: Usage,
+    /// The usage of the workflow agents whose calls chose a Model, by its ID, in the order the
+    /// runs' ends were taken up.
+    pub models: Vec<(String, Usage)>,
 }
 
 #[derive(Default)]
@@ -498,14 +514,19 @@ pub struct Runner {
     fork: Fork,
     /// Whether every sub-agent runs in the foreground: RYUZI_DISABLE_BACKGROUND_TASKS in print
     /// mode.
-    foreground: bool,
+    pub(super) foreground: bool,
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
     /// order, until a client starts them ([`Actions::next_agent`]).
     pub(super) queued: VecDeque<Queued>,
+    /// The runs that messages resumed and no client has started yet. A Turn's end drops none:
+    /// its send already answered that it resumes them.
+    pub(super) resumed: VecDeque<Queued>,
+    /// The resumed run a SendMessage call runs within itself, with background tasks off.
+    pub(super) within: Option<Queued>,
     pub(super) active: Vec<Active>,
-    /// The background sub-agents launched, from their launches on and after their ends, for
+    /// The sub-agents of the main conversation, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
     /// The agent ID each recipient of a message named when it was first sent to.
@@ -566,12 +587,26 @@ impl Runner {
 
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
+            queued.child.inbox.close();
+            self.mark(&queued.child.turn.id, Status::Killed);
+        }
+    }
+
+    /// Drops the resumed runs no client started, as their Session is left.
+    pub(super) fn discard_resumed(&mut self) {
+        while let Some(queued) = self.resumed.pop_front() {
+            queued.child.inbox.close();
             self.mark(&queued.child.turn.id, Status::Killed);
         }
     }
 
     pub fn has_launches(&self) -> bool {
-        !self.queued.is_empty()
+        !self.queued.is_empty() || !self.resumed.is_empty()
+    }
+
+    /// Whether a message resumed a sub-agent that no client has started yet.
+    pub fn has_resumed(&self) -> bool {
+        !self.resumed.is_empty()
     }
 
     pub fn active(&self) -> impl Iterator<Item = &Background> {
@@ -585,6 +620,16 @@ impl Runner {
         self.active
             .retain(|a| !a.ancestors.iter().any(|(parent, _)| parent == id));
         Some(stopped.task.clone())
+    }
+
+    /// Stops the running sub-agent `id` for the person: no message resumes it
+    /// (agent-resume-120x40.json, t-userstop).
+    pub fn stop_by_person(&mut self, id: &str) -> Option<Background> {
+        let stopped = self.stop(id)?;
+        if let Some(launched) = &stopped.launched {
+            launched.inbox.stop_by_person();
+        }
+        Some(stopped)
     }
 
     /// The handle that stops the running sub-agent `id`, once it was started.
@@ -649,6 +694,7 @@ impl<E: Effects> Actions<E> {
             observing.stop();
         }
         self.agents.discard_launches();
+        self.agents.discard_resumed();
         // Their ends are dropped below, so the listing learns of the stop here.
         while let Some(active) = self.agents.active.pop() {
             self.agents.mark(&active.task.task.id, Status::Killed);
@@ -674,10 +720,19 @@ impl<E: Effects> Actions<E> {
             return;
         }
         let queued = self.taken.len();
-        self.finish_agent(&arrived.id, arrived.end);
+        match &arrived.run {
+            Some(run) => self.finish_run(&arrived.id, arrived.end, run),
+            None => self.finish_agent(&arrived.id, arrived.end),
+        }
         if self.taken.len() > queued {
-            let running = self.running_tasks();
+            let mut running = self.running_tasks();
             if let Some(end) = self.taken.back_mut() {
+                // A run that went on at once with a waiting message is told as ended first
+                // (agent-resume-print.json, p-race).
+                let launched = end.ended.launched.as_ref();
+                if launched.is_some_and(|launched| launched.continued.is_some()) {
+                    running.retain(|shell| shell.id != arrived.id);
+                }
                 end.ended.running = running;
             }
         }
@@ -685,7 +740,8 @@ impl<E: Effects> Actions<E> {
     }
 
     pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
-        let queued = self.agents.queued.pop_front()?;
+        let resumed = self.agents.resumed.pop_front();
+        let queued = resumed.or_else(|| self.agents.queued.pop_front())?;
         let mut worker = Self::new(Default::default(), self.places(), effects());
         worker.judgement = queued.child.judgement.clone();
         worker.agents = self.agents.for_worker();
@@ -718,6 +774,16 @@ impl<E: Effects> Actions<E> {
         Some((worker, cancel))
     }
 
+    /// Takes up the end of the run of sub-agent `id` that `run` stops
+    /// ([`Actions::finish_agent`]), unless a message has resumed the sub-agent since: a stopped
+    /// run's end can come after the next run of the same ID has started, which it leaves alone.
+    pub fn finish_run(&mut self, id: &str, end: Option<Notification>, run: &Cancel) {
+        let now = self.agents.cancel_of(id);
+        if now.is_none_or(|now| now.same(run)) {
+            self.finish_agent(id, end);
+        }
+    }
+
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
         let Some(end) = end else {
             self.agents.stop(id);
@@ -732,18 +798,32 @@ impl<E: Effects> Actions<E> {
             // An ordinary completion leaves adopted descendants running.
             active.cancel = None;
             // The worker counted how it ended in statistics of its own; the Session's count
-            // it once its end is taken up.
+            // it once its end is taken up. A resumed run is counted in neither
+            // (agent-resume-print.json, subagentStats).
+            let resumed = (end.ended.launched.as_ref()).is_some_and(|a| a.resumed.is_some());
             let stats = &mut self.agents.stats;
             match status {
-                Status::Completed => stats.completed += 1,
-                Status::Failed => stats.failed += 1,
-                Status::Running | Status::Killed => {}
+                Status::Completed if !resumed => stats.completed += 1,
+                Status::Failed if !resumed => stats.failed += 1,
+                _ => {}
             }
             if let Some(launched) = &end.ended.launched {
                 stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
                 stats.absorb(&launched.stats);
             }
             self.taken.push_back(end);
+            if let Some(continued) = self.continue_agent(id) {
+                if let Some(end) = self.taken.back_mut() {
+                    // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
+                    if status == Status::Completed {
+                        end.notice = goes_on(&end.notice);
+                        end.prompt = bash::notification(&end.notice);
+                    }
+                    if let Some(launched) = &mut end.ended.launched {
+                        launched.continued = Some(Box::new(continued));
+                    }
+                }
+            }
         }
     }
 
@@ -798,9 +878,13 @@ impl<E: Effects> Actions<E> {
             // What its own calls launched; its own end is counted where it is taken up.
             let mut stats = std::mem::take(&mut self.agents.stats);
             match &launched.end {
-                Some(Ok(_)) => stats.completed = stats.completed.saturating_sub(1),
-                Some(Err(_)) => stats.failed = stats.failed.saturating_sub(1),
-                None => {}
+                Some(Ok(_)) if launched.resumed.is_none() => {
+                    stats.completed = stats.completed.saturating_sub(1);
+                }
+                Some(Err(_)) if launched.resumed.is_none() => {
+                    stats.failed = stats.failed.saturating_sub(1);
+                }
+                _ => {}
             }
             launched.stats = stats;
         }
@@ -838,6 +922,13 @@ struct Child {
     isolated: bool,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
+    /// Whether its run is kept for a message to resume it: a sub-agent of the main conversation
+    /// that the Agent tool launched.
+    resumable: bool,
+    /// Whether what the Model is told of it names SendMessage ([`continuable`]).
+    continuable: bool,
+    /// What this run goes on from, when a message resumed it.
+    resumed: Option<Box<resume::Resumed>>,
     /// An observer's conversation so far with what it is sent now, in the place of the prompt.
     opening: Vec<Message>,
     /// What watches its conversation.
@@ -880,6 +971,15 @@ pub struct Launched {
     pub stats: Stats,
     /// The messages that wait for its next tool round.
     pub inbox: Inbox,
+    /// Whether a message can continue it (canContinueAgent).
+    pub resumable: bool,
+    /// Once a run within a SendMessage call has handed its report back: what the records keep of
+    /// that call.
+    pub handed_back: Option<Value>,
+    /// For a run a message resumed, what it added to the conversation before its first request.
+    pub resumed: Option<Vec<Message>>,
+    /// Once it ended: the task of the run that goes on at once with a message still waiting.
+    pub continued: Option<Box<Background>>,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -1004,6 +1104,13 @@ impl Child {
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
                 inbox: self.inbox.clone(),
+                resumable: self.continuable,
+                handed_back: None,
+                resumed: self
+                    .resumed
+                    .as_ref()
+                    .map(|resumed| resumed.appended.clone()),
+                continued: None,
             }),
             owner: None,
             mcp: None,
@@ -1211,9 +1318,10 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
 /// name, or gives the refusal that `--model` gives for it (ADR 0036).
 pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
-/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and
-/// RYUZI_SUBAGENT_EFFORT, the comparator's CLAUDE_CODE_SUBAGENT_MODEL,
-/// CLAUDE_CODE_SUBAGENT_MODEL_FORCE and CLAUDE_CODE_SUBAGENT_EFFORT (ADR 0004). Its
+/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE,
+/// RYUZI_SUBAGENT_EFFORT and RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
+/// CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_MODEL_FORCE, CLAUDE_CODE_SUBAGENT_EFFORT and
+/// CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL (ADR 0004). Its
 /// CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS acts only in a launch its host manages, which Ryuzi has
 /// not, so RYUZI_SUBAGENT_NO_SMALL_MODELS changes nothing (subagent-model-print.json, the n and
 /// h cases).
@@ -1222,17 +1330,27 @@ pub struct Defaults {
     pub model: Option<String>,
     pub force: bool,
     pub effort: Option<String>,
+    /// The Model every workflow agent runs on ([`super::workflow::agents::override_model`]).
+    pub workflow: Option<String>,
 }
 
 impl Defaults {
-    /// The values the variables `var` gives: an empty one is unset, and FORCE is set by any
-    /// value but an empty one.
+    /// The values the variables `var` gives: an empty one is unset, and FORCE is on for 1, true,
+    /// yes and on alone.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        let force = value("RYUZI_SUBAGENT_MODEL_FORCE").is_some_and(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "1" | "true" | "yes" | "on")
+        });
+        let workflow = value("RYUZI_WORKFLOW_SUBAGENT_MODEL");
         Defaults {
             model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
-            force: value("RYUZI_SUBAGENT_MODEL_FORCE").is_some(),
+            force,
             effort: value("RYUZI_SUBAGENT_EFFORT").map(|effort| effort.trim().to_owned()),
+            // Ryuzi reads no managed settings yet (f09-settings-and-policy): none holds the
+            // value FORCE needs.
+            workflow: super::workflow::agents::override_model(workflow.as_deref(), force, None),
         }
     }
 }
@@ -1323,12 +1441,19 @@ const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","
 
 impl<E: Effects> Actions<E> {
     /// Takes the sub-agent variables `defaults` up, once the types are enabled: with
-    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member.
+    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member. The Workflow tool's
+    /// guidance offers a model choice unless FORCE or the workflow's Model takes it, and names
+    /// what an omitted effort gives.
     pub fn set_subagent_defaults(&mut self, defaults: Defaults) {
         if defaults.force {
             let mut judged = self.judged();
             judged.agent_spec = Some(forced(judged.agent_spec.unwrap_or(SPEC)));
         }
+        let effort = defaults.effort.as_deref();
+        self.judged().workflow_spec = Some(super::workflow::spec(
+            !defaults.force && defaults.workflow.is_none(),
+            effort.and_then(super::workflow::agents::level).is_some(),
+        ));
         self.agents.defaults = defaults;
     }
 
@@ -1364,6 +1489,16 @@ impl<E: Effects> Actions<E> {
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
+    }
+
+    /// What the Model and effort of a workflow run's agents are chosen from, an ignored model
+    /// option being written with `ignored`.
+    pub(super) fn workflow_choice(&self, ignored: fn(&str)) -> super::workflow::agents::Choice {
+        super::workflow::agents::Choice {
+            defaults: self.agents.defaults.clone(),
+            models: self.agents.models.clone(),
+            ignored: Some(ignored),
+        }
     }
 
     /// Takes the limits on sub-agents up ([`Limits::from_env`]).
@@ -1509,10 +1644,17 @@ pub(crate) fn tokens(usage: &Usage) -> u64 {
         + usage.output_tokens
 }
 
+/// The frame of a sub-agent's final message `text` handed back within a call.
+fn handed_back(text: &str) -> String {
+    let indented = text.replace('\n', "\n  ");
+    format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}")
+}
+
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
-/// indented, then its ID, the worktree `kept` for it, and its usage, which a one-shot type leaves
-/// out unless a worktree is kept (subagent-types-print.json, types-fg;
-/// subagent-worktree-print.json, fg-write; chunk-g998fret.js, the completed result).
+/// indented, then its ID, with how to continue it where a message can, the worktree `kept` for
+/// it, and its usage, which a one-shot type leaves out unless a worktree is kept
+/// (subagent-types-print.json, types-fg; subagent-worktree-print.json, fg-write;
+/// chunk-g998fret.js, the completed result).
 fn hand_back(
     text: &str,
     child: &Child,
@@ -1520,29 +1662,36 @@ fn hand_back(
     calls: usize,
     kept: Option<&(PathBuf, String)>,
 ) -> String {
-    let indented = text.replace('\n', "\n  ");
-    let head = format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}");
+    let head = handed_back(text);
     if child.one_shot && kept.is_none() {
         return head;
     }
     let (id, elapsed) = (&child.turn.id, child.started.elapsed().as_millis());
+    let again = match child.continuable {
+        true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
+        false => "",
+    };
     let worktree = kept.map_or_else(String::new, |(path, branch)| {
         format!(
             "\nworktreePath: {}\nworktreeBranch: {branch}",
             path.display()
         )
     });
-    format!("{head}\nagentId: {id}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
 /// file: the comparator's opening and its two key lines, in its order
 /// (fixtures/background/subagent-run-print.json, run-1, request 2), each followed by Ryuzi's own
-/// guidance (ADR 0025). The comparator's guidance tells of sending the sub-agent a message and of
-/// a transcript in the file, which Ryuzi does not have.
-fn launch_text(id: &str, file: &Path) -> String {
+/// guidance (ADR 0025), which tells of continuing it with a message where that is `continuable`.
+/// The comparator's tells of a transcript in the file, which Ryuzi does not have.
+fn launch_text(id: &str, file: &Path, continuable: bool) -> String {
+    let again = match continuable {
+        true => " To send it more to do, while it works or once it has ended, call SendMessage with the agentId as `to`.",
+        false => "",
+    };
     format!(
-        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
+        "Async agent launched successfully.\nagentId: {id}\nThe sub-agent works apart from this conversation. A notification will bring its result when it has ended. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.{again}\noutput_file: {}\nThis file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
         file.display()
     )
 }
@@ -1551,9 +1700,14 @@ fn launch_text(id: &str, file: &Path) -> String {
 /// result text, in print mode's stream: the comparator's object, in its order
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent), with the
 /// call's `description` and `prompt` and the ID `model` of the Model its requests go to.
-/// canContinueAgent is false where the comparator writes true: Ryuzi cannot continue a
-/// sub-agent.
-pub(super) fn launch_record(task: &Task, description: &str, model: &str, prompt: &str) -> Value {
+/// Whether a message can continue the sub-agent is canContinueAgent.
+pub(super) fn launch_record(
+    task: &Task,
+    description: &str,
+    model: &str,
+    prompt: &str,
+    resumable: bool,
+) -> Value {
     serde_json::json!({
         "isAsync": true,
         "status": "async_launched",
@@ -1563,7 +1717,7 @@ pub(super) fn launch_record(task: &Task, description: &str, model: &str, prompt:
         "prompt": prompt,
         "outputFile": task.file.display().to_string(),
         "canReadOutputFile": true,
-        "canContinueAgent": false,
+        "canContinueAgent": resumable,
     })
 }
 
@@ -1581,8 +1735,10 @@ fn notice(
     description: &str,
     end: &Result<Final, String>,
     kept: Option<&(PathBuf, String)>,
+    resumable: bool,
 ) -> (String, String) {
-    let note = format!("<note>{NOTE}</note>");
+    let note = if resumable { NOTE } else { NOTE_ENDED };
+    let note = format!("<note>{note}</note>");
     let (status, summary, after) = match end {
         Ok(report) => {
             let result = (!report.text.is_empty())
@@ -1621,11 +1777,30 @@ fn notice(
     (notice, summary)
 }
 
+/// The `notice` of a sub-agent's end ([`notice`]) once the sub-agent goes on at once with a
+/// message that waited.
+fn goes_on(notice: &str) -> String {
+    let note = |note: &str| format!("<note>{note}</note>");
+    let known = match notice.contains(&note(NOTE)) {
+        true => NOTE,
+        false => NOTE_ENDED,
+    };
+    notice.replacen(&note(known), &note(NOTE_GOES_ON), 1)
+}
+
+/// Whether the conversation that launches a sub-agent now can send it a message: the main one,
+/// where it has SendMessage (chunk-qs6kn37k.js `LP`, read from source, unmeasured). Without it
+/// the sub-agent is kept all the same, since the person can give the tool back.
+fn continuable<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.agent_owner.is_none() && actions.available(super::messaging::SEND.name)
+}
+
 impl Runner {
     /// The background sub-agent the Agent call `call` launched, which has not run yet, as a task
     /// among `running`.
     pub(super) fn began(&self, call: &str, running: Vec<RunningShell>) -> Option<Background> {
-        if let Some(queued) = self.queued.iter().find(|queued| queued.call == call) {
+        let mut waiting = self.queued.iter().chain(&self.resumed);
+        if let Some(queued) = waiting.find(|queued| queued.call == call) {
             return Some(queued.task(None, running));
         }
         // Print mode starts it at its call ([`Actions::start_agents`]).
@@ -1737,6 +1912,8 @@ fn prepare<E: Effects>(
             messages,
             model,
         );
+        child.resumable = actions.agent_owner.is_none();
+        child.continuable = continuable(actions);
         child.tap = watched;
         return Ok(child);
     }
@@ -1792,9 +1969,6 @@ fn prepare<E: Effects>(
             .reminders
             .retain(|reminder| *reminder != attribution);
     }
-    if let Some(environment) = &mut context.environment {
-        child.append_listings(environment, child.announcement().as_deref());
-    }
     let watched_as = call.text("name").unwrap_or(name);
     let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
     Ok(Child {
@@ -1820,9 +1994,26 @@ fn prepare<E: Effects>(
         place,
         isolated,
         inbox: Default::default(),
+        resumable: actions.agent_owner.is_none(),
+        continuable: continuable(actions),
+        resumed: None,
         opening: Vec::new(),
         tap: watched,
     })
+}
+
+/// Lists for the sub-agent `child` what it can use, once its call settled whether it runs in the
+/// `foreground`: a background one has no Cron tools (fixtures/background/
+/// subagent-worktree-print.json, fg-noop and bg-noop). A fork has the conversation's own list.
+fn announce(child: &mut Child, foreground: bool) {
+    let mut offer = judged(&child.judgement);
+    offer.foreground_child = foreground;
+    if child.fork.is_some() {
+        return;
+    }
+    if let Some(environment) = &mut Arc::make_mut(&mut child.context).environment {
+        offer.append_listings(environment, offer.announcement().as_deref());
+    }
 }
 
 /// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
@@ -1953,16 +2144,47 @@ impl<E: Effects> Actions<E> {
 }
 
 impl Template {
+    /// What makes the worktree of each isolated agent of the run
+    /// ([`super::workflow::agents::Agents::isolate_with`]): from the main working directory, as
+    /// the Session's live policy holds it then, on Effects of its own that `effects` gives.
+    pub fn isolator<E: Effects + 'static>(
+        &self,
+        effects: Arc<dyn Fn() -> E + Send + Sync>,
+    ) -> Isolate {
+        let (places, live) = (self.places.clone(), self.live.clone());
+        Arc::new(move |name: &str| {
+            let origin = judged(&live).places.root().map(Path::to_path_buf);
+            let origin = origin.unwrap_or_default();
+            let mut actions = Actions::new(Default::default(), places.clone(), effects());
+            let checkout = (actions.effects)
+                .make_agent_worktree(&origin, name)
+                .map_err(|unmade| match unmade {
+                    worktree::Unmade::NotARepository => NO_WORKFLOW_REPOSITORY.to_owned(),
+                    worktree::Unmade::Failed(detail) => detail,
+                })?;
+            let made = Isolated {
+                actions,
+                origin,
+                checkout,
+            };
+            Ok(Box::new(made) as Box<dyn Isolation>)
+        })
+    }
+
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by. With `structured`, the tool of a call with
-    /// `schema`, the agent is offered it and told to answer through it.
+    /// agent as the task the runner names it by. Its requests name the Model ID `model` and ask
+    /// for the effort `effort`, each when its call or the variables chose it. With `structured`,
+    /// the tool of a call with `schema`, the agent is offered it and told to answer through it.
+    /// An isolated agent works in the worktree at `folder`.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        (model, effort): (Option<String>, Option<String>),
         structured: Option<structured_output::Structured>,
+        folder: Option<&Path>,
     ) -> (Actions<E>, Background) {
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
         let mut context = self.context.clone();
@@ -1985,8 +2207,8 @@ impl Template {
         worker.read.clone_from(&self.read);
         worker.goes_on_after_no = true;
         let started = Instant::now();
-        let child = Child {
-            turn: AgentTurn::chosen(task_id(started), None, None),
+        let mut child = Child {
+            turn: AgentTurn::chosen(task_id(started), model, effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
@@ -2003,9 +2225,16 @@ impl Template {
             place: nesting::Place::outside_the_count(),
             isolated: false,
             inbox: Default::default(),
+            resumable: false,
+            continuable: false,
+            resumed: None,
             opening: Vec::new(),
             tap: None,
         };
+        // The call's worktree is already made ([`Template::isolator`]), and settled by the call.
+        if let Some(folder) = folder {
+            enter(&mut worker, &mut child, folder);
+        }
         let queued = Queued {
             child,
             call: self.call.clone(),
@@ -2064,6 +2293,9 @@ fn fork_child<E: Effects>(
         place,
         isolated: false,
         inbox: Default::default(),
+        resumable: false,
+        continuable: false,
+        resumed: None,
         opening: Vec::new(),
         tap: None,
     }
@@ -2210,22 +2442,58 @@ fn isolate<E: Effects>(
             worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
             worktree::Unmade::Failed(detail) => detail,
         })?;
-    let made = &checkout.session;
-    let git = actions.effects.git_status(&made.path);
+    enter(actions, child, &checkout.session.path);
+    Ok(Some(checkout))
+}
+
+/// Moves `child`, which `actions` run, into the worktree at `folder` alone: the primary working
+/// directory of its judgement and of its context, with the worktree's guidance and git status.
+fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path) {
+    let git = actions.effects.git_status(folder);
     if actions.agents.live.is_some() {
-        actions.agents.worktree_root = Some(made.path.clone());
+        actions.agents.worktree_root = Some(folder.to_path_buf());
     }
     {
         let mut judged = judged(&child.judgement);
         match judged.places.working.first_mut() {
-            Some(root) => root.clone_from(&made.path),
-            None => judged.places.working.push(made.path.clone()),
+            Some(root) => *root = folder.to_path_buf(),
+            None => judged.places.working.push(folder.to_path_buf()),
         }
     }
     let context = (*child.context).clone();
     let lines = worktree::IN_WORKTREE_LINES;
-    child.context = Arc::new(context.in_worktree(&made.path, lines, git.as_ref()));
-    Ok(Some(checkout))
+    child.context = Arc::new(context.in_worktree(folder, lines, git.as_ref()));
+}
+
+/// Why agent() with isolation "worktree" outside a git repository was refused.
+const NO_WORKFLOW_REPOSITORY: &str = "isolation 'worktree' needs a git worktree, and the working \
+                                      directory is not in a git repository.";
+
+/// The worktree made for one isolated agent() call of a workflow run, and the Actions it is
+/// settled on.
+struct Isolated<E: Effects> {
+    actions: Actions<E>,
+    origin: PathBuf,
+    checkout: Checkout,
+}
+
+impl<E: Effects> Isolation for Isolated<E> {
+    fn folder(&self) -> &Path {
+        &self.checkout.session.path
+    }
+
+    fn origin(&self) -> &Path {
+        &self.origin
+    }
+
+    /// As for a sub-agent ([`settle`]). The call's agents, and the commands they started, ended
+    /// with their workers, so what git finds decides. A cleanup that fails leaves the worktree,
+    /// and the script is not told (chunk-dy1shxyf.js, the run's `finally`).
+    fn settle(self: Box<Self>) {
+        let mut this = *self;
+        let mut unsaid = Err(TurnError::Interrupted);
+        settle(&mut this.actions, "", Some(this.checkout), &mut unsaid);
+    }
 }
 
 /// What becomes of the worktree `made` for a sub-agent once it has ended
@@ -2356,6 +2624,7 @@ fn drive<E: Effects>(
     record: &mut super::RecordMessage<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
     tap: Option<observers::Tap>,
+    ran: &mut Option<resume::Ran>,
 ) -> Result<Ended, TurnError> {
     let parent_tap = std::mem::replace(&mut actions.tap, tap);
     if let Some(tap) = &mut actions.tap {
@@ -2374,7 +2643,8 @@ fn drive<E: Effects>(
     let swap = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
     let print = entrypoint == Entrypoint::Print;
     let observe = RefCell::new(observe);
-    let mut uses = 0;
+    let prior = child.resumed.as_ref().map_or(0, |resumed| resumed.calls);
+    let mut uses = prior;
     let parent = actions.judgement();
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
@@ -2396,16 +2666,23 @@ fn drive<E: Effects>(
     // still be read in full here. Child reads cannot authorize a later parent write.
     let reads = actions.read.clone();
     actions.compact_reads();
+    // A resumed sub-agent has read what its earlier runs read.
+    if let Some(resumed) = &child.resumed {
+        actions.read.clone_from(&resumed.reads);
+    }
     let profile = actions.plan_profile.take();
     let mut rounds = 0;
-    let mut calls = 0;
+    let mut calls = prior;
     let mut last = Usage::default();
     let mut terminated = false;
-    let mut messages = match &child.fork {
-        Some((messages, _)) => messages.clone(),
-        None if child.opening.is_empty() => vec![Message::User(child.prompt.clone())],
-        None => child.opening.clone(),
+    let mut messages = match (&child.resumed, &child.fork) {
+        (Some(resumed), _) => resumed.messages.clone(),
+        (None, Some((messages, _))) => messages.clone(),
+        (None, None) if child.opening.is_empty() => vec![Message::User(child.prompt.clone())],
+        (None, None) => child.opening.clone(),
     };
+    // The conversation as last sent, which a run without a last reply is kept as.
+    let mut sent = Vec::new();
     // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
     // or its retries ran out, before the next request.
     let structured = actions.structured_agent_turn();
@@ -2425,6 +2702,9 @@ fn drive<E: Effects>(
                     TurnRequest::Conversation(wire, ..) => {
                         if answered() {
                             return Err(TurnError::Invalid("structured output".into()));
+                        }
+                        if child.resumable {
+                            sent = wire.to_vec();
                         }
                         if limit == Some(rounds) {
                             return Err(TurnError::Invalid(format!(
@@ -2568,7 +2848,8 @@ fn drive<E: Effects>(
         }
     }
     // Its observers are told how its turn ended, and it takes no further report.
-    if let Some(tap) = std::mem::replace(&mut actions.tap, parent_tap) {
+    let mut watched = std::mem::replace(&mut actions.tap, parent_tap);
+    if let Some(tap) = &mut watched {
         let reason = match &result {
             Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
             Ok(_) => "completed",
@@ -2589,8 +2870,23 @@ fn drive<E: Effects>(
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
     actions.judgement = parent;
-    actions.read = reads;
+    let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;
+    if child.resumable {
+        let history = match &result {
+            Ok(turn) => [&messages[..], &turn.messages[..]].concat(),
+            Err(_) if sent.is_empty() => messages,
+            Err(_) => sent,
+        };
+        *ran = Some(resume::Ran {
+            history,
+            reads: own_reads,
+            calls,
+            tap: watched,
+        });
+    }
+    // A resumed run is not counted again (agent-resume-print.json, subagentStats).
+    let counted = usize::from(child.resumed.is_none());
     match result {
         Err(TurnError::Invalid(_)) if answered() && !cancel.is_cancelled() => {
             actions.agents.stats.completed += 1;
@@ -2598,11 +2894,11 @@ fn drive<E: Effects>(
         }
         Ok(turn) if turn.stopped || cancel.is_cancelled() => Ok(Ended::Stopped),
         Ok(turn) => {
-            actions.agents.stats.completed += 1;
+            actions.agents.stats.completed += counted;
             Ok(Ended::Completed(turn.reply.text, tokens(&last), calls))
         }
         Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
-            actions.agents.stats.failed += 1;
+            actions.agents.stats.failed += counted;
             Ok(match terminated {
                 true => Ended::Terminated(reason),
                 false => Ended::Failed(reason),
@@ -2631,7 +2927,7 @@ fn launch<E: Effects>(
         actions.agents.stats.failed += 1;
         format!("The sub-agent could not be launched: {error}")
     })?;
-    let text = launch_text(id, &file);
+    let text = launch_text(id, &file, child.continuable);
     actions.agents.stats.launched += 1;
     actions.agents.queued.push_back(Queued {
         description: description.to_owned(),
@@ -2712,6 +3008,7 @@ pub(super) fn run_with_questions<E: Effects>(
                     || child.background
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
+    announce(&mut child, !background);
     if background {
         let description = call.text("description").unwrap_or_default();
         let listed = Listed::launched(
@@ -2723,15 +3020,13 @@ pub(super) fn run_with_questions<E: Effects>(
         );
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
-                let now = Instant::now();
-                actions.agents.listed.retain(|agent| agent.retained(now));
                 actions.agents.listed.push(listed);
                 Ok((ToolResult::ran(&call.id, text, None), ran))
             }
             Err(text) => refused(text),
         };
     }
-    judged(&child.judgement).foreground_child = true;
+    let apart = resume::apart(child.isolated, &child.context, &child.judgement);
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {
@@ -2745,6 +3040,8 @@ pub(super) fn run_with_questions<E: Effects>(
         observe(Step::Delegated(started), Meta::Ordinary);
     }
     let tap = child.tap.take();
+    let file = delegated.as_ref().map(|task| task.task.file.clone());
+    let mut run = None;
     let mut ended = drive(
         actions,
         &child,
@@ -2758,9 +3055,14 @@ pub(super) fn run_with_questions<E: Effects>(
         &mut |_, _| Ok(()),
         observe,
         tap,
+        &mut run,
     );
     let kept = settle(actions, &child.turn.id, made, &mut ended);
     let ended = ended?;
+    let status = match &ended {
+        Ended::Failed(_) | Ended::Terminated(_) => Status::Failed,
+        Ended::Completed(..) | Ended::Stopped => Status::Completed,
+    };
     let end = match &ended {
         Ended::Stopped => None,
         Ended::Completed(text, tokens, calls) => Some(Ok(Final {
@@ -2795,6 +3097,26 @@ pub(super) fn run_with_questions<E: Effects>(
         ),
         Ended::Terminated(reason) => ToolResult::ran(&call.id, reason, Some(true)),
     };
+    // Kept for a message to resume it, hidden from the listings until then
+    // (agent-resume-print.json, p-fg).
+    if let Some(run) = run {
+        let listed = Listed::launched(
+            call,
+            &child.turn.id,
+            &child.kind,
+            child.started,
+            child.inbox.clone(),
+        );
+        actions.agents.listed.push(listed.ended_within(status));
+        let left = resume::Left {
+            ran: run,
+            interrupted: false,
+            foreground: true,
+            file,
+            worktree: kept,
+        };
+        resume::keep(child, left, apart);
+    }
     Ok((result, ran))
 }
 
@@ -2842,6 +3164,19 @@ fn run_launched<E: Effects>(
     record: &mut super::RecordMessage<'_>,
 ) {
     while let Some(mut queued) = actions.agents.queued.pop_front() {
+        let apart = resume::apart(
+            queued.child.isolated,
+            &queued.child.context,
+            &queued.child.judgement,
+        );
+        // A resumed sub-agent whose worktree was kept goes on in it.
+        let resumed = queued.child.resumed.as_ref();
+        let worktree = resumed.and_then(|resumed| resumed.worktree.clone());
+        if let (Some((path, _)), true) = (&worktree, actions.agents.live.is_some()) {
+            actions.agents.worktree_root = Some(path.clone());
+        }
+        let continued = resumed.is_some_and(|resumed| resumed.continued);
+        let mut run = None;
         let (ended, kept) = match isolate(actions, &mut queued.child) {
             Ok(made) => {
                 let tap = queued.child.tap.take();
@@ -2858,9 +3193,10 @@ fn run_launched<E: Effects>(
                     record,
                     observe,
                     tap,
+                    &mut run,
                 );
                 let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
-                (ended, kept)
+                (ended, kept.or(worktree))
             }
             Err(reason) => {
                 actions.agents.stats.failed += 1;
@@ -2878,13 +3214,16 @@ fn run_launched<E: Effects>(
             }),
             Ok(Ended::Failed(reason) | Ended::Terminated(reason)) => Err(reason),
             Ok(Ended::Stopped) | Err(_) => {
+                // Stopped, it is kept too (agent-resume-print.json, p-stopped).
+                retain(queued, run, true, kept, apart);
                 actions.agents.queued.clear();
                 return;
             }
         };
         // One that waited for its own sub-agents is told as the comparator tells a sub-agent
-        // that resumed: by no call (nested-agents-120x40.json, expected.notice).
-        let call = match std::mem::take(&mut actions.agents.parked) {
+        // that resumed: by no call (nested-agents-120x40.json, expected.notice). So is a run
+        // that went on by itself with a waiting message (agent-resume-print.json, p-race).
+        let call = match std::mem::take(&mut actions.agents.parked) || continued {
             true => "",
             false => queued.call.as_str(),
         };
@@ -2895,6 +3234,7 @@ fn run_launched<E: Effects>(
             &queued.description,
             &end,
             kept.as_ref(),
+            child.continuable,
         );
         let notification = Notification {
             told: Told::Ended,
@@ -2909,7 +3249,30 @@ fn run_launched<E: Effects>(
         };
         observe(Step::Ended(&notification), Meta::Ordinary);
         actions.taken.push_back(notification);
+        retain(queued, run, false, kept, apart);
     }
+}
+
+/// Keeps the background sub-agent of `queued` for a message to resume it, as its `run` left it,
+/// unless it is one no message resumes, which leaves no run.
+fn retain(
+    queued: Queued,
+    run: Option<resume::Ran>,
+    interrupted: bool,
+    worktree: Option<(PathBuf, String)>,
+    apart: resume::Apart,
+) {
+    let Some(ran) = run else {
+        return;
+    };
+    let left = resume::Left {
+        ran,
+        interrupted,
+        foreground: false,
+        file: Some(queued.file),
+        worktree,
+    };
+    resume::keep(queued.child, left, apart);
 }
 
 #[cfg(test)]
@@ -3071,7 +3434,7 @@ mod tests {
     fn a_launch_names_the_sub_agent_and_its_output_file() {
         let file = Path::new(r"D:\t\a1.output");
         // Delivery can happen on a later request of this same Turn (in-turn-tool).
-        let launch = launch_text("a1", file);
+        let launch = launch_text("a1", file, true);
         let specs = [
             SPEC,
             WITHOUT_FORK,
@@ -3097,8 +3460,8 @@ mod tests {
             file: file.to_owned(),
         };
         assert_eq!(
-            launch_record(&task, "Say it", "model-1", "Say <it>.").to_string(),
-            r#"{"isAsync":true,"status":"async_launched","agentId":"a1","description":"Say it","resolvedModel":"model-1","prompt":"Say <it>.","outputFile":"D:\\t\\a1.output","canReadOutputFile":true,"canContinueAgent":false}"#
+            launch_record(&task, "Say it", "model-1", "Say <it>.", true).to_string(),
+            r#"{"isAsync":true,"status":"async_launched","agentId":"a1","description":"Say it","resolvedModel":"model-1","prompt":"Say <it>.","outputFile":"D:\\t\\a1.output","canReadOutputFile":true,"canContinueAgent":true}"#
         );
     }
 
@@ -3120,6 +3483,7 @@ mod tests {
             "Say \"it\" & go",
             &report("1 < 2\nend"),
             None,
+            true,
         );
         assert_eq!(summary, "Agent \"Say \"it\" & go\" finished");
         assert_eq!(
@@ -3139,7 +3503,7 @@ mod tests {
             bash::summary_of(&bash::notification(&told)),
             Some(monitor::escape(&summary).as_str())
         );
-        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), None);
+        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), None, true);
         assert!(!told.contains("<result>"), "{told}");
         assert!(
             told.contains("</note>\n<usage><subagent_tokens>17"),
@@ -3151,7 +3515,15 @@ mod tests {
             PathBuf::from(r"D:\w\.ryuzi\worktrees\agent-a1"),
             "worktree-agent-a1".to_owned(),
         );
-        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), Some(&kept));
+        let (told, _) = notice(
+            "a1",
+            "toolu_1",
+            file,
+            "Say it",
+            &report(""),
+            Some(&kept),
+            true,
+        );
         assert!(
             told.ends_with(
                 "</duration_ms></usage>\n<worktree><worktreePath>D:\\w\\.ryuzi\\worktrees\\\
@@ -3166,7 +3538,7 @@ mod tests {
     fn a_notice_tells_a_failed_sub_agent_with_its_reason_alone() {
         let file = Path::new(r"D:\t\a1.output");
         let end = Err("Error: Reached max turns (2)".to_owned());
-        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end, None);
+        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end, None, true);
         assert_eq!(
             summary,
             "Agent \"Say it\" failed: Error: Reached max turns (2)"
@@ -3446,6 +3818,7 @@ mod tests {
             model: Some("claude-probe-env-04".into()),
             force: false,
             effort: Some("xhigh".into()),
+            workflow: None,
         };
         let forced = Defaults {
             force: true,
@@ -3498,8 +3871,30 @@ mod tests {
                 model: Some("haiku".into()),
                 force: true,
                 effort: None,
+                workflow: None,
             }
         );
+    }
+
+    /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,
+    /// chunk-9684av70.js `U.bool`): any other value leaves the workflow's Model in force.
+    #[test]
+    fn force_is_on_for_a_true_value_alone() {
+        let read = |force: &str| {
+            Defaults::from_env(|name| match name {
+                "RYUZI_SUBAGENT_MODEL_FORCE" => Some(force.into()),
+                "RYUZI_WORKFLOW_SUBAGENT_MODEL" => Some("probe".into()),
+                _ => None,
+            })
+        };
+        for on in ["1", "true", "YES", " on "] {
+            assert_eq!((read(on).force, read(on).workflow), (true, None), "{on:?}");
+        }
+        for off in ["", "0", "false", "no", "off", "2"] {
+            let defaults = read(off);
+            assert!(!defaults.force, "{off:?}");
+            assert_eq!(defaults.workflow.as_deref(), Some("probe"), "{off:?}");
+        }
     }
 
     /// With FORCE the Agent tool loses its model member alone (subagent-model-print.json,

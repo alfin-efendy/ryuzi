@@ -193,6 +193,25 @@ struct Registration {
     managed: bool,
 }
 
+/// How often a worktree list that fails is read, and the pause between two reads.
+const READS: usize = 5;
+const PAUSE: Duration = Duration::from_millis(20);
+
+/// What `read` of git's worktree list gives, read again when it fails. git looks for the lock file
+/// of every worktree before it reads it, and ends with "failed to read" when another agent's end,
+/// or another process, takes one away in between.
+fn again(mut read: impl FnMut() -> Result<String, String>) -> Result<String, String> {
+    let mut listed = read();
+    for _ in 1..READS {
+        if listed.is_ok() {
+            break;
+        }
+        std::thread::sleep(PAUSE);
+        listed = read();
+    }
+    listed
+}
+
 /// A linked worktree as git lists it, before its folder is looked at.
 struct Listed {
     path: PathBuf,
@@ -203,7 +222,7 @@ struct Listed {
 
 impl Git {
     fn linked(&self) -> Result<Vec<Listed>, String> {
-        let listed = self.run(&self.root, &["worktree", "list", "--porcelain", "-z"])?;
+        let listed = again(|| self.run(&self.root, &["worktree", "list", "--porcelain", "-z"]))?;
         // Git lists the main checkout first. It is never a target for these tools.
         let linked = listed.split("\0\0").skip(1).filter_map(|entry| {
             let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
@@ -542,5 +561,28 @@ impl Git {
             #[cfg(unix)]
             let _ = std::os::unix::fs::symlink(&source, path.join(relative));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two agents of a workflow end together: one's unlock takes a lock file away while git lists
+    /// the worktrees for the other. The list is read again, so the other's unchanged worktree is
+    /// still removed; a list that never comes is told as git said it.
+    #[test]
+    fn a_worktree_list_that_met_another_unlock_is_read_again() {
+        let met = "fatal: failed to read '.git/worktrees/other/locked': No such file or directory";
+        let mut reads = 0;
+        let listed = again(|| {
+            reads += 1;
+            match reads {
+                1 | 2 => Err(met.to_owned()),
+                _ => Ok("worktree D:/p".to_owned()),
+            }
+        });
+        assert_eq!((listed.as_deref(), reads), (Ok("worktree D:/p"), 3));
+        assert_eq!(again(|| Err(met.to_owned())), Err(met.to_owned()));
     }
 }

@@ -831,7 +831,25 @@ pub fn run_with_hooks<E: Effects>(
                 } else if messaging::is_tool(&call.name) {
                     let (result, report, sent) = actions.run_messaging(call, grant);
                     tool_record = sent.map(ToolRecord::Sent);
-                    (result, report)
+                    match actions.agents.within.take() {
+                        Some(resumed) => {
+                            let (result, report, sent) = agent::run_within(
+                                actions,
+                                resumed,
+                                call,
+                                report,
+                                send,
+                                cancel,
+                                &mut denials,
+                                before,
+                                ask,
+                                observe,
+                            )?;
+                            tool_record = sent.map(ToolRecord::Sent);
+                            (result, report)
+                        }
+                        None => (result, report),
+                    }
                 } else if call.name == monitor::SPEC.name {
                     let outcome = actions.run_monitor(call, grant);
                     protect_result();
@@ -915,8 +933,11 @@ pub fn run_with_hooks<E: Effects>(
             // (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
             // So is a tool server's call that print mode moved to the background
             // (fixtures/background/bg-mcp-task-print.json, records 2 and 3).
+            // A send that resumed a sub-agent starts its task anew
+            // (fixtures/background/agent-resume-print.json, p-done, taskRecords).
             let began = (needs_shell(&call.name)
                 || call.name == agent::SPEC.name
+                || call.name == messaging::SEND.name
                 || call.name.starts_with("mcp__"))
             .then(|| actions.began(&call.id))
             .flatten();

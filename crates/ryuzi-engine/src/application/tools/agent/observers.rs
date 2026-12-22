@@ -460,6 +460,9 @@ impl Pairing {
             place: super::nesting::Place::outside_the_count(),
             isolated: false,
             inbox: Default::default(),
+            resumable: false,
+            continuable: false,
+            resumed: None,
             opening,
             tap: None,
         };
@@ -623,10 +626,17 @@ impl Tap {
     }
 
     /// The observed sub-agent `id` ended: its turn's end goes out, and no report reaches it
-    /// after this.
-    pub(in super::super) fn finish(mut self, id: &str, reason: &'static str) {
+    /// after this, unless a message resumes it ([`Tap::again`]).
+    pub(in super::super) fn finish(&mut self, id: &str, reason: &'static str) {
         self.end(reason);
         self.observing.hub().running.remove(id);
+    }
+
+    /// The observed sub-agent `id` is resumed: the same observers watch its next run, and their
+    /// reports reach it again (chunk-r8434nwf.js re-arms them with chunk-1rt1r4f8.js `p7l`;
+    /// read from source, unmeasured).
+    pub(super) fn again(&self, id: &str) {
+        self.observing.hub().running.insert(id.to_owned());
     }
 }
 
@@ -1058,8 +1068,10 @@ impl<E: Effects> Actions<E> {
 mod tests {
     use super::*;
     use crate::application::tools::agent::Switches;
-    use crate::application::tools::tests::{places, Memory};
+    use crate::application::tools::tests::{call, places, reply, Memory};
+    use crate::application::tools::{Answer, Grant};
     use crate::domain::agent::agent;
+    use crate::domain::turn::Reply;
     use std::sync::mpsc::{channel, Receiver};
 
     /// The main conversation run as the agent `lead`, which `w1` and `w2` watch, the Session's
@@ -1176,5 +1188,148 @@ mod tests {
         }
         assert!(!actions.observing());
         assert!(actions.only_observers());
+    }
+
+    /// An ended observer is not resumed and no message waits for it: a send to its ID is
+    /// refused (observer-print.json, send-id-ended; chunk-nkgzbsyw.js refuses it ahead of the
+    /// resume of an ended agent).
+    #[test]
+    fn a_message_neither_resumes_an_ended_observer_nor_waits_for_it() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        actions.observed_turn_ends("completed");
+        for observer in deliveries.try_iter() {
+            digest(&observer, &observing).unwrap();
+            assert_eq!(digest(&observer, &observing), None);
+        }
+        let ended = actions.listed_agents();
+        assert_eq!(ended.len(), 2);
+        assert!(ended
+            .iter()
+            .all(|agent| agent.status == messaging::Status::Completed));
+        let input = format!(r#"{{"to":"{}","message":"MARKER"}}"#, ended[0].id);
+        let (result, _, record) =
+            actions.run_messaging(&call("s", "SendMessage", &input), Grant::Mode);
+        let answer: serde_json::Value = serde_json::from_str(&result.content).unwrap();
+        assert_eq!(
+            answer,
+            serde_json::json!({"success": false, "message": "That agent cannot receive \
+                messages (it is a background observer, or its status could not be verified)."})
+        );
+        assert!(record.is_none());
+        assert!(!actions.agents.has_launches() && actions.agents.within.is_none());
+        let observers = observing.hub().observers.clone();
+        assert!(observers
+            .iter()
+            .all(|observer| lock(&observer.state).waiting.is_empty()));
+        assert!(deliveries.try_recv().is_err());
+    }
+
+    /// A message that resumes a watched sub-agent has it watched again by the observers of its
+    /// first run: they are sent what the resumed run does, and a report of one reaches it while
+    /// it runs, in the background or within the send (chunk-r8434nwf.js re-arms the observers of
+    /// a resumed sub-agent with chunk-1rt1r4f8.js `p7l`, and a pairing outlives the observed
+    /// run; read from source, not measured).
+    #[test]
+    fn a_resumed_sub_agent_is_watched_by_its_observers_again() {
+        for within in [false, true] {
+            let mut watched = agent("watched", "Works");
+            watched.definition.observer = Some("w1".into());
+            let agents = vec![watched, agent("w1", "Watches")];
+            let switches = Switches {
+                observers: true,
+                ..Switches::default()
+            };
+            let (mut memory, mut other, mut later, mut third) = (
+                Memory::default(),
+                Memory::default(),
+                Memory::default(),
+                Memory::default(),
+            );
+            let mut actions = Actions::new(Default::default(), places(), &mut memory);
+            actions.enable_agents_with(&Context::default(), agents, None, switches);
+            let (started, deliveries) = channel();
+            let started = Mutex::new(started);
+            actions.observe_with(Arc::new(move |_, observer| {
+                lock(&started).send(observer).unwrap();
+            }));
+            let observing = actions.agents.observing.clone().unwrap();
+            let input = r#"{"name":"alpha","description":"Work","prompt":"Look.","subagent_type":"watched"}"#;
+            super::super::run(
+                &mut actions,
+                &call("a", "Agent", input),
+                Grant::Mode,
+                &mut |_| panic!("the launch only queues work"),
+                &Cancel::default(),
+                &mut Vec::new(),
+                &mut |_, _, _| None,
+            )
+            .unwrap();
+            let id = actions.listed_agents()[0].id.clone();
+            let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+            let told = worker.run_agent(
+                &cancel,
+                &mut |_, _, _| Ok(said("FIRST_REPORT")),
+                &mut |_, _| Ok(()),
+                &mut |_, _| Answer::No,
+                &mut |_, _, _| None,
+            );
+            actions.finish_agent(&id, told);
+            let observer = deliveries.try_recv().unwrap();
+            let first = digest(&observer, &observing).unwrap();
+            assert!(first.contains("FIRST_REPORT"), "{first}");
+            assert_eq!(digest(&observer, &observing), None);
+
+            actions.agents.foreground = within;
+            let send = call("s", "SendMessage", r#"{"to":"alpha","message":"AGAIN"}"#);
+            let (_, report, _) = actions.run_messaging(&send, Grant::Mode);
+            let mut reporter = Actions::new(Default::default(), places(), &mut third);
+            reporter.agents.observing = Some(observing.clone());
+            reporter.agents.watching = Some(observer.clone());
+            let advise = call("r", "ObserverReport", r#"{"report":"LOOK"}"#);
+            let mut advised = Vec::new();
+            let mut during = || {
+                advised.push(reporter.observer_report(&advise).content);
+                Ok(said("SECOND_REPORT"))
+            };
+            if within {
+                let queued = actions.agents.within.take().unwrap();
+                super::super::run_within(
+                    &mut actions,
+                    queued,
+                    &send,
+                    report,
+                    &mut |_| during(),
+                    &Cancel::default(),
+                    &mut Vec::new(),
+                    &mut |_, _, _| None,
+                    &mut |_, _| Answer::No,
+                    &mut |_, _| {},
+                )
+                .unwrap();
+            } else {
+                let (mut worker, cancel) = actions.next_agent(|| &mut later).unwrap();
+                worker.run_agent(
+                    &cancel,
+                    &mut |_, _, _| during(),
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::No,
+                    &mut |_, _, _| None,
+                );
+            }
+            assert_eq!(advised, ["Report queued for alpha."], "within: {within}");
+            let again = deliveries.try_recv().expect("the observer is sent the run");
+            assert_eq!(again.id, observer.id);
+            let sent = digest(&again, &observing).unwrap();
+            assert!(
+                sent.contains("AGAIN") && sent.contains("SECOND_REPORT"),
+                "{sent}"
+            );
+        }
+    }
+
+    fn said(text: &str) -> Reply {
+        reply(vec![Content::Text(text.into())], "end_turn")
     }
 }

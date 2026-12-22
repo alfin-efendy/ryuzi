@@ -73,7 +73,7 @@ pub(super) fn recording(
     let start: Start = Arc::new(move |attempt: Attempt| {
         let n = started.fetch_add(1, Ordering::SeqCst) + 1;
         let id = format!("a{n}");
-        let recorder = (attempt.begin)(&id, "model-1");
+        let recorder = (attempt.begin)(&id, "model-1", "model-1");
         assert!(recorder.is_none(), "the Session is not saved");
         let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
         Box::new(move || Spawned { id, ..ends(&task) })
@@ -245,7 +245,7 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
             .next()
             .unwrap()
             .to_owned();
-        let _ = (attempt.begin)(&format!("a-{task}"), "model-1");
+        let _ = (attempt.begin)(&format!("a-{task}"), "model-1", "model-1");
         let tool = attempt.structured.expect("the call has a schema");
         let inputs = match task.as_str() {
             "good" => vec![json!({"count": 3})],
@@ -347,6 +347,63 @@ fn a_call_refused_for_the_budget_is_journaled_as_failed_without_an_agent() {
     assert_eq!(refused.get("agentId"), None);
 }
 
+/// A call with isolation "remote" takes its number and names its phase, but starts no agent and
+/// has no row and no journal line (workflow-isolation-print.json, remote; for the number and the
+/// phase of a later call, chunk-dy1shxyf.js, `je=++x` and `Ho(Ge)` before `fe?.isolation`). So
+/// the next call is the run's second, and its records are its own.
+#[test]
+fn a_call_after_a_remote_one_keeps_its_records_under_its_own_number() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let remote = Some(json!({"isolation": "remote", "phase": "Away"}));
+    let refused = call(&agents, "away", remote, None);
+    let here = call(&agents, "here", None, Some("Here"));
+    settled(&agents, 1);
+    drop((refused, here));
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    let kinds = ["launched ", "started a1", "result a1"];
+    assert_eq!(told(&memory), kinds);
+    assert_eq!(memory.journal()[1]["phase"], "Here");
+    let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+    let meta: Value = serde_json::from_str(&meta).unwrap();
+    assert_eq!(meta["workflowPhase"], "Here");
+    assert_eq!(meta.get("worktreePath"), None);
+    let snapshot = memory.snapshot();
+    assert_eq!(snapshot["agentCount"], 2);
+    let progress: Vec<String> = (snapshot["workflowProgress"].as_array().unwrap().iter())
+        .map(|entry| match entry["title"].as_str() {
+            Some(title) => format!("{} {title}", entry["index"]),
+            None => format!(
+                "call {} {} {}",
+                entry["index"], entry["state"], entry["agentId"]
+            ),
+        })
+        .collect();
+    assert_eq!(progress, ["1 Away", "2 Here", r#"call 2 "done" "a1""#]);
+    let row = &snapshot["workflowProgress"][2];
+    assert_eq!(row["label"], "here");
+    assert_eq!(row.get("isolation"), None);
+}
+
+/// A call whose schema is refused never gets as far as its worktree, so its row names none
+/// (source only, chunk-dy1shxyf.js: `Pn` throws for the schema before an agent or a worktree,
+/// and the row `Mt` then writes has no `isolation`).
+#[test]
+fn a_refused_schema_call_with_isolation_names_no_worktree_in_its_row() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let options = json!({"isolation": "worktree", "schema": {"type": "string"}});
+    let refused = thrown(call(&agents, "p", Some(options), None).answer());
+    agents.stop();
+    agents.ended("completed", Some(json!(1)), None, Duration::ZERO);
+
+    assert!(refused.contains("agent({schema})"), "{refused}");
+    assert_eq!(told(&memory), ["launched ", "failed "]);
+    let row = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(row["state"], "error");
+    assert_eq!(row.get("isolation"), None);
+}
+
 /// The journal's lines, each as its type and the agent it names.
 fn told(memory: &Memory) -> Vec<String> {
     (memory.journal().iter())
@@ -418,7 +475,7 @@ fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workfl
 fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
     let (began, begun) = mpsc::channel();
     let start: Start = Arc::new(move |attempt: Attempt| {
-        assert!((attempt.begin)("a1", "model-1").is_none());
+        assert!((attempt.begin)("a1", "model-1", "model-1").is_none());
         began.send(()).unwrap();
         Box::new(move || {
             let deadline = std::time::Instant::now() + WAIT;
@@ -637,4 +694,75 @@ return 1;
         assert_eq!(snapshot["result"], 47, "{input}");
         assert_eq!(snapshot["script"], script, "{input}");
     }
+}
+
+/// A call whose `model` option is refused starts no agent: it is journaled as failed for no
+/// agent, and the snapshot tells it as an error under the Session's Model, as a call refused
+/// before its agent started is (workflow-journal-print.json, keys: a `failed` line with an empty
+/// `agentId`).
+#[test]
+fn a_call_with_a_refused_model_is_journaled_as_failed_without_an_agent() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let (kept, answer) = Call::new(0);
+    let call = AgentCall {
+        prompt: "one".into(),
+        options: Some(json!({"model": 5})),
+        phase: None,
+        key: "k1".into(),
+    };
+    agents.agent(call, answer);
+    drop(kept);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    assert_eq!(told(&memory), ["launched ", "failed "]);
+    assert_eq!(memory.journal()[1]["key"], "k1");
+    let refused = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(refused["state"], "error");
+    assert_eq!(refused["model"], "model-0");
+    assert!(
+        refused["error"].as_str().unwrap().contains("model option"),
+        "{refused}"
+    );
+    assert_eq!(refused.get("agentId"), None);
+}
+
+/// A refused `model` leaves an isolated call without a worktree, so its row names none, as the
+/// row of a refused `schema` does.
+#[test]
+fn an_isolated_call_with_a_refused_model_names_no_worktree() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let refused = json!({"model": 5, "isolation": "worktree"});
+    let pending = call(&agents, "one", Some(refused), None);
+    drop(pending);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    let row = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(row["state"], "error");
+    assert_eq!(row.get("isolation"), None, "{row}");
+}
+
+/// A call that never started an agent is told under the Model its own option names, and one that
+/// names none under the Session's (chunk-dy1shxyf.js `jo`, the `model` of a queued entry).
+#[test]
+fn a_call_that_never_started_is_told_under_the_model_it_chose() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let gate = agents.0.gate.clone();
+    let (hold, held) = mpsc::channel::<()>();
+    assert!(gate.submit(Box::new(move || {
+        let _ = held.recv_timeout(WAIT);
+    })));
+    let named = call(&agents, "one", Some(json!({"model": "probe-model"})), None);
+    let unnamed = call(&agents, "two", None, None);
+    agents.cancel();
+    hold.send(()).unwrap();
+    drop((named, unnamed));
+    agents.stop();
+    agents.ended("killed", None, None, Duration::ZERO);
+
+    let progress = memory.snapshot()["workflowProgress"].clone();
+    assert_eq!(progress[0]["state"], "start");
+    assert_eq!(progress[0]["model"], "probe-model");
+    assert_eq!(progress[1]["model"], "model-0");
 }

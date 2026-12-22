@@ -78,11 +78,11 @@ pub struct Review {
     pub args: Option<Value>,
 }
 
-/// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
-/// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
-pub const SPEC: ToolSpec = ToolSpec {
-    name: "Workflow",
-    description: "Runs a workflow script: deterministic JavaScript that coordinates sub-agents. \
+/// What every Workflow description tells, isolation with it, before the guidance of the model
+/// and effort options.
+macro_rules! purpose {
+    () => {
+        "Runs a workflow script: deterministic JavaScript that coordinates sub-agents. \
                   The run goes on in the background: the call answers at once with a task ID, and \
                   a notification arrives when the run has ended.\n\nUse it only when the user asked \
                   for a workflow or for several agents working together in their own words, or \
@@ -98,7 +98,80 @@ pub const SPEC: ToolSpec = ToolSpec {
                   of a script: do not set it beside a script. `args` reaches the script as its \
                   global `args`, as given: pass a list or an object as JSON, not as a string. \
                   `scriptPath` runs a script file the tool saved before, after you edited it. \
-                  `resumeFromRunId` resumes an earlier run of this session by its run ID.",
+                  `resumeFromRunId` resumes an earlier run of this session by its run ID.\n\nIn \
+                  agent(prompt, opts), `opts.isolation` set to 'worktree' gives that agent a git \
+                  worktree of its own. Each one costs time and disk space, so ask for it only \
+                  where agents change files at the same time and would conflict. A worktree its \
+                  agent changed nothing in is removed when the agent ends."
+    };
+}
+
+/// The guidance of agent()'s model option (chunk-tczzfxcc.js, `opts.model`), in Ryuzi's words.
+macro_rules! model_option {
+    () => {
+        "agent(prompt, opts) takes `opts.model`, the Model that one agent runs on. Most calls \
+         need none: such an agent runs on the configured sub-agent Model, or else on this \
+         conversation's Model. Name another only with a clear reason to expect better work \
+         from it. "
+    };
+}
+
+/// The guidance of agent()'s effort option (chunk-tczzfxcc.js, `opts.effort`), in Ryuzi's words,
+/// with `omitted`, what an agent gets without it.
+macro_rules! effort_option {
+    ($omitted:literal) => {
+        concat!(
+            "In agent(prompt, opts), `opts.effort` sets how much that agent reasons: 'low', \
+             'medium', 'high', 'xhigh' or 'max'. An agent without it works at ",
+            $omitted,
+            ". Go lower where the work is routine, such as listing or reformatting; save the top \
+             levels for agents that weigh what others found or settle a difficult question."
+        )
+    };
+}
+
+/// Workflow as offered with the guidance of its agent() options: a model choice only where
+/// `model_choice`, and an omitted effort as the configured sub-agent default where
+/// `subagent_effort` (workflow-model-print.json, the g cases, whose guidance the comparator
+/// carries in a skill Ryuzi has not).
+pub(super) fn spec(model_choice: bool, subagent_effort: bool) -> ToolSpec {
+    let description = match (model_choice, subagent_effort) {
+        (true, false) => SPEC.description,
+        (true, true) => concat!(
+            purpose!(),
+            "\n\n",
+            model_option!(),
+            effort_option!("the configured sub-agent default")
+        ),
+        (false, false) => concat!(
+            purpose!(),
+            "\n\n",
+            effort_option!("this conversation's effort")
+        ),
+        (false, true) => concat!(
+            purpose!(),
+            "\n\n",
+            effort_option!("the configured sub-agent default")
+        ),
+    };
+    ToolSpec {
+        description,
+        ..SPEC
+    }
+}
+
+/// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
+/// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
+/// The comparator tells of agent()'s isolation in a skill Ryuzi has not, or here where no skill
+/// can be loaded (chunk-tczzfxcc.js `wea`, `opts.isolation`).
+pub const SPEC: ToolSpec = ToolSpec {
+    name: "Workflow",
+    description: concat!(
+        purpose!(),
+        "\n\n",
+        model_option!(),
+        effort_option!("this conversation's effort")
+    ),
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"script":{"description":"The workflow script itself: `export const meta = { name, description, phases }` as a plain literal, then the body that calls agent(), parallel(), pipeline() and phase()","type":"string","maxLength":524288},"name":{"description":"The name of a saved workflow, built in or from .ryuzi/workflows/, to run in place of a script","type":"string"},"description":{"description":"Not used: the description comes from the script's meta","type":"string"},"title":{"description":"Not used: the title comes from the script's meta","type":"string"},"args":{"description":"A value the script reads as its global `args`, as given. Pass a list or an object as JSON, not as a string that holds JSON. Named workflows take their input here"},"scriptPath":{"description":"The path of a workflow script file. Each run saves its script in the session's folder and names the file in its result: edit that file and pass its path here to run it again without sending the whole script. It comes before script and name","type":"string"},"resumeFromRunId":{"description":"The run ID of an earlier run of this session to resume. Its agent() calls give their saved results again up to the first call that failed, changed, moved or never started; that call and every later one run anew. Stop the earlier run first with TaskStop","type":"string","pattern":"^wf_[a-z0-9-]{6,}$"}},"additionalProperties":false}"#,
 };
 
@@ -471,9 +544,12 @@ impl Run {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// The usage of every reply the run's agents got.
-    pub fn usage(&self) -> Usage {
-        self.agents.as_ref().map(Agents::usage).unwrap_or_default()
+    /// The usage of every reply the run's agents got, by the Model ID their calls chose, `None`
+    /// for the Turn's Model.
+    pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
+        (self.agents.as_ref())
+            .map(Agents::usage_by_model)
+            .unwrap_or_default()
     }
 
     /// The calls the run's agents were denied.
@@ -522,6 +598,8 @@ pub struct Runs {
     ends: Receiver<Ended>,
     pub(super) on_end: fn(),
     pub(super) launched: Launched,
+    /// Writes the line about a `model` option of agent() that was ignored.
+    pub(super) on_ignored_model: fn(&str),
     /// Which prompt prefixes the runs' agents warmed: one table for them all.
     pub(super) warmth: Arc<stagger::Warmth>,
 }
@@ -535,6 +613,7 @@ impl Default for Runs {
             ends,
             on_end: || {},
             launched: Launched::default(),
+            on_ignored_model: |_| {},
             warmth: Arc::default(),
         }
     }
@@ -687,11 +766,15 @@ pub(super) struct Stopped {
 
 impl Runs {
     /// Stops the runs that still run, as print mode's wait ceiling does, and waits for their
-    /// threads; each keeps its place in the list. Their ends are never told. The runs stopped, in
-    /// launch order.
+    /// threads; each keeps its place in the list. Their ends are never told, and their isolated
+    /// agents leave their worktrees. The runs stopped, in launch order.
     pub(super) fn stop_running(&mut self) -> Vec<Stopped> {
         let running = |run: &&mut Run| run.state == State::Running;
         for run in self.list.iter_mut().filter(running) {
+            // Before the script stops: its end stops the agents too.
+            if let Some(agents) = &run.agents {
+                agents.leave_worktrees();
+            }
             run.stop.stop();
         }
         for run in self.list.iter_mut().filter(running) {
@@ -1046,6 +1129,7 @@ pub(super) fn launch(
     let callbacks: Arc<dyn Callbacks> = match &agents {
         Some(agents) => {
             agents.find_children_with(offline);
+            agents.set_run(&run.id);
             Arc::new(agents.clone())
         }
         None => Arc::new(offline),
@@ -1071,8 +1155,8 @@ pub(super) struct End {
     pub notice: String,
     pub summary: String,
     pub completed: bool,
-    /// The usage of every reply the run's agents got.
-    pub usage: Usage,
+    /// The usage of every reply the run's agents got ([`Run::usage_by_model`]).
+    pub usage: Vec<(Option<String>, Usage)>,
 }
 
 impl Runs {
@@ -1098,7 +1182,7 @@ impl Runs {
             notice,
             summary,
             completed: status == "completed",
-            usage: run.usage(),
+            usage: run.usage_by_model(),
         })
     }
 }

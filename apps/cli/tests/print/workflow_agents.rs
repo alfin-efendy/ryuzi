@@ -26,7 +26,7 @@ mod schema;
 
 /// The stream records Ryuzi does not write for a workflow and its agents yet: F01's task records
 /// and an agent's permission_denied record (named in R66's gap).
-const NOT_WRITTEN: [&str; 6] = [
+pub(super) const NOT_WRITTEN: [&str; 6] = [
     "system/background_tasks_changed",
     "system/task_started",
     "system/task_updated",
@@ -328,6 +328,13 @@ impl Finished {
 
     fn agents(&self) -> Vec<&Request> {
         self.requests.iter().filter(|r| r.agent()).collect()
+    }
+
+    /// The Model each agent's request named, in order.
+    pub(super) fn agent_models(&self) -> Vec<String> {
+        (self.agents().iter())
+            .map(|request| request.body["model"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     /// The notification's text: the last user text of the last request.

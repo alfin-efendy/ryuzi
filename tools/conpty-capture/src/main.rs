@@ -25,11 +25,18 @@ use screen::{Replies, Screen};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 3 {
-        eprintln!("usage: conpty-capture <scenario.json> <new-output-dir>");
-        return ExitCode::from(2);
-    }
-    match run(Path::new(&args[1]), Path::new(&args[2])) {
+    let ran = match args.as_slice() {
+        [_, mode, bytes, columns, rows] if mode == "--render" => {
+            render(Path::new(bytes), columns, rows)
+        }
+        [_, scenario, out_dir] => run(Path::new(scenario), Path::new(out_dir)),
+        _ => {
+            eprintln!("usage: conpty-capture <scenario.json> <new-output-dir>");
+            eprintln!("       conpty-capture --render <output-bytes> <columns> <rows>");
+            return ExitCode::from(2);
+        }
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("conpty-capture: {e}");
@@ -39,6 +46,23 @@ fn main() -> ExitCode {
 }
 
 type Result<T> = std::result::Result<T, String>;
+
+/// `--render <bytes> <columns> <rows>`: prints the screen a terminal of that size shows after the
+/// bytes of the file, as a step records a screen. No program runs.
+fn render(bytes: &Path, columns: &str, rows: &str) -> Result<()> {
+    let size = |text: &str| {
+        (text.parse::<usize>().ok())
+            .filter(|cells| *cells > 0)
+            .ok_or_else(|| format!("not a size: {text}"))
+    };
+    let mut screen = Screen::new(size(columns)?, size(rows)?, 0, Replies::None);
+    let mut parser: anstyle_parse::Parser = anstyle_parse::Parser::default();
+    for byte in fs::read(bytes).map_err(|e| format!("{}: {e}", bytes.display()))? {
+        parser.advance(&mut screen, byte);
+    }
+    println!("{}", screen.snapshot());
+    Ok(())
+}
 
 fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)

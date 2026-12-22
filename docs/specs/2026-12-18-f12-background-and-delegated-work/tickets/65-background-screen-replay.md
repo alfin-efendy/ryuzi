@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/65
 type: story
 title: "Replay a background screen with logs"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R43]
 areas: [background-screen-replay]

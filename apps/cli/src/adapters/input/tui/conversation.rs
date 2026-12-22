@@ -353,7 +353,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
-    mode: Mode,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
@@ -484,7 +483,7 @@ fn transcript(
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places, mode);
+                            shown.describe(call, places);
                             shown.phase = Phase::Running;
                             shown.change = points
                                 .last()
@@ -682,14 +681,7 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(
-        records,
-        None,
-        Mode::Default,
-        &McpTools::new(),
-        &recorder,
-        &mut Vec::new(),
-    )
+    transcript(records, None, &McpTools::new(), &recorder, &mut Vec::new())
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -2038,7 +2030,6 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
-            self.mode(),
             &self.mcp,
             &recorder,
             &mut points,
@@ -2330,6 +2321,11 @@ impl Conversation {
             _ => None,
         };
         self.theme.colours(preview)
+    }
+
+    /// A background Session's own screen has true colours (Theme::of_background_session).
+    pub(super) fn draw_as_background_session(&mut self) {
+        self.theme = std::mem::take(&mut self.theme).of_background_session();
     }
 
     /// Draws the frame in `theme`.
@@ -3896,7 +3892,7 @@ mod tests {
             name: "Bash".into(),
             input,
         };
-        call.describe(&use_, None, Mode::Default);
+        call.describe(&use_, None);
         let cancel = Cancel::default();
         let row = |call: &Call, hosted| {
             let now = start + Duration::from_secs(3);

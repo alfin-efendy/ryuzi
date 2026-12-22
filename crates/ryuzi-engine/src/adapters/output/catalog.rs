@@ -19,7 +19,7 @@ use super::http::{self, Endpoint, Response};
 use super::openai::identity as openai;
 use super::opencode::identity as opencode;
 use super::sse::read_events;
-use crate::application::chat::{Credential, CredentialStore};
+use crate::application::chat::{Credential, CredentialStore, NO_EFFORT};
 use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
 use crate::domain::turn::{ModelLimits, TurnError};
@@ -475,12 +475,16 @@ impl Effort {
     /// The level a request to `model` asks for when `asked` names one of its levels, as a
     /// sub-agent's call, type or RYUZI_SUBAGENT_EFFORT does; otherwise [`Effort::level`]
     /// (fixtures/background/subagent-model-print.json, the e cases, x-e-inherit and x-e-bad).
+    /// [`NO_EFFORT`] asks for no level.
     pub fn level_asked(
         &self,
         provider: &str,
         model: &str,
         asked: Option<&str>,
     ) -> Result<Option<String>, String> {
+        if asked == Some(NO_EFFORT) {
+            return Ok(None);
+        }
         let levels = self.levels(provider, model);
         match asked.and_then(|asked| levels.resolve(asked)) {
             Some(level) => Ok(Some(level)),
@@ -1616,6 +1620,21 @@ pub(super) mod tests {
         );
         assert_eq!(effort.select("anthropic", "same", "max").unwrap(), "max");
         assert_eq!(effort.level("openai", "same").unwrap(), None);
+    }
+
+    /// A workflow agent's numeric effort asks for none, not even the level in force
+    /// (fixtures/background/workflow-model-print.json, base, probe 17).
+    #[test]
+    fn a_request_that_asks_for_no_effort_names_no_level() {
+        let effort = Effort::default();
+        let level = |asked| {
+            effort
+                .level_asked("anthropic", "claude-opus-5-5", asked)
+                .unwrap()
+        };
+        assert_eq!(level(Some("low")).as_deref(), Some("low"));
+        assert_eq!(level(None).as_deref(), Some("medium"));
+        assert_eq!(level(Some(NO_EFFORT)), None);
     }
 
     /// A profile with no settings and no listing: the comparator's own rule answers for a

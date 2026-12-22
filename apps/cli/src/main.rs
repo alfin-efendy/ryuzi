@@ -502,6 +502,7 @@ fn main() -> ExitCode {
             {
                 let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
                 actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                actions.on_ignored_workflow_model(|line| debug::log(Level::Debug, line));
                 (assembled.chat).offer(&actions);
             }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
@@ -748,6 +749,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
+        Ok(Invocation::Logs { words }) => cli::background::logs(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,

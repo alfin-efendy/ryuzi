@@ -698,7 +698,20 @@ impl AgentTurn {
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
     }
+
+    /// The same sub-agent for a run a message resumes: its next request is its first again, on
+    /// the Provider and account of the Turn that resumes it.
+    pub(super) fn fresh(&self) -> Self {
+        Self {
+            turn: Arc::default(),
+            ..self.clone()
+        }
+    }
 }
+
+/// The effort of a sub-agent whose requests ask for none, not even the level in force: what a
+/// workflow agent's numeric `effort` gives. No effort a person or the Model names can be this.
+pub const NO_EFFORT: &str = "\0none";
 
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.

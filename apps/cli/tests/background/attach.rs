@@ -42,22 +42,22 @@ const RESEND: &str = "\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1004h\x1b[?2004h\x1b[?2031h
 
 /// A temporary profile and Workspace seeded as the recordings seed theirs, a mock Provider, and
 /// the processes the profile records, ended when the test leaves.
-struct Bench {
-    owned: Owned,
-    mock: MockProvider,
-    workspace: PathBuf,
-    term: shell::Probe,
+pub(super) struct Bench {
+    pub(super) owned: Owned,
+    pub(super) mock: MockProvider,
+    pub(super) workspace: PathBuf,
+    pub(super) term: shell::Probe,
 }
 
 impl Bench {
-    fn new(mock: &[&str]) -> Bench {
+    pub(super) fn new(mock: &[&str]) -> Bench {
         let mock: Vec<String> = mock.iter().map(|arg| (*arg).to_owned()).collect();
         Bench::with(|_, _| mock)
     }
 
     /// A bench whose mock takes the options `mock` gives for the Workspace and the mock's own
     /// folder, where it may write its scripts.
-    fn with(mock: impl FnOnce(&Path, &Path) -> Vec<String>) -> Bench {
+    pub(super) fn with(mock: impl FnOnce(&Path, &Path) -> Vec<String>) -> Bench {
         let term = shell::Probe::new();
         let workspace = term.dir("ws");
         term.seed_profile(&[&workspace]);
@@ -78,7 +78,7 @@ impl Bench {
     }
 
     /// The Provider at the mock, and the Model the recordings' Turns name.
-    fn extra(&self) -> Vec<(&'static str, String)> {
+    pub(super) fn extra(&self) -> Vec<(&'static str, String)> {
         vec![
             ("ANTHROPIC_BASE_URL", self.mock.base_url()),
             ("ANTHROPIC_MODEL", MAIN_MODEL.to_owned()),
@@ -86,7 +86,7 @@ impl Bench {
     }
 
     /// Runs Ryuzi in the Workspace with stdin a closed pipe and both streams piped.
-    fn piped(&self, args: &[&str]) -> std::process::Output {
+    pub(super) fn piped(&self, args: &[&str]) -> std::process::Output {
         self.term
             .run_piped_with(args, &self.workspace, &self.extra())
     }
@@ -98,7 +98,7 @@ impl Bench {
     }
 
     /// `--bg <prompt>`: the short id of the acknowledged Session.
-    fn bg(&mut self, prompt: &str) -> String {
+    pub(super) fn bg(&mut self, prompt: &str) -> String {
         let run = self.piped(&["--bg", prompt]);
         self.owned.record();
         let stdout = String::from_utf8(run.stdout).unwrap();
@@ -128,12 +128,12 @@ impl Bench {
         serde_json::from_str(&text).unwrap()
     }
 
-    fn job(&self, short: &str) -> Value {
+    pub(super) fn job(&self, short: &str) -> Value {
         self.read(&format!("jobs/{short}/state.json"))
     }
 
     /// The registration of the Session of the job `short`, once its process wrote it.
-    fn session(&self, short: &str) -> Option<Value> {
+    pub(super) fn session(&self, short: &str) -> Option<Value> {
         let entries = fs::read_dir(self.term.profile.join("sessions")).ok()?;
         entries
             .flatten()
@@ -143,7 +143,7 @@ impl Bench {
     }
 
     /// Waits for the Session of `short` to register with `status`.
-    fn status(&mut self, short: &str, status: &str) -> Value {
+    pub(super) fn status(&mut self, short: &str, status: &str) -> Value {
         let record = wait_for(Duration::from_secs(60), status, || {
             self.session(short)
                 .filter(|record| record["status"] == status)
@@ -153,7 +153,7 @@ impl Bench {
     }
 
     /// The journal of the Session `session` and its path, once written.
-    fn journal(&self, session: &str) -> Option<(PathBuf, String)> {
+    pub(super) fn journal(&self, session: &str) -> Option<(PathBuf, String)> {
         let projects = fs::read_dir(self.term.profile.join("projects")).ok()?;
         projects
             .flatten()
@@ -177,7 +177,7 @@ impl Bench {
     }
 
     /// Sends `request` with the control key on the profile's control pipe and returns the answer.
-    fn control(&self, mut request: Value) -> Value {
+    pub(super) fn control(&self, mut request: Value) -> Value {
         let key =
             |name: &str| fs::read_to_string(self.term.profile.join("daemon").join(name)).unwrap();
         let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
@@ -202,7 +202,7 @@ impl Bench {
     }
 
     /// Writes `name` into the job of `short`, as the label request of ticket 21 will.
-    fn seed_name(&self, short: &str, name: &str) {
+    pub(super) fn seed_name(&self, short: &str, name: &str) {
         let path = self.term.profile.join(format!("jobs/{short}/state.json"));
         let mut job = self.job(short);
         job["name"] = name.into();
@@ -218,7 +218,7 @@ impl Bench {
 }
 
 /// A recorded text.
-fn s(value: &Value) -> &str {
+pub(super) fn s(value: &Value) -> &str {
     value
         .as_str()
         .unwrap_or_else(|| panic!("not text: {value}"))
@@ -231,7 +231,7 @@ fn n(value: &Value) -> i64 {
         .unwrap_or_else(|| panic!("not a number: {value}"))
 }
 
-fn utf8(bytes: &[u8]) -> String {
+pub(super) fn utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -240,7 +240,7 @@ fn rule() -> String {
 }
 
 /// Whether `text` is a spinner row: a glyph of the spinner, a word and an ellipsis.
-fn spinner(text: &str) -> bool {
+pub(super) fn spinner(text: &str) -> bool {
     let mut chars = text.chars();
     matches!(chars.next(), Some('·' | '✢' | '*' | '✶' | '✻' | '✽'))
         && chars.next() == Some(' ')
@@ -545,6 +545,173 @@ fn a_failed_wake_leaves_the_stopped_job_intact() {
     bench.owned.end();
 }
 
+/// Ends the worker of `short` from outside, as a crash, and waits until the job says so.
+fn crash(bench: &Bench, short: &str) {
+    let worker = &bench.read("daemon/roster.json")["workers"][short];
+    let (pid, started) = (number(&worker["pid"]) as u32, number(&worker["procStart"]));
+    assert!(processes::end_with(pid, started, 0xC0DE));
+    wait_for(Duration::from_secs(10), "the crash", || {
+        (bench.job(short)["state"] == "crashed").then_some(())
+    });
+}
+
+/// A Client that attaches while a crashed Session waits for its next worker is told that the
+/// Session is starting, and stays: the resumed Session draws its screen over that. From the
+/// reference's source, not measured (chunk-1wrt1neb.js, the attach notice; ticket
+/// f12-background-and-delegated-work/64).
+#[test]
+fn attaching_during_a_restart_says_that_the_session_is_starting() {
+    let (mut bench, short) = Bench::idle();
+    // The replacement is held before it runs until the notice was seen.
+    let hold = bench.term.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    crash(&bench, &short);
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &bench.workspace,
+        SIZE,
+        &[
+            shell::wait_for("starting", "Session is starting"),
+            shell::wait_for_within("resumed", "READY_FOR_ATTACH", 60_000),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+        &bench.extra(),
+        |record| {
+            if record["label"].str() == "starting" {
+                let _ = fs::remove_file(&hold);
+            }
+        },
+    );
+    bench.owned.record();
+    assert_eq!(capture.exit_code(), 0);
+    let starting = capture.screen("starting");
+    let notice = "  Session is starting · Ctrl+Z to detach";
+    assert_rows(
+        starting,
+        &[(0, String::new()), (1, notice.into()), (2, String::new())],
+        &format!("starting\n{}", rows_of(starting)),
+    );
+    let resumed = capture.screen("resumed");
+    assert_rows(
+        resumed,
+        &[
+            header(),
+            (6, "❯ ATTACH_TEST".into()),
+            (36, rule()),
+            (37, composer("")),
+            (38, rule()),
+        ],
+        &format!("resumed\n{}", rows_of(resumed)),
+    );
+    assert_given_back(capture.screen("detached"), "detached");
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
+/// A crashed Session whose Workspace is gone is given up. Its attached Client leaves with the
+/// reason, and `attach` then tells the reason and wakes nothing. From the reference's source, not
+/// measured (chunk-dmyq58fg.js `settleCwdGone`; chunk-06334fgv.js, the failed job of `attach`;
+/// ticket f12-background-and-delegated-work/64).
+#[test]
+fn a_session_that_cannot_be_restarted_tells_attach_why() {
+    let (bench, short) = Bench::idle();
+    let elsewhere = bench.term.dir("elsewhere");
+    let why = format!(
+        "working directory no longer exists or is not accessible: {}",
+        bench.workspace.display()
+    );
+    // A message longer than a row goes on in the next one.
+    let message =
+        |screen: &Json| -> String { (0..SIZE.1).map(|index| row(screen, index)).collect() };
+    let mut crashed = false;
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &elsewhere,
+        SIZE,
+        &[
+            shell::wait_for("attached", "READY_FOR_ATTACH"),
+            shell::wait_exit_within("gone", 60_000),
+        ],
+        &bench.extra(),
+        |record| {
+            if !crashed && record["label"].str() == "attached" {
+                crashed = true;
+                crash(&bench, &short);
+                wait_for(Duration::from_secs(5), "the Workspace to move", || {
+                    fs::rename(&bench.workspace, bench.workspace.with_file_name("moved")).ok()
+                });
+            }
+        },
+    );
+    let gone = capture.screen("gone");
+    assert_given_back(gone, "given up");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(
+        message(gone),
+        format!("Session {short} has exited ({why}).")
+    );
+    let job = bench.job(&short);
+    assert_eq!((s(&job["state"]), s(&job["detail"])), ("failed", &why[..]));
+
+    // It was the only Session, so the service now leaves, and a command that arrives while it
+    // does is told that it is unavailable. `attach` after it starts another.
+    wait_for(Duration::from_secs(20), "the service's idle exit", || {
+        (!bench.term.profile.join("daemon.lock").exists()).then_some(())
+    });
+    let again = bench.term.launch_with(
+        &["attach", &short],
+        &elsewhere,
+        SIZE,
+        &[wait_exit("refused")],
+        &bench.extra(),
+    );
+    assert_eq!(again.exit_code(), 1);
+    assert_eq!(
+        message(again.screen("refused")),
+        format!("Session {short} can't start — {why}")
+    );
+    assert_eq!(bench.job(&short), job);
+    bench.owned.end();
+}
+
+/// A Session given up because its Workspace was no longer trusted is woken by `attach` once the
+/// Workspace is trusted again. From the reference's source, not measured (chunk-06334fgv.js,
+/// where the failed job of a folder that needs its own trust is no reason to refuse).
+#[test]
+fn a_session_given_up_without_trust_is_woken_once_its_workspace_is_trusted() {
+    let (mut bench, short) = Bench::idle();
+    let file = bench.term.profile.join(".ryuzi.json");
+    let trust = |trusted: bool| {
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for project in state["projects"].as_object_mut().unwrap().values_mut() {
+            project["hasTrustDialogAccepted"] = trusted.into();
+        }
+        fs::write(&file, state.to_string()).unwrap();
+    };
+    crash(&bench, &short);
+    trust(false);
+    wait_for(Duration::from_secs(40), "the Session given up", || {
+        (bench.job(&short)["state"] == "failed").then_some(())
+    });
+    assert_eq!(bench.job(&short)["detail"], "the Workspace is not trusted");
+    trust(true);
+    let capture = bench.launch(
+        &["attach", &short],
+        &[
+            shell::wait_for_within("woken", "READY_FOR_ATTACH", 60_000),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    bench.owned.record();
+    assert_eq!(capture.exit_code(), 0);
+    assert_given_back(capture.screen("detached"), "detached");
+    assert_eq!(bench.job(&short)["state"], "working");
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
 /// Pause A before its first resize. After B takes over, neither A's size nor its queued
 /// keys may reach the Session. B's keys must arrive once.
 #[test]
@@ -588,6 +755,46 @@ fn a_replaced_client_cannot_overwrite_its_successors_size_or_draft() {
     assert_eq!(output.matches("NEW").count(), 1);
     drop((a, b));
     owned.end();
+}
+
+/// The Session's screen has true colours (logs-piped.json), and an attached Client draws them only
+/// in a terminal that takes colours: the reference's Client sends its colour level and the Session
+/// keeps to it (chunk-yw9syv6a.js `colorLevel`, chunk-gsedmfsp.js `clampForAttacher`).
+#[test]
+fn an_attached_client_draws_colours_only_in_a_terminal_that_takes_them() {
+    let (bench, short) = Bench::idle();
+    let steps = [
+        shell::wait_for("attached", "READY_FOR_ATTACH"),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let args = ["attach", short.as_str()];
+    let coloured = |capture: &Capture| -> Vec<String> {
+        assert_eq!(capture.exit_code(), 0);
+        let styles = capture.screen("attached")["styles"].array();
+        let styles = styles.iter().map(|run| run[3].str().to_owned());
+        styles
+            .filter(|style| style.contains("fg=") || style.contains("bg="))
+            .collect()
+    };
+    let plain = bench.launch(&args, &steps);
+    assert_eq!(coloured(&plain), Vec::<String>::new(), "under NO_COLOR");
+    // The attributes stay: the draft's caret is an inverse cell.
+    let screen = plain.screen("attached");
+    assert!((screen["styles"].array().iter())
+        .any(|run| run[0].integer() == 37 && run[3].str().contains("inverse")));
+    let coloured = coloured(&bench.term.launch_coloured(
+        &args,
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &bench.extra(),
+    ));
+    assert!(
+        coloured.iter().any(|style| style.contains("fg=#")),
+        "{coloured:?}"
+    );
+    bench.owned.end();
 }
 
 /// The bytes the Client writes when it detaches, then the console host's repaint of the empty
@@ -682,14 +889,23 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
     let busy = bench.status(&short, "busy");
     let session = busy["sessionId"].as_str().unwrap().to_owned();
 
-    // Launch 1: attach while the first Turn is held, then a second Turn typed into it.
+    // Launch 1: attach while the first Turn is held, then a second Turn typed into it. The keys
+    // travel through the service and back, so the draft's screen is taken once it shows.
+    let draft = [
+        (36, rule()),
+        (37, composer("Second prompt.")),
+        (38, rule()),
+        (39, DRAFT_FOOTER.into()),
+    ];
+    let [typed, drafted] = shell::drawn_rows(text("second", "Second prompt."), &draft, SIZE.1);
     let steps = [
         shell::wait_for("attached", "Say hello."),
         sleep("held", 1500),
         bench.tick("release-1", 9),
         shell::wait_for("replied", "Hello from the mock."),
         sleep("idle", 1500),
-        text("second", "Second prompt."),
+        typed,
+        drafted,
         quick(keys("enter", &["Enter"])),
         sleep("sent", 2500),
         bench.tick("release-2", 10),
@@ -739,11 +955,7 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
         &format!("idle\n{}", rows_of(idle)),
     );
     let typed = capture.screen("second");
-    assert_rows(
-        typed,
-        &[(37, composer("Second prompt.")), (39, DRAFT_FOOTER.into())],
-        &format!("second\n{}", rows_of(typed)),
-    );
+    assert_rows(typed, &draft, &format!("second\n{}", rows_of(typed)));
     let sent = capture.screen("sent");
     assert_rows(
         sent,
@@ -777,12 +989,12 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
     // modeResend: the block before an input more than 5 s after the previous one, or after the
     // Client's start for its first input; none before the Enter that follows the text at once.
     let first_output = capture.output_times()[0];
-    let text_at = *capture.input_times("second").first().unwrap();
+    let text_at = *capture.input_times("second input").first().unwrap();
     let enter_at = *capture.input_times("enter").first().unwrap();
     assert_resend(
         &capture,
-        "second",
-        resend_expected(&capture, "second", first_output),
+        "second input",
+        resend_expected(&capture, "second input", first_output),
     );
     assert_resend(
         &capture,
@@ -1184,7 +1396,7 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
     let short = bench.bg("ATTACH_SEED");
     let question = "Do you want to create owned.txt?";
     wait_for(Duration::from_secs(60), "the Write question", || {
-        text_of(&bench.console(&short))
+        screen_of(&bench.console(&short), &bench.term.dir("renders"))
             .contains(question)
             .then_some(())
     });
@@ -1282,6 +1494,7 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
                 sleep("b-joined", 1000),
                 sleep("b-joining-2", 2000),
                 terminate("b-ended"),
+                wait_exit("b-gone"),
             ],
         );
         let a = a.join().unwrap();
@@ -1292,8 +1505,8 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
             &[
                 shell::wait_for("b-replay", question),
                 sleep("b-replayed", 1000),
-                keys("b-deny-esc", &["Escape"]),
-                sleep("b-denied", 2000),
+                quick(keys("b-deny-esc", &["Escape"])),
+                shell::wait_for("b-denied", "Rejected write to owned.txt"),
                 text("b-after", "ATTACH_AFTER"),
                 keys("b-enter", &["Enter"]),
                 shell::wait_for("b-after-turn", "ATTACH_DONE"),
