@@ -82,7 +82,7 @@ fn start(mut cmd: Command) -> Result<(), String> {
             let program = cmd.get_program().to_string_lossy();
             format!("Could not start {program} to open a link: {error}")
         })?;
-    // The exit status says nothing: `explorer` exits 1 when it did reveal the file.
+    // Only a program that did not start is a failure: the exit status is not read.
     let _ = std::thread::Builder::new().spawn(move || child.wait());
     Ok(())
 }
@@ -101,7 +101,7 @@ mod tests {
         let name = format!("adapters::output::opener::tests::{name}");
         let mut child = Command::new(std::env::current_exe().unwrap());
         child
-            .args(["--exact", &name, "--nocapture"])
+            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
             .env(CHILD, "1")
             .env_remove("RYUZI_NO_BROWSER");
         if no_browser {
@@ -128,10 +128,14 @@ mod tests {
             return;
         }
         let output = in_own_process("no_browser_starts_no_program_and_prints_nothing", true);
-        for printed in [output.stdout, output.stderr] {
-            let printed = String::from_utf8_lossy(&printed);
-            assert!(!printed.contains("example.invalid"), "{printed}");
-        }
+        // One thread writes the test's name before it runs and `ok` after it: a line printed by the
+        // opener would stand between the two.
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("::no_browser_starts_no_program_and_prints_nothing ... ok\n"),
+            "{stdout}"
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     }
 
     #[test]
