@@ -166,6 +166,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(
                     &mut self.turns,
@@ -325,6 +326,7 @@ impl Conversation {
             index: self.prompts,
         });
         self.prompts += 1;
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
