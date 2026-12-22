@@ -267,6 +267,11 @@ impl Running {
         }
     }
 
+    /// Ends the stdin of a run that was started with it left open.
+    pub(super) fn end_input(&mut self) {
+        drop(self.child.as_mut().unwrap().stdin.take());
+    }
+
     /// Waits for the run's end, at most [`BOUND`].
     pub(super) fn finish(mut self) -> Ran {
         let mut child = self.child.take().unwrap();

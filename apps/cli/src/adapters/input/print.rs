@@ -1050,7 +1050,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
-    let mut told = Told::Ended;
+    let mut origin = String::new();
     let outcome = notification_turns(
         (&mut run, &mut session),
         options.output,
@@ -1065,7 +1065,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
-            told = notifications.last().expect("a notification").told;
+            origin = notification_origin(notifications.last().expect("a notification"));
             Ok(print_turn(run, pending, (&mut notices, console)))
         },
     );
@@ -1074,7 +1074,11 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Err(code) => return code,
     };
     match outcome {
-        Ok(turn) => {
+        Ok(mut turn) => {
+            // What the observers spent counts as sub-agents' usage does.
+            for used in run.actions().take_observer_usage() {
+                turn.stats.usage = std::mem::take(&mut turn.stats.usage) + used;
+            }
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
@@ -1082,7 +1086,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                     &run.session.turns,
                     started,
                     &session.id,
-                    (index, &earlier, told),
+                    (index, &earlier, origin),
                 )),
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
@@ -1222,6 +1226,10 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
+/// How long print mode waits for an observer at work once nothing else runs, the Turns that
+/// reports start meanwhile included (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`).
+const OBSERVER_WAIT: Duration = Duration::from_secs(5);
+
 /// How long print mode waits after its last Turn before it stops the monitors, background
 /// sub-agents, workflows and moved calls to tool servers still running:
 /// `RYUZI_PRINT_BG_WAIT_CEILING_MS` (the comparator's `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`,
@@ -1290,6 +1298,8 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(|name| env::var(name).ok());
+    // Since when nothing but observers runs.
+    let mut alone: Option<Instant> = None;
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
@@ -1305,7 +1315,21 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !awaited(&actions) {
                 return Ok(outcome);
             }
-            if !ceiling.is_zero() && idle.elapsed() >= ceiling && actions.wait_ceiling_applies() {
+            if actions.only_observers() {
+                alone.get_or_insert_with(Instant::now);
+                actions.recheck_observers();
+            } else {
+                alone = None;
+                actions.resume_observers();
+            }
+            // A ceiling below the observers' time does not cut it: it is told once that is over.
+            let late = alone.is_some_and(|since| since.elapsed() >= OBSERVER_WAIT);
+            if !ceiling.is_zero()
+                && idle.elapsed() >= ceiling
+                && actions.wait_ceiling_applies()
+                && (alone.is_none() || late)
+            {
+                let observers = actions.stop_observers();
                 stopped.extend(actions.stop_monitors());
                 stopped.extend(actions.stop_agents());
                 // A workflow's task records are F01's shapes, not written yet: it is only listed.
@@ -1313,7 +1337,11 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 // So are a tool server's moved call's (R36's gap).
                 let calls = actions.stop_mcp_tasks();
                 drop(actions);
-                if !stopped.is_empty() || !workflows.is_empty() || !calls.is_empty() {
+                if !stopped.is_empty()
+                    || !workflows.is_empty()
+                    || !calls.is_empty()
+                    || !observers.is_empty()
+                {
                     let kind = |task: &Background| match task.launched {
                         Some(_) => "subagent",
                         None => "monitor",
@@ -1337,6 +1365,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                                 listed("MCP task", &task.shell.description),
                             )
                         }))
+                        .chain(
+                            (observers.iter())
+                                .map(|(started, name)| (*started, listed("subagent", name))),
+                        )
                         .collect();
                     // In the order the tasks started (chunk-jweyq8hm.js, `jwe`).
                     tasks.sort_by_key(|(started, _)| *started);
@@ -1347,6 +1379,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
+                return Ok(outcome);
+            }
+            if late {
+                actions.stop_observers();
                 return Ok(outcome);
             }
             drop(actions);
@@ -1637,6 +1673,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             // leave its notification waiting until the next prompt or EOF.
             if !closed {
                 let mut actions = run.actions();
+                actions.resume_observers();
                 if runs_beside(&actions) {
                     actions.take_up_ends();
                 }
@@ -1655,7 +1692,11 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             if closed || run.interrupt.is_set() {
                 return ExitCode::SUCCESS;
             }
-            if !runs_beside(&run.actions()) {
+            let beside = {
+                let actions = run.actions();
+                runs_beside(&actions) || actions.observing()
+            };
+            if !beside {
                 next = input.next();
                 break;
             }
@@ -1685,7 +1726,9 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
     last: bool,
 ) -> Result<End, ExitCode> {
     let awaited: fn(&Actions<E>) -> bool = match last {
-        true => |actions| actions.awaits_agent_turn() || runs_beside(actions),
+        true => {
+            |actions| actions.awaits_agent_turn() || runs_beside(actions) || actions.observing()
+        }
         false => Actions::awaits_agent_turn,
     };
     let mut stopped = Vec::new();
@@ -2302,7 +2345,7 @@ fn notification_result(
     prices: &dyn Priced,
     started: Instant,
     session: &str,
-    (index, earlier, told): (usize, &Usage, Told),
+    (index, earlier, origin): (usize, &Usage, String),
 ) -> String {
     let reply = &turn.reply;
     let (model_usage, total) = run_totals(turn, provider, earlier.clone(), prices);
@@ -2315,7 +2358,7 @@ fn notification_result(
         index,
         started,
         denials: &turn.denials,
-        origin: Some(notification_origin(told)),
+        origin: Some(origin),
         structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
@@ -2324,14 +2367,27 @@ fn notification_result(
 /// The origin of a Turn a background command's notification started: its kind, its producer and
 /// a random run ID ([`run_id`]), which a monitor's event and the notice of its stop do not have
 /// (fixtures/background/bg-monitor-print.json, resultRecords).
-fn notification_origin(told: Told) -> String {
-    let run = (told == Told::Ended).then(|| ("runId", string(&run_id())));
+fn notification_origin(notification: &Notification) -> String {
+    if notification.told == Told::Report {
+        return report_origin(notification);
+    }
+    let run = (notification.told == Told::Ended).then(|| ("runId", string(&run_id())));
     let members = [
         Some(("kind", string("task-notification"))),
         Some(("producer", string("session-task"))),
         run,
     ];
     object(&members.into_iter().flatten().collect::<Vec<_>>())
+}
+
+/// The origin of a Turn an observer's report started: the observer it came from
+/// (fixtures/background/observer-print.json, agent-report-late).
+fn report_origin(notification: &Notification) -> String {
+    object(&[
+        ("kind", string("observer")),
+        ("from", string(&notification.summary)),
+        ("senderTaskId", string(&notification.ended.task.id)),
+    ])
 }
 
 /// A random task run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.

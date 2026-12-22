@@ -65,6 +65,8 @@ pub struct Judgement {
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
+    /// Whether this is an observer's judgement, which is offered ObserverReport.
+    pub(super) observer: bool,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -101,7 +103,8 @@ pub struct Judgement {
     shell_missing: bool,
     /// Whether the effects can run workflow scripts.
     workflows: bool,
-    /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
+    /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation,
+    /// or a workflow agent's own, for the schema of its call.
     pub(super) structured: Option<structured_output::Structured>,
     /// Coordinator mode, which narrows the tools of the main conversation alone.
     pub(super) coordinator: Option<coordinator::Coordinator>,
@@ -298,7 +301,12 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
-            || (cron::is_tool(name) && self.no_cron)
+            // A sub-agent in the background is offered no Cron tool, one in the foreground is
+            // (coordinator-print.json: no background worker has them, the foreground sub-agent
+            // of coord-no-background does; subagent-worktree-print.json, child-enter).
+            || (cron::is_tool(name)
+                && (self.no_cron
+                    || (matches!(self.agents, agent::Scope::Child(_)) && !self.foreground_child)))
             // Workflow is print mode's main conversation's, where the build runs scripts: the
             // shell's is ticket 53's, and a sub-agent is offered none
             // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
@@ -371,13 +379,21 @@ impl Judgement {
         tools
     }
 
-    /// The StructuredOutput tool, offered to the main conversation only, sorted by name among the
-    /// built-in tools (fixtures/print/json-schema-structured-output.json, offeredTool).
+    /// The StructuredOutput tool offered here: print mode's to the main conversation only,
+    /// sorted by name among the built-in tools
+    /// (fixtures/print/json-schema-structured-output.json, offeredTool), or a workflow agent's
+    /// own to that agent.
     pub(super) fn structured_spec(&self) -> Option<ToolSpec> {
+        let child = matches!(self.agents, agent::Scope::Child(_));
         self.structured
             .as_ref()
-            .filter(|_| !matches!(self.agents, agent::Scope::Child(_)))
+            .filter(|structured| structured.is_agents() == child)
             .map(|structured| structured.spec)
+    }
+
+    /// Whether the StructuredOutput tool here is a workflow agent's.
+    pub(super) fn structured_for_agent(&self) -> bool {
+        (self.structured.as_ref()).is_some_and(structured_output::Structured::is_agents)
     }
 
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
@@ -404,7 +420,10 @@ impl Judgement {
             })
             .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| !needs_shell(tool.name) || shell)
-            .chain(self.structured_spec())
+            .chain(
+                self.structured_spec()
+                    .filter(|_| !self.structured_for_agent()),
+            )
             .collect::<Vec<_>>();
         let spec = match self.background_agents {
             true => Some(agent::SHELL),
@@ -462,6 +481,17 @@ impl Judgement {
         if let Some(declared) = &self.agent_tools {
             tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
         }
+        // An observer's ObserverReport follows its other tools (observer-print.json, one).
+        if self.observer {
+            tools.retain(|tool| tool.name != agent::observers::SPEC.name);
+            tools.push(agent::observers::SPEC);
+        }
+        // A workflow agent's StructuredOutput comes after its other tools
+        // (fixtures/background/workflow-schema-print.json, valid).
+        tools.extend(
+            self.structured_spec()
+                .filter(|_| self.structured_for_agent()),
+        );
         tools
     }
 
@@ -656,6 +686,7 @@ impl<E: Effects> Actions<E> {
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 foreground_child: false,
+                observer: false,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -694,6 +725,7 @@ impl<E: Effects> Actions<E> {
             read: Reads::default(),
             proposed: None,
             reviewed: None,
+            tap: None,
             attachments: None,
             tool_results: None,
             timeouts: Timeouts::default(),
@@ -744,7 +776,8 @@ impl<E: Effects> Actions<E> {
     /// Offers the main conversation the StructuredOutput tool for `schema`: print mode's
     /// `--json-schema`.
     pub fn set_structured_output(&self, schema: serde_json::Value) {
-        self.judged().structured = Some(structured_output::Structured::new(schema));
+        let patterns = self.effects.patterns();
+        self.judged().structured = Some(structured_output::Structured::new(schema, patterns));
     }
 
     /// The attempts of the Turn that starts now, when the Session offers StructuredOutput.
@@ -753,6 +786,16 @@ impl<E: Effects> Actions<E> {
         judged
             .structured
             .as_ref()
+            .map(structured_output::Structured::begin)
+    }
+
+    /// The attempts of the workflow agent that starts now, when its call gave a schema.
+    pub(super) fn structured_agent_turn(&self) -> Option<structured_output::Turn> {
+        let judged = self.judged();
+        judged
+            .structured
+            .as_ref()
+            .filter(|structured| structured.is_agents())
             .map(structured_output::Structured::begin)
     }
 
@@ -961,21 +1004,35 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    pub(super) fn discover_skills(&self, call: &ToolUse, announcements: &mut Vec<Message>) {
+    /// Loads the skills found beside the file `call` read, announces those the Model can load,
+    /// and gives each folder that had such skills with their names.
+    pub(super) fn discover_skills(
+        &self,
+        call: &ToolUse,
+        announcements: &mut Vec<Message>,
+    ) -> Vec<(PathBuf, Vec<String>)> {
+        let mut found = Vec::new();
         let (Some(find), Some(path)) = (self.find_skills, call.text("file_path")) else {
-            return;
+            return found;
         };
         let places = self.places();
         let Some(root) = places.root() else {
-            return;
+            return found;
         };
         if self.judged().disabled("Skill") {
-            return;
+            return found;
         }
         for (folder, skills) in find(root, &places.resolve(Path::new(path))) {
             let mut judged = self.judged();
             let (catalog, _) = judged.skills.as_mut().expect("Skill offered");
             let added = Arc::make_mut(catalog).add_discovered(skills);
+            let loadable: Vec<String> = (added.iter())
+                .filter(|skill| skill.file.as_ref().is_some_and(|f| f.model_invocable))
+                .map(|skill| skill.name.clone())
+                .collect();
+            if !loadable.is_empty() {
+                found.push((folder.clone(), loadable));
+            }
             let folder = folder.display().to_string();
             let slash = folder.replace(std::path::MAIN_SEPARATOR, "/");
             let mut lines = String::new();
@@ -994,6 +1051,7 @@ impl<E: Effects> Actions<E> {
                 )));
             }
         }
+        found
     }
 
     /// `path` as the transcript names it: relative to the working directory when it is inside
@@ -1117,7 +1175,8 @@ impl<E: Effects> Actions<E> {
         judged.places.root().is_some()
             && (server.is_some()
                 || TOOLS.iter().any(|tool| tool.name == name)
-                || judged.structured_spec().is_some_and(|tool| tool.name == name))
+                || judged.structured_spec().is_some_and(|tool| tool.name == name)
+                || (judged.observer && name == agent::observers::SPEC.name))
             && !judged.disabled_for(name, model, server)
             // A server tool a list change added is given to the Model only through tool search
             // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until

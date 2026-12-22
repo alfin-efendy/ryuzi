@@ -6,9 +6,8 @@
 //!
 //! The replies are routed as in workflow_agents.rs, and the scripts are the recorded ones,
 //! unchanged. A replay key is compared as recorded: it depends on the key before it, the prompt
-//! and the options alone. Differences left out of the comparison: the script file the comparator
-//! saves (ticket 46: `scriptPath` and `workflows/scripts/`), the `lastToolSummary` of a progress
-//! entry, and the engine's own stack lines below an error's first line (ADR 0088).
+//! and the options alone. Differences left out of the comparison: the `lastToolSummary` of a
+//! progress entry, and the engine's own stack lines below an error's first line (ADR 0088).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -102,7 +101,19 @@ impl Left {
 
     /// `text` with this run's IDs under the recording's names.
     fn named(&self, text: &str) -> String {
+        // The project's folder, as the snapshot's JSON writes it.
+        let project = self
+            .session
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let project = json!(project).to_string();
         let mut text = text
+            .replace(
+                project.trim_matches('"'),
+                r"{profile}\\projects\\{projectKey}",
+            )
             .replace(&self.session_id, "{sessionId}")
             .replace(&self.run, "{runId}")
             .replace(&self.task, "{taskId}");
@@ -179,12 +190,11 @@ fn recorded_journal(case: &Value) -> Vec<String> {
     entries.iter().map(Value::to_string).collect()
 }
 
-/// The recorded files, without the saved script, in the order of their recorded names.
+/// The recorded files, in the order of their recorded names.
 fn recorded_files(case: &Value) -> Vec<String> {
     let files = case["expect"]["sessionFiles"].as_array().unwrap();
     let mut files: Vec<String> = (files.iter())
         .map(|file| file.as_str().unwrap().to_owned())
-        .filter(|file| !file.starts_with("workflows/scripts/"))
         .collect();
     files.sort();
     files
@@ -196,7 +206,6 @@ fn comparable(snapshot: &Value) -> Value {
     fn walk(value: &mut Value) {
         match value {
             Value::Object(members) => {
-                members.shift_remove("scriptPath");
                 members.shift_remove("lastToolSummary");
                 for (name, member) in members.iter_mut() {
                     let number = member.is_u64();

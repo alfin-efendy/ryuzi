@@ -123,9 +123,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
-    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
-    /// the script that was validated and allowed, whatever the file holds by then.
-    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
+    /// What the last checked Workflow call was decided on, with its ID: its launch runs the
+    /// script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, workflow::Reviewed)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
@@ -159,6 +159,8 @@ pub struct Actions<E: Effects> {
     workflow_agents: Option<(workflow::agents::Spawner, usize)>,
     /// What a run's records are kept with ([`Actions::keep_workflow_records`]).
     workflow_records: Option<workflow::records::Keeping>,
+    /// What watches the conversation whose turn these Actions run.
+    tap: Option<agent::observers::Tap>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with

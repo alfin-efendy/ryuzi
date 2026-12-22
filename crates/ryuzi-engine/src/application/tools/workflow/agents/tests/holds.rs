@@ -138,12 +138,13 @@ fn calls_the_session_resolved_otherwise_or_with_another_shared_head_do_not_wait(
 /// schema-differ).
 #[test]
 fn a_call_waits_only_for_one_that_names_the_same_schema() {
-    let schema = |kind: &str| Some(json!({ "schema": { "type": kind } }));
+    let schema =
+        |member: &str| Some(json!({ "schema": { "type": "object", "required": [member] } }));
     let (start, attempts) = runner();
     let run = agents(start, &patient());
     let _differ = [
-        call(&run, "one a", schema("object"), None),
-        call(&run, "one b", schema("array"), None),
+        call(&run, "one a", schema("answer"), None),
+        call(&run, "one b", schema("word"), None),
     ];
     let both = [next(&attempts), next(&attempts)];
     drop(both);
@@ -151,8 +152,8 @@ fn a_call_waits_only_for_one_that_names_the_same_schema() {
     let (start, attempts) = runner();
     let run = agents(start, &patient());
     let _same = [
-        call(&run, "one a", schema("object"), None),
-        call(&run, "one b", schema("object"), None),
+        call(&run, "one a", schema("answer"), None),
+        call(&run, "one b", schema("answer"), None),
     ];
     let first = next(&attempts);
     none(&attempts);
@@ -160,6 +161,30 @@ fn a_call_waits_only_for_one_that_names_the_same_schema() {
     drop(next(&attempts));
     drop(first.end);
     run.stop();
+}
+
+/// A `schema` a script reads as false is none, for the key as for the answer (chunk-dy1shxyf.js
+/// `mi`, `ie?.schema?...:""`): such a call waits for one that names no schema.
+#[test]
+fn a_false_zero_or_empty_schema_shares_the_prefix_of_a_call_without_one() {
+    for unset in [json!(false), json!(0), json!(""), Value::Null] {
+        let (start, attempts) = runner();
+        let run = agents(start, &patient());
+        let _calls = [
+            call(&run, "one a", None, None),
+            call(&run, "one b", Some(json!({ "schema": unset })), None),
+        ];
+        let first = next(&attempts);
+        let early = attempts.recv_timeout(Duration::from_millis(150));
+        assert!(
+            early.is_err(),
+            "schema {unset}: the second call did not wait"
+        );
+        first.entered.replied();
+        drop(next(&attempts));
+        drop(first.end);
+        run.stop();
+    }
 }
 
 /// The agent type is the one the Session resolved for the agent (workflow-stagger-print.json,
