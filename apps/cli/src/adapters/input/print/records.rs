@@ -65,7 +65,8 @@ pub struct Records {
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
     since: Vec<(ModelRef, Usage)>,
-    held: Vec<Vec<(&'static str, String)>>,
+    /// The results held back, each with the Workflow calls of its Turn.
+    held: Vec<(Vec<String>, Vec<(&'static str, String)>)>,
     holds: bool,
     runs: RefCell<Vec<(String, String)>>,
     began: RefCell<Vec<Background>>,
@@ -349,6 +350,7 @@ impl Records {
         });
         // Also when the Turn fails.
         self.workflows_told_within(&run.actions());
+        let launched = self.workflow_calls.take();
         self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
@@ -461,7 +463,7 @@ impl Records {
         self.begun_messages(&mut members);
         let completed = outcome.is_ok() && matches!(end, End::Completed(_));
         if self.holds && completed && super::runs_beside(&actions) {
-            self.held.push(members);
+            self.held.push((launched, members));
         } else {
             self.release(prices, &actions.agents.stats);
             self.write_result(members, prices);
@@ -513,7 +515,7 @@ impl Records {
     /// among it, and takes as it is written the run's usage by Model, the run's cost and the
     /// sub-agents' statistics `stats` (chunk-jweyq8hm.js, `WDr`).
     pub(super) fn release(&mut self, prices: &dyn Priced, stats: &agent::Stats) {
-        for mut members in std::mem::take(&mut self.held) {
+        for (_, mut members) in std::mem::take(&mut self.held) {
             for (name, value) in &mut members {
                 match *name {
                     "total_cost_usd" => *value = prices.total().to_string(),
@@ -544,13 +546,6 @@ impl Records {
     /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        // A workflow's task records are F01's shapes, not written yet (R66's gap).
-        if notification.workflow {
-            self.untold_workflows
-                .borrow_mut()
-                .push(notification.clone());
-            return;
-        }
         if (notification.agent
             && !self
                 .began
@@ -563,6 +558,13 @@ impl Records {
             return;
         }
         self.ended.borrow_mut().push(task.clone());
+        // A workflow's task records are F01's shapes, not written yet (R66's gap).
+        if notification.workflow {
+            self.untold_workflows
+                .borrow_mut()
+                .push(notification.clone());
+            return;
+        }
         // A sub-agent that ran on a thread of its own tells its tool uses with its end
         // (fixtures/background/task-records-print.json, bg-bash: task_progress before the end).
         if let Some(launched) = &notification.ended.launched {
@@ -593,15 +595,15 @@ impl Records {
         for end in told {
             self.workflow_ended(&end, actions.workflow_runs());
         }
-        self.workflow_calls.borrow_mut().clear();
     }
 
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
     /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
     /// counts the agent's request). The calls its agents were denied join the result still held
-    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
-    /// the next result written.
+    /// for the Turn that launched it (perm-ask: the first result's permission_denials; the
+    /// comparator's list is that Turn's too, chunk-nnhbb6n2.js `Ot`), or else the next result
+    /// written, the running Turn's for a run it launched itself.
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
@@ -620,9 +622,9 @@ impl Records {
         if denials.is_empty() {
             return;
         }
-        // A run the Turn that runs launched has no held result yet: an earlier Turn's is not its.
-        let own = (self.workflow_calls.borrow()).contains(&notification.ended.call);
-        let held = self.held.last_mut().filter(|_| !own).and_then(|members| {
+        let call = &notification.ended.call;
+        let launching = (self.held.iter_mut()).find(|(launched, _)| launched.contains(call));
+        let held = launching.and_then(|(_, members)| {
             let member = members
                 .iter_mut()
                 .find(|(name, _)| *name == "permission_denials");

@@ -300,7 +300,7 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            for name in ["main", "child", "alpha"] {
+            for name in ["main", "child", "alpha", "agent"] {
                 let _ = fs::write(self.harness.join(format!("{name}.gate")), "");
             }
             let _ = child.kill();
@@ -1435,6 +1435,104 @@ fn a_denial_of_a_workflow_told_within_its_turn_stays_out_of_an_earlier_held_resu
             (json!("MAIN-DONE"), vec![]),
             (json!("QUEUED-DONE"), vec![json!("toolu_f45_write")]),
             (json!("NOTIFIED"), vec![]),
+        ]
+    );
+}
+
+/// A case whose first Turn launches the workflow `toolu_f45_wf`, whose agent is denied its Write
+/// once the gate `agent` opens; the main conversation answers with `replies`, a Turn each.
+fn held_writer(replies: &[&str]) -> Case {
+    let dirs = FreshDirs::new();
+    let gate = Case::gate(&dirs, "agent");
+    let file = dirs.workspace.join("agent.txt");
+    let script = "export const meta = { name: 'writer', description: 'Write a file' };
+return await agent('Write the file.');
+";
+    let launch = json!({ "script": script }).to_string();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let main = [r#"@match "name":"Workflow""#.to_owned()];
+    let agent = |rule: &str| vec![r#"@unless "name":"Workflow""#.to_owned(), rule.to_owned()];
+    let mut denied = agent("@unless tool_result");
+    denied.push(hold(&gate));
+    let mut queue = vec![
+        routed(
+            &main,
+            tool_use_script("msg_f45", "toolu_f45_wf", "Workflow", &launch),
+        ),
+        routed(
+            &denied,
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &agent("@match tool_result"),
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+    ];
+    queue.extend((replies.iter()).map(|reply| routed(&main, text("msg_f45_main", reply))));
+    Case::new(dirs, &queue)
+}
+
+/// Each result's text, the calls it lists as denied and its Model's input and output tokens.
+fn counted(ran: &Ran) -> Vec<(Value, Vec<Value>, (Value, Value))> {
+    (ran.results().iter())
+        .map(|result| {
+            let denials = result["permission_denials"].as_array().unwrap();
+            let calls = denials.iter().map(|d| d["tool_use_id"].clone()).collect();
+            let usage = &result["modelUsage"][MODEL];
+            let tokens = (usage["inputTokens"].clone(), usage["outputTokens"].clone());
+            (result["result"].clone(), calls, tokens)
+        })
+        .collect()
+}
+
+/// With stdin still open, a workflow's end that comes after its Turn is taken up before the Turn
+/// it starts: the results then count its agent's two requests and list its denied call once. Each
+/// request is of 12 and 5 tokens.
+#[test]
+fn a_workflow_told_while_the_input_is_open_is_counted_once() {
+    let case = held_writer(&["MAIN-DONE", "NOTIFIED", "EXTRA"]);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let line = format!("{}
+", piped().lines().next().unwrap());
+    let mut running = case.run_with(&PIPED, &line, false, Some(rules), |_| {});
+    case.logged("[engine] turn 1 end", 1);
+    case.open("agent");
+    case.until("notification before stdin closes", |case| {
+        !case.requests(&["<task-notification>"]).is_empty()
+    });
+    drop(running.child.as_mut().unwrap().stdin.take());
+    let ran = running.finish();
+    ran.succeeded();
+    let write = json!("toolu_f45_write");
+    assert_eq!(
+        counted(&ran),
+        [
+            (json!("MAIN-DONE"), vec![], (json!(24), json!(10))),
+            (json!("NOTIFIED"), vec![write], (json!(60), json!(25))),
+        ]
+    );
+}
+
+/// With several results held, a workflow's denied call is listed with the result of the Turn that
+/// launched it (workflow-agents-print.json, perm-ask; the comparator keeps a list for each Turn,
+/// which the calls that Turn launched add to: chunk-nnhbb6n2.js, `Ot`).
+#[test]
+fn a_workflows_denial_joins_the_held_result_of_the_turn_that_launched_it() {
+    let case = held_writer(&["MAIN-DONE", "QUEUED-DONE", "NOTIFIED", "EXTRA"]);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PIPED, &piped(), Some(rules));
+    case.logged("[engine] turn 2 end", 1);
+    case.open("agent");
+    let ran = running.finish();
+    ran.succeeded();
+    let tokens = (json!(72), json!(30));
+    let write = json!("toolu_f45_write");
+    assert_eq!(
+        counted(&ran),
+        [
+            (json!("MAIN-DONE"), vec![write], tokens.clone()),
+            (json!("QUEUED-DONE"), vec![], tokens.clone()),
+            (json!("NOTIFIED"), vec![], tokens),
         ]
     );
 }
