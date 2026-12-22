@@ -208,14 +208,14 @@ The owner's login proof on 2026-12-20 refuted the config-only rule. Device appro
 
 #### Catalog and routing (R59, R60)
 
-The Go base is `https://opencode.ai/inference/go`. The three text API bases and five SDK entrypoints come from `core/src/models-dev/snapshot.txt:1`, under `opencode-go.models.<id>.api`. Core bundles this snapshot and refreshes the catalog from `https://models.opencode.ai/experimental/v2.0/api.json` with type and inclusion filters (`core/src/models-dev.ts L842–845,951–956,1055–1071`). The separate AI package builds its bundled `opencode` list from models.dev. Its literal `/inference` URLs are pay-as-you-go (`ai/script/catalog.ts L13–49`, `ai/src/providers/opencode.ts L24–56`). Never send a Go key there.
+The Go base is `https://opencode.ai/inference/go`. The three text API bases and the SDK entrypoints come from `core/src/models-dev/snapshot.txt:1`, under `opencode-go.models.<id>.api`. The second Responses entrypoint comes from the public Go list of 2026-12-22 and has the same stateless defaults (`ai/src/providers/openai-compatible-responses.ts`, `ai/src/providers/open-responses-options.ts L7–10`). Core bundles this snapshot and refreshes the catalog from `https://models.opencode.ai/experimental/v2.0/api.json` with type and inclusion filters (`core/src/models-dev.ts L842–845,951–956,1055–1071`). The separate AI package builds its bundled `opencode` list from models.dev. Its literal `/inference` URLs are pay-as-you-go (`ai/script/catalog.ts L13–49`, `ai/src/providers/opencode.ts L24–56`). Never send a Go key there.
 
 Ryuzi uses the public Go list directly. Send a keyless `GET /inference/go/v1/models` to `https://opencode.ai` on discovery and reload, with Ryuzi's User-Agent and no Session data (`go.mdx:202–225`, `api/models.mdx:156–196`). The earlier keyless GET on 2026-12-20 returned HTTP 200 and confirmed the list shape. It proves neither entitlement nor inference.
 
 | Field | Meaning for Ryuzi |
 |---|---|
 | `object: "list"`, `data[]` | Preserve the order of the array. Each `object: "model"` carries `id`, `created`, `owned_by` and `name`. Display the name or ID. Use the exact nonblank `id` for selection and inference, never `canonical_id`. |
-| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, explicitly free (`-free` or zero input and output prices), non-chat and non-text entries. Keep sparse rows when optional metadata is missing. |
+| `type`, `status`, `family`, `modalities.input/output` | Offer text chat. Skip deprecated, non-chat and non-text entries. List free entries (`-free` or zero input and output prices) like any other: the Go list carries them for subscribers (`go.mdx:163–165,366–371`). Keep sparse rows when optional metadata is missing. |
 | `capabilities.tools.supported`, `capabilities.reasoning.effort`, `limit.context/input/output` | Respect advertised support and token limits. Do not infer capabilities from another Provider's same ID. |
 | `cost.text.input.price`, `cost.text.output.price`, `go.monthly_usage` | Base prices per million tokens and separate monthly allowances keyed by plan (`go`, `go-plus`, `go-teams`). Keep missing values unknown. `go.training`, `go.zdr` and `go.limited_regions` describe policy. The allowances do not measure consumption. |
 | `recommended_api`, `api.<protocol>.base_url`, `sdk.opencodeai`, `compatibility`, `capabilities` within each API | Prefer the recommended eligible entry, then the first eligible entry in declaration order. Respect per-API reasoning and token field names. |
@@ -227,7 +227,7 @@ For a declared `api` map check the following pairs against `core/src/models-dev/
 | API | Base suffix | SDK |
 |---|---|---|
 | `chat-completions` | `/openai/v1` | `openai-compatible` |
-| `responses` | `/openai/v1` | `openai/responses` |
+| `responses` | `/openai/v1` | `openai/responses` or `openai-compatible/responses` |
 | `messages` | `/anthropic/v1` | `anthropic` |
 | `generate-content` | `/google/v1beta` | `google` |
 | `interactions` | `/google/v1beta` | `google/interactions` |
@@ -321,7 +321,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D14 | The `/login` row (R6) and the two `/model` rows (R24, R25) cite the deviation of ADR 0013 and state it in their capability, because the records of those commands never reach a Provider request; F06 has no row on what a request carries after a command | state and mark them; leave them at ADR 0061 and `in` | state and mark them | agent's call |
 | D15 | Offer a separate Go Provider with a personal key or account device sign-in and replay a refused live terminal scenario only on the owner's opt-in (R58 to R67, ADR 0084) | explicit paid opt-in or fail on Free | explicit paid opt-in | owner, 2026-12-20 |
 | D16 | Use the personal-key usage endpoint because the Console reader requires workspace metadata. Preserve the existing CLI JSON shape and show limited status in the text views | key-only endpoint or require Console login | key-only endpoint | agent's call |
-| D17 | Keep the catalog keyless, fix each API to the Go origin and exclude free-only and unsupported rows | public listing or account-filtered listing | public listing | agent's call |
+| D17 | Keep the catalog keyless, fix each API to the Go origin, list free rows and exclude unsupported ones. Paid live proof (R63) still picks a priced Model | public listing or account-filtered listing; free rows listed or left out | public listing, free rows listed | agent's call (listing), owner, 2026-12-22 (free rows) |
 | D18 | Restart the entire live scenario to preserve consent. Use small-family hints and equal input and output weights to compare base prices, with catalog order for ties | fresh Session or transfer prior replies | fresh Session | agent's call |
 | D19 | Use OpenCode's device client ID only for Go, with local removal and the subscription warning of ADR 0084 | device login alongside keys or keys only | both | owner, 2026-12-20 (device login), agent's call (warning and removal) |
 | D20 | Require org membership and intersect the Console Go grant with the public list. Reconnect on a changed organization. Restrict links and wire headers to the documented contract | bound grant or unrestricted config | bound grant | agent's call |
