@@ -972,6 +972,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 let mut init = |actions: &Actions<E>, key_source: &str| {
                     for notification in told {
                         records.ended(notification);
+                        records.workflow_ended(notification, actions.workflow_runs());
                     }
                     records.init(actions, key_source);
                 };
@@ -1740,6 +1741,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
             let mut init = |actions: &Actions<E>, key_source: &str| {
                 for notification in told {
                     records.ended(notification);
+                    records.workflow_ended(notification, actions.workflow_runs());
                 }
                 records.init(actions, key_source);
             };

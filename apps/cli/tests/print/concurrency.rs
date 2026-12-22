@@ -1291,3 +1291,150 @@ fn a_workflow_end_that_comes_within_a_turn_is_told_after_the_next_tool_result() 
     assert_eq!(results["content"][0]["tool_use_id"], "toolu_f45_none");
     assert_eq!(notice["role"], "system");
 }
+
+/// A workflow whose end is told within a Turn counts as one told in a Turn of its own does: the
+/// result's Model usage holds its agent's replies, and the call its agent was denied is listed
+/// (workflow-agents-print.json, one and perm-ask).
+#[test]
+fn a_workflow_told_within_a_turn_counts_its_agents_usage_and_denials() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let file = dirs.workspace.join("agent.txt");
+    let script = "export const meta = { name: 'writer', description: 'Write a file' };\nreturn await agent('Write the file.');\n";
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let agent = r#"@unless "name":"Workflow""#.to_owned();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let queue = [
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_wf", json!({ "script": script })),
+        ),
+        routed(
+            &[agent.clone(), "@unless tool_result".to_owned()],
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &[agent, "@match tool_result".to_owned()],
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+        routed(
+            &[main.clone(), hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_main", "MAIN-DONE"),
+        ),
+        routed(&[main], text("msg_f45_extra", "EXTRA")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PROMPT, "", Some(rules));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    ran.succeeded();
+    let results = ran.results();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["result"], "MAIN-DONE");
+    // Three requests of the main conversation and two of the agent, of 12 and 5 tokens each.
+    let usage = &results[0]["modelUsage"][MODEL];
+    assert_eq!(
+        (&usage["inputTokens"], &usage["outputTokens"]),
+        (&json!(60), &json!(25))
+    );
+    let denied: Vec<_> = (results[0]["permission_denials"].as_array().unwrap().iter())
+        .map(|denial| denial["tool_use_id"].clone())
+        .collect();
+    assert_eq!(denied, [json!("toolu_f45_write")]);
+    let bodies = bodies(case);
+    assert_eq!(bodies.len(), 5, "no notification request");
+}
+
+/// A run that a later Turn launched and was told of lists its agent's denied call with that
+/// Turn's result, not with the result of an earlier Turn that another run still holds.
+#[test]
+fn a_denial_of_a_workflow_told_within_its_turn_stays_out_of_an_earlier_held_result() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let agent_gate = Case::gate(&dirs, "agent");
+    let file = dirs.workspace.join("agent.txt");
+    let script = |name: &str, task: &str| {
+        let meta = format!("export const meta = {{ name: '{name}', description: '{name}' }};");
+        json!({ "script": format!("{meta} return await agent('{task}');") })
+    };
+    let call =
+        |id: &str, input: Value| tool_use_script("msg_f45", id, "Workflow", &input.to_string());
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let agent = r#"@unless "name":"Workflow""#.to_owned();
+    let write = json!({"file_path": file, "content": "AGENT-WROTE"}).to_string();
+    let queue = [
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_held", script("held", "Wait here.")),
+        ),
+        routed(
+            &[
+                agent.clone(),
+                "@match Wait here.".to_owned(),
+                hold(&agent_gate),
+            ],
+            text("msg_f45_waited", "WAITED"),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_main", "MAIN-DONE"),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            call("toolu_f45_wf", script("writer", "Write the file.")),
+        ),
+        routed(
+            &[agent.clone(), "@unless tool_result".to_owned()],
+            tool_use_script("msg_f45_write", "toolu_f45_write", "Write", &write),
+        ),
+        routed(
+            &[agent, "@match tool_result".to_owned()],
+            text("msg_f45_agent", "AGENT-DONE"),
+        ),
+        routed(
+            &[main.clone(), hold(&main_gate)],
+            call("toolu_f45_none", json!({"name": "nope"})),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f45_queued", "QUEUED-DONE"),
+        ),
+        routed(&[main], text("msg_f45_note", "NOTIFIED")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let rules = json!({"permissions": {"allow": ["Workflow"], "ask": ["Write"]}});
+    let running = case.run(&PIPED, &piped(), Some(rules));
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    case.until("the queued record's last reply", |case| {
+        let seq = case.requests(&["toolu_f45_none"]).first().copied();
+        seq.is_some_and(|seq| case.at("response", seq).is_some())
+    });
+    case.open("agent");
+    let ran = running.finish();
+    ran.succeeded();
+    let results = ran.results();
+    let listed: Vec<_> = (results.iter())
+        .map(|result| {
+            let denials = result["permission_denials"].as_array().unwrap();
+            let calls: Vec<_> = denials.iter().map(|d| d["tool_use_id"].clone()).collect();
+            (result["result"].clone(), calls)
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (json!("MAIN-DONE"), vec![]),
+            (json!("QUEUED-DONE"), vec![json!("toolu_f45_write")]),
+            (json!("NOTIFIED"), vec![]),
+        ]
+    );
+}

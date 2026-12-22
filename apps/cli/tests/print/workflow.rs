@@ -84,11 +84,6 @@ fn run_case(case: Value) -> Run {
 
 /// `case` run by Ryuzi with the variables `envs` set and `stdin` fed.
 fn run_with(case: Value, envs: &[(&str, &str)], stdin: &str) -> Run {
-    let permissions = match &case["localSettings"] {
-        Value::Null => json!({}),
-        settings => settings["permissions"].clone(),
-    };
-    let dirs = workspace(permissions);
     let call = &case["queuedToolUse"];
     let mut queue = vec![tool_use_script(
         "msg_wf43",
@@ -102,6 +97,20 @@ fn run_with(case: Value, envs: &[(&str, &str)], stdin: &str) -> Run {
             text.as_str().unwrap(),
         ));
     }
+    run_queued(case, queue, envs, stdin)
+}
+
+/// `case` run by Ryuzi against the mock replies `queue`.
+fn run_queue(case: Value, queue: Vec<String>) -> Run {
+    run_queued(case, queue, &[], "")
+}
+
+fn run_queued(case: Value, queue: Vec<String>, envs: &[(&str, &str)], stdin: &str) -> Run {
+    let permissions = match &case["localSettings"] {
+        Value::Null => json!({}),
+        settings => settings["permissions"].clone(),
+    };
+    let dirs = workspace(permissions);
     let mock = provider(&dirs, &[], &queue);
     let argv: Vec<&str> = case["argv"]
         .as_array()
@@ -468,24 +477,55 @@ fn the_mode_decides_an_inline_review_without_a_rule() {
     }
 }
 
-/// Until the delegation tickets land, the script catches both Errors and chooses its
-/// own result. The only requests are the launch, its reply and its notification.
+/// No workflow has the child's name, so the script catches workflow()'s Error and chooses its own
+/// result. An agent() call runs its agent (ticket 44): the requests are the launch, its reply, the
+/// agent's and the notification's.
 #[test]
-fn unavailable_callbacks_send_no_provider_request_and_the_script_can_recover() {
+fn an_unavailable_child_workflow_fails_and_the_script_can_recover() {
     let mut input = case("wf-quick");
     input["queuedToolUse"]["input"]["script"] = json!(
         "export const meta = {name:'catch', description:'Catch errors'};\n\
          let caught = 0;\n\
-         try { await agent('x'); } catch (e) { if (e instanceof Error) caught++; }\n\
+         const answer = await agent('x');\n\
          try { await workflow('y'); } catch (e) { if (e instanceof Error) caught++; }\n\
-         return caught;"
+         return [answer, caught];"
     );
-    let run = run_case(input);
+    // The agent's request does not offer Workflow, the main conversation's do.
+    let only_main = r#"@match "name":"Workflow""#;
+    let queue = vec![
+        format!(
+            "{only_main}\n\n{}",
+            tool_use_script(
+                "msg_wf43",
+                "toolu_wf43",
+                "Workflow",
+                &input["queuedToolUse"]["input"].to_string()
+            )
+        ),
+        format!(
+            "{only_main}\n\n{}",
+            text_script("msg_wf43_0", "AFTER-FORTY-THREE")
+        ),
+        format!(
+            "@unless \"name\":\"Workflow\"\n\n{}",
+            text_script("msg_wf43_agent", "AGENT-X")
+        ),
+        format!(
+            "{only_main}\n\n{}",
+            text_script("msg_wf43_1", "NOTIFIED-FORTY-THREE")
+        ),
+    ];
+    let mut run = run_queue(input, queue);
+    assert_eq!(run.bodies.len(), 4);
+    // The agent's request may come before the main conversation's second one: keep the main
+    // conversation's, in order.
+    let offers = |body: &Value| body["tools"].to_string().contains(r#""name":"Workflow""#);
+    run.bodies.retain(offers);
     assert_eq!(run.bodies.len(), 3);
     assert_eq!(run.tool_result(1)["is_error"], false);
     let notice = run.last_prompt(2);
     assert_eq!(tag(notice, "status"), Some("completed"));
-    assert_eq!(tag(notice, "result"), Some("2"));
+    assert_eq!(tag(notice, "result"), Some(r#"["AGENT-X",1]"#));
     assert_eq!(results(&run.records()).len(), 2);
 }
 

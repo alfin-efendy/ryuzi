@@ -37,6 +37,7 @@ fn launched_with(runs: &mut Runs, input: serde_json::Value, catalog: Catalog) ->
         runner(),
         runs,
         Some(&folder),
+        None,
         output,
         catalog,
     )

@@ -15,13 +15,14 @@ use std::time::Duration;
 use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
-use crate::application::tools::agent::Final;
+use crate::application::tools::agent::{tokens, Final, Template};
+use crate::application::tools::workflow::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
 use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::session::Message;
-use crate::domain::turn::{Event as Streamed, Reply, TurnError, Usage};
+use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
 
 /// How often a sub-agent that waits for its Client's answer looks whether it was stopped.
 const ANSWER_STEP: Duration = Duration::from_millis(50);
@@ -57,6 +58,19 @@ pub struct ChildRequest<E: Effects> {
     /// How long a request of the sub-agent may show no progress
     /// (RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS).
     stall: Option<Duration>,
+    /// What a sub-agent that is no task of the Agent tool leaves besides its completion
+    /// ([`ChildRequest::seeing`]).
+    seen: Option<Arc<Mutex<Seen>>>,
+}
+
+/// What a workflow's agent leaves besides its completion: the usage the last block of its own
+/// replies reported as it completed, the tool uses among those blocks, and the calls it was
+/// denied.
+#[derive(Debug, Default)]
+pub struct Seen {
+    pub block: Option<Usage>,
+    pub tool_uses: usize,
+    pub denials: Vec<ToolUse>,
 }
 
 /// What a background sub-agent's calls launch sub-agents of their own with (spec
@@ -100,8 +114,35 @@ impl<E: Effects> ChildRequest<E> {
             transcript: None,
             nesting: None,
             stall: parent.agents.stall(),
+            seen: None,
         };
         Some((child, cancel))
+    }
+
+    /// A sub-agent that is no task of the Agent tool (a workflow's agent, F12 R66): `worker`
+    /// holds it, queued, `task` names it, and its requests may show no progress for `stall`.
+    /// Its end goes to its completion alone ([`Launcher::detached`]).
+    pub fn detached(worker: Actions<E>, task: Background, stall: Option<Duration>) -> Self {
+        Self {
+            task,
+            worker,
+            parent_arrival: mpsc::channel().0,
+            hooks: None,
+            transcript: None,
+            nesting: None,
+            stall,
+            seen: None,
+        }
+    }
+
+    /// Keeps in `seen` the usage each block of the sub-agent's own replies reported as it
+    /// completed, the last one's last, and once it ended the calls it was denied: a workflow
+    /// counts an agent's tokens from the first and tells the second with the run's result
+    /// (fixtures/background/workflow-agents-print.json, one: subagent_tokens 13; perm-ask:
+    /// permission_denials).
+    pub fn seeing(mut self, seen: Arc<Mutex<Seen>>) -> Self {
+        self.seen = Some(seen);
+        self
     }
 
     /// Lets the sub-agent's calls launch sub-agents of their own with `nesting`.
@@ -154,6 +195,8 @@ pub struct Launcher<E: Effects> {
 enum Parent<E: Effects> {
     Locked(Weak<Mutex<Actions<E>>>),
     Arriving(Sender<Arrived>, fn()),
+    /// No Actions take the end up: it goes to the completion alone (a workflow's agent).
+    Detached,
 }
 
 impl<E: Effects + Send + 'static> Launcher<E> {
@@ -178,6 +221,16 @@ impl<E: Effects + Send + 'static> Launcher<E> {
     ) -> Self {
         Self {
             parent: Parent::Arriving(arrival, arrived),
+            outgoing,
+            session,
+        }
+    }
+
+    /// A launcher whose sub-agents' ends go to their completions alone, for no main
+    /// conversation to take up: a workflow's agents (F12 R66).
+    pub(super) fn detached(outgoing: Arc<Outgoing>, session: Arc<SessionState>) -> Self {
+        Self {
+            parent: Parent::Detached,
             outgoing,
             session,
         }
@@ -225,6 +278,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             mut transcript,
             nesting,
             stall,
+            seen,
         } = child;
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
@@ -250,6 +304,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let parent = match &self.parent {
             Parent::Locked(parent) => Parent::Locked(parent.clone()),
             Parent::Arriving(arrival, arrived) => Parent::Arriving(arrival.clone(), *arrived),
+            Parent::Detached => Parent::Detached,
         };
         let outgoing = self.outgoing.clone();
         let session = self.session.clone();
@@ -266,9 +321,20 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     }
                     // A tool's helper request and a foreground Agent call run on this same
                     // thread. Only the background agent's own requests have a watchdog.
-                    let timeout = stall.filter(|_| agent.is_some_and(|turn| turn.id == id));
+                    let own = agent.is_some_and(|turn| turn.id == id);
+                    let timeout = stall.filter(|_| own);
+                    let seeing_own = seen.as_ref().filter(|_| own);
                     let reply = watched(timeout, interrupt, |interrupt, event| {
-                        outgoing.isolated(request, agent, event, interrupt)
+                        let mut seeing = |streamed: Streamed| {
+                            if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
+                                let mut seen = lock(seen);
+                                seen.block = Some(part.usage.clone());
+                                seen.tool_uses +=
+                                    usize::from(matches!(part.block, Block::ToolUse(_)));
+                            }
+                            event(streamed);
+                        };
+                        outgoing.isolated(request, agent, &mut seeing, interrupt)
                     });
                     let replied = match &reply {
                         Ok(reply) => {
@@ -367,6 +433,17 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         arrived();
                     }
                 }
+                Parent::Detached => {
+                    let launched = end.as_ref().and_then(|end| end.ended.launched.as_ref());
+                    if let (Some(seen), Some(launched)) = (&seen, launched) {
+                        lock(seen).denials.clone_from(&launched.denials);
+                    }
+                    let end = end.filter(|_| !cancel.is_cancelled());
+                    let _ = done.send(Completion {
+                        usage,
+                        outcome: outcome(&end),
+                    });
+                }
             }
         });
         (id, completion, worker)
@@ -375,6 +452,82 @@ impl<E: Effects + Send + 'static> Launcher<E> {
 
 /// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
 fn quiet() {}
+
+/// What starts the agents of a Session's workflow runs on the shared child runner (F12 R66;
+/// ticket 44): each attempt runs on Actions of its own on the Effects `effects` gives, readied
+/// from its run's template, on the Provider, account and Model that answered the Session's last
+/// Turn, with that Turn's tool hooks. Its end goes to its run alone; nobody answers its
+/// questions, as in print mode. A request that showed no progress for the attempt's stall time
+/// ends it as stalled, and the run counts the tokens of its last reply as that reply's last block
+/// reported them (fixtures/background/workflow-agents-print.json, stall and one).
+pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
+    session: Arc<SessionState>,
+    effects: Arc<dyn Fn() -> E + Send + Sync>,
+) -> Spawner {
+    Arc::new(move |template: Template| -> Start {
+        let (session, effects) = (session.clone(), effects.clone());
+        let template = Mutex::new(template);
+        Arc::new(move |attempt: Attempt| -> Waiting {
+            let launching = lock(&session.launching)
+                .as_ref()
+                .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
+            let Some((outgoing, hooks)) = launching else {
+                return Box::new(|| Spawned {
+                    usage: Usage::default(),
+                    tokens: 0,
+                    tool_uses: 0,
+                    end: End::Failed("no Provider answers the Session yet".into()),
+                    denials: Vec::new(),
+                });
+            };
+            let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let seen = Arc::new(Mutex::new(Seen::default()));
+            let child = ChildRequest::detached(worker, task, attempt.stall)
+                .with_hooks(hooks)
+                .seeing(seen.clone());
+            let launcher = Launcher::detached(outgoing, session.clone());
+            let (_, completion) = launcher.launch(child, mpsc::channel().0, attempt.cancel);
+            let stall = attempt.stall;
+            Box::new(move || {
+                let Ok(done) = completion.recv() else {
+                    return Spawned {
+                        usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
+                        end: End::Stopped,
+                        denials: Vec::new(),
+                    };
+                };
+                let seen = std::mem::take(&mut *lock(&seen));
+                // An attempt that did not complete counts what its blocks reported so far
+                // (chunk-dy1shxyf.js `dn`: the last metered reply's tokens and the tool uses).
+                let mut counted = seen.block.as_ref().map_or(0, tokens);
+                let mut tool_uses = seen.tool_uses;
+                let end = match done.outcome {
+                    Outcome::Completed(report) => {
+                        counted = seen.block.as_ref().map_or(report.tokens, tokens);
+                        tool_uses = report.tool_uses;
+                        End::Completed(report.text)
+                    }
+                    Outcome::Failed(reason)
+                        if stall.is_some_and(|stall| reason == stalled_reason(stall)) =>
+                    {
+                        End::Stalled
+                    }
+                    Outcome::Failed(reason) => End::Failed(reason),
+                    Outcome::Stopped => End::Stopped,
+                };
+                Spawned {
+                    usage: done.usage,
+                    tokens: counted,
+                    tool_uses,
+                    end,
+                    denials: seen.denials,
+                }
+            })
+        })
+    })
+}
 
 /// Sends a background sub-agent's request with `send`, on an interrupt of its own that the
 /// sub-agent's `interrupt` sets too. With a stall timeout, a request that shows no progress, no

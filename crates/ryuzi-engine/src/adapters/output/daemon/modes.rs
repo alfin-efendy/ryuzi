@@ -93,8 +93,8 @@ impl Modes {
     /// What a Client writes when it attaches: the alternate buffer, which it draws the Session's
     /// screen in whatever buffer the Session uses, so that what the Session writes first never
     /// reaches the Client's main screen (attach-120x40.json `launches[2]`), then the Session's
-    /// modes, its cursor and its title.
-    pub fn enter(&self) -> String {
+    /// modes, its cursor and, when requested, its title.
+    pub fn enter(&self, replay_title: bool) -> String {
         let mut text = "\x1b[?1049h".to_owned();
         text += &self.resend().unwrap_or_else(|| {
             (self.set.iter())
@@ -104,7 +104,7 @@ impl Modes {
         if self.cursor_hidden {
             text += "\x1b[?25l";
         }
-        if let Some(title) = &self.title {
+        if let Some(title) = self.title.as_ref().filter(|_| replay_title) {
             text += &format!("\x1b]0;{title}\x07");
         }
         text
@@ -193,8 +193,8 @@ mod tests {
         let resend = modes.resend().unwrap();
         assert_eq!(resend, "\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1004h\x1b[?2004h\x1b[?2031h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h");
         assert_eq!(resend.len(), 72);
-        assert!(modes.enter().starts_with("\x1b[?1049h\x1b[<u"));
-        assert!(modes.enter().ends_with("\x1b[?25l\x1b]0;ryuzi\x07"));
+        assert!(modes.enter(true).starts_with("\x1b[?1049h\x1b[<u"));
+        assert!(modes.enter(true).ends_with("\x1b[?25l\x1b]0;ryuzi\x07"));
     }
 
     /// `launches[0].steps[5].output`: the modes reset in reverse order but focus reporting,
@@ -221,8 +221,8 @@ mod tests {
         modes.feed(b"\x1b[?2004l\x1b]2;\xe2\x9c\xb3 Ryuzi\x1b");
         modes.feed(b"\\\x1b[?2004h\x1b[?25h");
         assert_eq!(modes.set(), [1004, 2031, 1000, 1002, 1003, 1006, 2004]);
-        assert!(modes.enter().ends_with("\x1b]0;✳ Ryuzi\x07"));
-        assert!(!modes.enter().contains("\x1b[?25l"));
+        assert!(modes.enter(true).ends_with("\x1b]0;✳ Ryuzi\x07"));
+        assert!(!modes.enter(true).contains("\x1b[?25l"));
         modes.feed(b"\x1b[?1049l\x1b[?1004l");
         assert_eq!(modes.resend(), None);
         assert!(!modes.leave().contains("1049"));

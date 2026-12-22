@@ -470,14 +470,14 @@ impl Terminal {
 
     /// Makes the Client `client` the attached one, in place of any other, and returns what it
     /// writes first to take on the Session's modes, and the console's output from then on.
-    pub(super) fn attach(&self, client: u64) -> (String, Receiver<Vec<u8>>) {
+    pub(super) fn attach(&self, client: u64, replay_title: bool) -> (String, Receiver<Vec<u8>>) {
         let (sender, output) = mpsc::sync_channel(BACKLOG);
         let _input = lock(&self.input);
         let mut screen = lock(&self.screen);
         if !screen.ended {
             screen.observer = Some((client, sender));
         }
-        (screen.modes.enter(), output)
+        (screen.modes.enter(replay_title), output)
     }
 
     /// Lets the Client `client` go, if it is the attached one.
@@ -534,7 +534,7 @@ mod tests {
                 ..Screen::default()
             })),
         };
-        let (_, output) = terminal.attach(1);
+        let (_, output) = terminal.attach(1, true);
         assert_eq!(output.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     }
 

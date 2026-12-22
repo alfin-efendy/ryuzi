@@ -170,6 +170,14 @@ impl<E: Effects> Actions<E> {
         self.workflows.on_end = log;
     }
 
+    /// Starts the agents of each workflow run on the Session's shared child runner with
+    /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
+    /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
+    /// the script can catch.
+    pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
+        self.workflow_agents = Some((spawner, limit));
+    }
+
     pub fn shell_count(&self) -> usize {
         self.tasks.len()
     }
@@ -211,6 +219,12 @@ impl<E: Effects> Actions<E> {
     /// notification's Turn, even for a script that returns at once).
     pub fn awaits_workflow(&self) -> bool {
         self.workflows.running() || self.taken.iter().any(|notification| notification.workflow)
+    }
+
+    /// Whether the end of the task `task` was taken up and waits for a Turn of its own: no
+    /// request of a Turn carried it yet ([`Actions::ended_within_turn`]).
+    pub fn holds_end(&self, task: &str) -> bool {
+        self.taken.iter().any(|n| n.ended.task.id == task)
     }
 
     /// The result of a background agent waiting for its notification Turn.
@@ -410,7 +424,8 @@ impl<E: Effects> Actions<E> {
         let completion = |n: &Notification| n.workflow || n.ended.launched.is_some();
         if completion(&batch[0]) {
             while let Some(end) = self.workflows.next_end() {
-                self.taken.push_back(self.workflow_notification(end));
+                let told = self.workflow_notification(end);
+                self.taken.push_back(told);
             }
             // The reference limits the notices held for a following request to f1l UTF-16
             // units. Only the task markup counts, before adding the Model's reminder.
@@ -606,7 +621,9 @@ impl<E: Effects> Actions<E> {
 
     /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
     /// its name found when it was checked, as a background Task, or gives the result of a script
-    /// that did not compile, which starts nothing ([`workflow::launch`]).
+    /// that did not compile, which starts nothing ([`workflow::launch`]). Its agent() calls start
+    /// agents on the shared child runner the client set, at most the client's limit of them at
+    /// once ([`workflow::agents`]).
     pub(super) fn run_workflow(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
@@ -626,6 +643,10 @@ impl<E: Effects> Actions<E> {
             .and_then(|results| results.parent());
         let folder = folder.map(Path::to_path_buf);
         let cwd = self.cwd();
+        let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
+            let start = spawner(self.workflow_template(&call.id));
+            workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+        });
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
@@ -633,7 +654,15 @@ impl<E: Effects> Actions<E> {
                 .map_err(|error| format!("The workflow could not be launched: {error}"))
         };
         let runs = &mut self.workflows;
-        match workflow::launch(call, runner, runs, folder.as_deref(), output, catalog) {
+        match workflow::launch(
+            call,
+            runner,
+            runs,
+            folder.as_deref(),
+            agents,
+            output,
+            catalog,
+        ) {
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -646,8 +675,12 @@ impl<E: Effects> Actions<E> {
     }
 
     /// The notification of a workflow run's end: its notice as a system reminder, its summary,
-    /// and the run as a task that runs no command.
-    fn workflow_notification(&self, ended: workflow::End) -> Notification {
+    /// and the run as a task that runs no command. The Session counts the usage of the run's
+    /// agents once its end is taken up, as a background sub-agent's
+    /// (fixtures/background/workflow-agents-print.json, one: modelUsage).
+    fn workflow_notification(&mut self, ended: workflow::End) -> Notification {
+        let stats = &mut self.agents.stats;
+        stats.usage = std::mem::take(&mut stats.usage) + ended.usage.clone();
         let mut task = workflow_task(ended.task, ended.file, ended.call, ended.description);
         task.shell.started = ended.started;
         task.running = self.running_tasks();

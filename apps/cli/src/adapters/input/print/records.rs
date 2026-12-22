@@ -82,6 +82,11 @@ pub struct Records {
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
     /// was counted.
     agent_usage: RefCell<Vec<Usage>>,
+    /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
+    /// request has told them.
+    untold_workflows: RefCell<Vec<Notification>>,
+    /// The Workflow calls of the Turn that runs, whose result is not written or held yet.
+    workflow_calls: RefCell<Vec<String>>,
 }
 
 impl Records {
@@ -114,6 +119,8 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            untold_workflows: RefCell::default(),
+            workflow_calls: RefCell::default(),
         }
     }
 
@@ -341,6 +348,7 @@ impl Records {
             _ => {}
         });
         // Also when the Turn fails.
+        self.workflows_told_within(&run.actions());
         self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
@@ -538,6 +546,9 @@ impl Records {
         let task = &notification.ended.task.id;
         // A workflow's task records are F01's shapes, not written yet (R66's gap).
         if notification.workflow {
+            self.untold_workflows
+                .borrow_mut()
+                .push(notification.clone());
             return;
         }
         if (notification.agent
@@ -570,6 +581,63 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+    }
+
+    /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
+    /// carried: those taken up that no longer wait for a Turn of their own.
+    fn workflows_told_within<E: Effects>(&mut self, actions: &Actions<E>) {
+        let untold = self.untold_workflows.take();
+        let (waiting, told): (Vec<_>, Vec<_>) =
+            (untold.into_iter()).partition(|end| actions.holds_end(&end.ended.task.id));
+        self.untold_workflows.replace(waiting);
+        for end in told {
+            self.workflow_ended(&end, actions.workflow_runs());
+        }
+        self.workflow_calls.borrow_mut().clear();
+    }
+
+    /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
+    /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
+    /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
+    /// counts the agent's request). The calls its agents were denied join the result still held
+    /// for the Turn that launched it (perm-ask: the first result's permission_denials), or else
+    /// the next result written.
+    pub(super) fn workflow_ended(
+        &mut self,
+        notification: &Notification,
+        runs: &[tools::workflow::Run],
+    ) {
+        let task = &notification.ended.task.id;
+        (self.untold_workflows.borrow_mut()).retain(|end| end.ended.task.id != *task);
+        let Some(run) = runs
+            .iter()
+            .find(|run| notification.workflow && run.task == *task)
+        else {
+            return;
+        };
+        self.agent_usage.borrow_mut().push(run.usage());
+        let denials = run.denials();
+        if denials.is_empty() {
+            return;
+        }
+        // A run the Turn that runs launched has no held result yet: an earlier Turn's is not its.
+        let own = (self.workflow_calls.borrow()).contains(&notification.ended.call);
+        let held = self.held.last_mut().filter(|_| !own).and_then(|members| {
+            let member = members
+                .iter_mut()
+                .find(|(name, _)| *name == "permission_denials");
+            member.map(|(_, value)| value)
+        });
+        match held {
+            Some(value) => {
+                let added = super::denials(&denials);
+                *value = match (value.as_str(), &added[1..added.len() - 1]) {
+                    ("[]", _) => added,
+                    (listed, more) => format!("{},{more}]", &listed[..listed.len() - 1]),
+                };
+            }
+            None => self.agent_denials.borrow_mut().extend(denials),
+        }
     }
 
     /// Writes the records of a background command's end: the task's change to the status
@@ -947,10 +1015,13 @@ impl Records {
             // A Workflow launch reports its object, and so does a script that did not compile,
             // with the rule that let it run (fixtures/background/workflow-inline-print.json,
             // wf-quick and v-reserved, toolUseResults).
-            Report::Workflow { grant, record } => (
-                record.to_string(),
-                entry(("permission_decision", decision(*grant))),
-            ),
+            Report::Workflow { grant, record } => {
+                self.workflow_calls.borrow_mut().push(call.id.clone());
+                (
+                    record.to_string(),
+                    entry(("permission_decision", decision(*grant))),
+                )
+            }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch).
             Report::Refused if tools::worktree::is_tool(&call.name) => {
