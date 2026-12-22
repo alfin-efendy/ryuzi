@@ -214,6 +214,11 @@ impl Policy {
             .map(|(_, source)| *source)
     }
 
+    /// The source of a `kind` rule that covers the agent type `name` of the Agent tool.
+    pub fn agent_rule(&self, kind: Kind, name: &str) -> Option<Source> {
+        self.find(kind, "Agent", |content| content == name)
+    }
+
     /// Match the listed name literally, including a plugin's namespace.
     pub fn skill_rule(&self, kind: Kind, name: &str) -> Option<Source> {
         self.find(kind, "Skill", |content| content == name)

@@ -63,6 +63,8 @@ pub struct Judgement {
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
+    /// Whether this is an observer's judgement, which is offered ObserverReport.
+    pub(super) observer: bool,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -429,6 +431,11 @@ impl Judgement {
         if let Some(declared) = &self.agent_tools {
             tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
         }
+        // An observer's ObserverReport follows its other tools (observer-print.json, one).
+        if self.observer {
+            tools.retain(|tool| tool.name != agent::observers::SPEC.name);
+            tools.push(agent::observers::SPEC);
+        }
         tools
     }
 
@@ -622,6 +629,7 @@ impl<E: Effects> Actions<E> {
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 foreground_child: false,
+                observer: false,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -657,6 +665,7 @@ impl<E: Effects> Actions<E> {
             read: Reads::default(),
             proposed: None,
             reviewed: None,
+            tap: None,
             attachments: None,
             tool_results: None,
             timeouts: Timeouts::default(),
@@ -915,21 +924,35 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    pub(super) fn discover_skills(&self, call: &ToolUse, announcements: &mut Vec<Message>) {
+    /// Loads the skills found beside the file `call` read, announces those the Model can load,
+    /// and gives each folder that had such skills with their names.
+    pub(super) fn discover_skills(
+        &self,
+        call: &ToolUse,
+        announcements: &mut Vec<Message>,
+    ) -> Vec<(PathBuf, Vec<String>)> {
+        let mut found = Vec::new();
         let (Some(find), Some(path)) = (self.find_skills, call.text("file_path")) else {
-            return;
+            return found;
         };
         let places = self.places();
         let Some(root) = places.root() else {
-            return;
+            return found;
         };
         if self.judged().disabled("Skill") {
-            return;
+            return found;
         }
         for (folder, skills) in find(root, &places.resolve(Path::new(path))) {
             let mut judged = self.judged();
             let (catalog, _) = judged.skills.as_mut().expect("Skill offered");
             let added = Arc::make_mut(catalog).add_discovered(skills);
+            let loadable: Vec<String> = (added.iter())
+                .filter(|skill| skill.file.as_ref().is_some_and(|f| f.model_invocable))
+                .map(|skill| skill.name.clone())
+                .collect();
+            if !loadable.is_empty() {
+                found.push((folder.clone(), loadable));
+            }
             let folder = folder.display().to_string();
             let slash = folder.replace(std::path::MAIN_SEPARATOR, "/");
             let mut lines = String::new();
@@ -948,6 +971,7 @@ impl<E: Effects> Actions<E> {
                 )));
             }
         }
+        found
     }
 
     /// `path` as the transcript names it: relative to the working directory when it is inside
@@ -1066,7 +1090,8 @@ impl<E: Effects> Actions<E> {
         judged.places.root().is_some()
             && (server.is_some()
                 || TOOLS.iter().any(|tool| tool.name == name)
-                || judged.structured_spec().is_some_and(|tool| tool.name == name))
+                || judged.structured_spec().is_some_and(|tool| tool.name == name)
+                || (judged.observer && name == agent::observers::SPEC.name))
             && !judged.disabled_for(name, model, server)
             // A server tool a list change added is given to the Model only through tool search
             // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until

@@ -36,6 +36,9 @@ mod messaging;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/observers.rs"]
+mod observers;
+#[cfg(windows)]
 #[path = "print/progress.rs"]
 mod progress;
 #[cfg(windows)]

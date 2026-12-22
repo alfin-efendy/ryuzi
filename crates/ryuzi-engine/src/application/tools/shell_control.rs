@@ -58,6 +58,8 @@ pub enum Told {
     Ended,
     /// A monitor that still runs sent an event.
     Event,
+    /// An observer's report waited for the main conversation.
+    Report,
     /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
     /// its last event.
     Expired,
@@ -167,6 +169,12 @@ impl<E: Effects> Actions<E> {
             || !self.agents.active.is_empty()
             || self.workflows.running()
             || !self.mcp_tasks.is_empty()
+            || self.observing()
+    }
+
+    /// Whether an observer still has work, or a report of one waits for the main conversation.
+    pub fn observing(&self) -> bool {
+        (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
     }
 
     /// The Session's workflow runs: each one's ID, title and state.
@@ -227,6 +235,7 @@ impl<E: Effects> Actions<E> {
     pub fn awaits_agent_turn(&self) -> bool {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+            || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
     /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
@@ -294,7 +303,8 @@ impl<E: Effects> Actions<E> {
         (!self.tasks.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
-            || !self.mcp_tasks.is_empty())
+            || !self.mcp_tasks.is_empty()
+            || self.observing())
             && self.tasks.iter().all(|task| task.watch.is_some())
     }
 
@@ -302,6 +312,10 @@ impl<E: Effects> Actions<E> {
     /// its budget (fixtures/background/print-concurrency-print.json, budget-within): their tasks,
     /// each with the tasks still running after it. Their ends tell nothing more.
     pub fn stop_agents(&mut self) -> Vec<Background> {
+        // The observers stop with them, with no task records of their own.
+        if let Some(observing) = &self.agents.observing {
+            observing.stop();
+        }
         let ids: Vec<String> = (self.agents.active())
             .map(|task| task.task.id.clone())
             .collect();
@@ -479,7 +493,7 @@ impl<E: Effects> Actions<E> {
     /// request 4: three events and the end); print mode gives each its own Turn
     /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
-        let Some(first) = self.notification() else {
+        let Some(first) = self.notification().or_else(|| self.report_notification()) else {
             return Vec::new();
         };
         let mut batch = vec![first];

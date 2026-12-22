@@ -760,6 +760,22 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // ObserverReport takes one report that says something, and nothing else
+        // (fixtures/background/observer-print.json, report-bad).
+        if name == agent::observers::SPEC.name {
+            let Some(report) = call.input.get("report").and_then(Value::as_str) else {
+                return invalid();
+            };
+            if let Some(parameter) = call.input.keys().find(|key| *key != "report") {
+                return refused(format!(
+                    "InputValidationError: {name} failed due to the following issue:\nAn \
+                     unexpected parameter `{parameter}` was provided"
+                ));
+            }
+            if report.is_empty() {
+                return refused(EMPTY_REPORT.into());
+            }
+        }
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
@@ -1064,6 +1080,7 @@ impl<E: Effects> Actions<E> {
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
                 (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
+                (name, ..) if name == agent::observers::SPEC.name => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -1358,6 +1375,20 @@ pub(super) fn read_aliases(call: &ToolUse) -> (ToolUse, Option<String>) {
         None => (call.clone(), None),
     }
 }
+
+/// The comparator's refusal of an empty report (observer-print.json, report-bad).
+const EMPTY_REPORT: &str = r#"InputValidationError: [
+  {
+    "origin": "string",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "report"
+    ],
+    "message": "Too small: expected string to have >=1 characters"
+  }
+]"#;
 
 /// Bash's command refinement (chunk-apeq4vjx.js, "command contains control characters")
 /// rejects C0 except tab and LF, DEL and C1 (chunk-aesextkh.js, iH). TW in

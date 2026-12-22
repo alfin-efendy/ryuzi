@@ -27,6 +27,7 @@ use crate::domain::turn::{failure, Usage};
 use crate::domain::worktree;
 
 mod nesting;
+pub mod observers;
 pub use nesting::Limits;
 mod progress;
 pub use progress::{summarize, Clock, Label, Summaries, Watch, Watched};
@@ -278,6 +279,8 @@ pub struct Switches {
     /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
     /// background.
     pub no_background: bool,
+    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: print mode runs the observers agent types declare.
+    pub observers: bool,
 }
 
 impl Switches {
@@ -297,6 +300,7 @@ impl Switches {
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
             no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
+            observers: truthy("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS"),
         }
     }
 }
@@ -478,6 +482,14 @@ pub struct Runner {
     /// Background ancestors of this worker, even across print mode's hand-over.
     ancestors: Vec<(String, Cancel)>,
     parked: bool,
+    /// Whether the launch turned observers on ([`Switches::observers`]), and once a client runs
+    /// them ([`Actions::observe_with`]) the Session's observers.
+    observers_on: bool,
+    pub(super) observing: Option<observers::Observing>,
+    /// The definition of the agent the main conversation runs as ([`Actions::run_as`]).
+    main: Option<Agent>,
+    /// The observer whose own turn these Actions run.
+    pub(super) watching: Option<Arc<observers::Pairing>>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -583,6 +595,9 @@ impl<E: Effects> Actions<E> {
     /// The Session ended. Even if a Client still shares these Actions, a launch or a
     /// hand-over waiting in the channel must not keep a task alive.
     pub(in crate::application) fn discard_agents(&mut self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.stop();
+        }
         self.agents.discard_launches();
         // Their ends are dropped below, so the listing learns of the stop here.
         while let Some(active) = self.agents.active.pop() {
@@ -773,6 +788,10 @@ struct Child {
     isolated: bool,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
+    /// An observer's conversation so far with what it is sent now, in the place of the prompt.
+    opening: Vec<Message>,
+    /// What watches its conversation.
+    tap: Option<observers::Tap>,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -996,6 +1015,8 @@ impl<E: Effects> Actions<E> {
             false => fork,
         };
         let foreground = switches.no_background && !shell;
+        // An observer is a background sub-agent: none where nothing runs in the background.
+        let observers_on = switches.observers && !shell && !switches.no_background;
         {
             let mut judged = self.judged();
             judged.agents = Scope::Main;
@@ -1029,6 +1050,7 @@ impl<E: Effects> Actions<E> {
             foreground,
             max_turns,
             stats: Stats::default(),
+            observers_on,
             ..Runner::default()
         };
     }
@@ -1054,6 +1076,7 @@ impl<E: Effects> Actions<E> {
         let Some(agent) = agent else {
             return Ok(());
         };
+        self.agents.main = Some(agent.clone());
         let shell = self.has_shell();
         let mut judged = self.judged();
         // No tool left is no refusal for the main conversation (main-zero).
@@ -1575,7 +1598,9 @@ fn prepare<E: Effects>(
         messages.push(Message::UserBlocks(blocks));
         let description = call.text("description").unwrap_or_default();
         let named = (call.id.as_str(), name, description);
-        return Ok(fork_child(
+        let watched_as = call.text("name").unwrap_or(FORK);
+        let watched = observers::watch_sub_agent(actions, None, FORK, &id, watched_as);
+        let mut child = fork_child(
             actions,
             (id, started),
             place,
@@ -1583,7 +1608,9 @@ fn prepare<E: Effects>(
             prompt,
             messages,
             model,
-        ));
+        );
+        child.tap = watched;
+        return Ok(child);
     }
     let shell = actions.has_shell();
     let mut context = actions.agents.context.clone();
@@ -1634,6 +1661,8 @@ fn prepare<E: Effects>(
     if let Some(environment) = &mut context.environment {
         child.append_listings(environment, child.announcement().as_deref());
     }
+    let watched_as = call.text("name").unwrap_or(name);
+    let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
     Ok(Child {
         turn,
         call: call.id.clone(),
@@ -1657,6 +1686,8 @@ fn prepare<E: Effects>(
         place,
         isolated,
         inbox: Default::default(),
+        opening: Vec::new(),
+        tap: watched,
     })
 }
 
@@ -1811,9 +1842,11 @@ impl Template {
             one_shot: false,
             background: false,
             fork: None,
-            place: nesting::Place::workflow(),
+            place: nesting::Place::outside_the_count(),
             isolated: false,
             inbox: Default::default(),
+            opening: Vec::new(),
+            tap: None,
         };
         let queued = Queued {
             child,
@@ -1873,6 +1906,8 @@ fn fork_child<E: Effects>(
         place,
         isolated: false,
         inbox: Default::default(),
+        opening: Vec::new(),
+        tap: None,
     }
 }
 
@@ -2162,7 +2197,12 @@ fn drive<E: Effects>(
     ask: &mut Ask<'_>,
     record: &mut super::RecordMessage<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
+    tap: Option<observers::Tap>,
 ) -> Result<Ended, TurnError> {
+    let parent_tap = std::mem::replace(&mut actions.tap, tap);
+    if let Some(tap) = &mut actions.tap {
+        tap.begin(Some(child.prompt.clone()));
+    }
     let parent_owner = actions.agent_owner.replace(Owner {
         id: child.turn.id.clone(),
         foreground: !apart,
@@ -2205,7 +2245,8 @@ fn drive<E: Effects>(
     let mut terminated = false;
     let mut messages = match &child.fork {
         Some((messages, _)) => messages.clone(),
-        None => vec![Message::User(child.prompt.clone())],
+        None if child.opening.is_empty() => vec![Message::User(child.prompt.clone())],
+        None => child.opening.clone(),
     };
     let result = loop {
         let result = run_with_hooks(
@@ -2342,6 +2383,23 @@ fn drive<E: Effects>(
         for stopped in actions.stop_owned_commands(&child.turn.id) {
             (observe.borrow_mut())(Step::Stopped(&stopped), Meta::Ordinary);
         }
+    }
+    // Its observers are told how its turn ended, and it takes no further report.
+    if let Some(tap) = std::mem::replace(&mut actions.tap, parent_tap) {
+        let reason = match &result {
+            Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
+            Ok(_) => "completed",
+            Err(TurnError::Failed(why) | TurnError::Invalid(why))
+                if why.starts_with("Error: Reached max turns") =>
+            {
+                "max_turns"
+            }
+            Err(_) => "model_error",
+        };
+        tap.finish(&child.turn.id, reason);
+    }
+    if let (Ok(turn), Some(observer)) = (&result, &actions.agents.watching) {
+        observer.keep(&messages, &turn.messages);
     }
     actions.agent_owner = parent_owner;
     if swap {
@@ -2495,6 +2553,7 @@ pub(super) fn run_with_questions<E: Effects>(
     if let Some(started) = &delegated {
         observe(Step::Delegated(started), Meta::Ordinary);
     }
+    let tap = child.tap.take();
     let mut ended = drive(
         actions,
         &child,
@@ -2507,6 +2566,7 @@ pub(super) fn run_with_questions<E: Effects>(
         ask,
         &mut |_, _| Ok(()),
         observe,
+        tap,
     );
     let kept = settle(actions, &child.turn.id, made, &mut ended);
     let ended = ended?;
@@ -2593,6 +2653,7 @@ fn run_launched<E: Effects>(
     while let Some(mut queued) = actions.agents.queued.pop_front() {
         let (ended, kept) = match isolate(actions, &mut queued.child) {
             Ok(made) => {
+                let tap = queued.child.tap.take();
                 let mut ended = drive(
                     actions,
                     &queued.child,
@@ -2605,6 +2666,7 @@ fn run_launched<E: Effects>(
                     ask,
                     record,
                     observe,
+                    tap,
                 );
                 let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
                 (ended, kept)

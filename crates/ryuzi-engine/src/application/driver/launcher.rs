@@ -16,6 +16,7 @@ use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, Tur
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
+use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
 use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
@@ -719,6 +720,41 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 }
             })
         })
+    })
+}
+
+/// What runs the deliveries of a Session's observers (F12 R64): each observer with something
+/// waiting on a thread of its own, one delivery after another, on the shared child runner as a
+/// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
+/// that answered the Session's last Turn, with that Turn's tool hooks. Nobody answers its
+/// questions, as in print mode. Its end goes to nobody: what it reports it says itself.
+pub(super) fn observer_delivery<E: Effects + Send + 'static>(
+    session: Arc<SessionState>,
+    effects: Arc<dyn Fn() -> E + Send + Sync>,
+    stall: Option<Duration>,
+) -> Deliver {
+    Arc::new(move |observing: Observing, observer: Arc<Pairing>| {
+        let launching = lock(&session.launching)
+            .as_ref()
+            .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
+        let Some((outgoing, hooks)) = launching else {
+            observer.abandon(&observing);
+            return;
+        };
+        let (held, effects) = (session.clone(), effects.clone());
+        let thread = thread::spawn(move || {
+            while let Some((worker, task, cancel)) = observer.next(&observing, effects()) {
+                let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+                let launcher = Launcher::detached(outgoing.clone(), held.clone());
+                let (_, completion) = launcher.launch(child, mpsc::channel().0, cancel);
+                let used = completion.recv().map(|done| done.usage);
+                observer.ran(&observing, used.unwrap_or_default());
+            }
+        });
+        // Joined when the Session ends, which stops what it launched.
+        lock(&session.workers)
+            .active
+            .push((Cancel::default(), thread));
     })
 }
 
