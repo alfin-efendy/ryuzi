@@ -242,16 +242,16 @@ fn queue(case: &Value, gate: &std::path::Path) -> Vec<String> {
 /// One reply that makes the recorded tool `calls`.
 fn calls_script(calls: &[Value]) -> String {
     let one = |call: &Value| {
-        let (id, name) = (
-            call["id"].as_str().unwrap(),
-            call["name"].as_str().unwrap(),
-        );
+        let (id, name) = (call["id"].as_str().unwrap(), call["name"].as_str().unwrap());
         tool_use_script("msg_st52", id, name, &call["input"].to_string())
     };
     let [first, rest @ ..] = calls else {
         panic!("no call");
     };
-    let mut blocks: Vec<String> = one(first).split_inclusive("\n\n").map(str::to_owned).collect();
+    let mut blocks: Vec<String> = one(first)
+        .split_inclusive("\n\n")
+        .map(str::to_owned)
+        .collect();
     let end = blocks.split_off(blocks.len() - 2);
     for (index, call) in rest.iter().enumerate() {
         let index = format!(r#""index":{}"#, index + 1);

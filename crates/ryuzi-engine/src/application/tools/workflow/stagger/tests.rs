@@ -55,16 +55,76 @@ fn each_component_alone_makes_another_key() {
     let base = prefix(&tools);
     let variants = [
         ("nothing", base),
-        ("Model", Prefix { model: "anthropic/model-2", ..base }),
-        ("effort", Prefix { effort: "low", ..base }),
-        ("agent type", Prefix { agent_type: "general-purpose", ..base }),
-        ("tool names", Prefix { tools: &more, ..base }),
-        ("tool order", Prefix { tools: &turned, ..base }),
-        ("a schema", Prefix { schema: Some(&object), ..base }),
-        ("another schema", Prefix { schema: Some(&array), ..base }),
-        ("working directory", Prefix { cwd: Path::new("D:/ws/wf-1"), ..base }),
-        ("a shared head", Prefix { head: Some("Shared"), ..base }),
-        ("another shared head", Prefix { head: Some("Other"), ..base }),
+        (
+            "Model",
+            Prefix {
+                model: "anthropic/model-2",
+                ..base
+            },
+        ),
+        (
+            "effort",
+            Prefix {
+                effort: "low",
+                ..base
+            },
+        ),
+        (
+            "agent type",
+            Prefix {
+                agent_type: "general-purpose",
+                ..base
+            },
+        ),
+        (
+            "tool names",
+            Prefix {
+                tools: &more,
+                ..base
+            },
+        ),
+        (
+            "tool order",
+            Prefix {
+                tools: &turned,
+                ..base
+            },
+        ),
+        (
+            "a schema",
+            Prefix {
+                schema: Some(&object),
+                ..base
+            },
+        ),
+        (
+            "another schema",
+            Prefix {
+                schema: Some(&array),
+                ..base
+            },
+        ),
+        (
+            "working directory",
+            Prefix {
+                cwd: Path::new("D:/ws/wf-1"),
+                ..base
+            },
+        ),
+        (
+            "a shared head",
+            Prefix {
+                head: Some("Shared"),
+                ..base
+            },
+        ),
+        (
+            "another shared head",
+            Prefix {
+                head: Some("Other"),
+                ..base
+            },
+        ),
     ];
     for (n, (name, variant)) in variants.iter().enumerate() {
         for (other, earlier) in &variants[..n] {
