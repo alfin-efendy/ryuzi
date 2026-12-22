@@ -10,9 +10,9 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use super::super::super::agent::Template;
+use super::super::super::agent::{Scope, Template};
 use super::super::super::tests::{call, places, reply, run_turn, Memory};
-use super::super::super::{Actions, Cancel, Content, Grant, Message, Policy};
+use super::super::super::{bash, Actions, Cancel, Content, Grant, Message, Policy};
 use super::super::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
 use super::super::State;
 use super::{workflow, WATCHDOG};
@@ -244,4 +244,45 @@ fn task_stop_refuses_a_run_whose_script_returned_and_its_completion_is_told() {
         told.is_some()
     });
     assert!(told.unwrap().notice.contains(r#"<result>"DONE"</result>"#));
+}
+
+/// A sub-agent that runs in the foreground runs on the main conversation's Actions, yet its
+/// TaskStop reaches no run of the main conversation, as it reaches none of its commands: the run
+/// goes on and completes (`Z$o` lets only a task's owner stop it, `_in`).
+#[test]
+fn a_sub_agents_task_stop_does_not_reach_the_main_conversations_run() {
+    let mut memory = Memory::default();
+    memory.workflows = true;
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    let (spawner, asked) = held_workers();
+    actions.start_workflow_agents_with(spawner, 1);
+    let id = launched(&mut actions, "Held run", "return await agent('held');");
+    let [held] = attempts(&asked);
+
+    actions.judged().agents = Scope::Child(vec!["TaskStop"]);
+    assert_eq!(stop(&mut actions, &id), refused(&id));
+    actions.judged().agents = Scope::Disabled;
+    assert!(!held.cancel.is_cancelled());
+    assert_eq!(actions.workflow_runs()[0].state, State::Running);
+
+    held.end.send(End::Completed("DONE".into())).unwrap();
+    until("the run's end", || actions.notification().is_some());
+    assert_eq!(actions.workflow_runs()[0].state, State::Completed);
+}
+
+/// What TaskStop's description tells the Model, in Ryuzi's own words, for the facts of the
+/// reference's (chunk-8nkxfv5j.js, `dMd`): it stops a running background task of any kind, a
+/// workflow's among them, by its ID.
+#[test]
+fn task_stops_description_covers_every_background_task() {
+    for fact in [
+        "background task",
+        "command",
+        "sub-agent",
+        "workflow",
+        "task ID",
+    ] {
+        assert!(bash::STOP.description.contains(fact), "{fact}");
+    }
+    assert!(!bash::STOP.schema.contains("Bash"), "{}", bash::STOP.schema);
 }

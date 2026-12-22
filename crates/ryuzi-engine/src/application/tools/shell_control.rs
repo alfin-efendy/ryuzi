@@ -360,6 +360,13 @@ impl<E: Effects> Actions<E> {
             .find(|started| started.task.id == id && started.owner.is_none())
     }
 
+    /// Whether the Task `id` names a workflow run a TaskStop call may stop
+    /// ([`workflow::Runs::stoppable`]). Every run is the main conversation's, so a sub-agent's
+    /// call reaches none, also where the sub-agent runs on these Actions.
+    pub(super) fn stoppable_run(&self, id: &str) -> bool {
+        !matches!(self.judged().agents, agent::Scope::Child(_)) && self.workflows.stoppable(id)
+    }
+
     /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
@@ -390,7 +397,11 @@ impl<E: Effects> Actions<E> {
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
-        if let Some(description) = self.workflows.kill(id) {
+        let killed = match self.stoppable_run(id) {
+            true => self.workflows.kill(id),
+            false => None,
+        };
+        if let Some(description) = killed {
             let report = Report::Ran {
                 grant,
                 shell: None,

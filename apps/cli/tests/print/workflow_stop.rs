@@ -6,9 +6,11 @@
 //! slot and another waits, and the run goes on until the test saw what the stop did.
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
 
 use super::monitor::{provider, workspace};
@@ -92,24 +94,28 @@ fn call(id: &str, name: &str, input: Value) -> String {
     tool_use_script(&format!("msg_{id}"), id, name, &input.to_string())
 }
 
-/// The mock's queue: the launch, TaskStop loaded, the TaskStop call once `stop` exists and the
-/// Turn's last reply once `end` exists; the first agent's reply, held at `never`, and the second
-/// agent's.
-fn queue(dirs: &FreshDirs) -> (Vec<String>, [String; 3]) {
-    let gate = |name: &str| dirs.harness().join(name).to_string_lossy().into_owned();
-    let [stop, end, never] = [gate("stop"), gate("end"), gate("never")];
+/// The file whose creation lets go the replies held at `name`.
+fn gate(dirs: &FreshDirs, name: &str) -> String {
+    dirs.harness().join(name).to_string_lossy().into_owned()
+}
+
+/// A reply `script` to an agent whose task holds `words`, with more directives, such as a hold.
+fn agent(words: &str, more: &str, script: String) -> String {
+    format!("@unless {OFFERS_WORKFLOW}\n@match {words}{more}\n\n{script}")
+}
+
+/// The mock's queue: the launch of `workflow`, TaskStop loaded, the TaskStop call once the gate
+/// `stop` is open and the Turn's last reply once `end` is; then the replies `agents`.
+fn queue(dirs: &FreshDirs, workflow: &str, agents: Vec<String>) -> Vec<String> {
+    let [stop, end] = [gate(dirs, "stop"), gate(dirs, "end")];
     let main = |hold: Option<&str>, script: String| match hold {
         Some(gate) => format!("@match {OFFERS_WORKFLOW}\n@hold {gate}\n\n{script}"),
         None => format!("@match {OFFERS_WORKFLOW}\n\n{script}"),
     };
-    let agent = |words: &str, more: &str, text: &str| {
-        let script = text_script("msg_agent59", text);
-        format!("@unless {OFFERS_WORKFLOW}\n@match {words}{more}\n\n{script}")
-    };
-    let queue = vec![
+    let mut queue = vec![
         main(
             None,
-            call("toolu_wf59", "Workflow", json!({"script": SCRIPT})),
+            call("toolu_wf59", "Workflow", json!({"script": workflow})),
         ),
         main(
             None,
@@ -128,20 +134,14 @@ fn queue(dirs: &FreshDirs) -> (Vec<String>, [String; 3]) {
             ),
         ),
         main(Some(&end), text_script("msg_end59", "STOPPED-FIFTY-NINE")),
-        agent("HOLD one", &format!("\n@hold {never}"), "LATE-FIFTY-NINE"),
-        agent("WAIT two", "", "NEVER-ASKED"),
     ];
-    (queue, [stop, end, never])
+    queue.extend(agents);
+    queue
 }
 
-/// TaskStop, loaded by ToolSearch, stops the running workflow by the `taskId` of its launch: its
-/// result names that ID and the type local_workflow, in the shape every stop's has. The stop
-/// cancels the agent that holds the only slot, whose request is closed while the run of Ryuzi
-/// still goes on, and lets the waiting agent never ask. The run is killed: its Turn ends without
-/// a wait for it, and no notice of an end follows, also once the held reply is let go.
-#[test]
-fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
-    let dirs = workspace(json!({"allow": ["Workflow", "TaskStop"]}));
+/// Starts print mode in `dirs` against `mock`, with one agent of a run at once and the hook that
+/// fills TaskStop's `task_id`: the running binary and the files of its stdout and stderr.
+fn start(dirs: &FreshDirs, mock: &MockProvider) -> (Running, [PathBuf; 2]) {
     let hook = dirs.harness().join("fill.sh");
     fs::write(&hook, FILL).unwrap();
     let hook = json!({"type": "command", "command": format!("bash '{}'", forward(&hook))});
@@ -151,8 +151,6 @@ fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
         settings.to_string(),
     )
     .unwrap();
-    let (queue, [stop, end, never]) = queue(&dirs);
-    let mock = provider(&dirs, &[], &queue);
     let (stdout, stderr) = (dirs.harness().join("stdout"), dirs.harness().join("stderr"));
     let argv = [
         "-p",
@@ -173,7 +171,36 @@ fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
         .stdin(Stdio::null())
         .stdout(fs::File::create(&stdout).unwrap())
         .stderr(fs::File::create(&stderr).unwrap());
-    let mut running = Running(command.spawn().expect("launch the packaged binary"));
+    let running = Running(command.spawn().expect("launch the packaged binary"));
+    (running, [stdout, stderr])
+}
+
+/// Waits for `running` to succeed with nothing on stderr: its stream-json records.
+fn finished(mut running: Running, [stdout, stderr]: [PathBuf; 2]) -> Vec<Value> {
+    let status = awaited("the run's end", || running.0.try_wait().unwrap());
+    assert_eq!(fs::read_to_string(stderr).unwrap(), "");
+    assert_eq!(status.code(), Some(0));
+    (fs::read_to_string(stdout).unwrap().lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// TaskStop, loaded by ToolSearch, stops the running workflow by the `taskId` of its launch: its
+/// result names that ID and the type local_workflow, in the shape every stop's has. The stop
+/// cancels the agent that holds the only slot, whose request is closed while the run of Ryuzi
+/// still goes on, and lets the waiting agent never ask. The run is killed: its Turn ends without
+/// a wait for it, and no notice of an end follows, also once the held reply is let go.
+#[test]
+fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
+    let dirs = workspace(json!({"allow": ["Workflow", "TaskStop"]}));
+    let [stop, end, never] = ["stop", "end", "never"].map(|name| gate(&dirs, name));
+    let late = text_script("msg_agent59", "LATE-FIFTY-NINE");
+    let agents = vec![
+        agent("HOLD one", &format!("\n@hold {never}"), late),
+        agent("WAIT two", "", text_script("msg_agent59", "NEVER-ASKED")),
+    ];
+    let mock = provider(&dirs, &[], &queue(&dirs, SCRIPT, agents));
+    let (mut running, output) = start(&dirs, &mock);
 
     let held = awaited("the first agent's request", || {
         requests(&log(&mock), true).first().map(|(seq, _)| *seq)
@@ -194,12 +221,7 @@ fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
     fs::write(&never, "").unwrap();
     fs::write(&end, "").unwrap();
 
-    let status = awaited("the run's end", || running.0.try_wait().unwrap());
-    assert_eq!(fs::read_to_string(&stderr).unwrap(), "");
-    assert_eq!(status.code(), Some(0));
-    let records: Vec<Value> = (fs::read_to_string(&stdout).unwrap().lines())
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let records = finished(running, output);
     let launch = (records.iter())
         .find_map(|record| record["tool_use_result"]["taskId"].as_str())
         .expect("the launch's taskId");
@@ -207,6 +229,10 @@ fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
     let expected = json!({"message": message, "task_id": launch,
         "task_type": "local_workflow", "command": "Held run"});
     assert_eq!(answered.to_string(), expected.to_string());
+    let used = (records.iter())
+        .find(|record| record["message"]["content"][0]["tool_use_id"] == "toolu_stop59")
+        .map(|record| &record["tool_use_result"]);
+    assert_eq!(used, Some(&expected), "the stream's object");
     let results: Vec<&Value> = (records.iter())
         .filter(|record| record["type"] == "result")
         .collect();
@@ -229,4 +255,47 @@ fn task_stop_stops_a_held_workflow_by_its_launch_id_and_no_notice_follows() {
         1,
         "the waiting agent never asks"
     );
+}
+
+/// The stop ends the command an agent of the run is running, with the process that command
+/// started, while Ryuzi still goes on; the agent sends no request with that command's result.
+#[test]
+fn task_stop_ends_the_command_an_agent_of_the_workflow_runs() {
+    let dirs = workspace(json!({"allow": ["Workflow", "TaskStop", "Bash"]}));
+    let [stop, end] = ["stop", "end"].map(|name| gate(&dirs, name));
+    let pids = dirs.workspace.join("pids");
+    // The command and a shell it starts, each with its native PID; the loop's own bound ends both
+    // should the stop, and then this test, fail to.
+    let command = "cat /proc/$$/winpid > new; bash -c 'cat /proc/$$/winpid >> new; mv new pids; \
+                   for i in $(seq 300); do sleep 1; done' & wait";
+    let agents = vec![
+        agent(
+            "RUN it",
+            "",
+            call("toolu_bash59", "Bash", json!({"command": command})),
+        ),
+        agent("RUN it", "", text_script("msg_agent59", "NEVER-ASKED")),
+    ];
+    let script = "export const meta = { name: 'held', description: 'Held run' };\n\
+                  return await agent('RUN it');\n";
+    let mock = provider(&dirs, &[], &queue(&dirs, script, agents));
+    let (mut running, output) = start(&dirs, &mock);
+
+    let pids: Vec<u32> = awaited("the command's processes", || fs::read_to_string(&pids).ok())
+        .lines()
+        .map(|pid| pid.trim().parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2);
+    assert!(pids.iter().all(|pid| !process::gone(*pid)), "both run");
+    fs::write(&stop, "").unwrap();
+    awaited("the command's end", || {
+        pids.iter().all(|pid| process::gone(*pid)).then_some(())
+    });
+    assert!(running.0.try_wait().unwrap().is_none(), "Ryuzi still runs");
+    fs::write(&end, "").unwrap();
+
+    let records = finished(running, output);
+    let result = records.iter().find(|record| record["type"] == "result");
+    assert_eq!(result.unwrap()["result"], "STOPPED-FIFTY-NINE");
+    assert_eq!(requests(&log(&mock), true).len(), 1);
 }
