@@ -7,9 +7,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::adapters::output::workflow::QuickJs;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
+use crate::application::tools::tests::call as tool_call;
 use crate::application::tools::workflow::records::{Header, Keeping, Place, Records};
+use crate::application::tools::workflow::{catalog, launch, Runs};
 
 /// The files a run wrote, by path.
 #[derive(Default)]
@@ -82,6 +85,13 @@ fn recording(
 
 /// Keeps the records of the run `wf_1` of `agents`, launched with `header`, in a memory.
 fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
+    let memory = keep(agents);
+    agents.launched("wf_1", header);
+    memory
+}
+
+/// Has `agents` keep the records of its run in a memory.
+fn keep(agents: &Agents) -> Arc<Memory> {
     let memory = Arc::new(Memory::default());
     let keeping = Keeping {
         records: memory.clone(),
@@ -95,7 +105,6 @@ fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
         persisted: false,
     };
     agents.keep_records(keeping, place);
-    agents.launched("wf_1", header);
     memory
 }
 
@@ -493,4 +502,60 @@ fn the_failures_of_a_run_are_its_failed_slots_and_agents() {
             kept.join("\n")
         )
     );
+}
+
+/// The snapshot of a run launched by name holds the script of its definition, which is the one
+/// that ran, also beside an inline script (chunk-8d7sd4x9.js, the `script` its launch passes on).
+#[test]
+fn a_named_runs_snapshot_holds_the_script_that_ran() {
+    let script = "export const meta = { name: 'marker', description: 'A marker' };
+return 47;
+";
+    let other = "export const meta = { name: 'other', description: 'Another' };
+return 1;
+";
+    for input in [
+        json!({"name": "marker"}),
+        json!({"name": "marker", "script": other}),
+        json!({ "script": script }),
+    ] {
+        let definition = Definition {
+            source: Source::Project,
+            name: "marker".into(),
+            description: "A marker".into(),
+            script: script.into(),
+            file: None,
+        };
+        let found = Found {
+            user: Vec::new(),
+            projects: vec![vec![definition]],
+        };
+        let start: Start = Arc::new(|_: Attempt| panic!("the script calls no agent"));
+        let agents = Agents::new(start, 1, None, None);
+        let memory = keep(&agents);
+        let mut runs = Runs::default();
+        launch(
+            &tool_call("toolu_wf47", "Workflow", &input.to_string()),
+            Arc::new(QuickJs::default()),
+            &mut runs,
+            None,
+            Some(agents),
+            |_| Ok("output".into()),
+            catalog(found, &QuickJs::default()),
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + WAIT;
+        while runs.next_end().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the run did not end");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let files = memory.0.lock().unwrap();
+        let snapshot = files
+            .iter()
+            .find(|(path, _)| path.starts_with("session/workflows"))
+            .expect("a snapshot");
+        let snapshot: Value = serde_json::from_str(snapshot.1).unwrap();
+        assert_eq!(snapshot["result"], 47, "{input}");
+        assert_eq!(snapshot["script"], script, "{input}");
+    }
 }

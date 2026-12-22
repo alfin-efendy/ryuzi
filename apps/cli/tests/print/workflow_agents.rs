@@ -98,11 +98,18 @@ pub(super) struct Running {
 
 impl Running {
     /// Starts the recorded `case` with the agent replies `agents`, the variables `envs` besides
-    /// the recorded ones, and its local permission rules.
+    /// the recorded ones, its local permission rules and its files, with `.claude` as `.ryuzi`
+    /// (ADR 0005).
     pub(super) fn start(case: &Value, agents: Vec<String>, envs: &[(&str, &str)]) -> Running {
         let permissions = case["localSettings"]["permissions"].clone();
         let dirs = workspace(permissions);
         let ws = dirs.workspace.to_string_lossy().into_owned();
+        for file in case["files"].as_array().into_iter().flatten() {
+            let path = file["path"].as_str().unwrap().replace(".claude", ".ryuzi");
+            let path = dirs.workspace.join(path.strip_prefix("{ws}/").unwrap());
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file["text"].as_str().unwrap()).unwrap();
+        }
         let [call, after, note] = main_replies(case);
         let mut queue = vec![call, after];
         queue.extend(agents.into_iter().map(|reply| {

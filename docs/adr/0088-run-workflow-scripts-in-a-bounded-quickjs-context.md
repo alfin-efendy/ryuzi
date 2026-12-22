@@ -101,7 +101,7 @@ The prelude (`globals.js`) therefore puts a job of its own right before each job
 
 - An `await` or a `then()` of a promise reads the promise's `constructor`. `Promise.prototype.constructor` is an accessor that subscribes the prelude's job and gives `Promise`.
 - An `await` of anything else makes a promise of its own, and a `then()` one for its result. The runner tells the prelude of each promise the context makes, through the engine's promise hook and the function the prelude evaluates to (`Host::prelude`).
-- The same hook enters the chain before a thenable's own `then()` runs.
+- The same hook enters the chain before a thenable's own `then()` runs: the chain that made the promise the thenable resolves. The engine tells no one which chain resolved it. The two differ only where a script resolves a promise of one slot from another with an object that has a `then()` of its own; calls made in that `then()` extend the first slot's chain here and the second's in the reference.
 
 No script is rewritten ([decision D20](../specs/2026-12-18-f12-background-and-delegated-work/spec.md#decision-log)), the engine is not patched, an `await` takes as many jobs as the language gives it, and following a chain runs no code of the script. What a script sees of it is the accessor in place of a data property. The reference freezes `Promise` and its prototype. Here `constructor` cannot be changed either, and the other members can, as other built-ins can: a script that replaces `then` changes its own `then()` calls and neither its `await`s nor the chain. `queueMicrotask` and `FinalizationRegistry`, whose jobs would belong to no chain, are taken from the context, as the reference takes them (chunk-t2cfn2f4.js `uFi`).
 

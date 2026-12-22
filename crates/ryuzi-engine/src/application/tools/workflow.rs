@@ -745,6 +745,11 @@ pub(super) fn launch(
     }
     run.file = output(&run.task)?;
     if let Some(agents) = &agents {
+        // The script that runs: a named workflow's own, as `selected` picks it.
+        let script = match named(&input) {
+            Some(name) => catalog.find(name).map(|found| found.script.clone()),
+            None => input.script.clone(),
+        };
         let meta = &validated.meta;
         let phases = meta.phases.iter().flatten().map(|phase| {
             let mut told = json!({"title": phase.title});
@@ -758,7 +763,7 @@ pub(super) fn launch(
         });
         let header = records::Header {
             task: run.task.clone(),
-            script: input.script.clone().unwrap_or_default(),
+            script: script.unwrap_or_default(),
             args: input.args.clone(),
             name: run.name.clone(),
             description: run.description.clone(),

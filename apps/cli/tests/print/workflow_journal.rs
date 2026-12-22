@@ -532,6 +532,75 @@ fn a_pipeline_with_a_parallel_stage_journals_the_recorded_keys() {
     assert_eq!(left.journal.len(), recorded.len());
 }
 
+/// A child workflow run twice in a row and in two slots at once: its calls are journaled in the
+/// chain each workflow() was called in, so every run of it has keys and a phase of its own, and a
+/// later run takes the result of every call. The order in which concurrent agents start, and which
+/// of the two children at once is counted first, is not fixed.
+#[test]
+fn a_childs_calls_are_journaled_in_the_chain_it_was_called_in() {
+    let case = case("child");
+    let agents = (recorded_tasks(&case).iter())
+        .map(|task| agent_text(task, "", "ok"))
+        .collect();
+    let run = Running::start(&case, agents, &[]).finish();
+    let left = Left::of(&run);
+    let recorded = case["expect"]["journal"].as_array().unwrap();
+    // Each entry of `kind` by its key, with its member `name`.
+    let entries = |lines: &[Value], kind: &str, name: &str| -> BTreeMap<String, String> {
+        (lines.iter())
+            .filter(|entry| entry["type"] == kind)
+            .map(|entry| {
+                let value = entry[name].as_str().unwrap_or_default();
+                (entry["key"].as_str().unwrap().to_owned(), value.to_owned())
+            })
+            .collect()
+    };
+    let written = left.entries();
+    assert_eq!(written.len(), recorded.len());
+    for (kind, name) in [("started", "label"), ("result", "result")] {
+        assert_eq!(
+            entries(&written, kind, name),
+            entries(recorded, kind, name),
+            "{kind} {name}"
+        );
+    }
+    let recorded_phases = entries(recorded, "started", "phase");
+    let phases = entries(&written, "started", "phase");
+    let swapped = |phase: &String| match phase.as_str() {
+        "▸ journal-inner #3" => "▸ journal-inner #4".to_owned(),
+        "▸ journal-inner #4" => "▸ journal-inner #3".to_owned(),
+        other => other.to_owned(),
+    };
+    let other = (recorded_phases.iter())
+        .map(|(key, phase)| (key.clone(), swapped(phase)))
+        .collect();
+    assert!(phases == recorded_phases || phases == other, "{phases:?}");
+    assert_eq!(left.files(), recorded_files(&case));
+    let snapshot = left.snapshot();
+    let expected = &case["expect"]["snapshot"];
+    for member in ["status", "result", "agentCount", "totalTokens"] {
+        assert_eq!(snapshot[member], expected[member], "{member}");
+    }
+    // The two children at once each log their start and their end.
+    let logs = |snapshot: &Value| {
+        let mut logs: Vec<Value> = snapshot["logs"].as_array().unwrap().clone();
+        logs[4..].sort_by_key(Value::to_string);
+        logs
+    };
+    assert_eq!(logs(&snapshot), logs(expected));
+    let child_phases = |snapshot: &Value| {
+        let entries = snapshot["workflowProgress"].as_array().unwrap();
+        let mut phases: Vec<(String, String)> = (entries.iter())
+            .filter(|entry| entry["type"] == "workflow_phase")
+            .map(|entry| (entry["title"].to_string(), entry["kind"].to_string()))
+            .collect();
+        phases.sort();
+        phases
+    };
+    assert_eq!(child_phases(&snapshot), child_phases(expected));
+    assert_eq!(left.replayed(&case), vec![json!("ok"); 16]);
+}
+
 /// A stalled attempt and its retry are two started entries of one key; only the retry answers.
 #[test]
 fn a_stalled_attempt_and_its_retry_start_under_one_key() {
