@@ -67,6 +67,17 @@ pub fn open_selected(store: &dyn Store, saved: session::Saved) -> Result<Opened,
     session::open_saved(store, saved).map_err(|refusal| refused(&refusal))
 }
 
+/// Copies the picked Session into the new Session `id`, leaving the picked one as it is.
+pub fn fork_selected(
+    store: &dyn Store,
+    saved: &session::Saved,
+    id: &str,
+) -> Result<Opened, String> {
+    store
+        .fork(saved, id, true)
+        .map_err(|refusal| refused(&refusal))
+}
+
 /// Opens the Session `reopen` names for `entrypoint` in `cwd`, writing nothing unless `persist`, or
 /// the line that refuses it.
 pub fn open(
