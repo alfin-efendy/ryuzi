@@ -759,8 +759,10 @@ return 1;";
     assert!(actions.workflows.next_end().is_none(), "no end is told");
 }
 
+/// Print mode and the shell alike offer Workflow where the build runs scripts
+/// (fixtures/background/workflow-shell-120x40.json; ticket 53).
 #[test]
-fn workflow_needs_a_runner_and_the_print_entrypoint() {
+fn workflow_needs_a_runner_in_print_mode_and_in_the_shell() {
     use super::super::tests::{places, Memory};
     use super::super::{Actions, ClientCapabilities, Entrypoint, Policy};
 
@@ -768,17 +770,23 @@ fn workflow_needs_a_runner_and_the_print_entrypoint() {
     let offered = |actions: &Actions<&mut Memory>| {
         actions.offered().iter().any(|tool| tool.name == "Workflow")
     };
+    let shell = |actions: Actions<&mut Memory>| {
+        actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
+    };
     assert!(!offered(&Actions::new(
         Policy::default(),
         places(),
         &mut memory
     )));
+    assert!(!offered(&shell(Actions::new(
+        Policy::default(),
+        places(),
+        &mut memory
+    ))));
     memory.workflows = true;
     let actions = Actions::new(Policy::default(), places(), &mut memory);
     assert!(offered(&actions));
-    assert!(!offered(
-        &actions.for_client(ClientCapabilities::none(), Entrypoint::Shell)
-    ));
+    assert!(offered(&shell(actions)));
 }
 
 /// Count actual runs as well as the requests and denials. Even a compilation failure
