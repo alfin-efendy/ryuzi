@@ -19,12 +19,7 @@ const QUESTION: &str = "Send conversation history to anthropic?";
 /// other request gets the label reply.
 fn replying(probe: &Probe, replies: &[&str]) -> MockProvider {
     let plans: Vec<String> = replies.iter().map(|text| format!("reply:{text}")).collect();
-    let mut args = vec![
-        "--target-model",
-        MAIN_MODEL,
-        "--reply",
-        "Probe greeting",
-    ];
+    let mut args = vec!["--target-model", MAIN_MODEL, "--reply", "Probe greeting"];
     for plan in &plans {
         args.extend(["--respond", plan.as_str()]);
     }
