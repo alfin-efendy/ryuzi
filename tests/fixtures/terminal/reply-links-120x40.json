@@ -1,0 +1,113 @@
+{
+  "case": "reply-links-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, fullscreen",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "conditions": [
+    "Fresh trusted workspace with docs/guide.md, stock harness with a loopback Provider and NO_COLOR.",
+    "Rows from steps.jsonl starting at the reply bullet, trimmed on the right. Links from raw.vt OSC 8, omitting generated ids and cursor motion. No desktop clicks sent."
+  ],
+  "prompt": "List links.",
+  "cases": [
+    {
+      "reply": "Web [Guide](https://example.invalid/guide) end\n\nAbsolute D:\\sample\\docs\\guide.md\n\nLine D:\\sample\\docs\\guide.md:12\n\nRelative docs/guide.md\n\nInline `D:\\sample\\docs\\guide.md` and `docs/guide.md:12`\n\nURL https://example.invalid/page end\n\nFile [Local](file:///D:/sample/docs/guide.md)\n\nFolder [Docs](file:///D:/sample/docs/)\n\nDrive [Read](D:/sample/docs/guide.md)\n\nShort [Here](docs/guide.md)\n\nLINKS-DONE",
+      "rows": [
+        "● Web Guide end",
+        "",
+        "  Absolute D:\\sample\\docs\\guide.md",
+        "",
+        "  Line D:\\sample\\docs\\guide.md:12",
+        "",
+        "  Relative docs/guide.md",
+        "",
+        "  Inline D:\\sample\\docs\\guide.md and docs/guide.md:12",
+        "",
+        "  URL https://example.invalid/page end",
+        "",
+        "  File Local",
+        "",
+        "  Folder Docs",
+        "",
+        "  Drive Read",
+        "",
+        "  Short Here",
+        "",
+        "  LINKS-DONE"
+      ],
+      "links": [
+        {
+          "label": "Guide",
+          "target": "https://example.invalid/guide"
+        },
+        {
+          "label": "https://example.invalid/page",
+          "target": "https://example.invalid/page"
+        },
+        {
+          "label": "Local",
+          "target": "file:///D:/sample/docs/guide.md"
+        },
+        {
+          "label": "Docs",
+          "target": "file:///D:/sample/docs/"
+        },
+        {
+          "label": "Read",
+          "target": "D:/sample/docs/guide.md"
+        },
+        {
+          "label": "Here",
+          "target": "docs/guide.md"
+        }
+      ]
+    },
+    {
+      "reply": "File file:///D:/sample/docs/guide.md\n\nInline `https://example.invalid/test`\n\nWindows [Local](D:\\sample\\docs\\guide.md)\n\nRelative [Here](./docs/guide.md)\n\nBullet\n\n- [Guide](https://example.invalid/guide)\n- https://example.invalid/bare.\n\nLINKS-DONE",
+      "rows": [
+        "● File file:///D:/sample/docs/guide.md",
+        "",
+        "  Inline https://example.invalid/test",
+        "",
+        "  Windows Local",
+        "",
+        "  Relative Here",
+        "",
+        "  Bullet",
+        "",
+        "  - Guide",
+        "  - https://example.invalid/bare.",
+        "",
+        "  LINKS-DONE"
+      ],
+      "links": [
+        {
+          "label": "https://example.invalid/test",
+          "target": "https://example.invalid/test"
+        },
+        {
+          "label": "Local",
+          "target": "D:\\sample\\docs\\guide.md"
+        },
+        {
+          "label": "Here",
+          "target": "./docs/guide.md"
+        },
+        {
+          "label": "Guide",
+          "target": "https://example.invalid/guide"
+        },
+        {
+          "label": "https://example.invalid/bare",
+          "target": "https://example.invalid/bare"
+        }
+      ]
+    }
+  ]
+}

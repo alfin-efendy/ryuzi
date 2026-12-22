@@ -95,8 +95,8 @@ fn shell_ignores_betas_on_another_provider() {
     let model = "openai::gpt-mock";
     let baseline = beta_launch(model, &[]);
     let actual = beta_launch(model, &["--betas", "context-1m-2025-08-07"]);
-    assert_eq!(models(&baseline), ["gpt-mock"]);
-    assert_eq!(models(&actual), ["gpt-mock"]);
+    assert_eq!(models(&baseline), ["gpt-mock"; 2]);
+    assert_eq!(models(&actual), ["gpt-mock"; 2]);
     assert_eq!(beta_headers(&actual), beta_headers(&baseline));
     assert_eq!(actual[0]["path"], baseline[0]["path"]);
 }

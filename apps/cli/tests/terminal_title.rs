@@ -14,7 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    keys, post, quick, sleep, text, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    keys, post, quick, sleep, text, wait_for, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -290,10 +291,6 @@ fn hold_of(spec: &Json) -> u64 {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_title_follows_rename_and_the_title_variable() {
     let fixture = fixture();
-    // A generated topic needs the shell's title request, which F06 owns (the fixture's coverage).
-    assert!(fixture["coverage"]
-        .str()
-        .contains("its launch is recorded and not compared"));
     for name in [
         "rename, terminalTitleFromRename unset",
         "rename, terminalTitleFromRename true",
@@ -502,4 +499,511 @@ fn the_frames_start_again_after_a_yes() {
         titles_between(&capture, after, i64::MAX),
         ours_all(&expect["exitTitles"])
     );
+}
+
+const MAIN: &str = "claude-opus-5-5";
+const HELPER: &str = "claude-haiku-5-5";
+const JSON_TITLE: &str = r#"{"title": "Alpha JSON title"}"#;
+
+fn title_env(mock: &MockProvider) -> [(&'static str, String); 3] {
+    [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MAIN.into()),
+        ("ANTHROPIC_SMALL_FAST_MODEL", HELPER.into()),
+    ]
+}
+
+fn submit(prompt: &str, reply: &str) -> [Step; 4] {
+    [
+        text("prompt", prompt),
+        wait_for("typed", prompt),
+        keys("send", &["Enter"]),
+        wait_for("reply", reply),
+    ]
+}
+
+fn create(probe: &Probe, mock: &MockProvider, prompt: &str, reply: &str) -> Capture {
+    let ws = probe.dir(r"home\ws-a");
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![wait_for("ready", MAIN)];
+    steps.extend(submit(prompt, reply));
+    steps.push(wait_for("done", " · done "));
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &ws, SIZE, &steps, &title_env(mock));
+    assert_eq!(capture.exit_code(), 0);
+    capture
+}
+
+fn titles_on_disk(probe: &Probe) -> Vec<String> {
+    let projects = probe.profile.join("projects");
+    let mut titles = Vec::new();
+    for file in common::shell::tree(&projects)
+        .iter()
+        .filter(|f| f.ends_with(".jsonl"))
+    {
+        for line in std::fs::read_to_string(projects.join(file))
+            .unwrap()
+            .lines()
+        {
+            let record = Json::parse(line);
+            if record["type"].str() == "ai-title" {
+                assert!(file.ends_with(&format!("{}.jsonl", record["sessionId"].str())));
+                titles.push(record["aiTitle"].str().to_owned());
+            }
+        }
+    }
+    titles
+}
+
+fn models(mock: &MockProvider) -> Vec<String> {
+    mock.log()
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .map(|r| Json::parse(r["bodyUtf8"].str())["model"].str().to_owned())
+        .collect()
+}
+
+/// For multi-prompt launches compare counts per prompt. After the first
+/// journal write, the two concurrent requests can reach loopback in either order.
+fn assert_prompt_pairs(mock: MockProvider, prompts: &[&str]) {
+    let requests = mock.finish();
+    assert_eq!(requests.len(), prompts.len() * 2);
+    for (pair, prompt) in requests.as_chunks::<2>().0.iter().zip(prompts) {
+        let mut models = Vec::new();
+        for request in pair {
+            let body = Json::parse(request["bodyUtf8"].str());
+            models.push(body["model"].str().to_owned());
+            assert!(body["messages"].to_text().contains(prompt));
+        }
+        models.sort();
+        assert_eq!(models, [HELPER, MAIN]);
+    }
+}
+
+fn alpha(probe: &Probe) -> (MockProvider, Capture) {
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            JSON_TITLE,
+            "--target-model",
+            MAIN,
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Print reply.",
+        ],
+    );
+    let capture = create(probe, &mock, "Alpha topic.", "Alpha reply.");
+    (mock, capture)
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_on_the_tab_and_in_the_journal_only() {
+    use common::shell::{assert_screen, fixture_rows, row};
+    let fixture = common::fixture("sessions/title-reply-json-120x40.json");
+    let steps = &fixture["launches"][0]["steps"];
+    let probe = Probe::new();
+    let (mock, capture) = alpha(&probe);
+    let screen = capture.screen("done");
+    // No four-row auto mode notice (ADR 0025).
+    for (index, expected) in fixture_rows(&steps[0]["rows"], SIZE.0, "") {
+        let actual = row(screen, index - 4);
+        if expected.contains("{verb}") {
+            assert!(
+                actual.starts_with("✻ ") && actual.contains(" for 0s · done "),
+                "{actual}"
+            );
+        } else {
+            assert_eq!(actual, expected);
+        }
+    }
+    let id = probe.history()[0]["sessionId"].str().to_owned();
+    let hint: Vec<_> = fixture_rows(&steps[1]["mainScreenRows"], SIZE.0, "")
+        .into_iter()
+        .map(|(n, text)| (n, text.replace("claude", COMMAND).replace("{S1}", &id)))
+        .collect();
+    assert_screen(capture.screen("after-exit"), &hint, "resume hint");
+    for screen in capture.screens() {
+        assert!((0..40).all(|n| !row(screen, n).contains("Alpha JSON title")));
+    }
+    assert_eq!(screen["title"].str(), ours(steps[0]["terminalTitle"].str()));
+    let titles = titles_on_disk(&probe);
+    assert!(!titles.is_empty() && titles.iter().all(|t| t == "Alpha JSON title"));
+    assert_eq!(models(&mock), [HELPER, MAIN]);
+    let requests = mock.finish();
+    let helper = Json::parse(requests[0]["bodyUtf8"].str());
+    assert!(helper
+        .get("tools")
+        .is_none_or(|tools| tools.array().is_empty()));
+    let messages = helper["messages"].array();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["role"].str(), "user");
+    let content = messages[0]["content"].to_text();
+    assert!(content.contains("Alpha topic.") && content.contains("title"));
+    assert!(!content.contains("<session>"));
+    probe.assert_no_provider_request();
+}
+
+fn picker(probe: &Probe, mock: &MockProvider) -> Capture {
+    let capture = probe.launch_with(
+        &["--resume"],
+        &probe.dir(r"home\ws-a"),
+        SIZE,
+        &[
+            wait_for("list", "rename · Esc to close"),
+            keys("close", &["Esc"]),
+            common::shell::wait_exit("exit"),
+        ],
+        &title_env(mock),
+    );
+    assert_eq!(capture.exit_code(), 1);
+    capture
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_names_the_picker_row() {
+    use common::shell::{fixture_rows, row};
+    let fixture = common::fixture("sessions/title-reply-json-120x40.json");
+    let step = &fixture["launches"][1]["steps"][0];
+    let probe = Probe::new();
+    let (mock, _) = alpha(&probe);
+    let capture = picker(&probe, &mock);
+    let screen = capture.screen("list");
+    assert_eq!(
+        screen["title"].str(),
+        step["terminalTitle"].str().replace("claude", COMMAND)
+    );
+    for (index, expected) in fixture_rows(&step["rows"], SIZE.0, "") {
+        let actual = row(screen, index);
+        if expected.contains("{age}") {
+            let (age, size) = actual.split_once(" · HEAD · ").unwrap();
+            assert!(age.trim() == "now" || age.ends_with(" ago"));
+            assert!(size.strip_suffix("KB").unwrap().parse::<f64>().is_ok());
+        } else {
+            assert_eq!(actual, expected);
+        }
+    }
+    assert_eq!(models(&mock).len(), 2);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_matches_print_resume() {
+    let fixture = common::fixture("sessions/title-reply-json-120x40.json");
+    let launch = &fixture["launches"][2];
+    let probe = Probe::new();
+    let (mock, _) = alpha(&probe);
+    let id = probe.history()[0]["sessionId"].str().to_owned();
+    let args = launch["argv"].strings();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let other = MockProvider::start(&probe.dir("other"), "Unused.");
+    let denied = probe.run_piped_with(&args, &probe.dir(r"home\ws-a"), &title_env(&other));
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("requires confirmation"));
+    assert!(other.finish().is_empty());
+    let output = probe.run_piped_with(&args, &probe.dir(r"home\ws-a"), &title_env(&mock));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        launch["expected"]["stderrUtf8"].str()
+    );
+    assert!(output.status.success());
+    let result = Json::parse(std::str::from_utf8(&output.stdout).unwrap());
+    assert_eq!(result["session_id"].str(), id);
+    assert_eq!(result["result"].str(), "Print reply.");
+    assert_eq!(result["num_turns"].integer(), 1);
+    assert_eq!(models(&mock), [HELPER, MAIN, MAIN]);
+    let again = probe.run_piped_with(
+        &["--resume", "Alpha JSON title", "-p", "Again."],
+        &probe.dir(r"home\ws-a"),
+        &title_env(&mock),
+    );
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let messages = Json::parse(mock.finish()[2]["bodyUtf8"].str())["messages"].to_text();
+    for text in ["Alpha topic.", "Alpha reply.", "Print after title."] {
+        assert!(messages.contains(text));
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_plain_text_leaves_the_last_prompts_in_the_picker() {
+    let fixture = common::fixture("sessions/resume-picker-and-continue-120x40.json");
+    let probe = Probe::new();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            MAIN,
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+        ],
+    );
+    for topic in ["Alpha", "Bravo"] {
+        let capture = create(
+            &probe,
+            &mock,
+            &format!("{topic} topic."),
+            &format!("{topic} reply."),
+        );
+        assert_eq!(
+            capture.screen("done")["title"].str(),
+            format!("{GLYPH} {PRODUCT}")
+        );
+    }
+    assert!(titles_on_disk(&probe).is_empty());
+    let list = picker(&probe, &mock);
+    let rows = &fixture["launches"][2]["steps"][0]["rows"];
+    for n in [7, 10] {
+        assert_eq!(
+            common::shell::row(list.screen("list"), n),
+            rows[n.to_string().as_str()].str()
+        );
+    }
+    assert_prompt_pairs(mock, &["Alpha topic.", "Bravo topic."]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_error_leaves_the_turn_alone() {
+    unsuccessful_title("--respond");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_held_reply_does_not_hold_the_turn() {
+    unsuccessful_title("--manual-ticks");
+}
+
+fn unsuccessful_title(plan: &str) {
+    let probe = Probe::new();
+    let mut args = vec!["--reply", "Alpha reply.", "--target-model", HELPER, plan];
+    if plan == "--respond" {
+        args.push("status:400");
+    }
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let capture = create(&probe, &mock, "Alpha topic.", "Alpha reply.");
+    assert_eq!(
+        capture.screen("done")["title"].str(),
+        format!("{GLYPH} {PRODUCT}")
+    );
+    assert!(titles_on_disk(&probe).is_empty());
+    assert_eq!(models(&mock), [HELPER, MAIN], "{plan}");
+    if plan == "--respond" {
+        assert!(mock
+            .log()
+            .iter()
+            .any(|r| r["type"].str() == "response" && r["status"].integer() == 400));
+    }
+}
+
+/// resume-picker-and-continue, interactive-forks-and-ids and clear-and-export, 120x40.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_requests_follow_only_prompts_in_new_sessions() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws-a");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            MAIN,
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+            "--respond",
+            "reply:Charlie reply.",
+        ],
+    );
+    let env = title_env(&mock);
+    let mut steps = vec![wait_for("composer", MAIN)];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert!(models(&mock).is_empty());
+
+    let mut steps = vec![wait_for("composer", MAIN)];
+    steps.extend(submit("Alpha topic.", "Alpha reply."));
+    steps.extend(submit("Bravo topic.", "Bravo reply."));
+    steps.extend([
+        text("clear", "/clear"),
+        keys("new", &["Enter"]),
+        wait_gone("cleared", "Bravo reply."),
+    ]);
+    steps.extend(submit("Charlie topic.", "Charlie reply."));
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), 0);
+    assert_prompt_pairs(mock, &["Alpha topic.", "Bravo topic.", "Charlie topic."]);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_requests_skip_reopens_and_forks() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws-a");
+    let mock = MockProvider::start_with(
+        &probe.dir("seed"),
+        &[
+            "--target-model",
+            MAIN,
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Continued 1.",
+            "--respond",
+            "reply:Continued 2.",
+            "--respond",
+            "reply:Continued 3.",
+            "--respond",
+            "reply:Continued 4.",
+            "--respond",
+            "reply:Continued 5.",
+        ],
+    );
+    create(&probe, &mock, "Alpha topic.", "Alpha reply.");
+    let history = probe.history();
+    let id = history[0]["sessionId"].str();
+    for (index, args) in [
+        vec!["--continue"],
+        vec!["--resume", id],
+        vec!["--continue", "--fork-session"],
+        vec!["--resume", id, "--fork-session"],
+        vec!["--resume"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let before = models(&mock).len();
+        let mut steps = Vec::new();
+        if args == &["--resume"] {
+            steps.extend([
+                wait_for("picker", "Resume session"),
+                keys("pick", &["Enter"]),
+            ]);
+        }
+        steps.push(wait_for("restored", "Alpha reply."));
+        let n = index + 1;
+        steps.extend(submit(&format!("More {n}."), &format!("Continued {n}.")));
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(args, &ws, SIZE, &steps, &title_env(&mock));
+        assert_eq!(capture.exit_code(), 0);
+        assert_eq!(models(&mock)[before..], [MAIN], "{args:?}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_replaces_the_product_during_the_first_turn() {
+    let fixture = fixture();
+    let spec = launch(&fixture, "a generated Session topic");
+    let expect = &spec["expect"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&spec["userSettings"].to_text());
+    let dir = probe.dir("mock");
+    // ConPTY may coalesce two title writes in one paint. Release the first
+    // helper only after the harness has captured the running Turn.
+    let release = dir.join("release");
+    let title = dir.join("title.sse");
+    let events = common::mock::text_script("title", JSON_TITLE);
+    let gate = release.display();
+    std::fs::write(&title, format!("@match {HELPER}\n@hold {gate}\n\n{events}")).unwrap();
+    let script = |name: &str| {
+        let file = dir.join(format!("{name}.sse"));
+        let events = common::mock::text_script(name, &format!("{REPLY}-{name}"));
+        std::fs::write(
+            &file,
+            format!("@match {MAIN}\n@delay {HOLD_MS}\n\n{events}"),
+        )
+        .unwrap();
+        file
+    };
+    let mock = MockProvider::start_with(
+        &dir,
+        &[
+            "--reply",
+            JSON_TITLE,
+            "--queue-events",
+            title.to_str().unwrap(),
+            "--queue-events",
+            script("first").to_str().unwrap(),
+            "--queue-events",
+            script("second").to_str().unwrap(),
+        ],
+    );
+    let mut steps = vec![wait_for("composer", MAIN), sleep("start", 1500)];
+    for (name, prompt) in [("first", "Alpha topic."), ("second", "Say more.")] {
+        steps.extend([
+            text("topic", prompt),
+            wait_for("draft", prompt),
+            quick(keys(name, &["Enter"])),
+            quick(wait_for(&format!("{name} running"), "esc to interrupt")),
+            sleep(&format!("{name} frame"), 120),
+            wait_for(&format!("{name} reply"), &format!("{REPLY}-{name}")),
+            sleep(&format!("{name} end"), 1500),
+        ]);
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_observed(&[], &ws, SIZE, &steps, &title_env(&mock), |record| {
+        if record["label"].str() == "first frame" {
+            std::fs::write(&release, "").unwrap();
+        }
+    });
+    assert_eq!(capture.exit_code(), spec["exitCode"].integer());
+    assert_eq!(
+        titles_between(&capture, 0, capture.snapshot_time("start")),
+        ours_all(&expect["launchTitles"])
+    );
+    assert_eq!(
+        capture.screen("start")["title"].str(),
+        ours(expect["titleAfterStart"].str())
+    );
+    for turn in expect["turns"].array() {
+        let name = turn["turn"].str();
+        let changes = titles_between(
+            &capture,
+            capture.input_times(name)[0],
+            capture.snapshot_time(&format!("{name} end")),
+        );
+        let (end, frames) = changes.split_last().unwrap();
+        assert_eq!(end, &ours(turn["end"].str()));
+        assert_eq!(frames[0], ours(turn["firstFrame"].str()));
+        let mut shown = ours_all(&turn["frameTitles"]);
+        let alternating = if turn["alternates"].bool() {
+            frames
+        } else {
+            // The first ◐ changes its name before the glyph starts alternating.
+            assert_eq!(shown.remove(1), frames[0]);
+            &frames[1..]
+        };
+        assert!(alternating.len() >= 3);
+        for (index, frame) in alternating.iter().enumerate() {
+            assert_eq!(frame, &shown[index % 2], "{name}: {frames:?}");
+        }
+    }
+    assert_eq!(
+        titles_between(&capture, capture.snapshot_time("second end"), i64::MAX),
+        ours_all(&expect["exitTitles"])
+    );
+    assert_eq!(
+        capture.screen("after-console-close")["title"].str(),
+        expect["titleAfterExit"].str()
+    );
+    assert_prompt_pairs(mock, &["Alpha topic.", "Say more."]);
 }
