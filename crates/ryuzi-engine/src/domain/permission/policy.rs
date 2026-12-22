@@ -1079,7 +1079,7 @@ impl Policy {
                 Decision::Ask(Ask::Edit(_))
             )
         {
-            return Decision::Allow(Grant::Workspace);
+            return Decision::Allow(Grant::SavedScript);
         }
         self.decide(Call::Edit { tool, path }, places)
     }

@@ -1071,9 +1071,11 @@ impl<E: Effects> Actions<E> {
         }
         // And a Read of a script a Session of this project saved gets that Session's scripts
         // folder, so that the Model can edit what a launch named (F12 R66, ticket 46).
-        if let ("Read", Some(path)) = (name, path.as_deref()) {
-            own.extend(self.saved_scripts_holding(path));
-        }
+        let saved = match (name, path.as_deref()) {
+            ("Read", Some(path)) => self.saved_scripts_holding(path),
+            _ => None,
+        };
+        own.extend(saved.clone());
         let (decision, blocked) = loop {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
@@ -1153,7 +1155,14 @@ impl<E: Effects> Actions<E> {
                     }
                 }
                 ("Read", _, Some(path)) => {
-                    let decision = self.file_read(&judged, path, &own);
+                    let decision = match self.file_read(&judged, path, &own) {
+                        Decision::Allow(Grant::Workspace)
+                            if saved.is_some() && judged.places.holding(path).is_none() =>
+                        {
+                            Decision::Allow(Grant::SavedScript)
+                        }
+                        decision => decision,
+                    };
                     // validateInput honors a deny rule before rejecting a binary suffix.
                     // No other permission decision may turn this refusal into a question.
                     if decision != Decision::Deny(Denial::Path) {
@@ -1299,7 +1308,7 @@ impl<E: Effects> Actions<E> {
             let own = self.session_folder()?.join("workflows").join("scripts");
             let folder = self.saved_scripts_holding(path)?;
             let below = path.strip_prefix(&folder).ok()?;
-            if !permission::same_path(&folder, &own) || !path.to_str()?.ends_with(".js") {
+            if !permission::same_spelling(&folder, &own) || !path.to_str()?.ends_with(".js") {
                 return Some(false);
             }
             let (reached, exists) = self.reached(path)?;

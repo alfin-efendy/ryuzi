@@ -1846,13 +1846,15 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 /// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line reports
 /// the configuration's rule (fixtures/context/tool-input-key-order-print.json and
 /// fixtures/extensions/tool-use-hooks-print.json); a Session grant is temporary; the mode or
-/// the workspace is the configuration's.
+/// the workspace is the configuration's, and so is the leave to change a saved workflow script,
+/// for a reason of its own (fixtures/background/workflow-paths-print.json, own).
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
         Grant::Rule(Source::CliArg) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
+        Grant::SavedScript => ("config", "other"),
     };
     accepted(source, reason)
 }
@@ -3180,6 +3182,7 @@ mod tests {
             (Grant::Mode, "config", "mode"),
             (Grant::PlanFile, "config", "mode"),
             (Grant::Workspace, "config", "mode"),
+            (Grant::SavedScript, "config", "other"),
         ] {
             assert_eq!(decision(grant), expected(source, reason));
         }

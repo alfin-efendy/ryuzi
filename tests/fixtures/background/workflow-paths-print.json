@@ -711,7 +711,7 @@
       },
       "record": {
        "status": "async_launched",
-       "taskId": "w2qm15iwb",
+       "taskId": "{taskId}",
        "taskType": "local_workflow",
        "workflowName": "compile",
        "runId": "{runId}",

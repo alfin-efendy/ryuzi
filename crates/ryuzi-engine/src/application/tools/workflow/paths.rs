@@ -3,19 +3,20 @@
 //! chunk-jr8btpsj.js `Cnt`; fixtures/background/workflow-paths-print.json): a file the Session
 //! may read without a question. Its path as named, and the place the opened file is in, must each
 //! be let by the rules of a read: inside a working directory, under a Read allow rule or in
-//! bypassPermissions, and never where a deny or ask rule names it. The scripts the Sessions of the
-//! project saved are read without a question too, as far as Ryuzi's own reads go: the comparator
-//! reads the whole of the project's folder, which Ryuzi's Read asks about.
+//! bypassPermissions, and never where a deny or ask rule names it. The files of the project's
+//! folder, the scripts its Sessions saved among them, are read without a question too, as the
+//! comparator reads them (chunk-jr8btpsj.js `iNe` and `im`), but for saved conversations.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use crate::application::tools::judgement::{judged, SharedJudgement};
 use crate::application::workflow::scripts::{ScriptFiles, Unread};
 use crate::application::workflow::SCRIPT_BYTES;
 use crate::domain::permission::{self, Decision, Places, Policy};
 
-/// What reads the file a `scriptPath` names: the rules and folders as they were when the call was
-/// checked, which the script's own workflow() calls are held to as well.
+/// What reads the file a `scriptPath` names, under the rules and folders as they were when the
+/// call was checked.
 #[derive(Clone)]
 pub(in crate::application::tools) struct Reader {
     pub files: Arc<dyn ScriptFiles>,
@@ -29,9 +30,30 @@ pub(in crate::application::tools) struct Reader {
     pub project: Option<(PathBuf, PathBuf)>,
     /// Whether the Session is offered the Read tool.
     pub read_offered: bool,
+    /// The Session's rules and folders as they change.
+    pub live: SharedJudgement,
 }
 
 impl Reader {
+    /// This reader under the rules of now, which hold the workflow() calls of a script that runs
+    /// already (chunk-b9n4x7ks.js `y6l`). A working directory taken away since the launch is
+    /// none any more; one added since is left to the next launch.
+    pub fn now(&self) -> Reader {
+        let live = judged(&self.live);
+        let mut now = self.clone();
+        now.policy = live.policy.clone();
+        now.read_offered &= !live.policy.disables("Read", None);
+        let named = self.places.working.iter();
+        let kept: Vec<bool> = (named.enumerate())
+            .map(|(at, dir)| at == 0 || live.places.working.contains(dir))
+            .collect();
+        for places in [&mut now.places, &mut now.resolved] {
+            let mut kept = kept.iter();
+            (places.working).retain(|_| kept.next().copied().unwrap_or_default());
+        }
+        now
+    }
+
     /// The path `given` names: against the working directory, without `.`, `..` or a trailing
     /// separator. A launch of a script file reports it.
     pub fn locate(&self, given: &str) -> PathBuf {
@@ -48,7 +70,13 @@ impl Reader {
                  scriptPath: {given}"
             ));
         }
+        // Another letter case names another folder, or is asked about as if it did
+        // (chunk-jr8btpsj.js `im`).
         let project = self.project.as_ref().map(|(named, _)| named.as_path());
+        let project = project.filter(|project| {
+            let mut folders = path.ancestors();
+            folders.any(|folder| permission::same_spelling(folder, project))
+        });
         match self.read_offered && !misread(&path) && self.allows(&path, &self.places, project) {
             true => Ok(path),
             false => Err(unreadable(given)),
@@ -78,15 +106,22 @@ impl Reader {
     /// Whether the rules let `path` be read without a question, judged against `places`, the
     /// project's folder being `project` in the same terms.
     fn allows(&self, path: &Path, places: &Places, project: Option<&Path>) -> bool {
-        let saved: Vec<PathBuf> = project
-            .and_then(|project| saved_scripts(path, project))
-            .into_iter()
-            .collect();
+        let below = |project: &Path| path.strip_prefix(project).unwrap_or(path).to_path_buf();
+        let own = project.filter(|project| !conversation(&below(project)));
+        let own: Vec<PathBuf> = own.map(Path::to_path_buf).into_iter().collect();
         matches!(
-            self.policy.decide_own_read(path, places, &saved),
+            self.policy.decide_own_read(path, places, &own),
             Decision::Allow(_)
         )
     }
+}
+
+/// Whether `path`, below the project's folder, names a saved conversation or a part of one, which
+/// holds no script. The comparator refuses some of them, by the account they ran under
+/// (chunk-jr8btpsj.js `ucs`).
+fn conversation(path: &Path) -> bool {
+    let path = path.to_string_lossy().to_ascii_lowercase();
+    path.contains(".jsonl")
 }
 
 /// The permission refusal: the comparator's first sentence, then Ryuzi's own words for what it
@@ -100,20 +135,16 @@ fn unreadable(given: &str) -> String {
 }
 
 /// The folder of a Session of the project `project` that holds its saved scripts and `path`:
-/// `<project>/<session>/workflows/scripts`.
+/// `<project>/<session>/workflows/scripts`, in these letters (chunk-jr8btpsj.js `uve`).
 pub(in crate::application::tools) fn saved_scripts(path: &Path, project: &Path) -> Option<PathBuf> {
-    let named = |folder: &Path, name: &str| {
-        folder
-            .file_name()
-            .is_some_and(|own| own.eq_ignore_ascii_case(name))
-    };
+    let named = |folder: &Path, name: &str| folder.file_name().is_some_and(|own| own == name);
     let folder = path.ancestors().skip(1).find(|folder| {
         let workflows = folder.parent();
         let session = workflows.and_then(Path::parent);
         named(folder, "scripts")
             && workflows.is_some_and(|folder| named(folder, "workflows"))
             && (session.and_then(Path::parent))
-                .is_some_and(|parent| permission::same_path(parent, project))
+                .is_some_and(|parent| permission::same_spelling(parent, project))
     })?;
     Some(folder.to_path_buf())
 }
@@ -218,6 +249,20 @@ mod tests {
             project.join("sid").join("workflows").join("run.json"),
             project.join("sid.jsonl"),
             project.join("workflows").join("scripts").join("a.js"),
+            project
+                .join("sid")
+                .join("workflows")
+                .join("Scripts")
+                .join("a.js"),
+            project
+                .join("sid")
+                .join("WORKFLOWS")
+                .join("scripts")
+                .join("a.js"),
+            (project.with_file_name("WS").join("sid"))
+                .join("workflows")
+                .join("scripts")
+                .join("a.js"),
             project
                 .with_file_name("other")
                 .join("sid")

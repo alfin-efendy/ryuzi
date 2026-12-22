@@ -801,9 +801,12 @@ pub fn run_with_hooks<E: Effects>(
                     outcome
                 } else if call.name == workflow::SPEC.name {
                     let (result, report) = actions.run_workflow(call, grant);
-                    // The launch's object, as the journal keeps a start's.
+                    // The launch's object, as the journal keeps a start's. A script file that
+                    // is no script has none.
                     if let Report::Workflow { record, .. } = &report {
-                        tool_record = Some(ToolRecord::Background(record.clone()));
+                        if record.is_object() {
+                            tool_record = Some(ToolRecord::Background(record.clone()));
+                        }
                     }
                     (result, report)
                 } else if call.name == agent::SPEC.name {

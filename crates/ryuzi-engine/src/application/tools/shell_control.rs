@@ -751,10 +751,6 @@ impl<E: Effects> Actions<E> {
             output,
             reviewed,
         ) {
-            // A script file that turned out to be no script to run: an error with no record.
-            Ok(launch) if launch.record.is_null() => {
-                (ToolResult::not_run(&call.id, launch.text), Report::Refused)
-            }
             Ok(launch) => (
                 ToolResult::ran(&call.id, launch.text, Some(launch.error)),
                 Report::Workflow {
@@ -798,6 +794,7 @@ impl<E: Effects> Actions<E> {
             },
             project,
             read_offered: !judged.disabled("Read"),
+            live: (self.agents.live.clone()).unwrap_or_else(|| self.judgement()),
         })
     }
 

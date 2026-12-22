@@ -11,9 +11,12 @@ use serde_json::{json, Value};
 
 use super::super::super::tests::call;
 use super::super::super::{Actions, Cancel, Check, Report};
+use super::super::child;
 use super::end_of;
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::tools::Local;
+use crate::application::tools::Effects;
+use crate::application::workflow::globals::Reference;
 use crate::domain::permission::{Grant, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::session::Entrypoint;
 
@@ -163,7 +166,7 @@ fn only_the_sessions_own_saved_scripts_are_written_without_a_question() {
         let mut session = Session::new("wf-write", policy);
         let scripts = session.scripts();
         fs::create_dir_all(&scripts).unwrap();
-        let run = Check::Run(Grant::Workspace);
+        let run = Check::Run(Grant::SavedScript);
         assert_eq!(session.writes(&scripts.join("new.js")), run);
         assert_eq!(session.writes(&scripts.join("sub").join("new.js")), run);
         let other = session.folder().with_file_name("other");
@@ -173,7 +176,8 @@ fn only_the_sessions_own_saved_scripts_are_written_without_a_question() {
             session.folder().join("workflows").join("new.js"),
             other.join("workflows").join("scripts").join("new.js"),
         ] {
-            assert_ne!(session.writes(&path), run, "{}", path.display());
+            let decision = session.writes(&path);
+            assert!(!matches!(decision, Check::Run(_)), "{}", path.display());
         }
         // A file of its own that is already there is written too, once it was read.
         fs::write(scripts.join("own.js"), "kept").unwrap();
@@ -183,7 +187,8 @@ fn only_the_sessions_own_saved_scripts_are_written_without_a_question() {
         fs::write(&outside, "kept").unwrap();
         fs::hard_link(&outside, scripts.join("linked.js")).unwrap();
         session.reads(&scripts.join("linked.js"));
-        assert_ne!(session.writes(&scripts.join("linked.js")), run);
+        let decision = session.writes(&scripts.join("linked.js"));
+        assert!(!matches!(decision, Check::Run(_)), "{decision:?}");
     }
     for kind in [Kind::Deny, Kind::Ask] {
         let mut policy = Policy::default();
@@ -201,7 +206,135 @@ fn only_the_sessions_own_saved_scripts_are_written_without_a_question() {
     }
 }
 
-/// A saved scripts folder that leads elsewhere through a junction is judged by where it leads:
+/// A spelling that leads out of the saved scripts, or that Windows reads as another name, is
+/// asked about as any other file is: `..`, a short 8.3 name, a stream, a trailing dot or space.
+/// So is the folder in another letter case, which the comparator does not take for the
+/// Session's own (chunk-jr8btpsj.js `om`, whose `uve` compares the letters as written).
+#[test]
+fn a_spelling_that_leaves_the_saved_scripts_asks() {
+    let mut session = Session::new("wf-spelling", Policy::default());
+    let scripts = session.scripts();
+    fs::create_dir_all(scripts.join("sub")).unwrap();
+    let run = Check::Run(Grant::SavedScript);
+    let within = scripts.join("sub").join("..").join("new.js");
+    assert_eq!(session.writes(&within), run);
+    let (folder, flows) = (session.folder(), Path::new("workflows").join("scripts"));
+    let mut paths = vec![
+        scripts.join("..").join("new.js"),
+        scripts.join("sub").join("..").join("..").join("new.js"),
+        scripts.join("..").join("..").join("new.js"),
+        folder.join("workflows").join("SCRIPTS").join("new.js"),
+        folder.join("Workflows").join("scripts").join("new.js"),
+        folder.with_file_name("SID").join(flows).join("new.js"),
+    ];
+    if cfg!(windows) {
+        for name in [
+            r"sub~1\new.js",
+            "new~1.js",
+            r"sub.\new.js",
+            r"sub \new.js",
+            "a.txt:new.js",
+        ] {
+            paths.push(PathBuf::from(format!(r"{}\{name}", scripts.display())));
+        }
+    }
+    for path in paths {
+        let decision = session.writes(&path);
+        assert!(!matches!(decision, Check::Run(_)), "{}", path.display());
+    }
+}
+
+/// The saved scripts are read without a question under their own letters alone: in another
+/// letter case Read asks and a scriptPath is refused (chunk-jr8btpsj.js `im`, whose `q6t`
+/// compares the letters as written). The files are there, so on Windows only the spelling
+/// tells the two apart.
+#[test]
+fn another_letter_case_is_not_the_projects_folder() {
+    let mut session = Session::new("wf-case", allowing());
+    let written = |session: &Path| {
+        let scripts = session.join("workflows").join("scripts");
+        fs::create_dir_all(&scripts).unwrap();
+        fs::write(scripts.join("a.js"), marker("kept")).unwrap();
+        scripts.join("a.js")
+    };
+    let own = written(&session.folder());
+    session.reads(&own);
+    let decision = session.checked(&json!({"scriptPath": own}));
+    assert!(matches!(decision, Check::Run(_)), "{decision:?}");
+    let other = written(&plain(&session.scratch.0).join("PROJECT").join("sid"));
+    let input = json!({"file_path": other}).to_string();
+    let decision = session.actions.check(&call("toolu_r", "Read", &input));
+    assert!(matches!(decision, Check::Ask(_)), "{decision:?}");
+    let decision = session.checked(&json!({"scriptPath": other}));
+    assert!(matches!(decision, Check::Refuse(..)), "{decision:?}");
+}
+
+/// A scriptPath takes any file of the project's folder, as the comparator reads the whole of it
+/// without a question (chunk-jr8btpsj.js `iNe` and `im`), but a saved conversation, which holds
+/// no script; and nothing beside that folder.
+#[test]
+fn a_script_file_loads_from_the_projects_folder() {
+    let mut session = Session::new("wf-project", allowing());
+    let project = session.folder().parent().unwrap().to_path_buf();
+    let results = session.folder().join("tool-results");
+    let mut check = |file: &Path| {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, marker("kept")).unwrap();
+        session.checked(&json!({"scriptPath": file}))
+    };
+    for file in [
+        project.join("kept.js"),
+        results.join("fetched.txt"),
+        project.join("other").join("notes").join("kept.js"),
+    ] {
+        let decision = check(&file);
+        assert!(matches!(decision, Check::Run(_)), "{}", file.display());
+    }
+    for file in [
+        project.join("sid.jsonl"),
+        project.join("old.JSONL").join("part.js"),
+        project.with_file_name("project.js"),
+        project.with_file_name("project-2").join("kept.js"),
+    ] {
+        let decision = check(&file);
+        assert!(matches!(decision, Check::Refuse(..)), "{}", file.display());
+    }
+}
+
+/// The rules that hold a running script's workflow({ scriptPath }) are those of the moment: a
+/// Read deny rule or a folder taken away while it runs keeps the file from it (the comparator
+/// asks for the rules at each read, chunk-b9n4x7ks.js `y6l`).
+#[test]
+fn a_child_is_held_to_the_rules_of_its_moment() {
+    let session = Session::new("wf-live", allowing());
+    let ws = plain(&session.scratch.0.join("ws"));
+    let added = plain(&session.scratch.0.join("added"));
+    fs::create_dir_all(&added).unwrap();
+    for folder in [&ws, &added] {
+        fs::write(folder.join("flow.js"), marker("kept")).unwrap();
+    }
+    let beside = added.join("flow.js").to_string_lossy().into_owned();
+    session.actions.judged().places.add(added.clone());
+    let judged = session.actions.judged().clone();
+    let reader = session.actions.script_reader(&judged).unwrap();
+    let runner = session.actions.effects.workflow_runner().unwrap();
+    let loads = |path: &str| {
+        let named = Reference::ScriptPath(path.to_owned());
+        child(&Default::default(), runner.as_ref(), Some(&reader), &named).is_ok()
+    };
+    assert_eq!((loads("flow.js"), loads(&beside)), (true, true));
+    session.actions.judged().places.remove(&added);
+    assert_eq!((loads("flow.js"), loads(&beside)), (true, false));
+    let rule = Rule {
+        tool: "Read".into(),
+        content: Some("flow.js".into()),
+    };
+    (session.actions.judged().policy).add(Kind::Deny, rule, Source::Session);
+    assert_eq!((loads("flow.js"), loads(&beside)), (false, false));
+}
+
+/// A saved scripts folder, or one in it, that leads elsewhere through a junction is judged by where
+/// it leads:
 /// outside the working directories its files are not read, and writing there asks.
 #[cfg(windows)]
 #[test]
@@ -211,28 +344,30 @@ fn a_saved_scripts_folder_that_leads_elsewhere_asks() {
     fs::create_dir_all(&elsewhere).unwrap();
     fs::write(elsewhere.join("a.js"), marker("elsewhere")).unwrap();
     fs::create_dir_all(session.folder().join("workflows")).unwrap();
-    let linked = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(session.scripts())
-        .arg(&elsewhere)
-        .output()
-        .is_ok_and(|output| output.status.success());
-    assert!(linked, "no junction");
-    let file = session.scripts().join("a.js");
-    let Check::Refuse(result, _) = session.checked(&json!({"scriptPath": file})) else {
-        panic!("the file was not refused");
-    };
-    assert!(
-        result
-            .content
-            .starts_with("<tool_use_error>scriptPath must be a script path"),
-        "{}",
-        result.content
-    );
-    assert!(matches!(
-        session.writes(&session.scripts().join("new.js")),
-        Check::Ask(_)
-    ));
-    // The junction goes before the folders are removed.
-    fs::remove_dir(session.scripts()).unwrap();
+    // The folder itself, then a folder in it.
+    for link in [session.scripts(), session.scripts().join("sub")] {
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let linked = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        assert!(linked, "no junction");
+        let decision = session.checked(&json!({"scriptPath": link.join("a.js")}));
+        let writing = session.writes(&link.join("new.js"));
+        // The junction goes before the folders are removed.
+        fs::remove_dir(&link).unwrap();
+        let Check::Refuse(result, _) = decision else {
+            panic!("the file was not refused");
+        };
+        assert!(
+            result
+                .content
+                .starts_with("<tool_use_error>scriptPath must be a script path"),
+            "{}",
+            result.content
+        );
+        assert!(matches!(writing, Check::Ask(_)), "{writing:?}");
+    }
 }

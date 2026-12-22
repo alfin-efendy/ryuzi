@@ -681,7 +681,7 @@ impl Drop for Runs {
 /// What the globals of a run ask of the Session for its child workflows, whether its agents run
 /// or not, and for its agent() calls where no shared child runner is set: each call is answered at
 /// once, so that no callback holds the run (ADR 0088). A child workflow is looked up by name in
-/// the catalog the launch read, and a script file is read under the rules of its check.
+/// the catalog the launch read, and a script file is read under the rules of its moment.
 struct Offline {
     catalog: Arc<Catalog>,
     runner: Arc<dyn Runner + Send + Sync>,
@@ -732,7 +732,7 @@ fn child(
         Reference::ScriptPath(path) => {
             let label = format!("workflow({{scriptPath: '{path}'}})");
             let script = (reader.ok_or_else(|| NO_FILES.to_owned()))
-                .and_then(|reader| reader.read(path))
+                .and_then(|reader| reader.now().read(path))
                 .map_err(|why| format!("{label}: {why}"))?;
             (label, script)
         }
@@ -852,7 +852,7 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
 
 /// What a call launches, once its permission decision let it run: the compilation of its script
 /// and, when that passed, the run. Its result text, whether that is an error, and the record of
-/// the stream, `null` for a script file that turned out not to be one to run; or why no run could
+/// the stream, a text for a script file that turned out not to be one to run; or why no run could
 /// be started.
 pub(super) struct Launch {
     pub text: String,
@@ -892,11 +892,12 @@ pub(super) fn launch(
             match validation::validate(file, Origin::Stored, runner.as_ref()) {
                 Ok(validated) => validated,
                 Err(failure) => {
+                    let text = failure.to_string();
                     return Ok(Launch {
-                        text: failure.to_string(),
+                        record: json!(format!("Error: {text}")),
+                        text,
                         error: true,
-                        record: Value::Null,
-                    })
+                    });
                 }
             }
         }

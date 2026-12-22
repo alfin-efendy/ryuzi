@@ -503,6 +503,21 @@ fn assert_launch(at: &str, recorded: &Value, got: &Got, replayed: &Replayed) {
     }
 }
 
+/// The recorded `tool_result_meta` against Ryuzi's: the same, but for a call a rule or a file
+/// refuses, whose kind Ryuzi names in its own way for every tool, without the decision (the F12
+/// register, "Stream-json records of a refused call"). Where the comparator blames its permission
+/// handler, Ryuzi's schema refuses the script, which has no meta.
+fn assert_meta(at: &str, recorded: &Value, got: &Value) {
+    let entry = &recorded[0];
+    let handler = entry["permission_decision"]["source"] == "permission_updated_input_invalid";
+    let expected = match entry["non_execution_kind"] == "permission-rule" {
+        _ if handler => Value::Null,
+        true => json!([{"id": entry["id"], "non_execution_kind": "permission-denied"}]),
+        false => recorded.clone(),
+    };
+    assert_eq!(got, &expected, "{at}");
+}
+
 /// The recorded notification against Ryuzi's: its status and result; its summary, a failed run's
 /// up to its cause.
 fn assert_note(at: &str, recorded: &Value, got: &Got) {
@@ -549,9 +564,9 @@ fn matches(name: &str, case: &Value) -> Replayed {
         if let Some(error) = recorded["result"]["is_error"].as_bool() {
             assert_eq!(got.error, Some(error), "{at}: {named}");
         }
+        assert_meta(&at, &recorded["meta"], &got.meta);
         if said.starts_with("Workflow launched in background. ") {
             assert_launch(&at, recorded, got, &replayed);
-            assert_eq!(got.meta, recorded["meta"], "{at}");
         } else if said.starts_with("File created successfully at: ")
             || said.starts_with("The file ")
         {
@@ -592,9 +607,6 @@ fn matches(name: &str, case: &Value) -> Replayed {
                     value.as_object().unwrap().keys().cloned().collect()
                 };
                 assert_eq!(members(&got.record), members(&recorded["record"]), "{at}");
-            }
-            if recorded["meta"].is_null() {
-                assert_eq!(got.meta, Value::Null, "{at}");
             }
         }
         assert_note(&at, &recorded["notification"], got);
