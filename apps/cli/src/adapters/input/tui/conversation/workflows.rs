@@ -6,8 +6,9 @@
 use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
+use crate::adapters::output::workflow::QuickJs;
 use crate::application::tools::workflow::{Launched, State, Watch};
-use crate::application::workflow::validation;
+use crate::application::workflow::validation::{self, Origin};
 
 #[cfg(test)]
 mod tests;
@@ -271,11 +272,11 @@ pub(super) fn titles(call: &ToolUse) -> (String, String) {
     )
 }
 
-/// A script in a row: its `meta` description, or else its first line that is not blank, cut at
-/// 80 characters, with how many more lines it has.
+/// A script in a row: its `meta` description when it compiles, or else its first line that is
+/// not blank, cut at 80 characters, with how many more lines it has (chunk-8d7sd4x9.js `O`).
 fn summary(script: &str) -> String {
-    if let Ok(meta) = validation::read(script) {
-        return one_line(&meta.description);
+    if let Ok(read) = validation::validate(script, Origin::Stored, &QuickJs::default()) {
+        return one_line(&read.meta.description);
     }
     let first = script.split('\n').find(|line| !line.trim().is_empty());
     let first = first.map_or_else(|| script.chars().take(40).collect(), str::to_owned);

@@ -13,8 +13,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, wait_for_within, Capture,
-    Probe, Step,
+    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, row, sleep, text, wait_for,
+    wait_for_within, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -184,11 +184,15 @@ impl Case {
             .collect()
     }
 
-    /// The recorded screen after step `label`, as Ryuzi draws it: 40 rows.
-    fn screen(&self, label: &str) -> Vec<String> {
+    fn recorded_screen(&self, label: &str) -> &Value {
         let screens = self.recorded["screens"].as_array().unwrap();
         let screen = screens.iter().find(|screen| screen["label"] == label);
-        let screen = screen.unwrap_or_else(|| panic!("no recorded screen {label}"));
+        screen.unwrap_or_else(|| panic!("no recorded screen {label}"))
+    }
+
+    /// The recorded screen after step `label`, as Ryuzi draws it: 40 rows.
+    fn screen(&self, label: &str) -> Vec<String> {
+        let screen = self.recorded_screen(label);
         let ws = self.ws.to_string_lossy();
         (0..40)
             .map(|n| {
@@ -204,7 +208,8 @@ impl Case {
         self.assert_after(capture, label, label, rows);
     }
 
-    /// Compares rows `rows` of the screen after step `step` with the recorded screen `label`.
+    /// Compares rows `rows` of the screen after step `step` with the recorded screen `label`,
+    /// and the cells those rows draw in inverse video: the drawn cursor of an input.
     fn assert_after(
         &self,
         capture: &Capture,
@@ -215,8 +220,23 @@ impl Case {
         let want = self.screen(label);
         let screen = capture.screen(step);
         let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
-        let want: Vec<String> = rows.map(|n| settled(&want[n])).collect();
+        let want: Vec<String> = rows.clone().map(|n| settled(&want[n])).collect();
         assert_eq!(got, want, "{} {label}", self.recorded["case"]);
+        let drawn: Vec<(usize, usize, usize)> = inverse_runs(screen)
+            .into_iter()
+            .filter(|(at, ..)| rows.contains(at))
+            .collect();
+        let recorded = self.recorded_screen(label)["inverse"].as_array();
+        let want: Vec<(usize, usize, usize)> = recorded
+            .into_iter()
+            .flatten()
+            .map(|run| {
+                let at = |i: usize| run[i].as_u64().unwrap() as usize;
+                (at(0), at(1), at(2))
+            })
+            .filter(|(at, ..)| rows.contains(at))
+            .collect();
+        assert_eq!(drawn, want, "{} {label}: inverse", self.recorded["case"]);
     }
 
     /// Compares every row below the header.
@@ -224,11 +244,13 @@ impl Case {
         self.assert_rows(capture, label, 4..40);
     }
 
-    /// Compares the rows of the dialog open after step `label`, from its rule down.
+    /// Compares the rows of the dialog open after step `label`, from its rule down, where the
+    /// terminal's cursor is hidden.
     fn assert_dialog(&self, capture: &Capture, label: &str) {
         let want = self.screen(label);
         let from = want.iter().position(|row| row.starts_with('─')).unwrap();
         self.assert_rows(capture, label, from..40);
+        assert!(!capture.screen(label)["cursor"]["visible"].bool(), "{label}");
     }
 }
 
@@ -404,7 +426,7 @@ fn a_thrown_error_shows_the_failure_rows() {
     assert!(told.contains(summary), "{told}");
 }
 
-/// t-invalid, t-unknown and r-named-deny: a script or name the call cannot run, and a deny rule
+/// t-syntax, t-invalid, t-unknown and r-named-deny: a script or name the call cannot run, and a deny rule
 /// for the name, leave the error under the call's row.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
@@ -412,6 +434,11 @@ fn a_call_that_cannot_run_shows_its_error_under_its_row() {
     // Ryuzi words a script's failure its own way after the recorded first words (ticket 41),
     // and has no built-in deep-research to list for an unknown name (ticket 55).
     for (name, label, error) in [
+        (
+            "t-syntax",
+            "done",
+            "  ⎿  Error: Invalid workflow script: ",
+        ),
         ("t-invalid", "done", "  ⎿  Error: Invalid workflow script: "),
         (
             "t-unknown",
@@ -434,6 +461,18 @@ fn a_call_that_cannot_run_shows_its_error_under_its_row() {
         let got = row(screen, 9).replace('\u{a0}', " ");
         assert!(got.starts_with(error), "{name}: {got}");
     }
+}
+
+/// t-phases: a run of two agents counts both on its call row and on its row under the composer.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_run_of_two_phases_counts_its_agents() {
+    let case = Case::new("t-phases");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    let capture = case.launch(steps, |_| {});
+    case.assert_screen(&capture, "done");
+    assert_eq!(case.agent_requests().len(), 2);
 }
 
 /// t-two: two runs have a row each under the composer, aligned by their names; each end is told
@@ -489,7 +528,7 @@ fn a_review_runs_the_script_only_after_yes() {
     assert_told(&case, "Review me first", r#"{"answer":"CHILD-ANSWER"}"#);
 }
 
-/// r-inline-no and r-inline-escape: No and Esc refuse the call; no agent starts, and the next
+/// r-inline, r-named and r-path: No and Esc refuse the call; no agent starts, and the next
 /// request carries the refusal.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
@@ -504,6 +543,24 @@ fn a_refused_or_dismissed_review_starts_nothing() {
             ],
         ),
         ("r-inline-escape", vec![press("escape", "Escape")]),
+        (
+            "r-named-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("down-3", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        (
+            "r-path-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        ("r-path-escape", vec![press("escape", "Escape")]),
     ] {
         let case = Case::new(name);
         let dismissed = name.ends_with("escape");
@@ -513,8 +570,13 @@ fn a_refused_or_dismissed_review_starts_nothing() {
         steps.extend(submit("more", "Again."));
         steps.push(wait_for("again", "AGAIN-ANSWER"));
         let capture = case.launch(steps, |_| {});
-        if !dismissed {
+        if name == "r-inline-no" {
             case.assert_dialog(&capture, "down-2");
+        }
+        // The named review's saved choice wraps with this run's folder, which
+        // `a_named_review_saves_the_rule_for_its_name` compares.
+        if name == "r-path-no" {
+            case.assert_dialog(&capture, "dialog");
         }
         case.assert_screen(&capture, "answered");
         case.assert_screen(&capture, "again");
