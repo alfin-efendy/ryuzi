@@ -954,9 +954,14 @@ impl Outgoing {
         interrupt: &Interrupt,
         compacting: impl Fn() + Sync,
     ) -> Option<Result<(Option<String>, Reply), TurnError>> {
+        // The summary keeps the last tool exchange, so it needs a reply before that one: the
+        // first Turn of a print run compacts after its second round, never after its first
+        // (stock fix-compact-window sonnet55-two-rounds; n112 ac2-midturn-print, too_few_groups).
+        let tail = crate::domain::journal::paired_tool_tail(messages)?;
         if settings.disabled
-            || !enough_history(messages)
-            || crate::domain::journal::paired_tool_tail(messages).is_none()
+            || !messages[..tail].iter().any(|message| {
+                matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+            })
         {
             return None;
         }
@@ -1900,6 +1905,26 @@ impl Chat {
                 })
                 .collect();
             SelectedModel::parse(selected).resolve(active.as_deref(), &offers)
+        }
+    }
+
+    /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
+    /// (a Combo's target in use): a Model family the Agent tool offers names a Model of `main`'s
+    /// Provider ([`ModelRef::family_member`]); without one, the selection resolves as an ID and
+    /// gets the refusal it got before (spec f12-background-and-delegated-work R12).
+    pub fn subagent_resolver(
+        &self,
+        main: &ModelRef,
+    ) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
+        let resolve = self.resolver();
+        let main = main.clone();
+        let offers = self.offers();
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        let listed = offer.map(|offer| offer.models.map(<[String]>::to_vec));
+        move |selected| {
+            let member = (listed.as_ref())
+                .and_then(|models| main.family_member(selected, models.as_deref()));
+            member.map_or_else(|| resolve(selected), Ok)
         }
     }
 

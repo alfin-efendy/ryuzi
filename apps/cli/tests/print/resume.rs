@@ -35,6 +35,8 @@ enum Until {
     Sent(&'static str),
     /// The sub-agent of this key sent its request of this number, from 0.
     Asked(&'static str, usize),
+    /// The sub-agent of this key had its request of this number, from 0, answered.
+    Answered(&'static str, usize),
 }
 
 /// The order a case's held replies are released in: the conversation and the number of the reply
@@ -126,6 +128,8 @@ fn reached(case: &Case, until: &Until) -> bool {
                 .any(|seq| !case.requests(&[CHILD]).contains(seq))
         }
         Until::Asked(key, n) => case.requests(&[CHILD, key]).len() > *n,
+        Until::Answered(key, n) => (case.requests(&[CHILD, key]).get(*n))
+            .is_some_and(|seq| case.at("response", *seq).is_some()),
     }
 }
 
@@ -136,11 +140,19 @@ fn replay(name: &str) -> Replayed {
 
 /// [`replay`] with `more` arguments.
 fn replay_with(name: &str, more: &[&str]) -> Replayed {
+    replay_scheduled(name, schedule(name), more)
+}
+
+/// [`replay_with`], releasing the held replies in the order `schedule` gives.
+fn replay_scheduled(
+    name: &str,
+    schedule: Vec<(&'static str, usize, Until)>,
+    more: &[&str],
+) -> Replayed {
     let recorded = recorded(name);
     let dirs = FreshDirs::new();
     fs::write(dirs.workspace.join("note.txt"), "NOTE_CONTENT_57\n").unwrap();
     fs::write(dirs.workspace.join("other.txt"), "OTHER_CONTENT_57\n").unwrap();
-    let schedule = schedule(name);
     let gate = |conversation: &str, n: usize| Case::gate(&dirs, &format!("{conversation}-{n}"));
     let mut queue = Vec::new();
     for (conversation, entries) in recorded["queue"].as_object().unwrap() {
@@ -623,6 +635,17 @@ fn a_message_left_when_a_sub_agent_ends_resumes_it_once() {
     for name in ["p-race", "p-race-two", "p-two"] {
         replay(name).check();
     }
+}
+
+/// p-two with alpha's end taken up before the main Turn ends: SENT_DONE waits until alpha's
+/// reply has gone out, so the Turn writes the end and the run the queued message goes on with,
+/// and the notification Turn then tells the same end. Each is written once, as the recording
+/// has them, whichever comes first (fix-check of compact-window, 2026-12-23).
+#[test]
+fn an_end_taken_up_within_the_turn_is_written_once() {
+    let mut order = schedule("p-two");
+    order.insert(2, ("main", 5, Until::Answered(ALPHA, 2)));
+    replay_scheduled("p-two", order, &[]).check();
 }
 
 /// AC1 (p-byid, p-unnamed): by agent ID, which the result's message cuts to seven characters.
