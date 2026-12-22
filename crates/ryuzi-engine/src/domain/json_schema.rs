@@ -6,6 +6,7 @@
 //! words, in the order the comparator checks the keywords.
 
 use std::sync::LazyLock;
+use std::thread;
 
 use serde_json::{Map, Number, Value};
 
@@ -22,8 +23,30 @@ use refs::{Lost, Refs};
 pub type Patterns = fn(pattern: &str, flags: &str, text: &str) -> Result<bool, String>;
 
 /// What stands for the whole result when a schema's references lead around one value
-/// (workflow-schema-print.json, answers).
+/// (workflow-schema-print.json, answers) or on through too many schemas.
 const ENDLESS: &str = "Maximum call stack size exceeded.";
+
+/// How many schemas are read one within another, references followed, and the stack that holds
+/// them. The comparator goes on until its engine's stack ends; this is far more than an answer
+/// as deep as JSON can be asks of a schema.
+const LEVELS: usize = 2_000;
+const STACK: usize = 64 * 1024 * 1024;
+
+/// Runs `walk`, which reads up to [`LEVELS`] schemas one within another, on a stack that holds
+/// them.
+fn deep<T: Send>(walk: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
+    thread::scope(|scope| {
+        let walking = thread::Builder::new()
+            .name("schema".into())
+            .stack_size(STACK)
+            .spawn_scoped(scope, walk);
+        walking.map_or(Err(ENDLESS.to_owned()), |walking| {
+            walking
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    })
+}
 
 /// The names every JavaScript object has: the comparator finds such a member in any object
 /// (chunk-wvbg23tp.js `E`; answers, a required `constructor`).
@@ -62,18 +85,21 @@ fn idle(schema: &Value) -> bool {
 /// Each way `data` fails `schema`, as `<path>: <words>`, in the comparator's order; none when it
 /// satisfies it. Err: the words that stand for the whole check.
 pub fn validate(schema: &Value, data: &Value, patterns: Patterns) -> Result<Vec<String>, String> {
-    // A schema the comparator refuses for its `$id`s is checked with those read before.
-    let (refs, _) = Refs::of(schema);
-    let base = refs.base().to_owned();
-    let mut check = Check {
-        refs,
-        patterns,
-        open: Vec::new(),
-    };
-    let mut failures = Vec::new();
-    check
-        .at(schema, &base, data, "", &mut failures)
-        .map_err(|Endless| ENDLESS.to_owned())?;
+    let failures = deep(|| {
+        // A schema the comparator refuses for its `$id`s is checked with those read before.
+        let (refs, _) = Refs::of(schema);
+        let base = refs.base().to_owned();
+        let mut check = Check {
+            refs,
+            patterns,
+            level: 0,
+        };
+        let mut failures = Vec::new();
+        check
+            .at(schema, &base, data, "", &mut failures)
+            .map_err(|Endless| ENDLESS.to_owned())?;
+        Ok(failures)
+    })?;
     Ok(failures
         .into_iter()
         .map(|(path, words)| match path.as_str() {
@@ -257,7 +283,8 @@ fn inspect(
     Ok(())
 }
 
-/// References that led back to a value they were already checking.
+/// More than [`LEVELS`] schemas one within another: references that lead back to the value they
+/// were checking, or on and on.
 struct Endless;
 
 type Walked = Result<(), Endless>;
@@ -266,8 +293,8 @@ type Walked = Result<(), Endless>;
 struct Check<'a> {
     refs: Refs<'a>,
     patterns: Patterns,
-    /// The references followed now: each target with the value it checks.
-    open: Vec<(*const Value, *const Value)>,
+    /// How many schemas are being checked now, one within another.
+    level: usize,
 }
 
 impl<'a> Check<'a> {
@@ -307,6 +334,24 @@ impl<'a> Check<'a> {
         if idle(schema) {
             return Ok(());
         }
+        if self.level == LEVELS {
+            return Err(Endless);
+        }
+        self.level += 1;
+        let walked = self.keywords(members, base, data, path, out);
+        self.level -= 1;
+        walked
+    }
+
+    /// Adds each way `data`, at `path`, fails the keywords `members` of a schema.
+    fn keywords(
+        &mut self,
+        members: &'a Map<String, Value>,
+        base: &str,
+        data: &Value,
+        path: &str,
+        out: &mut Failures,
+    ) -> Walked {
         let alone = !members
             .keys()
             .any(|keyword| keyword != "$ref" && ruled(keyword));
@@ -367,14 +412,7 @@ impl<'a> Check<'a> {
             Err(Lost::Unknown) => return Ok(()),
             Err(Lost::Endless) => return Err(Endless),
         };
-        let open = (std::ptr::from_ref(target), std::ptr::from_ref(data));
-        if self.open.contains(&open) {
-            return Err(Endless);
-        }
-        self.open.push(open);
-        let walked = self.at(target, &base, data, path, out);
-        self.open.pop();
-        walked
+        self.at(target, &base, data, path, out)
     }
 
     /// The failures of `data` against `schema`, apart from those of the schema around it; none
@@ -993,6 +1031,48 @@ mod tests {
             "/a/b: must be string"
         );
         assert_eq!(words(schema, json!({"a":{"b":"x"}})), "");
+    }
+
+    /// A schema of `links` definitions, each of which refers to the next.
+    fn chain(links: usize) -> Value {
+        let mut defs = Map::new();
+        for n in 0..links {
+            let next = json!({"allOf":[{"$ref":format!("#/$defs/d{}", n + 1)}]});
+            defs.insert(format!("d{n}"), next);
+        }
+        defs.insert(format!("d{links}"), json!({"type":"integer"}));
+        json!({"type":"object","properties":{"a":{"$ref":"#/$defs/d0"}},"$defs":defs})
+    }
+
+    /// References that lead on without end give the comparator's words, not the end of the
+    /// process; a chain that a schema can sensibly have, and a tree as deep as JSON can be, are
+    /// followed to their end.
+    #[test]
+    fn a_long_chain_of_references_ends_in_words() {
+        let judged = std::thread::spawn(|| {
+            let long = chain(20_000);
+            let tree = json!({"type":"object","properties":{"a":{"$ref":"#/$defs/t"}},
+                "$defs":{"t":{"allOf":[{"$ref":"#/$defs/u"}]},
+                    "u":{"properties":{"n":{"$ref":"#/$defs/t"},"v":{"type":"integer"}}}}});
+            let mut deep = json!({"v":"x"});
+            for _ in 0..120 {
+                deep = json!({ "n": deep });
+            }
+            (
+                check_agent_schema(&long, plain),
+                validate(&long, &json!({"a":"x"}), plain),
+                check_agent_schema(&chain(100), plain),
+                failures(&chain(100), &json!({"a":"x"})),
+                failures(&tree, &json!({ "a": deep })).len(),
+            )
+        })
+        .join()
+        .unwrap();
+        assert_eq!(judged.0, Err(Fault::Invalid(ENDLESS.into())));
+        assert_eq!(judged.1, Err(ENDLESS.into()));
+        assert_eq!(judged.2, Ok(()));
+        assert_eq!(judged.3, ["/a: must be integer"]);
+        assert_eq!(judged.4, 1);
     }
 
     /// A bound is written as JavaScript writes a number.

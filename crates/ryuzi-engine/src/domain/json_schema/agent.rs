@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use serde_json::{json, Map, Value};
 
 use super::refs::{self, Lost, Refs};
-use super::{Patterns, ENDLESS, INHERITED};
+use super::{Patterns, ENDLESS, INHERITED, LEVELS};
 
 /// Why a workflow agent's schema is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,15 +165,19 @@ pub fn check_agent_schema(schema: &Value, patterns: Patterns) -> Result<(), Faul
     if !wrong.is_empty() {
         return Err(Fault::Invalid(wrong.join(", ")));
     }
-    let (refs, read) = Refs::of(schema);
-    read.map_err(Fault::Invalid)?;
-    let base = refs.base().to_owned();
-    let mut strict = Strict {
-        refs,
-        patterns,
-        seen: HashSet::new(),
-    };
-    strict.at(schema, &base).map_err(Fault::Invalid)?;
+    let prepared = super::deep(|| {
+        let (refs, read) = Refs::of(schema);
+        read?;
+        let base = refs.base().to_owned();
+        let mut strict = Strict {
+            refs,
+            patterns,
+            seen: HashSet::new(),
+            level: 0,
+        };
+        strict.at(schema, &base)
+    });
+    prepared.map_err(Fault::Invalid)?;
     if root.get("type").and_then(Value::as_str) != Some("object") {
         return Err(Fault::Unusable(
             r#"the root schema must declare type "object": a tool's input is an object, so wrap an array or a primitive in an object property"#
@@ -377,6 +381,8 @@ struct Strict<'a> {
     refs: Refs<'a>,
     patterns: Patterns,
     seen: HashSet<*const Value>,
+    /// How many schemas are being checked now, one within another.
+    level: usize,
 }
 
 impl<'a> Strict<'a> {
@@ -394,6 +400,11 @@ impl<'a> Strict<'a> {
             return Err("async schema in sync schema".into());
         }
         types(members)?;
+        if self.level == LEVELS {
+            return Err(ENDLESS.to_owned());
+        }
+        self.level += 1;
+        // A failure ends the whole check, so the level is not taken back then.
         for (keyword, kinds) in RULES {
             let Some(value) = members.get(*keyword) else {
                 continue;
@@ -404,6 +415,7 @@ impl<'a> Strict<'a> {
             }
             self.rule(keyword, value, members, base)?;
         }
+        self.level -= 1;
         Ok(())
     }
 
@@ -1007,6 +1019,18 @@ mod tests {
             r#"strict mode: unknown keyword: "$anchor""#
         );
         assert_eq!(invalid(anchored("1 x")), r#"invalid anchor "1 x""#);
+    }
+
+    /// The keywords of lists are prepared in the comparator's order, `uniqueItems` after
+    /// `contains` (chunk-ketkdk7y.js `cn`, `ln` and `before`; source only, unmeasured).
+    #[test]
+    fn unique_items_is_read_after_contains() {
+        let schema = json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/w"}},
+            "$defs": {"w": {"uniqueItems": 1, "contains": {"example": 1}}}});
+        assert_eq!(
+            invalid(schema),
+            r#"strict mode: unknown keyword: "example""#
+        );
     }
 
     /// What the comparator's validator takes: annotations, a definition nothing refers to, a

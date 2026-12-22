@@ -62,7 +62,8 @@ fn main_replies(case: &Value) -> [String; 3] {
     let call = &queue[0]["toolUse"];
     let routed = |script: String| format!("@match {OFFERS_WORKFLOW}\n\n{script}");
     let input = json!({"script": case["script"]}).to_string();
-    let text = |entry: &Value| entry["text"].as_str().unwrap().to_owned();
+    // A queue that ends in an agent's refusal names no text for the notification's Turn.
+    let text = |entry: &Value| entry["text"].as_str().unwrap_or("ok").to_owned();
     [
         routed(tool_use_script(
             "msg_wf44",
@@ -76,7 +77,7 @@ fn main_replies(case: &Value) -> [String; 3] {
 }
 
 /// A reply to an agent's request whose task holds `words`, with more directives, such as a hold.
-fn agent_reply(words: &str, more: &str, script: String) -> String {
+pub(super) fn agent_reply(words: &str, more: &str, script: String) -> String {
     let more = if more.is_empty() {
         String::new()
     } else {
@@ -86,12 +87,12 @@ fn agent_reply(words: &str, more: &str, script: String) -> String {
 }
 
 /// An agent's text reply `text`.
-fn agent_text(words: &str, more: &str, text: &str) -> String {
+pub(super) fn agent_text(words: &str, more: &str, text: &str) -> String {
     agent_reply(words, more, text_script("msg_agent44", text))
 }
 
 /// A print run of the recorded case: its directories, its mock and the running binary.
-struct Running {
+pub(super) struct Running {
     dirs: Option<FreshDirs>,
     mock: Option<MockProvider>,
     child: Option<Child>,
@@ -100,11 +101,18 @@ struct Running {
 
 impl Running {
     /// Starts the recorded `case` with the agent replies `agents`, the variables `envs` besides
-    /// the recorded ones, and its local permission rules.
-    fn start(case: &Value, agents: Vec<String>, envs: &[(&str, &str)]) -> Running {
+    /// the recorded ones, its local permission rules and its files, with `.claude` as `.ryuzi`
+    /// (ADR 0005).
+    pub(super) fn start(case: &Value, agents: Vec<String>, envs: &[(&str, &str)]) -> Running {
         let permissions = case["localSettings"]["permissions"].clone();
         let dirs = workspace(permissions);
         let ws = dirs.workspace.to_string_lossy().into_owned();
+        for file in case["files"].as_array().into_iter().flatten() {
+            let path = file["path"].as_str().unwrap().replace(".claude", ".ryuzi");
+            let path = dirs.workspace.join(path.strip_prefix("{ws}/").unwrap());
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file["text"].as_str().unwrap()).unwrap();
+        }
         let [call, after, note] = main_replies(case);
         let mut queue = vec![call, after];
         queue.extend(agents.into_iter().map(|reply| {
@@ -143,6 +151,11 @@ impl Running {
             child: Some(child),
             started: Instant::now(),
         }
+    }
+
+    /// The run's working directory.
+    pub(super) fn workspace(&self) -> &Path {
+        &self.dirs.as_ref().unwrap().workspace
     }
 
     /// The requests the mock got so far, in order.
@@ -191,7 +204,7 @@ impl Running {
     }
 
     /// Waits for the run to end, and gives its output and every record of the mock.
-    fn finish(mut self) -> Finished {
+    pub(super) fn finish(mut self) -> Finished {
         let output = self.child.take().unwrap().wait_with_output().unwrap();
         let log = self.mock.take().unwrap().finish_log();
         let log: Vec<Value> = log
@@ -295,15 +308,15 @@ fn requests_of(log: &[Value]) -> Vec<Request> {
 }
 
 /// A finished run.
-struct Finished {
-    output: Output,
+pub(super) struct Finished {
+    pub(super) output: Output,
     requests: Vec<Request>,
     workspace: std::path::PathBuf,
     _dirs: FreshDirs,
 }
 
 impl Finished {
-    fn records(&self) -> Vec<Value> {
+    pub(super) fn records(&self) -> Vec<Value> {
         assert_eq!(String::from_utf8_lossy(&self.output.stderr), "");
         assert_eq!(self.output.status.code(), Some(0));
         let stdout = std::str::from_utf8(&self.output.stdout).unwrap();
@@ -318,7 +331,7 @@ impl Finished {
     }
 
     /// The notification's text: the last user text of the last request.
-    fn notification(&self) -> &str {
+    pub(super) fn notification(&self) -> &str {
         self.requests.last().unwrap().last_prompt()
     }
 }
@@ -349,7 +362,7 @@ fn sequence(case: &Value) -> Vec<String> {
 }
 
 /// The text between `<name>` and `</name>` in `text`.
-fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let (_, rest) = text.split_once(&format!("<{name}>"))?;
     rest.split_once(&format!("</{name}>"))
         .map(|(inner, _)| inner)
@@ -746,7 +759,7 @@ fn under_a_limit_of_two_a_pipeline_item_advances_without_waiting_for_the_other()
 }
 
 /// The path of a gate file in `folder`.
-fn gate(folder: &Path, name: &str) -> String {
+pub(super) fn gate(folder: &Path, name: &str) -> String {
     folder.join(name).to_string_lossy().into_owned()
 }
 

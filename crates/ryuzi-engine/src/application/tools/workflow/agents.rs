@@ -16,21 +16,30 @@
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
 //! words a script is told are Ryuzi's own (ADR 0025 as amended by ADR 0079).
+//!
+//! Where the client keeps records ([`super::records`]), the run journals each attempt and how its
+//! call ended under the call's replay key, has each agent's conversation recorded, and writes its
+//! snapshot when it ends (ticket 47).
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::super::agent::Template;
+use super::super::agent::{Template, TERMINATED};
+use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
+use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
+use crate::application::session::Recorder;
 use crate::application::workflow::globals::{
-    AgentCall, Callbacks, Progress, Reference, Resolution,
+    AgentCall, Callbacks, Helper, Progress, Reference, Resolution,
 };
+use crate::application::workflow::journal::Entry;
 use crate::application::workflow::Answer;
 use crate::domain::action::ToolUse;
 use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
@@ -60,6 +69,13 @@ const LAST_ERROR: usize = 600;
 /// The longest default label: a prompt's first 60 UTF-16 code units (chunk-dy1shxyf.js,
 /// `Ioa(bt,60)`).
 const LABEL_UNITS: usize = 60;
+
+/// The most lines a run's log keeps: later ones are dropped (chunk-1f6nf5nf.js `zKa`).
+const LOG_LINES: usize = 1000;
+
+/// The most UTF-16 code units of a run's failures its notification lists (chunk-j66yfj5v.js
+/// `te`).
+const FAILURE_UNITS: usize = 40_000;
 
 /// What comes before a workflow agent's task (chunk-dy1shxyf.js `bKs`;
 /// workflow-agents-print.json, one, agentRequest.userTexts): Ryuzi's own words for the
@@ -104,15 +120,22 @@ pub struct Attempt {
     /// The StructuredOutput tool of a call with `schema`: the agent is offered it, and it keeps
     /// what the agent's calls of it did.
     pub structured: Option<Structured>,
+    pub begin: Begin,
 }
 
+/// Told the ID of an attempt's agent and the Model it goes to, before its first request: what
+/// records its conversation, if anything does.
+pub type Begin = Box<dyn FnOnce(&str, &str) -> Option<Recorder> + Send>;
+
 /// How an attempt ended on the shared child runner: with the agent's final message; failed for
-/// this reason; given up after a request showed no progress for the attempt's stall time; or
+/// this reason; failed for this reason once the Provider refused a request of it for a rate limit
+/// (HTTP 429); given up after a request showed no progress for the attempt's stall time; or
 /// stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
     Completed(String),
     Failed(String),
+    Limited(String),
     Stalled,
     Stopped,
 }
@@ -121,6 +144,10 @@ pub enum End {
 /// notification counts for it however it ended, and the calls it was denied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spawned {
+    /// The agent's ID; empty when none started.
+    pub id: String,
+    /// The name of every tool use its replies asked for, in order.
+    pub tools: Vec<String>,
     pub usage: Usage,
     pub tokens: u64,
     pub tool_uses: usize,
@@ -291,6 +318,13 @@ struct Crew {
     /// How long an agent's request may show no progress when its call sets no stallMs.
     stall: Option<Duration>,
     tally: Mutex<Tally>,
+    /// Where the run's records go once it is launched, when its client keeps them.
+    keeping: Mutex<Option<(Keeping, Place)>>,
+    /// The records of the launched run.
+    kept: OnceLock<Kept>,
+    /// The calls a rate limit refused that the journal does not tell as failed yet: the replay
+    /// key of each and its agent (chunk-dy1shxyf.js `Lo`).
+    refused: Mutex<Vec<(String, String)>>,
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
     stopped: AtomicBool,
@@ -306,6 +340,49 @@ struct Tally {
     counts: Counts,
     usage: Usage,
     denials: Vec<ToolUse>,
+    progressed: Progressed,
+    failures: Failures,
+}
+
+/// Why agents and slots of a run failed, a line for each while there is room for it.
+#[derive(Default)]
+struct Failures {
+    lines: Vec<String>,
+    /// The UTF-16 code units of the lines, each with its line feed.
+    units: usize,
+    /// How many came after there was no room.
+    left_out: usize,
+}
+
+impl Failures {
+    fn add(&mut self, line: String) {
+        let units = utf16_len(&line) + 1;
+        if self.left_out > 0 || self.units + units > FAILURE_UNITS {
+            self.left_out += 1;
+        } else {
+            self.units += units;
+            self.lines.push(line);
+        }
+    }
+
+    /// The lines, with a note in Ryuzi's words of how many more there were.
+    fn told(&self) -> Option<String> {
+        let more = match self.left_out {
+            0 if self.lines.is_empty() => return None,
+            0 => String::new(),
+            1 => "\n… (1 more failure is not shown)".into(),
+            more => format!("\n… ({more} more failures are not shown)"),
+        };
+        Some(self.lines.join("\n") + &more)
+    }
+}
+
+/// The records of a launched run, with what its snapshot tells of its launch.
+struct Kept {
+    book: Book,
+    header: Header,
+    started: u64,
+    model: Option<String>,
 }
 
 impl Crew {
@@ -324,6 +401,9 @@ impl Agents {
             total,
             stall,
             tally: Mutex::default(),
+            keeping: Mutex::default(),
+            kept: OnceLock::new(),
+            refused: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
             children: OnceLock::new(),
@@ -335,6 +415,74 @@ impl Agents {
     pub fn reading(self, patterns: Patterns) -> Self {
         let _ = self.0.patterns.set(patterns);
         self
+    }
+
+    /// Keeps the run's records with `keeping` in the Session's folder `place`, from its launch.
+    pub fn keep_records(&self, keeping: Keeping, place: Place) {
+        *lock(&self.0.keeping) = Some((keeping, place));
+    }
+
+    /// The run `run` was launched with `header`: its journal opens and the phases its `meta`
+    /// names are the first of its progress (chunk-dy1shxyf.js, `for(let P of _??[])Ho(P)`).
+    pub fn launched(&self, run: &str, header: Header) {
+        let Some((keeping, place)) = lock(&self.0.keeping).take() else {
+            return;
+        };
+        let book = Book::new(keeping, place, run);
+        let mut tally = lock(&self.0.tally);
+        for phase in &header.phases {
+            if let Some(title) = phase["title"].as_str() {
+                tally.progressed.phase(title);
+            }
+        }
+        drop(tally);
+        book.note(Entry::Launched);
+        let model = book.model();
+        let _ = self.0.kept.set(Kept {
+            book,
+            header,
+            started: records::now(),
+            model,
+        });
+    }
+
+    /// The run's journal, when its records are kept.
+    pub fn journal(&self) -> Option<PathBuf> {
+        self.0.kept.get().map(|kept| kept.book.journal())
+    }
+
+    /// Writes the snapshot of the run, which ended with `status` after `took`, with what it
+    /// returned or why it did not.
+    pub fn ended(
+        &self,
+        status: &'static str,
+        result: Option<Value>,
+        error: Option<String>,
+        took: Duration,
+    ) {
+        let Some(kept) = self.0.kept.get() else {
+            return;
+        };
+        let tally = lock(&self.0.tally);
+        let ending = Ending {
+            status,
+            result,
+            error,
+            duration_ms: u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
+            agents: tally.counts.agents,
+            tokens: tally.counts.tokens,
+            tool_calls: tally.counts.tool_uses,
+        };
+        let launch = (kept.started, kept.model.as_deref());
+        let snapshot =
+            records::snapshot(&kept.book, &kept.header, launch, &tally.progressed, ending);
+        drop(tally);
+        kept.book.snapshot(&snapshot);
+    }
+
+    /// Why agents and slots of the run failed, a line for each, or nothing when none did.
+    pub fn failures(&self) -> Option<String> {
+        lock(&self.0.tally).failures.told()
     }
 
     /// Answers the run's workflow() calls as `children` does. A run's launch sets it, once.
@@ -405,6 +553,124 @@ impl Crew {
         }
     }
 
+    /// Journals `entry`, when the run's records are kept.
+    fn note(&self, entry: Entry<'_>) {
+        if let Some(kept) = self.kept.get() {
+            kept.book.note(entry);
+        }
+    }
+
+    /// Adds `line` to the run's log, while it has room; the middle of a long line is cut.
+    fn log(&self, line: String) {
+        let logs = &mut lock(&self.tally).progressed.logs;
+        if logs.len() < LOG_LINES {
+            logs.push(cut_middle(line));
+        }
+    }
+
+    /// Adds `line`, why an agent or a slot failed, to the run's failures and its log.
+    fn fail(&self, line: String) {
+        let line = cut_middle(line);
+        lock(&self.tally).failures.add(line.clone());
+        self.log(line);
+    }
+
+    /// Changes what the snapshot tells of the call numbered `index`.
+    fn tell(&self, index: usize, change: impl FnOnce(&mut Told)) {
+        if let Some(told) = lock(&self.tally).progressed.of(index) {
+            change(told);
+            told.changed = records::now();
+        }
+    }
+
+    /// What an attempt of the call numbered `index` runs once its agent has an ID: it journals
+    /// the start, writes the agent's metadata and gives what records its conversation.
+    fn begin(self: &Arc<Self>, index: usize, key: &str, label: &str) -> Begin {
+        let crew = self.clone();
+        let (key, label) = (key.to_owned(), label.to_owned());
+        Box::new(move |agent, model| {
+            let phase = lock(&crew.tally)
+                .rows
+                .get(index - 1)
+                .and_then(|row| row.phase.clone());
+            crew.tell(index, |told| {
+                told.agent = Some(agent.to_owned());
+                told.model = Some(model.to_owned());
+                told.started.get_or_insert_with(records::now);
+            });
+            let kept = crew.kept.get()?;
+            kept.book.note(Entry::Started {
+                key: &key,
+                agent,
+                label: &label,
+                phase: phase.as_deref(),
+            });
+            let mut meta = json!({
+                "agentType": NAME,
+                "isBuiltIn": true,
+                "description": label,
+            });
+            if let Some(phase) = phase {
+                meta["workflowPhase"] = phase.into();
+            }
+            for (name, value) in [
+                ("spawnDepth", json!(1)),
+                ("requestShape", json!("foreground")),
+                ("requestNonInteractive", json!(true)),
+                ("model", json!(model)),
+                ("modelNotNamed", json!(true)),
+                ("pickedEffortModel", json!(model)),
+                ("inWorkflowRun", json!(true)),
+            ] {
+                meta[name] = value;
+            }
+            kept.book.agent(agent, &meta)
+        })
+    }
+
+    /// Journals that the call with `key` failed, for its last agent `agent`, if one started. A
+    /// run that is being stopped leaves the call started (chunk-dy1shxyf.js `dt`).
+    fn journal_failure(&self, key: &str, agent: &str) {
+        if !self.stopped() {
+            self.note(Entry::Failed { key, agent });
+        }
+    }
+
+    /// Journals the result of `call`, which the agent `agent` gave after it used `tools`: each
+    /// tool once, in the order it first used them (chunk-dy1shxyf.js `br`). Before it come the
+    /// failures of the calls a rate limit had refused when this one was made: an answer after
+    /// them shows the limit did not end the run (`Kt`).
+    fn journal_result(&self, call: &Keyed, agent: &str, result: &Value, tools: &[String]) {
+        let Some(kept) = self.kept.get() else {
+            return;
+        };
+        let refused: Vec<_> = {
+            let mut refused = lock(&self.refused);
+            let (told, left) = std::mem::take(&mut *refused)
+                .into_iter()
+                .partition(|(key, _)| call.refused.contains(key));
+            *refused = left;
+            told
+        };
+        for (key, agent) in &refused {
+            self.journal_failure(key, agent);
+        }
+        let mut used: Vec<String> = Vec::new();
+        for tool in tools {
+            let known = super::super::specs::TOOLS.iter().any(|t| t.name == tool);
+            if known && !used.contains(tool) {
+                used.push(tool.clone());
+            }
+        }
+        kept.book.note(Entry::Result {
+            key: &call.key,
+            agent,
+            result,
+            tools: &used,
+            session: kept.book.session(),
+        });
+    }
+
     /// Runs the call numbered `index` to its end, starting it again after each stall up to
     /// [`RETRIES`] times, and answers it: with the final message, or with a `schema` the input
     /// of the agent's accepted StructuredOutput call; with `null` when the agent failed or its
@@ -413,16 +679,17 @@ impl Crew {
     /// budget was spent before it could start, or it completed without an accepted call. A
     /// stopped run answers nothing. Every attempt's tokens and tool uses count, however it ended
     /// (chunk-j66yfj5v.js `R6l`).
-    fn run(
-        &self,
-        index: usize,
-        prompt: &str,
-        label: &str,
-        schema: Option<&Value>,
-        stall: Option<Duration>,
-        answer: Answer,
-    ) {
+    fn run(self: &Arc<Self>, index: usize, call: &Keyed, wanted: &Wanted, answer: Answer) {
+        let Wanted {
+            prompt,
+            label,
+            schema,
+            stall,
+        } = wanted;
+        let (schema, stall) = (schema.as_ref(), *stall);
+        let key = &*call.key;
         let mut attempt = 1;
+        let mut last = String::new();
         loop {
             if self.stopped() {
                 return;
@@ -430,9 +697,16 @@ impl Crew {
             if let Some(message) = self.over_budget() {
                 lock(&self.tally).counts.errors += 1;
                 self.set(index, State::Failed, attempt);
+                self.tell(index, |told| {
+                    told.stage = Stage::Error;
+                    told.error = Some(message.clone());
+                });
+                self.journal_failure(key, &last);
                 return answer.error(message);
             }
             self.set(index, State::Running, attempt);
+            self.tell(index, |told| told.attempt = attempt);
+            let asked = records::now();
             let cancel = Cancel::default();
             lock(&self.running).push((index, cancel.clone()));
             // A stop between the check above and the handle's registration reaches it here.
@@ -446,20 +720,39 @@ impl Crew {
             // Each attempt counts its own failed calls.
             let structured =
                 schema.map(|schema| Structured::for_agent(schema.clone(), self.patterns()));
+            // The snapshot names the call by its latest attempt; its journal and metadata keep
+            // the call's own label.
+            self.tell(index, |told| told.label.clone_from(&named));
             let waiting = (self.start)(Attempt {
                 prompt: framed(prompt),
                 label: named,
                 stall,
                 cancel,
                 structured: structured.clone(),
+                begin: self.begin(index, key, label),
             });
             let spawned = waiting();
+            last.clone_from(&spawned.id);
             lock(&self.running).retain(|(running, _)| *running != index);
+            let took = records::now().saturating_sub(asked);
+            self.tell(index, |told| {
+                told.tokens += spawned.tokens;
+                told.tool_calls += spawned.tool_uses;
+                if let Some(tool) = spawned.tools.last() {
+                    told.last_tool = Some(tool.clone());
+                }
+                if told.tokens > 0 {
+                    told.stage = Stage::Progress;
+                }
+            });
             let mut tally = lock(&self.tally);
             tally.usage = std::mem::take(&mut tally.usage) + spawned.usage;
             tally.denials.extend(spawned.denials);
             tally.counts.tokens += spawned.tokens;
             tally.counts.tool_uses += spawned.tool_uses;
+            // Why a call that answers null or fails did so, for its snapshot.
+            let mut why = None;
+            let limited = matches!(spawned.end, End::Limited(_));
             let ended = match spawned.end {
                 // Whatever an attempt ends with once its run was stopped is no outcome of its
                 // call.
@@ -472,8 +765,15 @@ impl Crew {
                 End::Completed(text) => {
                     Some(completed(&mut tally.counts, structured.as_ref(), text))
                 }
-                End::Failed(_) | End::Stopped => {
+                End::Failed(reason) | End::Limited(reason) => {
                     tally.counts.errors += 1;
+                    let reason = reason.strip_prefix(TERMINATED).unwrap_or(&reason);
+                    why = Some(reason.to_owned());
+                    Some((State::Failed, Ok(Some(Value::Null))))
+                }
+                End::Stopped => {
+                    tally.counts.errors += 1;
+                    why = Some("the agent was stopped".to_owned());
                     Some((State::Failed, Ok(Some(Value::Null))))
                 }
                 End::Stalled if attempt <= RETRIES => None,
@@ -486,6 +786,7 @@ impl Crew {
                         1 => ", with 1 failed StructuredOutput call on the last one".to_owned(),
                         n => format!(", with {n} failed StructuredOutput calls on the last one"),
                     };
+                    why = Some(format!("stalled — no progress for {ms}ms"));
                     let message = format!(
                         "agent() stalled on all {attempt} attempts: each showed no progress for \
                          {ms} ms{calls}"
@@ -495,9 +796,45 @@ impl Crew {
             };
             drop(tally);
             let Some((state, settled)) = ended else {
+                self.log(format!(
+                    "[stall] agent \"{label}\" stalled (no progress) after {}s — retrying \
+                     ({attempt}/{RETRIES})",
+                    (took + 500) / 1000
+                ));
+                self.tell(index, |told| told.retried = true);
                 attempt += 1;
                 continue;
             };
+            match &settled {
+                Ok(Some(result)) if state == State::Done => {
+                    self.tell(index, |told| {
+                        told.stage = Stage::Done;
+                        told.result = match result {
+                            Value::String(text) => records::preview(text),
+                            object => records::preview(&object.to_string()),
+                        };
+                    });
+                    self.journal_result(call, &spawned.id, result, &spawned.tools);
+                }
+                _ => {
+                    if let (Some(why), Ok(_)) = (&why, &settled) {
+                        self.fail(format!("[{label}] failed: {why}"));
+                    }
+                    self.tell(index, |told| match &settled {
+                        // The agent is done, though its call throws for want of an object.
+                        Err(_) if state == State::Done => told.stage = Stage::Done,
+                        settled => {
+                            told.stage = Stage::Error;
+                            told.error = why.or_else(|| settled.as_ref().err().cloned());
+                        }
+                    });
+                    if limited {
+                        lock(&self.refused).push((key.to_owned(), last.clone()));
+                    } else {
+                        self.journal_failure(key, &last);
+                    }
+                }
+            }
             self.set(index, state, attempt);
             return match settled {
                 Ok(value) => answer.value(value),
@@ -505,6 +842,21 @@ impl Crew {
             };
         }
     }
+}
+
+/// What a call asks for: its prompt, its label, its schema and the stall time of its requests.
+struct Wanted {
+    prompt: String,
+    label: String,
+    schema: Option<Value>,
+    stall: Option<Duration>,
+}
+
+/// A call as the journal knows it.
+struct Keyed {
+    key: String,
+    /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
+    refused: Vec<String>,
 }
 
 impl Callbacks for Agents {
@@ -525,15 +877,31 @@ impl Callbacks for Agents {
             return answer.error(message);
         }
         let options = call.options.as_ref();
-        let label = label(&call.prompt, options);
+        let label = cut_middle(label(&call.prompt, options));
+        let refused = (lock(&crew.refused).iter())
+            .map(|(key, _)| key.clone())
+            .collect();
         let index = {
             let mut tally = lock(&crew.tally);
             tally.counts.agents += 1;
             let index = tally.counts.agents;
+            let phase = text_option(options, "phase").or(call.phase).map(cut_middle);
+            let queued = records::now();
+            tally.progressed.call(Told {
+                label: label.clone(),
+                phase: phase.clone(),
+                agent_type: text_option(options, "agentType"),
+                prompt: records::preview(&call.prompt),
+                model: crew.kept.get().and_then(|kept| kept.model.clone()),
+                queued,
+                changed: queued,
+                attempt: 1,
+                ..Told::default()
+            });
             tally.rows.push(Row {
                 index,
                 label: label.clone(),
-                phase: text_option(options, "phase").or(call.phase),
+                phase,
                 state: State::Queued,
                 attempt: 1,
             });
@@ -546,16 +914,30 @@ impl Callbacks for Agents {
             // No agent starts, and the call counts as one that failed (malformed).
             lock(&crew.tally).counts.errors += 1;
             crew.set(index, State::Failed, 1);
-            return answer.error(refusal(fault));
+            let message = refusal(fault);
+            crew.tell(index, |told| {
+                told.stage = Stage::Error;
+                told.error = Some(message.clone());
+            });
+            crew.journal_failure(&call.key, "");
+            return answer.error(message);
         }
         let stall = match options.and_then(|options| options.get("stallMs")) {
             None | Some(Value::Null) => crew.stall,
             Some(value) => stall_ms(value),
         };
-        let prompt = call.prompt;
+        let wanted = Wanted {
+            prompt: call.prompt,
+            label,
+            schema,
+            stall,
+        };
+        let call = Keyed {
+            key: call.key,
+            refused,
+        };
         let running = crew.clone();
-        let job: Job =
-            Box::new(move || running.run(index, &prompt, &label, schema.as_ref(), stall, answer));
+        let job: Job = Box::new(move || running.run(index, &call, &wanted, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
@@ -568,7 +950,38 @@ impl Callbacks for Agents {
         }
     }
 
-    fn progress(&self, _event: Progress) {}
+    /// The run's log keeps its lines, its failed slots and how its child workflows went; its
+    /// failures list the failed ones too, and its progress the phases it names.
+    fn progress(&self, event: Progress) {
+        match event {
+            Progress::Log(line) => self.0.log(line),
+            Progress::Phase(title) => {
+                let title = cut_middle(title);
+                lock(&self.0.tally).progressed.named(&title);
+            }
+            Progress::SlotFailed {
+                helper,
+                index,
+                error,
+            } => {
+                let helper = match helper {
+                    Helper::Parallel => "parallel",
+                    Helper::Pipeline => "pipeline",
+                };
+                self.0.fail(format!("{helper}[{index}] failed: {error}"));
+            }
+            Progress::ChildStarted { label, name } => {
+                lock(&self.0.tally).progressed.reserve(&label);
+                self.0.log(format!("▸ running dynamic workflow {name}"));
+            }
+            Progress::ChildDone { name, .. } => self.0.log(format!("▸ {name} done")),
+            Progress::ChildFailed { label, name, error } => {
+                let failure = cut_middle(format!("{label}: {error}"));
+                lock(&self.0.tally).failures.add(failure);
+                self.0.log(format!("▸ {name} failed: {error}"));
+            }
+        }
+    }
 
     /// The output tokens the run's agents spent so far: `budget.spent()`.
     fn spent(&self) -> u64 {

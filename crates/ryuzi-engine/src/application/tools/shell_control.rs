@@ -184,6 +184,12 @@ impl<E: Effects> Actions<E> {
         self.workflow_agents = Some((spawner, limit));
     }
 
+    /// Keeps the records of each workflow run that has agents with `keeping`, in the Session's
+    /// folder ([`workflow::records`]).
+    pub fn keep_workflow_records(&mut self, keeping: workflow::records::Keeping) {
+        self.workflow_records = Some(keeping);
+    }
+
     pub fn shell_count(&self) -> usize {
         self.tasks.len()
     }
@@ -695,17 +701,28 @@ impl<E: Effects> Actions<E> {
             return refused("The workflow was not checked before its launch".to_owned());
         };
         let session = self.session.as_ref().map(|(id, _)| id.clone());
-        let folder = self
-            .tool_results
-            .as_ref()
-            .and_then(|results| results.parent());
-        let folder = folder.map(Path::to_path_buf);
+        // A Session that is not saved keeps a run's records all the same, without its agents'
+        // conversations (workflow-journal-print.json, no-persist).
+        let results = self.tool_results.as_deref();
+        let results = results.or(self.session.as_ref().map(|(_, results)| results.as_path()));
+        let folder = results.and_then(Path::parent).map(Path::to_path_buf);
         let cwd = self.cwd();
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
             workflow::agents::Agents::new(start, limit, None, self.agents.stall())
                 .reading(self.effects.patterns())
         });
+        if let (Some(agents), Some(keeping), Some(folder), Some(session)) =
+            (&agents, &self.workflow_records, &folder, &session)
+        {
+            let place = workflow::records::Place {
+                folder: folder.clone(),
+                session: session.clone(),
+                cwd: cwd.clone(),
+                persisted: self.tool_results.is_some(),
+            };
+            agents.keep_records(keeping.clone(), place);
+        }
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
