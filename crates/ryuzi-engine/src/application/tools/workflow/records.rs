@@ -228,6 +228,13 @@ pub struct Progressed {
 }
 
 impl Progressed {
+    /// Whether a call's latest attempt is the agent `agent`.
+    pub fn ran(&self, agent: &str) -> bool {
+        self.calls
+            .iter()
+            .any(|told| told.agent.as_deref() == Some(agent))
+    }
+
     /// Names the phase `title` of the run's `meta` or of a call, the first time it is named.
     pub fn phase(&mut self, title: &str) {
         let at = self.numbered(title, false);

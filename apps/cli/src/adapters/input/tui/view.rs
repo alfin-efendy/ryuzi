@@ -805,6 +805,22 @@ pub enum Entry {
         result: Vec<String>,
         loaded: Vec<String>,
     },
+    /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
+    /// the Task whose run its result rows follow while that run is listed, and those rows.
+    Workflow {
+        title: String,
+        detail: String,
+        task: Option<String>,
+        result: Vec<String>,
+    },
+    /// The row of a Turn that ended with workflows still to be told: the waiting row, which the
+    /// detailed transcript shows as the Turn's completion row once they were
+    /// (fixtures/background/workflow-shell-120x40.json, t-inline, verbose and done-verbose).
+    Waiting {
+        row: String,
+        worked: String,
+        settled: bool,
+    },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -940,6 +956,22 @@ impl Entry {
                 rows
             }
             Entry::Row(row) => vec![row.clone()],
+            Entry::Waiting {
+                row,
+                worked,
+                settled,
+            } => vec![if verbose && *settled { worked } else { row }.clone()],
+            Entry::Workflow {
+                title,
+                detail,
+                result,
+                ..
+            } => {
+                let title = if verbose { detail } else { title };
+                let mut rows = call_rows("● ", title, width);
+                rows.extend(result_rows(result, width));
+                rows
+            }
             Entry::Cut(row) => vec![cut(row, width)],
             Entry::Wrapped(row) => {
                 let mut rows = wrap::words(row, width);
@@ -1099,6 +1131,8 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         Entry::Tool { .. }
         | Entry::Group(_)
         | Entry::Row(_)
+        | Entry::Waiting { .. }
+        | Entry::Workflow { .. }
         | Entry::Wrapped(_)
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1129,6 +1163,11 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Waiting { row, .. } => Entry::Row(redact(row)),
+            Entry::Workflow { title, result, .. } => Entry::Answered {
+                row: redact(&format!("● {title}")),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
             Entry::Rows(rows)
@@ -1960,6 +1999,22 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     let lines = if count == 1 { "line" } else { "lines" };
     rows[at] = format!(" ↑ {count} more {lines}");
     (rows.split_off(hidden), hidden)
+}
+
+/// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
+/// broken at their words in a column that starts under their opening parenthesis, as their own
+/// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+    let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
+    let indent = wrap::cells(bullet) + wrap::cells(name);
+    wrap::hard(arguments, width.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| match index {
+            0 => format!("{bullet}{name}{line}"),
+            _ => format!("{}{line}", " ".repeat(indent)),
+        })
+        .collect()
 }
 
 /// The rows above the composer, with what [`Frame::above`] knows of each.
@@ -2890,6 +2945,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
                     Entry::Submitted { .. }
                     | Entry::Reply { .. }
                     | Entry::Tool { .. }
+                    | Entry::Workflow { .. }
                     | Entry::Agent { .. } => 1,
                     _ => 0,
                 };

@@ -20,6 +20,8 @@ mod subtask;
 mod summarize;
 mod usage;
 mod user_shell;
+mod workflow_review;
+mod workflows;
 
 #[cfg(test)]
 mod sign_in;
@@ -270,6 +272,8 @@ pub struct Conversation {
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
     pub(super) footer: super::footer::Footer,
     agents: background::Agents,
+    /// The workflow runs shown (F12 R66).
+    workflows: workflows::Workflows,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     shell_focus: bool,
@@ -435,6 +439,11 @@ fn transcript(
             } => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(match bash::summary_of(prompt) {
+                    // A failed workflow's summary holds its error's lines.
+                    Some(summary) if summary.contains('\n') => {
+                        let words = summary.split_whitespace().collect::<Vec<_>>();
+                        Entry::Wrapped(format!("● {}", words.join(" ")))
+                    }
                     Some(summary) => Entry::Row(format!("● {summary}")),
                     None => Entry::Submitted {
                         line: prompt.clone(),
@@ -551,6 +560,14 @@ fn transcript(
                             entries.extend(rows.map(Entry::Refusal));
                             continue;
                         }
+                    }
+                    if let Some(titles) = call.workflow() {
+                        let failed = match result.outcome {
+                            Outcome::Ran(failed) => Some(failed == Some(true)),
+                            _ => None,
+                        };
+                        entries.push(workflows::reopened(titles, failed, &result.content));
+                        continue;
                     }
                     if call.tool == tools::plan::ENTER.name {
                         // A separate tool marker follows both No and an ordinary Escape
@@ -852,6 +869,8 @@ struct Prompt {
     drawn: bool,
     description_expanded: bool,
     amend: [Option<Amend>; 2],
+    /// A Workflow call's review.
+    workflow: Option<Box<workflow_review::Review>>,
     reply: Sender<Answer>,
 }
 
@@ -896,6 +915,13 @@ impl Prompt {
     fn choices(&self) -> Vec<String> {
         if self.call.name == tools::plan::ENTER.name {
             return super::plan::ENTER_CHOICES.map(str::to_owned).to_vec();
+        }
+        if let Some(review) = &self.workflow {
+            return review
+                .choices()
+                .into_iter()
+                .map(|(_, label)| label)
+                .collect();
         }
         let second = match &self.question.offer {
             Offer::Directory(dir) => Some(format!(
@@ -982,13 +1008,27 @@ impl Prompt {
     /// its choices no feedback input, chunk-7efwbsvy.js). EnterPlanMode's question has plain
     /// choices too.
     fn amendable(&self, index: usize) -> bool {
+        if let Some(review) = &self.workflow {
+            use workflow_review::Choice;
+            return matches!(review.choice(index), Some(Choice::Yes | Choice::No));
+        }
         !matches!(self.call.name.as_str(), "WebFetch" | "EnterPlanMode")
             && (index == 0 || index + 1 == self.choices().len())
     }
 
+    /// Whether choice `index` is the plain Yes: the first one, but for a Workflow review whose
+    /// emptied script cannot be approved.
+    fn is_yes(&self, index: usize) -> bool {
+        match &self.workflow {
+            Some(review) => review.choice(index) == Some(workflow_review::Choice::Yes),
+            None => index == 0,
+        }
+    }
+
     /// Where the input of choice `index` is kept: Yes and No each have their own.
     fn slot(&self, index: usize) -> Option<usize> {
-        self.amendable(index).then_some(usize::from(index != 0))
+        self.amendable(index)
+            .then(|| usize::from(!self.is_yes(index)))
     }
 
     /// The input of choice `index`, if Tab opened one there.
@@ -1017,12 +1057,15 @@ impl Prompt {
     /// chunk-kjvk014p.js: 'tell Claude what to do next', 'tell Claude what to do differently';
     /// not measured on a screen).
     fn amend_label(&self, index: usize, words: &str) -> (String, usize) {
-        let (word, placeholder) = match index {
-            0 => ("Yes", "tell Ryuzi what to do next"),
-            _ => ("No", "tell Ryuzi what to do differently"),
+        let (word, placeholder) = match self.is_yes(index) {
+            // A Workflow review's Yes says what it runs (workflow-shell-120x40.json,
+            // r-inline-amend-yes).
+            true if self.workflow.is_some() => ("Yes, run it", "tell Ryuzi what to do next"),
+            true => ("Yes", "tell Ryuzi what to do next"),
+            false => ("No", "tell Ryuzi what to do differently"),
         };
         let and = match self.call.name.as_str() {
-            "WebSearch" => "",
+            "WebSearch" | "Workflow" => "",
             _ => "and ",
         };
         let shown = match words.is_empty() {
@@ -1816,6 +1859,7 @@ impl Conversation {
             mcp_startup: None,
             footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
+            workflows: Default::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
             places: None,
@@ -2041,7 +2085,11 @@ impl Conversation {
 
     /// Switches to a fresh journal after /clear has been recorded there.
     pub fn clear(&mut self, recorder: Recorder) {
+        // A workflow run goes on through /clear, as a background command does, with its row
+        // and its agents' questions.
+        let workflows = std::mem::take(&mut self.workflows);
         self.reset_session();
+        self.workflows = workflows;
         self.generate_titles = true;
         self.install_recorder(recorder);
     }
@@ -2090,6 +2138,7 @@ impl Conversation {
         self.generate_titles = false;
         self.agents.reset_finished();
         self.agents.managed = false;
+        self.workflows.clear();
         if let Some((_, records)) = &mut self.mcp_startup {
             records.clear();
         }
@@ -2195,6 +2244,7 @@ impl Conversation {
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
+            self.workflows.follow(shared.launched_workflows());
         }
         #[cfg(test)]
         self.turns.set_test_actions(actions.clone());
@@ -2750,6 +2800,7 @@ impl Conversation {
             .into_iter()
             .chain(demo)
             .chain(self.scheduled_deadline(now))
+            .chain(self.workflows.deadline())
             .min()
     }
 
@@ -3663,6 +3714,7 @@ mod tests {
                 ask: Ask::Rule,
                 offer,
                 change: None,
+                workflow: None,
             },
             file: String::new(),
             hunks: Vec::new(),
@@ -3671,6 +3723,7 @@ mod tests {
             drawn: true,
             description_expanded: false,
             amend: [None, None],
+            workflow: None,
             reply,
         }
     }

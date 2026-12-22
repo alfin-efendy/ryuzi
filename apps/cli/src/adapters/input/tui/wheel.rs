@@ -608,10 +608,15 @@ pub(super) fn messages(transcript: &[super::view::Entry]) -> usize {
                 turned = true;
                 1
             }
+            Entry::Waiting { .. } => {
+                turned = true;
+                1
+            }
             Entry::Group(calls) => 2 * calls.len(),
             Entry::SuccessfulCall(_)
             | Entry::FileChange { .. }
             | Entry::Tool { .. }
+            | Entry::Workflow { .. }
             | Entry::Agent { .. } => 2,
             _ => 0,
         };

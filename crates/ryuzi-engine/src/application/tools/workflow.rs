@@ -35,7 +35,7 @@ use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,21 @@ pub mod agents;
 pub(super) mod paths;
 pub mod records;
 pub mod stagger;
+mod watch;
+
+pub use watch::Watch;
+
+/// The watches of the runs launched that the Session's Client has not taken up yet, in launch
+/// order: each is listed before its run starts, so that a question of its agents finds it.
+pub type Launched = Arc<Mutex<Vec<Watch>>>;
+
+/// What the review of a Workflow call shows (ticket 53): the script that runs if the call is
+/// allowed, and the arguments it runs with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    pub script: String,
+    pub args: Option<Value>,
+}
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
@@ -377,6 +392,8 @@ pub(super) struct Reviewed {
     pub catalog: Catalog,
     pub reader: Option<paths::Reader>,
     pub script: Option<String>,
+    /// The script the user edited in the review, which is what runs.
+    pub edited: Option<String>,
     pub mask: Option<CredentialMask>,
 }
 
@@ -440,6 +457,8 @@ pub struct Run {
     stop: Stop,
     /// Set once the run's outcome is decided: by its script's end, or by a TaskStop before it.
     decided: Arc<AtomicBool>,
+    /// How and when the run ended, for its [`Watch`].
+    end: Arc<OnceLock<(State, Instant)>>,
     thread: Option<JoinHandle<()>>,
     /// The run's agents, where the client set a shared child runner.
     agents: Option<Agents>,
@@ -463,6 +482,17 @@ impl Run {
             .as_ref()
             .map(Agents::denials)
             .unwrap_or_default()
+    }
+
+    /// What a Client follows the run with.
+    fn watch(&self) -> Watch {
+        Watch {
+            task: self.task.clone(),
+            name: self.name.clone(),
+            started: self.started,
+            ended: self.end.clone(),
+            agents: self.agents.clone(),
+        }
     }
 
     /// What the notification counts of the run's agents.
@@ -491,6 +521,7 @@ pub struct Runs {
     sender: Sender<Ended>,
     ends: Receiver<Ended>,
     pub(super) on_end: fn(),
+    pub(super) launched: Launched,
     /// Which prompt prefixes the runs' agents warmed: one table for them all.
     pub(super) warmth: Arc<stagger::Warmth>,
 }
@@ -503,6 +534,7 @@ impl Default for Runs {
             sender,
             ends,
             on_end: || {},
+            launched: Launched::default(),
             warmth: Arc::default(),
         }
     }
@@ -538,6 +570,7 @@ impl Runs {
         let on_end = self.on_end;
         let agents = run.agents.clone();
         let decided = run.decided.clone();
+        let end = run.end.clone();
         let ended = move |outcome| {
             // From here on TaskStop finds no run to stop.
             decided.store(true, Ordering::SeqCst);
@@ -549,11 +582,19 @@ impl Runs {
                 agents.stop();
                 snapshot(agents, &outcome, took);
             }
+            let state = match outcome {
+                Outcome::Returned(_) => State::Completed,
+                Outcome::Stopped => State::Stopped,
+                _ => State::Failed,
+            };
+            // A run that TaskStop stopped keeps the end its stop gave it.
+            let _ = end.set((state, Instant::now()));
             // The Session may have ended: then nobody takes the end up.
             if sender.send(Ended { id, outcome, took }).is_ok() {
                 on_end();
             }
         };
+        lock(&self.launched).push(run.watch());
         let thread = runner
             .start(script, Box::new(host), stop, Box::new(ended))
             .map_err(|error| error.to_string())?;
@@ -589,6 +630,7 @@ impl Runs {
             agents.cancel();
         }
         run.state = State::Stopped;
+        let _ = run.end.set((State::Stopped, Instant::now()));
         Some(run.description.clone())
     }
 
@@ -627,6 +669,7 @@ impl Runs {
         }
         // Even an interrupted run sends an end. No sender can add another after the joins.
         self.ends.try_iter().for_each(drop);
+        lock(&self.launched).clear();
     }
 }
 
@@ -657,6 +700,7 @@ impl Runs {
                 let _ = thread.join();
             }
             run.state = State::Stopped;
+            let _ = run.end.set((State::Stopped, Instant::now()));
             stopped.push(Stopped {
                 task: run.task.clone(),
                 call: run.call.clone(),
@@ -798,6 +842,10 @@ fn record(run: &Run, transcripts: Option<&Path>, error: Option<&str>) -> Value {
     record
 }
 
+fn lock(launched: &Launched) -> MutexGuard<'_, Vec<Watch>> {
+    launched.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What a launch tells the Model: the Task, its summary, the folder of its agents'
 /// transcripts, the file of its script and how to run it again from there, and that a
 /// notification follows. Ryuzi's own words.
@@ -845,8 +893,24 @@ fn new_run(validated: &Validated, call: &str, file: PathBuf, transcripts: Option
         started: Instant::now(),
         stop: Stop::default(),
         decided: Arc::default(),
+        end: Arc::default(),
         thread: None,
         agents: None,
+    }
+}
+
+/// What the review of `input` shows, its script the one [`launch`] would run: the file's that
+/// the decision read, `read`, else a named workflow's own, else the inline one.
+pub(super) fn review_of(input: &Input, catalog: &Catalog, read: Option<&str>) -> Review {
+    let found = || named(input).and_then(|name| catalog.find(name));
+    let script = read
+        .map(str::to_owned)
+        .or_else(|| found().map(|found| found.script.clone()))
+        .or_else(|| input.script.clone())
+        .unwrap_or_default();
+    Review {
+        script,
+        args: input.args.clone(),
     }
 }
 
@@ -878,12 +942,15 @@ pub(super) fn launch(
         catalog,
         reader,
         script: file,
+        edited,
         mask,
     } = reviewed.into();
     let input = input(call).map_err(|text| text.unwrap_or_default())?;
     let path = script_path(&input);
-    let validated = match (path, &file) {
-        (Some(_), Some(file)) => {
+    // The script to check again before it runs: the edited one, else the file of its path.
+    let held = edited.as_ref().or(file.as_ref().filter(|_| path.is_some()));
+    let validated = match held {
+        Some(file) => {
             // The file's script is held to what an inline one is: its schema, then its `meta`
             // and syntax, both after the decision (workflow-paths-print.json, conflicts).
             if hidden_control(file) {
@@ -901,8 +968,10 @@ pub(super) fn launch(
                 }
             }
         }
-        (Some(_), None) => return Err("The workflow was not checked before its launch".into()),
-        (None, _) => selected(&input, runner.as_ref(), &catalog)?,
+        None if path.is_some() => {
+            return Err("The workflow was not checked before its launch".into())
+        }
+        None => selected(&input, runner.as_ref(), &catalog)?,
     };
     let transcripts = session.map(|folder| folder.join("subagents").join("workflows"));
     let mut run = new_run(&validated, &call.id, PathBuf::new(), transcripts);
@@ -915,9 +984,9 @@ pub(super) fn launch(
         });
     }
     run.file = output(&run.task)?;
-    // The script that runs: the file's, a named workflow's own, as `selected` picks it, or the
-    // inline one.
-    let script = match (file, named(&input)) {
+    // The script that runs: the edited one, else the file's, a named workflow's own, as
+    // `selected` picks it, or the inline one.
+    let script = match (edited.or(file), named(&input)) {
         (Some(file), _) => file,
         (None, Some(name)) => catalog
             .find(name)

@@ -660,16 +660,18 @@ impl Summarized {
 /// What starts the agents of a Session's workflow runs on the shared child runner (F12 R66;
 /// ticket 44): each attempt runs on Actions of its own on the Effects `effects` gives, readied
 /// from its run's template, on the Provider, account and Model that answered the Session's last
-/// Turn, with that Turn's tool hooks. Its end goes to its run alone; nobody answers its
-/// questions, as in print mode. A request that showed no progress for the attempt's stall time
+/// Turn, with that Turn's tool hooks. Its end goes to its run alone. Its questions go on `ask`;
+/// without one nobody answers them, as in print mode. A request that showed no progress for the attempt's stall time
 /// ends it as stalled, and the run counts the tokens of its last reply as that reply's last block
 /// reported them (fixtures/background/workflow-agents-print.json, stall and one).
 pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
+    ask: Option<Sender<Asked>>,
 ) -> Spawner {
     Arc::new(move |template: Template| -> Start {
         let (session, effects) = (session.clone(), effects.clone());
+        let ask = ask.clone();
         let template = Mutex::new(template);
         Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
@@ -734,7 +736,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 }));
             }
             let launcher = Launcher::detached(outgoing, session.clone());
-            let (_, completion) = launcher.launch(child, mpsc::channel().0, attempt.cancel);
+            let ask = ask.clone().unwrap_or_else(|| mpsc::channel().0);
+            let (_, completion) = launcher.launch(child, ask, attempt.cancel);
             let stall = attempt.stall;
             Box::new(move || {
                 let Ok(done) = completion.recv() else {

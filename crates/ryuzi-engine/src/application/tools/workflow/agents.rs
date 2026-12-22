@@ -526,6 +526,11 @@ impl Agents {
         lock(&self.0.tally).counts
     }
 
+    /// Whether the agent `id` runs or ran a call of the run.
+    pub fn ran(&self, id: &str) -> bool {
+        lock(&self.0.tally).progressed.ran(id)
+    }
+
     /// The run's calls, in order.
     pub fn rows(&self) -> Vec<Row> {
         lock(&self.0.tally).rows.clone()

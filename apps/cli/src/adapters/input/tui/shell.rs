@@ -496,6 +496,9 @@ impl Shell<'_> {
         {
             return Vec::new();
         }
+        if input == Input::Key(Key::CtrlG) && self.conversation.reviewed_script().is_some() {
+            return vec![Effect::EditScript];
+        }
         if input == Input::Key(Key::CtrlG) {
             if let Some(dialog) = self.conversation.plan_dialog() {
                 return match dialog.editor_path() {
@@ -2376,6 +2379,7 @@ impl Shell<'_> {
                         }
                         Effect::EditDraft
                         | Effect::EditPlan
+                        | Effect::EditScript
                         | Effect::Clear(_)
                         | Effect::Resume(_)
                         | Effect::Redraw
@@ -2398,6 +2402,16 @@ impl Shell<'_> {
                                 };
                                 let result = editor::edit(console, path);
                                 dialog.edited(result, Instant::now());
+                                drawing.invalidate()?;
+                            } else if effect == Effect::EditScript {
+                                let Some(script) = self.conversation.reviewed_script() else {
+                                    continue;
+                                };
+                                let script = script.to_owned();
+                                match editor::edit_script(console, &script) {
+                                    Ok(edited) => self.conversation.script_edited(&edited),
+                                    Err(why) => self.transcript.push(Entry::Notice(why)),
+                                }
                                 drawing.invalidate()?;
                             } else if let Effect::Resume(source) = effect {
                                 let picker = !matches!(source, Resume::Previous(_));

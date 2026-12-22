@@ -1,0 +1,375 @@
+//! The shell's view of the Session's workflow runs (F12 R66; ticket 53): each Workflow call's
+//! row and what it says of its run, a row for each run under the composer, the waiting row of a
+//! Turn whose runs are still to be told, and whose a question is
+//! (fixtures/background/workflow-shell-120x40.json).
+
+use super::super::glyphs::glyphs;
+use super::workflow_review::one_line;
+use super::*;
+use crate::application::tools::workflow::{Launched, State, Watch};
+use crate::application::workflow::validation;
+
+#[cfg(test)]
+mod tests;
+
+/// How long a run's row stays under the composer after it ended (chunk-s8tbmrxs.js `yW`).
+const KEPT: Duration = Duration::from_secs(30);
+/// What a call's row says of a run that left the list, or that an earlier process launched
+/// (chunk-cjkrppb5.js).
+const VIEW_RUNS: &str = "/workflows to view dynamic workflow runs";
+const RUNNING: &str =
+    "Running in background · /workflows to monitor and save · medium size (/config)";
+const CANCELLED: &str = "Dynamic workflow cancelled";
+/// The widest and the narrowest the column of the runs' names is (`qs`).
+const NAMES: (usize, usize) = (4, 28);
+
+/// The runs the Session's Turns launched that are still shown, in launch order.
+#[derive(Default)]
+pub(super) struct Workflows {
+    /// Where the engine lists each run as it launches.
+    launched: Launched,
+    runs: Vec<Shown>,
+    /// The rows under the composer when the shell last looked.
+    drawn: Vec<String>,
+}
+
+struct Shown {
+    watch: Watch,
+    /// Its end's notification went out.
+    told: bool,
+}
+
+impl Shown {
+    /// When its row leaves: once it ended and its end was told, or a stop ended it.
+    fn leaves(&self) -> Option<Instant> {
+        let done = self.told || self.watch.state() == State::Stopped;
+        self.watch
+            .ended_at()
+            .filter(|_| done)
+            .map(|ended| ended + KEPT)
+    }
+}
+
+impl Workflows {
+    /// Follows the runs the engine lists in `launched`.
+    pub(super) fn follow(&mut self, launched: Launched) {
+        self.launched = launched;
+    }
+
+    /// The runs of another Session: none of them is shown.
+    pub(super) fn clear(&mut self) {
+        self.runs.clear();
+    }
+
+    /// Takes up the runs launched since it last looked.
+    pub(super) fn take_up(&mut self) {
+        let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
+        let runs = launched.drain(..).map(|watch| Shown { watch, told: false });
+        self.runs.extend(runs);
+    }
+
+    /// Marks the end of the run of the Task `task` told, and gives how long it ran.
+    pub(super) fn told(&mut self, task: &str) -> Option<Duration> {
+        let run = self.runs.iter_mut().find(|run| run.watch.task == task)?;
+        run.told = true;
+        Some(run.watch.took())
+    }
+
+    /// How many runs' ends are still to be told.
+    pub(super) fn pending(&self) -> usize {
+        let pending = |run: &&Shown| !run.told && run.watch.state() != State::Stopped;
+        self.runs.iter().filter(pending).count()
+    }
+
+    /// The name of the running run whose agent `id` is.
+    pub(super) fn owner(&self, id: &str) -> Option<&str> {
+        self.runs
+            .iter()
+            .filter(|run| run.watch.state() == State::Running)
+            .find(|run| run.watch.owns(id))
+            .map(|run| run.watch.name.as_str())
+    }
+
+    /// A row for each run on a screen `width` columns wide: its name, padded so that the bars
+    /// align, then what [`progress`] shows of it.
+    pub(super) fn rows(&self, width: usize) -> Vec<String> {
+        let names: Vec<String> = self
+            .runs
+            .iter()
+            .map(|run| one_line(&run.watch.name))
+            .collect();
+        let widest = names.iter().map(|name| wrap::cells(name)).max();
+        let column = widest.unwrap_or_default().clamp(NAMES.0, NAMES.1);
+        self.runs
+            .iter()
+            .zip(&names)
+            .map(|(run, name)| {
+                let (done, total, tokens) = run.watch.counts();
+                let name = view::cut(name, column);
+                let pad = " ".repeat(column.saturating_sub(wrap::cells(&name)));
+                // The pointer and circle before the name, the gap after it and the margin.
+                let room = width.saturating_sub(4 + column + 2 + 4);
+                let status = progress((done, total, tokens), run.watch.took(), room);
+                let row = format!("  {} {name}{pad}  {status}", glyphs().circle);
+                row.trim_end().to_owned()
+            })
+            .collect()
+    }
+
+    /// Brings `transcript` up to the runs: a call's rows follow its run while it is listed, and
+    /// a run leaves the list [`KEPT`] after its end. Whether anything shown changed.
+    pub(super) fn refresh(&mut self, now: Instant, transcript: &mut [Entry]) -> bool {
+        self.take_up();
+        if self.runs.is_empty() && self.drawn.is_empty() {
+            return false;
+        }
+        self.runs
+            .retain(|run| run.leaves().is_none_or(|leaves| now < leaves));
+        let mut changed = false;
+        for entry in transcript {
+            let Entry::Workflow {
+                task: Some(task),
+                result,
+                ..
+            } = entry
+            else {
+                continue;
+            };
+            let run = self.runs.iter().find(|run| run.watch.task == *task);
+            let row = run.map_or_else(|| VIEW_RUNS.to_owned(), |run| status(&run.watch));
+            if result.first() != Some(&row) {
+                *result = vec![row];
+                changed = true;
+            }
+        }
+        let rows = self.rows(usize::MAX);
+        changed |= rows != self.drawn;
+        self.drawn = rows;
+        changed
+    }
+
+    /// When a row next leaves the list.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.runs.iter().filter_map(Shown::leaves).min()
+    }
+}
+
+/// What a run's row shows after its name, in `room` cells: a bar of its agents that completed,
+/// then their count, its time and their tokens. What does not fit is left out, the count first,
+/// then the bar narrows (chunk-7efwbsvy.js `Jat`).
+fn progress((done, total, tokens): (usize, usize, u64), time: Duration, room: usize) -> String {
+    let of = (total > 0).then(|| format!("{done}/{total}"));
+    let time = Some(elapsed(time));
+    let long = (tokens > 0).then(|| format!("↓ {} tokens", thousands(tokens)));
+    let short = (tokens > 0).then(|| format!("↓ {}", thousands(tokens)));
+    let choices = [
+        (20, [&of, &time, &long]),
+        (20, [&None, &time, &long]),
+        (20, [&None, &time, &short]),
+        (20, [&None, &None, &short]),
+        (12, [&None, &None, &short]),
+        (8, [&None, &None, &short]),
+        (8, [&None, &None, &None]),
+    ];
+    let fitted = |(bar, parts): &(usize, [&Option<String>; 3])| {
+        let parts: Vec<&str> = parts.iter().filter_map(|part| part.as_deref()).collect();
+        let text = parts.join(" · ");
+        let gap = if text.is_empty() { 0 } else { 2 };
+        (*bar + gap + wrap::cells(&text) <= room).then_some((*bar, text))
+    };
+    let (bar, text) = choices
+        .iter()
+        .find_map(fitted)
+        .unwrap_or_else(|| (8, String::new()));
+    let filled = (done * bar).checked_div(total).unwrap_or(0).min(bar);
+    format!("{}{}  {text}", "▰".repeat(filled), "▱".repeat(bar - filled))
+}
+
+/// What a run's time shows in its row under the composer (chunk-k1v8mcjf.js `OYt`).
+fn elapsed(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let minutes = seconds / 60;
+    let hours = minutes / 60;
+    match seconds {
+        ..60 => format!("{seconds}s"),
+        60..3_600 => format!("{minutes}m{:02}s", seconds % 60),
+        3_600..86_400 => format!("{hours}h{:02}m", minutes % 60),
+        _ => format!("{}d{:02}h", hours / 24, hours % 24),
+    }
+}
+
+/// A token count as a run's rows show it: from 1,000, in thousands with one decimal
+/// (chunk-k1v8mcjf.js `Ff`).
+fn thousands(count: u64) -> String {
+    let mut unit = 1_000;
+    for suffix in ['k', 'm', 'b', 't'] {
+        if count < 1_000 {
+            break;
+        }
+        let tenths = (count.saturating_mul(10) + unit / 2) / unit;
+        if tenths < 10_000 {
+            return format!("{}.{}{suffix}", tenths / 10, tenths % 10);
+        }
+        unit *= 1_000;
+    }
+    count.to_string()
+}
+
+/// What a call's row says of its run (chunk-cjkrppb5.js `renderToolResultMessage`).
+fn status(watch: &Watch) -> String {
+    let (glyph, word) = match watch.state() {
+        State::Running => return RUNNING.to_owned(),
+        State::Completed => (glyphs().tick, "Completed"),
+        State::Failed => (glyphs().cross, "Failed"),
+        State::Stopped => (glyphs().cross, "Stopped"),
+    };
+    let (_, agents, tokens) = watch.counts();
+    let mut row = format!("{glyph} {word} in {}", duration(watch.took()));
+    if agents > 0 {
+        let noun = if agents == 1 { "agent" } else { "agents" };
+        row.push_str(&format!(" · {agents} {noun}"));
+    }
+    if tokens > 0 {
+        let tokens = thousands(tokens).replace(".0", "");
+        row.push_str(&format!(" · {tokens} tokens"));
+    }
+    row
+}
+
+/// A Workflow call's row, compact and as the detailed transcript shows it (chunk-8d7sd4x9.js
+/// `renderToolUseMessage`).
+pub(super) fn titles(call: &ToolUse) -> (String, String) {
+    let text = |key: &str| call.text(key).filter(|text| !text.is_empty());
+    let script = text("script");
+    let full = |text: &str| web_permission_text(text, true).into_owned();
+    let (compact, detail) = if let Some(path) = text("scriptPath") {
+        let path = one_line(path);
+        let file = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_owned();
+        match script {
+            None => (file, path),
+            Some(script) => (
+                format!("{file} · {}", summary(script)),
+                format!("{path}\n{}", full(script)),
+            ),
+        }
+    } else if let Some(name) = text("name") {
+        let named = format!("dynamic workflow: {}", one_line(name));
+        match script {
+            None => (named.clone(), named),
+            Some(script) => (
+                format!("{named} · {}", summary(script)),
+                format!("{named}\n{}", full(script)),
+            ),
+        }
+    } else {
+        let script = script.unwrap_or_default();
+        (summary(script), full(script))
+    };
+    (
+        format!("Workflow({compact})"),
+        format!("Workflow({detail})"),
+    )
+}
+
+/// A script in a row: its `meta` description, or else its first line that is not blank, cut at
+/// 80 characters, with how many more lines it has.
+fn summary(script: &str) -> String {
+    if let Ok(meta) = validation::read(script) {
+        return one_line(&meta.description);
+    }
+    let first = script.split('\n').find(|line| !line.trim().is_empty());
+    let first = first.map_or_else(|| script.chars().take(40).collect(), str::to_owned);
+    let mut first = web_permission_text(&first, false).into_owned();
+    if first.encode_utf16().count() > 80 || wrap::cells(&first) > 80 {
+        first = view::cut(&first, 80);
+    }
+    match script.matches('\n').count() {
+        0 => first,
+        1 => format!("{first} … +1 line"),
+        more => format!("{first} … +{more} lines"),
+    }
+}
+
+/// The row under a call whose script did not compile: the failure after the line of `content`
+/// that says so.
+fn uncompiled(content: &str) -> Vec<String> {
+    let failure = content.split_once('\n').map_or(content, |(_, rest)| rest);
+    let failure = web_permission_text(failure, true);
+    vec![format!("{} {failure}", glyphs().cross)]
+}
+
+/// The row under a call that was refused with `content`.
+fn refused(content: &str) -> Vec<String> {
+    let message = content
+        .strip_prefix("<tool_use_error>")
+        .and_then(|text| text.strip_suffix("</tool_use_error>"))
+        .unwrap_or(content);
+    vec![format!("Error: {}", web_permission_text(message, true))]
+}
+
+/// The rows a Workflow call leaves in the transcript once it was answered with `report`: its
+/// title and, under it, what follows the run it launched, or why it launched none.
+pub(super) fn entry(
+    (title, detail): (String, String),
+    report: &Report,
+    content: &str,
+) -> Option<Entry> {
+    let (task, result) = match report {
+        Report::Workflow { record, .. } if record.get("error").is_none() => {
+            match record["taskId"].as_str() {
+                Some(task) => (Some(task.to_owned()), vec![RUNNING.to_owned()]),
+                // A script file that turned out to be no script.
+                None => (None, refused(content)),
+            }
+        }
+        Report::Workflow { .. } => (None, uncompiled(content)),
+        Report::Rejected | Report::Declined => (None, vec![CANCELLED.to_owned()]),
+        Report::Denied | Report::Refused => (None, refused(content)),
+        _ => return None,
+    };
+    Some(Entry::Workflow {
+        title,
+        detail,
+        task,
+        result,
+    })
+}
+
+/// The rows of a Workflow call of a reopened Session, whose run is not listed: `failed` says
+/// whether it ran with an error, none when it did not run, and `content` is its result.
+pub(super) fn reopened(
+    (title, detail): (String, String),
+    failed: Option<bool>,
+    content: &str,
+) -> Entry {
+    let result = match failed {
+        Some(false) => vec![VIEW_RUNS.to_owned()],
+        // A script that did not compile is the one result of a call that ran with an error.
+        Some(true) => uncompiled(content),
+        None if content == REJECTED => vec![CANCELLED.to_owned()],
+        None => refused(content),
+    };
+    Entry::Workflow {
+        title,
+        detail,
+        task: None,
+        result,
+    }
+}
+
+/// The row of a Turn that ended while `agents` background sub-agents run or `workflows` runs are
+/// still to be told (chunk-d6s07s7y.js).
+pub(super) fn waiting_row(agents: usize, workflows: usize) -> Option<String> {
+    let counted = |count: usize, noun: &str| {
+        let plural = if count == 1 { "" } else { "s" };
+        (count > 0).then(|| format!("{count} {noun}{plural}"))
+    };
+    let waited: Vec<String> = [
+        counted(agents, "background agent"),
+        counted(workflows, "dynamic workflow"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!waited.is_empty()).then(|| format!("✻ Waiting for {} to finish", waited.join(" and ")))
+}

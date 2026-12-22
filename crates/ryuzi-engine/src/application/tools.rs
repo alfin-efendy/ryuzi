@@ -161,6 +161,9 @@ pub struct Actions<E: Effects> {
     workflow_records: Option<workflow::records::Keeping>,
     /// What watches the conversation whose turn these Actions run.
     tap: Option<agent::observers::Tap>,
+    /// Set for a workflow's agent: a call the user refuses is answered to it as denied, and it
+    /// goes on.
+    goes_on_after_no: bool,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with

@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::super::retry;
 use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
-use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
+use super::{bash, monitor, plan, question, web_fetch, web_search, workflow, EditText, PlanEntry};
 use crate::domain::action::{Image, ToolResult, ToolUse};
 use crate::domain::context::GitStatus;
 use crate::domain::journal::PlanFileId;
@@ -570,14 +570,15 @@ pub enum Inquiry<'a> {
 }
 
 /// What a call that needs approval is put to the user with: why it needs approval, what the
-/// prompt's second choice offers, and the change a Write or an Edit would make, which its prompt
-/// previews.
+/// prompt's second choice offers, the change a Write or an Edit would make, which its prompt
+/// previews, and the script a Workflow call would run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub mode_revision: u64,
     pub ask: Ask,
     pub offer: Offer,
     pub change: Option<Change>,
+    pub workflow: Option<Box<workflow::Review>>,
 }
 
 /// A file change a Write, Edit or NotebookEdit proposes: its file, the bytes before it (none when
@@ -693,6 +694,9 @@ pub enum Answer {
     /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
     /// on (Tab to amend on No).
     NoWith(String),
+    /// The answer to a Workflow call's review, with the script the user edited in it, which is
+    /// what runs.
+    Edited(Box<Answer>, String),
 }
 
 impl Effects for Box<dyn Effects + Send> {

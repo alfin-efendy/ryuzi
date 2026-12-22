@@ -208,6 +208,11 @@ impl<E: Effects> Actions<E> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
+    /// Where the watch of each workflow run goes as it launches, for a Client that shows it.
+    pub fn launched_workflows(&self) -> workflow::Launched {
+        self.workflows.launched.clone()
+    }
+
     /// The Session's workflow runs: each one's ID, title and state.
     pub fn workflow_runs(&self) -> &[workflow::Run] {
         self.workflows.list()
@@ -224,6 +229,11 @@ impl<E: Effects> Actions<E> {
     /// the script can catch.
     pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
         self.workflow_agents = Some((spawner, limit));
+    }
+
+    /// Whether a client set what starts the agents of workflow runs.
+    pub(in crate::application) fn starts_workflow_agents(&self) -> bool {
+        self.workflow_agents.is_some()
     }
 
     /// How long a workflow's agent waits at most for the first reply to a sibling of the same
@@ -732,6 +742,18 @@ impl<E: Effects> Actions<E> {
             workflow: false,
             event: Some(text.to_owned()),
         }
+    }
+
+    /// The answer to the question about `call`: a script the user edited in the review of a
+    /// Workflow call takes the place of the one reviewed, since it is what was allowed.
+    pub(super) fn reviewed_answer(&mut self, call: &str, answer: Answer) -> Answer {
+        let Answer::Edited(answer, script) = answer else {
+            return answer;
+        };
+        if let Some((_, reviewed)) = self.reviewed.as_mut().filter(|(id, _)| id == call) {
+            reviewed.edited = Some(script);
+        }
+        *answer
     }
 
     /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script

@@ -45,6 +45,12 @@ pub struct WaitingPrompt {
     pub notes: Vec<Message>,
 }
 
+/// What a workflow's agent is told when its call was refused: the first sentence is the one a
+/// sub-agent gets in plan mode, the rest Ryuzi's own words.
+const REFUSED: &str = "Permission for this tool use was denied. The user refused this call, so \
+                       it changed nothing. Try another way to do your task, or say in your final \
+                       message what you could not do.";
+
 // fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
 // UserBlocks as the request. Only the transcript removes the wrapper.
 const WAITING_PREFIX: &str = "The user sent a new message while you were working:\n";
@@ -602,7 +608,9 @@ pub fn run_with_hooks<E: Effects>(
                             }
                         }
                     }
-                    Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
+                    Check::Ask(question) => match actions
+                        .reviewed_answer(&call.id, ask(call, Inquiry::Permission(&question)))
+                    {
                         Answer::Recheck => continue,
                         Answer::PlanEntered if call.name == plan::ENTER.name => {
                             // The answer is the effect. A later interrupt or mode change
@@ -672,6 +680,11 @@ pub fn run_with_hooks<E: Effects>(
                             directories.extend(added);
                             grant
                         }
+                        // A workflow's agent hears that its call was refused and goes on
+                        // (fixtures/background/workflow-shell-120x40.json, w-no and w-escape).
+                        Answer::No if actions.goes_on_after_no => {
+                            break (ToolResult::not_run(&call.id, REFUSED), Report::Denied)
+                        }
                         // subagent-write-modes-120x40, plan, esc-clean: decline this
                         // Write and let the agent report the denial to its caller.
                         Answer::No
@@ -692,6 +705,7 @@ pub fn run_with_hooks<E: Effects>(
                         | Answer::Selected(_)
                         | Answer::Annotated(..)
                         | Answer::Pasted(..)
+                        | Answer::Edited(..)
                         | Answer::Chat(_)
                         | Answer::PlanApproved { .. } => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)

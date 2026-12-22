@@ -1,0 +1,6220 @@
+{
+ "case": "workflow-shell-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/53, case files driver/f12_53_shell.py, f12_53_more.py, f12_53_wrap.py and f12_53_rules.py of the comparator harness, normalized by driver/f12_53_fixture.py",
+ "provider": {
+  "tool": "f12_53_mock.py (pymock.py with routing)",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "Two FIFOs: a request whose first user message holds WF53-CHILD (a workflow agent) takes agentQueue, every other request of the target Model takes queue."
+ },
+ "host": "the shell in a 120x40 conhost pseudo-console (tools/conpty-capture), the default renderer",
+ "userSettings": {
+  "theme": "auto",
+  "disableAutoMode": "disable"
+ },
+ "environment": "The harness's: NO_COLOR, WT_SESSION, CLAUDE_CODE_DISABLE_CLAUDE_MDS, a fresh home, profile and Workspace for each case.",
+ "identity": {
+  "undecided": {
+   "product": "Claude Code and claude in names, the header and the amend placeholders (Ryuzi, ADR 0001, ADR 0003). The '← for agents' hint opens the agent view Ryuzi has not built (ADR 0025).",
+   "paths": ".claude folders, read as .ryuzi in Ryuzi (ADR 0005)."
+  }
+ },
+ "normalizations": [
+  "{run} is the case's folder; {ws}, {profile} and {temp} its Workspace, profile and temporary folder; {projectKey} the Workspace path with every character but letters and digits as '-'.",
+  "{sessionId}, {taskId}, {runId}, {hex16} and {durationMs} are run-dependent values; {clock} a local completion time. The screens showed the D:\\ spelling of paths.",
+  "Screens list the rows that are not blank, by row from 0, without trailing spaces; the header rows 1 to 3 are left out while they show it. cursor is [row, column]; it is hidden while a dialog is open. inverse lists [row, first column, end column].",
+  "Elapsed seconds, completion verbs, spinner frames and token counts of the mock are observations.",
+  "requests are those of the target Model, numbered from 1; carries lists what a request's last message holds: tool results (the whole text of an error one), notifications and short texts."
+ ],
+ "summary": "The Workflow tool in the interactive shell: its call and result rows, the rows under the composer, the waiting row and the notification rows; the review of an inline, a named and a script-path call without an allow rule; and a workflow agent's own permission question.",
+ "coverage": "Recorded: allow-rule launches (inline with a held agent, named, script path, a thrown error, two runs, two phases), compile, validation and unknown-name errors, rows evicted 30 s after a run ended; the review with accept, refusal, dismissal, Tab to amend, the saved name rule, ask and deny rules for a name, the phases read from scripts, arguments, the raw script view, its wrapping and a script taller than the screen, and ctrl+g with a scripted editor; a workflow agent's Write under an ask rule with accept, refusal, dismissal and no answer, in acceptEdits and in default mode. Recorded and not built in Ryuzi: selecting a row under the composer, stopping a run from it and what follows (t-stop, down and down-2 of t-two, down of t-inline). Not recorded: a file that changes while its review is open (ticket AC3, source only: chunk-8d7sd4x9.js checkPermissions gives the call the script it read), a narrow or short terminal, background sub-agents beside workflows, the size warning (ticket 31), resuming a run, and a reopened Session's rows.",
+ "cases": [
+  {
+   "case": "t-inline",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nlog('asking the held agent');\nconst a = await agent('WF53-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "delayMs": 14000,
+     "text": "HELD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    },
+    {
+     "label": "key-verbose-off",
+     "keys": [
+      "Ctrl+O"
+     ]
+    },
+    {
+     "label": "key-down",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-escape",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "key-done-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "launched",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "39": "  ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 2s"
+     },
+     "cursor": [
+      39,
+      43
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };",
+      "9": "          phase('Wait');",
+      "10": "          log('asking the held agent');",
+      "11": "          const a = await agent('WF53-CHILD hold.', { label: 'held-agent' });",
+      "12": "          return { answer: a };",
+      "13": "          )",
+      "14": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "16": "                                                                                               {clock} claude-opus-5-5",
+      "17": "● LAUNCHED-FIFTY-THREE",
+      "19": "✻ Waiting for 1 dynamic workflow to finish",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "verbose-off",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 7s"
+     },
+     "cursor": [
+      39,
+      43
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "down",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  enter to view · x to stop",
+      "39": "❯ ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 9s"
+     },
+     "cursor": [
+      39,
+      43
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  ✔ Completed in 14s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"One held agent\" completed · 14s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Brewed for 14s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ held-one  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 14s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "done-verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };",
+      "9": "          phase('Wait');",
+      "10": "          log('asking the held agent');",
+      "11": "          const a = await agent('WF53-CHILD hold.', { label: 'held-agent' });",
+      "12": "          return { answer: a };",
+      "13": "          )",
+      "14": "  ⎿  ✔ Completed in 14s · 1 agent · 13 tokens",
+      "16": "                                                                                               {clock} claude-opus-5-5",
+      "17": "● LAUNCHED-FIFTY-THREE",
+      "19": "✻ Worked for 0s · done {clock}",
+      "21": "● Dynamic workflow \"One held agent\" completed · 14s",
+      "23": "                                                                                               {clock} claude-opus-5-5",
+      "24": "● NOTIFIED-FIFTY-THREE",
+      "26": "✻ Brewed for 14s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"One held agent\" completed",
+        "result": "{\"answer\":\"HELD-ANSWER\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-named",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nreturn 'named-marker';\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  ✔ Completed in 0s",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Worked for 0s · done {clock}",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "39": "  ◯ marker53  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0s"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  ✔ Completed in 0s",
+      "11": "                                                                                               {clock} claude-opus-5-5",
+      "12": "● LAUNCHED-FIFTY-THREE",
+      "14": "✻ Brewed for 0s · done {clock}",
+      "16": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "18": "                                                                                               {clock} claude-opus-5-5",
+      "19": "● NOTIFIED-FIFTY-THREE",
+      "21": "✻ Worked for 0s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Marker fifty-three\" completed",
+        "result": "\"named-marker\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-throw",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'thrower', description: 'Throws on purpose' };\nthrow new Error('boom-53');\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Throws on purpose)",
+      "9": "  ⎿  ✘ Failed in 0s",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Throws on purpose\" failed: Error: boom-53 at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "16": "  runInContext (native) at s$r (B:/~BUN/root/chunk-dy1shxyf.js:111:8646) at <anonymous>",
+      "17": "  (B:/~BUN/root/chunk-gwsjqgy4.js:5:12661) · 0s",
+      "19": "● NOTIFIED-FIFTY-THREE",
+      "21": "✻ Sautéed for 0s · done {clock}",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "39": "  ◯ thrower  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0s"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(export const meta = { name: 'thrower', description: 'Throws on purpose' };",
+      "9": "          throw new Error('boom-53');",
+      "10": "          )",
+      "11": "  ⎿  ✘ Failed in 0s",
+      "13": "                                                                                               {clock} claude-opus-5-5",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Churned for 0s · done {clock}",
+      "18": "● Dynamic workflow \"Throws on purpose\" failed: Error: boom-53 at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "19": "  runInContext (native) at s$r (B:/~BUN/root/chunk-dy1shxyf.js:111:8646) at <anonymous>",
+      "20": "  (B:/~BUN/root/chunk-gwsjqgy4.js:5:12661) · 0s",
+      "22": "                                                                                               {clock} claude-opus-5-5",
+      "23": "● NOTIFIED-FIFTY-THREE",
+      "25": "✻ Sautéed for 0s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "failed",
+        "summary": "Dynamic workflow \"Throws on purpose\" failed: Error: boom-53\n    at &lt;anonymous&gt; (workflow.js:2:7)\n    at workflow.js:4:1271\n    at runInContext (native)\n    at s$r (B:/~BUN/root/chunk-dy1shxyf.js:111:8646)\n    at &lt;anonymous&gt; (B:/~BUN/root/chunk-gwsjqgy4.js:5:12661)"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-path",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "{ws}\\flows\\path53.js",
+     "text": "export const meta = { name: 'from-path', description: 'Read from a file' };\nreturn await agent('WF53-CHILD from the file.');\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "scriptPath": "flows/path53.js"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Read from a file\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Churned for 0s · done {clock}",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "39": "  ◯ from-path  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(flows/path53.js)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "                                                                                               {clock} claude-opus-5-5",
+      "12": "● LAUNCHED-FIFTY-THREE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "16": "● Dynamic workflow \"Read from a file\" completed · 0s",
+      "18": "                                                                                               {clock} claude-opus-5-5",
+      "19": "● NOTIFIED-FIFTY-THREE",
+      "21": "✻ Churned for 0s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Read from a file\" completed",
+        "result": "\"CHILD-ANSWER\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-syntax",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'broken', description: 'Does not compile' };\nconst a = ;\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(export const meta = { name: 'broken', description: 'Does not compile' }; … +2 lines)",
+      "9": "  ⎿  Error: Invalid workflow script: Script parse error: Unexpected token (2:10)",
+      "11": "     const a = ;",
+      "12": "               ^",
+      "14": "     Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces,",
+      "15": "     generics) and broken string quoting or escaping.",
+      "16": "     Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "18": "● LAUNCHED-FIFTY-THREE",
+      "20": "✻ Churned for 0s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(export const meta = { name: 'broken', description: 'Does not compile' };",
+      "9": "          const a = ;",
+      "10": "          )",
+      "11": "  ⎿  Error: Invalid workflow script: Script parse error: Unexpected token (2:10)",
+      "13": "     const a = ;",
+      "14": "               ^",
+      "16": "     Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces,",
+      "17": "     generics) and broken string quoting or escaping.",
+      "18": "     Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "20": "                                                                                               {clock} claude-opus-5-5",
+      "21": "● LAUNCHED-FIFTY-THREE",
+      "23": "✻ Churned for 0s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "<tool_use_error>Invalid workflow script: Script parse error: Unexpected token (2:10)",
+       "isError": true,
+       "content": "<tool_use_error>Invalid workflow script: Script parse error: Unexpected token (2:10)\n\nconst a = ;\n          ^\n\nWorkflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics) and broken string quoting or escaping.\nLoad the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.</tool_use_error>"
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-invalid",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "return 1;\nconst second = 2;\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-verbose",
+     "keys": [
+      "Ctrl+O"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(return 1; … +2 lines)",
+      "9": "  ⎿  Error: Invalid workflow script: `export const meta = { name, description, phases }` must be the FIRST statement in",
+      "10": "     the script",
+      "11": "     Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "13": "● LAUNCHED-FIFTY-THREE",
+      "15": "✻ Baked for 0s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "verbose",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(return 1;",
+      "9": "          const second = 2;",
+      "10": "          )",
+      "11": "  ⎿  Error: Invalid workflow script: `export const meta = { name, description, phases }` must be the FIRST statement in",
+      "12": "     the script",
+      "13": "     Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "15": "                                                                                               {clock} claude-opus-5-5",
+      "16": "● LAUNCHED-FIFTY-THREE",
+      "18": "✻ Baked for 0s · done {clock}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "<tool_use_error>Invalid workflow script: `export const meta = { name, description, phases }` must be the FIRST statement in the script",
+       "isError": true,
+       "content": "<tool_use_error>Invalid workflow script: `export const meta = { name, description, phases }` must be the FIRST statement in the script\nLoad the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.</tool_use_error>"
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-unknown",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "nope"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: nope)",
+      "9": "  ⎿  Error: Workflow \"nope\" not found. Available: deep-research",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Sautéed for 1s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research</tool_use_error>",
+       "isError": true,
+       "content": "<tool_use_error>Workflow \"nope\" not found. Available: deep-research</tool_use_error>"
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-two",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'first-run', description: 'The first of two', phases: [{ title: 'Wait' }] };\nphase('Wait');\nreturn await agent('WF53-CHILD hold a.');\n"
+     }
+    },
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_2",
+     "input": {
+      "script": "export const meta = { name: 'b', description: 'The second of two' };\nreturn await agent('WF53-CHILD hold b.');\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-AGAIN"
+    }
+   ],
+   "agentQueue": [
+    {
+     "delayMs": 12000,
+     "text": "HELD-ONE"
+    },
+    {
+     "delayMs": 12000,
+     "text": "HELD-TWO"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-up",
+     "keys": [
+      "Up"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "evicted-idle",
+     "sleepMs": 34000
+    }
+   ],
+   "screens": [
+    {
+     "label": "launched",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "38": "  ◯ first-run  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 3s",
+      "39": "  ◯ b          ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 3s"
+     },
+     "cursor": [
+      39,
+      44
+     ],
+     "inverse": [
+      [
+       34,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "down",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  enter to view · x to stop",
+      "38": "❯ ◯ first-run  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 6s",
+      "39": "  ◯ b          ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 6s"
+     },
+     "cursor": [
+      39,
+      44
+     ]
+    },
+    {
+     "label": "down-2",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  enter to view · x to stop",
+      "38": "  ◯ first-run  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 9s",
+      "39": "❯ ◯ b          ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 9s"
+     },
+     "cursor": [
+      39,
+      44
+     ]
+    },
+    {
+     "label": "escape",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  ✔ Completed in 12s · 1 agent · 13 tokens",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "18": "● Dynamic workflow \"The first of two\" completed · 12s",
+      "20": "● NOTIFIED-FIFTY-THREE",
+      "22": "✻ Waiting for 1 dynamic workflow to finish",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts",
+      "38": "  ◯ first-run  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 12s · ↓ 13 tokens",
+      "39": "  ◯ b          ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 14s"
+     },
+     "cursor": [
+      39,
+      45
+     ],
+     "inverse": [
+      [
+       34,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  ✔ Completed in 12s · 1 agent · 13 tokens",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  ✔ Completed in 17s · 1 agent · 13 tokens",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "18": "● Dynamic workflow \"The first of two\" completed · 12s",
+      "20": "● NOTIFIED-FIFTY-THREE",
+      "22": "✻ Waiting for 1 dynamic workflow to finish",
+      "24": "● Dynamic workflow \"The second of two\" completed · 17s",
+      "26": "● NOTIFIED-AGAIN",
+      "28": "✻ Crunched for 17s · done {clock}",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts",
+      "38": "  ◯ first-run  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 12s · ↓ 13 tokens",
+      "39": "  ◯ b          ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 17s · ↓ 13 tokens"
+     },
+     "cursor": [
+      36,
+      119
+     ],
+     "inverse": [
+      [
+       34,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "evicted",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(The first of two)",
+      "9": "  ⎿  /workflows to view dynamic workflow runs",
+      "11": "● Workflow(The second of two)",
+      "12": "  ⎿  /workflows to view dynamic workflow runs",
+      "14": "● LAUNCHED-FIFTY-THREE",
+      "16": "✻ Waiting for 2 dynamic workflows to finish",
+      "18": "● Dynamic workflow \"The first of two\" completed · 12s",
+      "20": "● NOTIFIED-FIFTY-THREE",
+      "22": "✻ Waiting for 1 dynamic workflow to finish",
+      "24": "● Dynamic workflow \"The second of two\" completed · 17s",
+      "26": "● NOTIFIED-AGAIN",
+      "28": "✻ Crunched for 17s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_2",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "from": "workflow agent"
+    },
+    {
+     "n": 5,
+     "from": "workflow agent"
+    },
+    {
+     "n": 6,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"The first of two\" completed",
+        "result": "\"HELD-ONE\""
+       }
+      }
+     ]
+    },
+    {
+     "n": 7,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"The second of two\" completed",
+        "result": "\"HELD-TWO\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-phases",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'steps', description: 'Two agents in turn', phases: [{ title: 'One' }, { title: 'Two' }] };\nphase('One');\nawait agent('WF53-CHILD one.');\nphase('Two');\nreturn await agent('WF53-CHILD two.');\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "ONE-ANSWER"
+    },
+    {
+     "delayMs": 9000,
+     "text": "TWO-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "evicted-idle",
+     "sleepMs": 34000
+    }
+   ],
+   "screens": [
+    {
+     "label": "launched",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Two agents in turn)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "33": "                                                                                                    ◐ medium · /effort",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "39": "  ◯ steps  ▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱  1/2 · 3s · ↓ 13 tokens"
+     },
+     "cursor": [
+      39,
+      40
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Two agents in turn)",
+      "9": "  ⎿  ✔ Completed in 10s · 2 agents · 26 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Two agents in turn\" completed · 9s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Brewed for 10s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ steps  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  2/2 · 10s · ↓ 26 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "evicted",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Two agents in turn)",
+      "9": "  ⎿  /workflows to view dynamic workflow runs",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Two agents in turn\" completed · 9s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Brewed for 10s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent"
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Two agents in turn\" completed",
+        "result": "\"TWO-ANSWER\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "t-stop",
+   "caseFile": "driver/f12_53_more.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nlog('asking the held agent');\nconst a = await agent('WF53-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "delayMs": 60000,
+     "text": "HELD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-stop",
+     "keys": [
+      "x"
+     ]
+    },
+    {
+     "label": "stopped-idle",
+     "sleepMs": 3000
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "later-idle",
+     "sleepMs": 32000
+    }
+   ],
+   "screens": [
+    {
+     "label": "down",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  enter to view · x to stop",
+      "39": "❯ ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 6s"
+     },
+     "cursor": [
+      39,
+      43
+     ]
+    },
+    {
+     "label": "stop",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  ✘ Stopped in 6s · 1 agent",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  enter to view · x to clear",
+      "39": "❯ ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 6s"
+     },
+     "cursor": [
+      37,
+      28
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  ✘ Stopped in 6s · 1 agent",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "❯ Again.",
+      "17": "● Task \"One held agent\" was stopped by the user",
+      "19": "● AGAIN-ANSWER",
+      "21": "✻ Cogitated for 13s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 6s"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "later",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(One held agent)",
+      "9": "  ⎿  /workflows to view dynamic workflow runs",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "❯ Again.",
+      "17": "● Task \"One held agent\" was stopped by the user",
+      "19": "● AGAIN-ANSWER",
+      "21": "✻ Cogitated for 13s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "killed",
+        "summary": "Task \"One held agent\" was stopped by the user"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "r-inline-yes",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  ✔ Completed in 1s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Review me first\" completed · 1s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Sautéed for 5s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ review-me  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 1s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Review me first\" completed",
+        "result": "{\"answer\":\"CHILD-ANSWER\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inline-no",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-enter",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      8,
+      27
+     ]
+    },
+    {
+     "label": "down-2",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "  ❯ 3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      38,
+      30
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      36
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Brewed for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inline-escape",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      36
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Cogitated for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inline-raw",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-raw",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-raw-down",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-raw-enter",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-raw-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "down-1",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "  ❯ 2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      38,
+      119
+     ]
+    },
+    {
+     "label": "raw",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": " Run a dynamic workflow?",
+      "22": "  Review me first",
+      "24": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "25": "    1 export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };",
+      "26": "    2 phase('Ask');",
+      "27": "    3 const a = await agent('WF53-CHILD answer.', { label: 'asker' });",
+      "28": "    4 return { answer: a };",
+      "29": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "  ❯ 2. View workflow summary",
+      "36": "    3. No",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      35,
+      28
+     ]
+    },
+    {
+     "label": "raw-down",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": " Run a dynamic workflow?",
+      "22": "  Review me first",
+      "24": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "25": "    1 export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };",
+      "26": "    2 phase('Ask');",
+      "27": "    3 const a = await agent('WF53-CHILD answer.', { label: 'asker' });",
+      "28": "    4 return { answer: a };",
+      "29": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "    2. View workflow summary",
+      "36": "  ❯ 3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      38,
+      30
+     ]
+    },
+    {
+     "label": "raw-enter",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      36
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inline-amend-yes",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-tab",
+     "keys": [
+      "Tab"
+     ]
+    },
+    {
+     "label": "type-words",
+     "text": "mind the gap"
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "tab",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it, tell Claude what to do next",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      38,
+      119
+     ],
+     "inverse": [
+      [
+       34,
+       20,
+       21
+      ]
+     ]
+    },
+    {
+     "label": "words",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it, mind the gap",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      34,
+      119
+     ],
+     "inverse": [
+      [
+       34,
+       32,
+       33
+      ]
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "❯ mind the gap",
+      "13": "● LAUNCHED-FIFTY-THREE",
+      "15": "✻ Waiting for 1 dynamic workflow to finish",
+      "17": "● Dynamic workflow \"Review me first\" completed · 0s",
+      "19": "● NOTIFIED-FIFTY-THREE",
+      "21": "✻ Cooked for 8s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ review-me  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      },
+      {
+       "text": "mind the gap"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Review me first\" completed",
+        "result": "{\"answer\":\"CHILD-ANSWER\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inline-amend-no",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-tab",
+     "keys": [
+      "Tab"
+     ]
+    },
+    {
+     "label": "type-words",
+     "text": "not this one"
+    },
+    {
+     "label": "key-enter",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "tab",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "  ❯ 3. No, tell Claude what to do differently",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      38,
+      119
+     ],
+     "inverse": [
+      [
+       36,
+       11,
+       12
+      ]
+     ]
+    },
+    {
+     "label": "words",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "  ❯ 3. No, not this one",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      36,
+      119
+     ],
+     "inverse": [
+      [
+       36,
+       23,
+       24
+      ]
+     ]
+    },
+    {
+     "label": "enter",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "● AGAIN-ANSWER",
+      "13": "✻ Brewed for 1s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nnot this one"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "main",
+     "carries": [
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-named-yes",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "22": " Run a dynamic workflow?",
+      "24": "  Marker fifty-three",
+      "26": "  Phases:",
+      "27": "    1. step",
+      "28": "       · \"WF53-CHILD mark.\"",
+      "30": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "31": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "33": "  ❯ 1. Yes, run it",
+      "34": "    2. Yes, and don't ask again for marker53 in {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Cooked for 5s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ marker53  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Marker fifty-three\" completed",
+        "result": "\"CHILD-ANSWER\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-named-saved",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    },
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_2",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "LAUNCHED-AGAIN"
+    },
+    {
+     "text": "NOTIFIED-AGAIN"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    },
+    {
+     "text": "CHILD-ANSWER-TWO"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-saved",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-second",
+     "text": "Run it again."
+    },
+    {
+     "label": "submit-second",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  Marker fifty-three",
+      "25": "  Phases:",
+      "26": "    1. step",
+      "27": "       · \"WF53-CHILD mark.\"",
+      "29": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "30": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "32": "  ❯ 1. Yes, run it",
+      "33": "    2. Yes, and don't ask again for marker53 in",
+      "34": "       {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "saved",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  ✔ Completed in 1s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Worked for 7s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ marker53  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 1s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "second",
+     "rows": {
+      "0": " ▝▝   ▝▝   ~\\ws",
+      "3": "❯ Run it.",
+      "5": "● Workflow(dynamic workflow: marker53)",
+      "6": "  ⎿  ✔ Completed in 1s · 1 agent · 13 tokens",
+      "8": "● LAUNCHED-FIFTY-THREE",
+      "10": "✻ Waiting for 1 dynamic workflow to finish",
+      "12": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "14": "● NOTIFIED-FIFTY-THREE",
+      "16": "✻ Worked for 7s · done {clock}",
+      "18": "❯ Run it again.",
+      "20": "● Workflow(dynamic workflow: marker53)",
+      "21": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "23": "● LAUNCHED-AGAIN",
+      "25": "✻ Waiting for 1 dynamic workflow to finish",
+      "27": "● Dynamic workflow \"Marker fifty-three\" completed · 0s",
+      "29": "● NOTIFIED-AGAIN",
+      "31": "✻ Baked for 0s · done {clock}",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯ ",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts",
+      "38": "  ◯ marker53  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 1s · ↓ 13 tokens",
+      "39": "  ◯ marker53  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      36,
+      119
+     ],
+     "inverse": [
+      [
+       34,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Marker fifty-three\" completed",
+        "result": "\"CHILD-ANSWER\""
+       }
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "text": "Run it again."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_2",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 7,
+     "from": "workflow agent"
+    },
+    {
+     "n": 8,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Marker fifty-three\" completed",
+        "result": "\"CHILD-ANSWER-TWO\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow(marker53)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "r-named-no",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-3",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-enter",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "22": " Run a dynamic workflow?",
+      "24": "  Marker fifty-three",
+      "26": "  Phases:",
+      "27": "    1. step",
+      "28": "       · \"WF53-CHILD mark.\"",
+      "30": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "31": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "33": "  ❯ 1. Yes, run it",
+      "34": "    2. Yes, and don't ask again for marker53 in {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      36
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Churned for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-named-askrule",
+   "caseFile": "driver/f12_53_rules.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "ask": [
+      "Workflow(marker53)"
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  Marker fifty-three",
+      "25": "  Phases:",
+      "26": "    1. step",
+      "27": "       · \"WF53-CHILD mark.\"",
+      "29": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "30": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "32": "  ❯ 1. Yes, run it",
+      "33": "    2. Yes, and don't ask again for marker53 in",
+      "34": "       {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "ask": [
+       "Workflow(marker53)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "r-named-deny",
+   "caseFile": "driver/f12_53_rules.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "deny": [
+      "Workflow(marker53)"
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "{ws}\\.claude\\workflows\\marker53.js",
+     "text": "export const meta = { name: 'marker53', description: 'Marker fifty-three' };\nphase('Mark');\nreturn await agent('WF53-CHILD mark.', { label: 'marker' });\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "name": "marker53"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(dynamic workflow: marker53)",
+      "9": "  ⎿  Error: Workflow marker53 blocked by permission rules",
+      "11": "● AGAIN-ANSWER",
+      "13": "✻ Crunched for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow marker53 blocked by permission rules",
+       "isError": true,
+       "content": "Workflow marker53 blocked by permission rules"
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "deny": [
+       "Workflow(marker53)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "r-path-yes",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\flows\\path53.js",
+     "text": "export const meta = { name: 'from-path', description: 'Read from a file' };\nreturn await agent('WF53-CHILD from the file.');\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "scriptPath": "flows/path53.js"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Read from a file",
+      "27": "  Phases:",
+      "28": "    1. step",
+      "29": "       · \"WF53-CHILD from the file.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Read from a file\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Brewed for 5s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ from-path  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Read from a file\" completed",
+        "result": "\"CHILD-ANSWER\""
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-path-no",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\flows\\path53.js",
+     "text": "export const meta = { name: 'from-path', description: 'Read from a file' };\nreturn await agent('WF53-CHILD from the file.');\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "scriptPath": "flows/path53.js"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-enter",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Read from a file",
+      "27": "  Phases:",
+      "28": "    1. step",
+      "29": "       · \"WF53-CHILD from the file.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      36
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Crunched for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-path-escape",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "files": [
+    {
+     "path": "{ws}\\flows\\path53.js",
+     "text": "export const meta = { name: 'from-path', description: 'Read from a file' };\nreturn await agent('WF53-CHILD from the file.');\n"
+    }
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "scriptPath": "flows/path53.js"
+     }
+    },
+    {
+     "text": "AGAIN-ANSWER"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "type-again",
+     "text": "Again."
+    },
+    {
+     "label": "submit-again",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(path53.js)",
+      "9": "  ⎿  Dynamic workflow cancelled",
+      "11": "❯ Again.",
+      "13": "● AGAIN-ANSWER",
+      "15": "✻ Sautéed for 0s · done {clock}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ ",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      },
+      {
+       "text": "[Request interrupted by user for tool use]\n"
+      },
+      {
+       "text": "Again."
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-rich",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'rich', description: 'A review description long enough that it has to wrap, because it is wider than the one hundred and twenty columns of the terminal that shows it here', phases: [{ title: 'Find', detail: 'search the tree' }, { title: 'Check' }, { title: 'Unused' }] };\n// agent('in a comment')\nphase('Find');\nconst area = 'core';\nconst found = await parallel([1, 2, 3].map(n => () => agent(`WF53-CHILD part ${n} of ${area}`)));\nconst long = await agent('WF53-CHILD a very long prompt that goes on and on so that the dialog has to cut it somewhere before the end');\nphase('Check');\nconst multi = await agent(`WF53-CHILD first line\nsecond \"quoted\" line`);\nconst same = await agent(`WF53-CHILD first line\nsecond \"quoted\" line`);\nfor (let i = 0; i < 2; i++) {\n  await agent('WF53-CHILD again ' + i);\n}\nreturn found;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-raw",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(A review description long enough that it has to wrap, because it is wider than the one hundred and twenty",
+      "9": "          columns of the terminal that shows it here)",
+      "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "17": " Run a dynamic workflow?",
+      "19": "  │ A review description long enough that it has to wrap, because it is wider than the one hundred and twenty columns",
+      "20": "  │ of the terminal that shows it here",
+      "22": "  Phases:",
+      "23": "    1. Find — search the tree",
+      "24": "       · \"WF53-CHILD part ${…} of ${…}\"",
+      "25": "    2. Check",
+      "26": "       · \"WF53-CHILD a very long prompt that goes on and on so that t…\"  · \"WF53-CHILD first line second \"quoted\"",
+      "27": "  line\"",
+      "28": "    3. Unused",
+      "29": "       · \"WF53-CHILD again\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "raw",
+     "rows": {
+      "1": "● Workflow(A review description long enough that it has to wrap, because it is wider than the one hundred and twenty",
+      "2": "          columns of the terminal that shows it here)",
+      "4": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "5": " Run a dynamic workflow?",
+      "7": "  │ A review description long enough that it has to wrap, because it is wider than the one hundred and twenty columns",
+      "8": "  │ of the terminal that shows it here",
+      "10": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "11": "     1 export const meta = { name: 'rich', description: 'A review description long enough that it has to wrap, beca",
+      "12": "       use it is wider than the one hundred and twenty columns of the terminal that shows it here', phases: [{ titl",
+      "13": "       e: 'Find', detail: 'search the tree' }, { title: 'Check' }, { title: 'Unused' }] };",
+      "14": "     2 // agent('in a comment')",
+      "15": "     3 phase('Find');",
+      "16": "     4 const area = 'core';",
+      "17": "     5 const found = await parallel([1, 2, 3].map(n => () => agent(`WF53-CHILD part ${n} of ${area}`)));",
+      "18": "     6 const long = await agent('WF53-CHILD a very long prompt that goes on and on so that the dialog has to cut it",
+      "19": "        somewhere before the end');",
+      "20": "     7 phase('Check');",
+      "21": "     8 const multi = await agent(`WF53-CHILD first line",
+      "22": "     9 second \"quoted\" line`);",
+      "23": "    10 const same = await agent(`WF53-CHILD first line",
+      "24": "    11 second \"quoted\" line`);",
+      "25": "    12 for (let i = 0; i < 2; i++) {",
+      "26": "    13   await agent('WF53-CHILD again ' + i);",
+      "27": "    14 }",
+      "28": "    15 return found;",
+      "29": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "    1. Yes, run it",
+      "35": "  ❯ 2. View workflow summary",
+      "36": "    3. No",
+      "38": "  Esc to cancel",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      35,
+      28
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-inferred",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'inferred', description: 'Phases read from the calls' };\nconst items = [1, 2];\nawait agent('WF53-CHILD one');\nawait agent('WF53-CHILD two');\nawait agent('WF53-CHILD three');\nawait parallel(items.map(n => () => agent(`WF53-CHILD side ${n}`)));\nwhile (items.length > 0 && items.length < 100) {\n  await agent(\"WF53-CHILD drain\");\n  items.pop();\n}\nconst p = 'WF53-CHILD from a variable';\nawait agent(p, { label: 'var' });\nreturn 1;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Phases read from the calls)",
+      "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "17": " Run a dynamic workflow?",
+      "19": "  Phases read from the calls",
+      "21": "  Phases:",
+      "22": "    1. step",
+      "23": "       · \"WF53-CHILD one\"  · \"WF53-CHILD two\"  +1 more",
+      "24": "    2. parallel × N",
+      "25": "       · \"WF53-CHILD side ${…}\"",
+      "26": "    3. loop items.length > 0 && items.length < 100",
+      "27": "       · \"WF53-CHILD drain\"",
+      "28": "    4. step",
+      "29": "       · \"p\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-plain",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'plain', description: 'No agents at all' };\nconst a = [1, 2, 3];\nlog('sum ' + a.length);\nreturn a.length;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(No agents at all)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  No agents at all",
+      "25": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": "    1 export const meta = { name: 'plain', description: 'No agents at all' };",
+      "27": "    2 const a = [1, 2, 3];",
+      "28": "    3 log('sum ' + a.length);",
+      "29": "    4 return a.length;",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "  ❯ 1. Yes, run it",
+      "36": "    2. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "down-1",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(No agents at all)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  No agents at all",
+      "25": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": "    1 export const meta = { name: 'plain', description: 'No agents at all' };",
+      "27": "    2 const a = [1, 2, 3];",
+      "28": "    3 log('sum ' + a.length);",
+      "29": "    4 return a.length;",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "    1. Yes, run it",
+      "36": "  ❯ 2. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      36,
+      3
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-args",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'with-args', description: 'Takes arguments' };\nreturn await agent('WF53-CHILD ' + args.what);\n",
+      "args": {
+       "what": "count the files",
+       "n": 3
+      }
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Takes arguments)",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": " Run a dynamic workflow?",
+      "23": "  Takes arguments",
+      "25": "  Phases:",
+      "26": "    1. step",
+      "27": "       · \"WF53-CHILD\"",
+      "29": "  args: {\"what\":\"count the files\",\"n\":3}",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-long",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'long-one', description: 'A long script' };\nconst v01 = 1;\nconst v02 = 2;\nconst v03 = 3;\nconst v04 = 4;\nconst v05 = 5;\nconst v06 = 6;\nconst v07 = 7;\nconst v08 = 8;\nconst v09 = 9;\nconst v10 = 10;\nconst v11 = 11;\nconst v12 = 12;\nconst v13 = 13;\nconst v14 = 14;\nconst v15 = 15;\nconst v16 = 16;\nconst v17 = 17;\nconst v18 = 18;\nconst v19 = 19;\nconst v20 = 20;\nconst v21 = 21;\nconst v22 = 22;\nconst v23 = 23;\nconst v24 = 24;\nconst v25 = 25;\nconst v26 = 26;\nconst v27 = 27;\nconst v28 = 28;\nconst v29 = 29;\nconst v30 = 30;\nconst v31 = 31;\nconst v32 = 32;\nconst v33 = 33;\nconst v34 = 34;\nconst v35 = 35;\nconst v36 = 36;\nconst v37 = 37;\nconst v38 = 38;\nconst v39 = 39;\nconst v40 = 40;\nconst v41 = 41;\nconst v42 = 42;\nconst v43 = 43;\nconst v44 = 44;\nconst v45 = 45;\nconst v46 = 46;\nconst v47 = 47;\nconst v48 = 48;\nconst v49 = 49;\nconst v50 = 50;\nconst v51 = 51;\nconst v52 = 52;\nconst v53 = 53;\nconst v54 = 54;\nconst v55 = 55;\nconst v56 = 56;\nconst v57 = 57;\nconst v58 = 58;\nconst v59 = 59;\nconst v60 = 60;\nreturn v60;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "0": "    33 const v32 = 32;",
+      "1": "    34 const v33 = 33;",
+      "2": "    35 const v34 = 34;",
+      "3": "    36 const v35 = 35;",
+      "4": "    37 const v36 = 36;",
+      "5": "    38 const v37 = 37;",
+      "6": "    39 const v38 = 38;",
+      "7": "    40 const v39 = 39;",
+      "8": "    41 const v40 = 40;",
+      "9": "    42 const v41 = 41;",
+      "10": "    43 const v42 = 42;",
+      "11": "    44 const v43 = 43;",
+      "12": "    45 const v44 = 44;",
+      "13": "    46 const v45 = 45;",
+      "14": "    47 const v46 = 46;",
+      "15": "    48 const v47 = 47;",
+      "16": "    49 const v48 = 48;",
+      "17": "    50 const v49 = 49;",
+      "18": "    51 const v50 = 50;",
+      "19": "    52 const v51 = 51;",
+      "20": "    53 const v52 = 52;",
+      "21": "    54 const v53 = 53;",
+      "22": "    55 const v54 = 54;",
+      "23": "    56 const v55 = 55;",
+      "24": "    57 const v56 = 56;",
+      "25": "    58 const v57 = 57;",
+      "26": "    59 const v58 = 58;",
+      "27": "    60 const v59 = 59;",
+      "28": "    61 const v60 = 60;",
+      "29": "    62 return v60;",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "  ❯ 1. Yes, run it",
+      "36": "    2. No",
+      "37": " ↑ 38 more lines",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-wrap-one",
+   "caseFile": "driver/f12_53_wrap.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'wrap-one', description: 'Wraps' };\nconst long = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';\n\treturn long;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Wraps)",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": " Run a dynamic workflow?",
+      "22": "  Wraps",
+      "24": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "25": "    1 export const meta = { name: 'wrap-one', description: 'Wraps' };",
+      "26": "    2 const long = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "27": "      xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "28": "      xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';",
+      "29": "    3         return long;",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "  ❯ 1. Yes, run it",
+      "36": "    2. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-wrap-three",
+   "caseFile": "driver/f12_53_wrap.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'wrap-three', description: 'A hundred lines' };\nconst v001 = 1;\nconst v002 = 2;\nconst v003 = 3;\nconst v004 = 4;\nconst v005 = 5;\nconst v006 = 6;\nconst v007 = 7;\nconst v008 = 8;\nconst v009 = 9;\nconst v010 = 10;\nconst v011 = 11;\nconst v012 = 12;\nconst v013 = 13;\nconst v014 = 14;\nconst v015 = 15;\nconst v016 = 16;\nconst v017 = 17;\nconst v018 = 18;\nconst v019 = 19;\nconst v020 = 20;\nconst v021 = 21;\nconst v022 = 22;\nconst v023 = 23;\nconst v024 = 24;\nconst v025 = 25;\nconst v026 = 26;\nconst v027 = 27;\nconst v028 = 28;\nconst v029 = 29;\nconst v030 = 30;\nconst v031 = 31;\nconst v032 = 32;\nconst v033 = 33;\nconst v034 = 34;\nconst v035 = 35;\nconst v036 = 36;\nconst v037 = 37;\nconst v038 = 38;\nconst v039 = 39;\nconst v040 = 40;\nconst v041 = 41;\nconst v042 = 42;\nconst v043 = 43;\nconst v044 = 44;\nconst v045 = 45;\nconst v046 = 46;\nconst v047 = 47;\nconst v048 = 48;\nconst v049 = 49;\nconst v050 = 50;\nconst v051 = 51;\nconst v052 = 52;\nconst v053 = 53;\nconst v054 = 54;\nconst v055 = 55;\nconst v056 = 56;\nconst v057 = 57;\nconst v058 = 58;\nconst v059 = 59;\nconst v060 = 60;\nconst v061 = 61;\nconst v062 = 62;\nconst v063 = 63;\nconst v064 = 64;\nconst v065 = 65;\nconst v066 = 66;\nconst v067 = 67;\nconst v068 = 68;\nconst v069 = 69;\nconst v070 = 70;\nconst v071 = 71;\nconst v072 = 72;\nconst v073 = 73;\nconst v074 = 74;\nconst v075 = 75;\nconst v076 = 76;\nconst v077 = 77;\nconst v078 = 78;\nconst v079 = 79;\nconst v080 = 80;\nconst v081 = 81;\nconst v082 = 82;\nconst v083 = 83;\nconst v084 = 84;\nconst v085 = 85;\nconst v086 = 86;\nconst v087 = 87;\nconst v088 = 88;\nconst v089 = 89;\nconst v090 = 90;\nconst v091 = 91;\nconst v092 = 92;\nconst v093 = 93;\nconst v094 = 94;\nconst v095 = 95;\nconst v096 = 96;\nconst v097 = 97;\nconst v098 = 98;\nconst v099 = 99;\nconst v100 = 100;\nconst long = 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy';\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "0": "     75 const v074 = 74;",
+      "1": "     76 const v075 = 75;",
+      "2": "     77 const v076 = 76;",
+      "3": "     78 const v077 = 77;",
+      "4": "     79 const v078 = 78;",
+      "5": "     80 const v079 = 79;",
+      "6": "     81 const v080 = 80;",
+      "7": "     82 const v081 = 81;",
+      "8": "     83 const v082 = 82;",
+      "9": "     84 const v083 = 83;",
+      "10": "     85 const v084 = 84;",
+      "11": "     86 const v085 = 85;",
+      "12": "     87 const v086 = 86;",
+      "13": "     88 const v087 = 87;",
+      "14": "     89 const v088 = 88;",
+      "15": "     90 const v089 = 89;",
+      "16": "     91 const v090 = 90;",
+      "17": "     92 const v091 = 91;",
+      "18": "     93 const v092 = 92;",
+      "19": "     94 const v093 = 93;",
+      "20": "     95 const v094 = 94;",
+      "21": "     96 const v095 = 95;",
+      "22": "     97 const v096 = 96;",
+      "23": "     98 const v097 = 97;",
+      "24": "     99 const v098 = 98;",
+      "25": "    100 const v099 = 99;",
+      "26": "    101 const v100 = 100;",
+      "27": "    102 const long = 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "28": "        yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "29": "        yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy';",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "  ❯ 1. Yes, run it",
+      "36": "    2. No",
+      "37": " ↑ 80 more lines",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-wide",
+   "caseFile": "driver/f12_53_wrap.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'wide', description: 'Wide characters and tabs' };\n// 表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表\nconst a = `\ttab`;\n\nreturn a;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Wide characters and tabs)",
+      "18": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "19": " Run a dynamic workflow?",
+      "21": "  Wide characters and tabs",
+      "23": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "24": "    1 export const meta = { name: 'wide', description: 'Wide characters and tabs' };",
+      "25": "    2 // 表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表表",
+      "26": "      表表表表表表表表表表表表表表表表表",
+      "27": "    3 const a = `     tab`;",
+      "28": "    4",
+      "29": "    5 return a;",
+      "30": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "33": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "35": "  ❯ 1. Yes, run it",
+      "36": "    2. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-desc",
+   "caseFile": "driver/f12_53_wrap.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'desc', description: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', phases: [{ title: 'A phase title that is long A phase title that is long A phase title that is long A phase title that is long A phase title that is long A phase title that is long ', detail: 'and its detail' }, { title: 'B' }] };\nphase('A');\nawait agent('WF53-CHILD w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w ');\nawait agent('WF53-CHILD two');\nawait agent('WF53-CHILD three');\nreturn 1;\n"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "9": "          ddddddddddddddddddddd)",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": " Run a dynamic workflow?",
+      "22": "  │ dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "23": "  │ dddddddddddddddd",
+      "25": "  Phases:",
+      "26": "    1. A phase title that is long A phase title that is long A phase title that is long A phase title that is long A",
+      "27": "  phase title that is long A phase title that is long — and its detail",
+      "28": "       · \"WF53-CHILD w w w w w w w w w w w w w w w w w w w w w w w w …\"  · \"WF53-CHILD two\"  +1 more",
+      "29": "    2. B",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "r-edit",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "environment": {
+    "EDITOR": "\"{python}\" -I ../editor53.py",
+    "VISUAL": "\"{python}\" -I ../editor53.py"
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'review-me', description: 'Review me first', phases: [{ title: 'Ask' }] };\nphase('Ask');\nconst a = await agent('WF53-CHILD answer.', { label: 'asker' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "text": "CHILD-ANSWER"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-edit",
+     "keys": [
+      "Ctrl+G"
+     ]
+    },
+    {
+     "label": "edit-idle",
+     "sleepMs": 4000
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Review me first",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "edited",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Run a dynamic workflow?",
+      "25": "  Edited in the editor",
+      "27": "  Phases:",
+      "28": "    1. Ask",
+      "29": "       · \"WF53-CHILD answer edited.\"",
+      "31": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "32": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "34": "  ❯ 1. Yes, run it",
+      "35": "    2. View raw script",
+      "36": "    3. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      29,
+      36
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Review me first)",
+      "9": "  ⎿  ✔ Completed in 0s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Edited in the editor\" completed · 0s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Worked for 10s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ review-me  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 0s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Edited in the editor\" completed",
+        "result": "{\"answer\":\"CHILD-ANSWER\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": []
+   }
+  },
+  {
+   "case": "w-yes",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "ask": [
+      "Write"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "ask",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  ✔ Completed in 6s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Writes one file\" completed · 6s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Brewed for 7s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ writer  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 6s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent",
+     "carries": [
+      {
+       "toolResult": "toolu_child53_w",
+       "firstLine": "File created successfully at: {ws}\\out53.txt (file state is current in your context — no need to Read it back)"
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Writes one file\" completed",
+        "result": "{\"answer\":\"CHILD-AFTER-WRITE\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [
+     "out53.txt"
+    ],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ],
+      "ask": [
+       "Write"
+      ]
+     }
+    },
+    "out53.txt": "WRITTEN-53\n"
+   }
+  },
+  {
+   "case": "w-no",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "ask": [
+      "Write"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-down-1",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-down-2",
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "key-enter",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "ask",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  ✔ Completed in 11s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Writes one file\" completed · 11s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Cooked for 12s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ writer  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 11s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent",
+     "carries": [
+      {
+       "toolResult": "toolu_child53_w",
+       "firstLine": "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task.",
+       "isError": true,
+       "content": "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Writes one file\" completed",
+        "result": "{\"answer\":\"CHILD-AFTER-WRITE\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ],
+      "ask": [
+       "Write"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "w-escape",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "ask": [
+      "Write"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-escape",
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "ask",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  ✔ Completed in 6s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Writes one file\" completed · 5s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Baked for 6s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ writer  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 6s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent",
+     "carries": [
+      {
+       "toolResult": "toolu_child53_w",
+       "firstLine": "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task.",
+       "isError": true,
+       "content": "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Writes one file\" completed",
+        "result": "{\"answer\":\"CHILD-AFTER-WRITE\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ],
+      "ask": [
+       "Write"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "w-unanswered",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "ask": [
+      "Write"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "still-idle",
+     "sleepMs": 12000
+    }
+   ],
+   "screens": [
+    {
+     "label": "ask",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "still",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    }
+   ],
+   "left": {
+    "workspace": [],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ],
+      "ask": [
+       "Write"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "w-accept-edits",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "acceptEdits"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  ✔ Completed in 2s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Writes one file\" completed · 1s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Cooked for 3s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏵⏵ accept edits on (shift+tab to cycle)",
+      "39": "  ◯ writer  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 2s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent",
+     "carries": [
+      {
+       "toolResult": "toolu_child53_w",
+       "firstLine": "File created successfully at: {ws}\\out53.txt (file state is current in your context — no need to Read it back)"
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Writes one file\" completed",
+        "result": "{\"answer\":\"CHILD-AFTER-WRITE\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [
+     "out53.txt"
+    ],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    },
+    "out53.txt": "WRITTEN-53\n"
+   }
+  },
+  {
+   "case": "w-default-mode",
+   "caseFile": "driver/f12_53_shell.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf53_1",
+     "input": {
+      "script": "export const meta = { name: 'writer', description: 'Writes one file', phases: [{ title: 'Write' }] };\nphase('Write');\nconst a = await agent('WF53-CHILD write the file.', { label: 'writer-agent' });\nreturn { answer: a };\n"
+     }
+    },
+    {
+     "text": "LAUNCHED-FIFTY-THREE"
+    },
+    {
+     "text": "NOTIFIED-FIFTY-THREE"
+    }
+   ],
+   "agentQueue": [
+    {
+     "tool": "Write",
+     "id": "toolu_child53_w",
+     "input": {
+      "file_path": "{ws}\\out53.txt",
+      "content": "WRITTEN-53\n"
+     }
+    },
+    {
+     "text": "CHILD-AFTER-WRITE"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-run",
+     "text": "Run it."
+    },
+    {
+     "label": "submit-run",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-accept",
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "ask",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": " Create file · from the \"writer\" workflow",
+      "28": " out53.txt",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": "  1 WRITTEN-53",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create out53.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Workflow(Writes one file)",
+      "9": "  ⎿  ✔ Completed in 5s · 1 agent · 13 tokens",
+      "11": "● LAUNCHED-FIFTY-THREE",
+      "13": "✻ Waiting for 1 dynamic workflow to finish",
+      "15": "● Dynamic workflow \"Writes one file\" completed · 5s",
+      "17": "● NOTIFIED-FIFTY-THREE",
+      "19": "✻ Cooked for 6s · done {clock}",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯ ",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ writer  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 5s · ↓ 13 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ],
+     "inverse": [
+      [
+       35,
+       2,
+       3
+      ]
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "n": 1,
+     "from": "main"
+    },
+    {
+     "n": 2,
+     "from": "main",
+     "carries": [
+      {
+       "toolResult": "toolu_wf53_1",
+       "firstLine": "Workflow launched in background. Task ID: {taskId}"
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "from": "workflow agent"
+    },
+    {
+     "n": 4,
+     "from": "workflow agent",
+     "carries": [
+      {
+       "toolResult": "toolu_child53_w",
+       "firstLine": "File created successfully at: {ws}\\out53.txt (file state is current in your context — no need to Read it back)"
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "from": "main",
+     "carries": [
+      {
+       "notification": {
+        "status": "completed",
+        "summary": "Dynamic workflow \"Writes one file\" completed",
+        "result": "{\"answer\":\"CHILD-AFTER-WRITE\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "left": {
+    "workspace": [
+     "out53.txt"
+    ],
+    "localSettings": {
+     "permissions": {
+      "allow": [
+       "Workflow"
+      ]
+     }
+    },
+    "out53.txt": "WRITTEN-53\n"
+   }
+  }
+ ]
+}
