@@ -4,7 +4,7 @@
 //! the key does not depend on the order calls end in.
 
 use super::*;
-use crate::application::workflow::journal::{key, link, Link};
+use crate::application::workflow::journal::{key, link, Entry, Link, Replay};
 
 fn recorded(name: &str) -> Value {
     let recorded: Value = serde_json::from_str(include_str!(
@@ -215,8 +215,8 @@ fn a_key_does_not_depend_on_the_order_the_calls_end_in() {
 
 /// A slot's chain follows what the slot awaits or subscribes to, as the comparator's async
 /// context does (`ho`): an async function, a resolved promise, then(), catch(), finally(),
-/// Promise.all, a timer and a promise that rejects. Every slot here waits before it calls, while
-/// its siblings run.
+/// Promise.all, a timer, a promise that rejects and a thenable that rejects or throws. Every slot
+/// here waits before it calls, while its siblings run.
 #[test]
 fn a_slots_chain_follows_its_awaits_thens_and_timers() {
     let body = "const nothing = async () => 'nothing';
@@ -236,20 +236,25 @@ fn a_slots_chain_follows_its_awaits_thens_and_timers() {
                   async () => { try { await fails(); } catch {} return agent('p5'); },
                   () => fails().catch(() => agent('p6')).finally(() => agent('p7')),
                   async () => { await (async () => { await nothing(); })(); return agent('p8'); },
+                  async () => { try { await { then(_, no) { no(1); } }; } catch {} return agent('p9'); },
+                  async () => {
+                    try { await { get then() { throw new Error('then'); } }; } catch {}
+                    return agent('p10');
+                  },
                 ]);";
     let recorder = Recorder::echoing();
     let mut run = Run::start(&recorder, body);
     recorder.wait("the timer's call", |state| {
         let agents = state.seen.iter();
         let agents = agents.filter(|seen| matches!(seen, Seen::Agent(_)));
-        (agents.count() == 8).then_some(())
+        (agents.count() == 10).then_some(())
     });
     run.clock.advance(ms(0));
     run.returned();
     let mut keys = recorder.keys();
     keys.sort();
     let start = |index| link("", "parallel", Link::Slot(index));
-    let mut expected: Vec<(String, String)> = [0, 1, 2, 3, 4, 5, 6, 8]
+    let mut expected: Vec<(String, String)> = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10]
         .into_iter()
         .zip(0..)
         .map(|(prompt, slot)| {
@@ -262,4 +267,169 @@ fn a_slots_chain_follows_its_awaits_thens_and_timers() {
     expected.push(("p7".into(), key(&p6, "p7", "{}")));
     expected.sort();
     assert_eq!(keys, expected);
+}
+
+/// The recorded `awaits` script: a slot's call extends the slot's own chain whatever the slot
+/// waited on before it (a value that is no promise, a thenable, Promise.all, race and
+/// allSettled, a subclass of Promise, async iteration, a timer), also from inside a thenable's
+/// own then(); code that goes on after an await runs in the recorded order.
+#[test]
+fn a_slots_chain_follows_every_recorded_kind_of_wait() {
+    let case = recorded("awaits");
+    let recorder = Recorder::echoing();
+    let mut run = Run::start(&recorder, &body(&case));
+    // Two slots wait on a timer of 20 ms; every other call is made before it fires.
+    recorder.wait("the calls that wait on no timer", |state| {
+        let agents = state.seen.iter();
+        let agents = agents.filter(|seen| matches!(seen, Seen::Agent(_)));
+        (agents.count() == 18).then_some(())
+    });
+    run.clock.advance(ms(20));
+    let value = run.returned();
+    let mut keys = recorder.keys();
+    keys.sort();
+    let mut expected = recorded_keys(&case);
+    expected.sort();
+    assert_eq!(keys, expected);
+    let result = &case["expect"]["snapshot"]["result"];
+    assert_eq!(value["order"], result["order"]);
+}
+
+/// What `Promise` looks like to a script is what the comparator's shows, but for what a script
+/// may still replace there: the comparator froze Promise and its prototype (ADR 0088).
+#[test]
+fn promise_looks_to_a_script_as_recorded() {
+    let case = recorded("awaits");
+    let recorder = Recorder::echoing();
+    let body = body(&case);
+    let (_, facts) = body.split_once("const p = nothing();").unwrap();
+    let body = format!(
+        "class Mine extends Promise {{}}
+         const nothing = async () => {{}};
+         const slots = [], after = '', order = [];
+         const p = nothing();{facts}"
+    );
+    let mut found = returned(&recorder, &body)["facts"].take();
+    let mut expected = case["expect"]["snapshot"]["result"]["facts"].clone();
+    for (fact, own) in [
+        ("setThen", json!("set")),
+        ("setOwnThen", json!("set")),
+        ("frozen", json!(false)),
+    ] {
+        assert_eq!(found[fact].take(), own, "{fact}");
+        expected[fact].take();
+    }
+    assert_eq!(found, expected);
+}
+
+/// Following a slot's chain runs no code of the script: a subclass's constructor runs once for
+/// `new`, once for the promise its then() makes and once for the then() an await calls on it, as
+/// the language has it, and leaves nothing on the promise.
+#[test]
+fn following_a_chain_runs_no_constructor_of_the_script() {
+    let recorder = Recorder::echoing();
+    let value = returned(
+        &recorder,
+        "let made = 0;
+         class Mine extends Promise {
+           constructor(start) { super(start); made++; }
+         }
+         const mine = new Mine((done) => done(1));
+         const next = mine.then((n) => n + 1);
+         const before = made;
+         const two = await next;
+         return [before, two, made, next instanceof Mine, Reflect.ownKeys(mine), Reflect.ownKeys(next)];",
+    );
+    assert_eq!(value, json!([2, 2, 3, true, [], []]));
+}
+
+/// Which calls of a run of `later` get a saved result from the journal of a run of `earlier`
+/// whose agents all answered, in the order of its calls.
+fn given_again(earlier: &str, later: &str) -> Vec<bool> {
+    let keys = |body: &str| {
+        let recorder = Recorder::echoing();
+        returned(&recorder, body);
+        recorder.keys()
+    };
+    let mut journal = String::new();
+    for (prompt, key) in keys(earlier) {
+        let (key, result) = (key.as_str(), json!(prompt));
+        for entry in [
+            Entry::Started {
+                key,
+                agent: "a1",
+                label: &prompt,
+                phase: None,
+            },
+            Entry::Result {
+                key,
+                agent: "a1",
+                result: &result,
+                tools: &[],
+                session: "s1",
+            },
+        ] {
+            journal += &(entry.line() + "\n");
+        }
+    }
+    let mut replay = Replay::read(&journal);
+    (keys(later).iter())
+        .map(|(prompt, key)| {
+            let hit = replay.hit(key);
+            assert!(
+                hit.is_none_or(|result| result == prompt),
+                "{prompt}: {hit:?}"
+            );
+            hit.is_some()
+        })
+        .collect()
+}
+
+/// A later run of the same script takes every saved result, also when only a label, the order of
+/// an option's members or code between the calls changed. A changed prompt, option or schema, a
+/// changed order and an added or removed call end the reuse there: that call and all after it run
+/// anew (read from source: chunk-dy1shxyf.js, the use `agent()` makes of `yKs`; unmeasured).
+#[test]
+fn a_later_run_takes_saved_results_up_to_the_first_changed_call() {
+    let script = "await agent('one');
+                  await agent('two', { model: 'haiku', schema: { a: 1, b: [2, 3] }, label: 'x' });
+                  await parallel([() => agent('three'), () => agent('four')]);
+                  return await agent('five');";
+    let changed = |from: &str, to: &str| {
+        assert!(script.contains(from), "{from}");
+        given_again(script, &script.replace(from, to))
+    };
+    let all = vec![true; 5];
+    assert_eq!(given_again(script, script), all);
+    assert_eq!(changed("label: 'x'", "label: 'y', phase: 'Late'"), all);
+    assert_eq!(changed("{ a: 1, b: [2, 3] }", "{ b: [2, 3], a: 1 }"), all);
+    assert_eq!(
+        changed("return await", "log('more'); await 1; return await"),
+        all
+    );
+    let up_to = |hits: usize, calls: usize| (0..calls).map(|call| call < hits).collect::<Vec<_>>();
+    assert_eq!(changed("'two'", "'2'"), up_to(1, 5));
+    assert_eq!(changed("'haiku'", "'sonnet'"), up_to(1, 5));
+    assert_eq!(changed("model: 'haiku', ", ""), up_to(1, 5));
+    assert_eq!(changed("[2, 3]", "[3, 2]"), up_to(1, 5));
+    assert_eq!(
+        changed(
+            "agent('three'), () => agent('four')",
+            "agent('four'), () => agent('three')"
+        ),
+        up_to(2, 5)
+    );
+    assert_eq!(changed("'three'", "'3'"), up_to(2, 5));
+    assert_eq!(
+        changed("return await", "await agent('added'); return await"),
+        up_to(4, 6)
+    );
+    assert_eq!(changed("await agent('one');", ""), up_to(0, 4));
+    assert_eq!(
+        changed(
+            "parallel([() => agent('three'), () => agent('four')])",
+            "agent('three')"
+        ),
+        up_to(2, 4)
+    );
 }

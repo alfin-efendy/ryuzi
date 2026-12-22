@@ -5,10 +5,10 @@
  "platform": "Windows",
  "host": "print mode with separate stdout and stderr captures",
  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
- "recordedBy": "ticket f12-background-and-delegated-work/47, case file driver/f12_47_journal.py of the comparator harness, normalized by driver/f12_47_fixture.py",
+ "recordedBy": "ticket f12-background-and-delegated-work/47, case files driver/f12_47_journal.py and driver/f12_47_review.py of the comparator harness, normalized by driver/f12_47_fixture.py",
  "conditions": [
   "Each case is one print-mode run in stream-json with a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory and holds the case's .claude/settings.local.json (localSettings below). The prompt is an argument; stdin is empty.",
-  "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0; par sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS to 4 and chain to 8; killed sets CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS to 4000.",
+  "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0; par sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS to 4 and chain to 8; killed sets CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS to 4000; limit sets the concurrency to 4 and CLAUDE_CODE_MAX_RETRIES to 0; awaits sets the concurrency to 32.",
   "The main conversation calls Workflow with the case's script (request 1) and ends its Turn with AFTER-FORTY-SEVEN (request 2). Each script first waits 1.5 s on a timer. The agents' requests take the queue entries after that in the order they arrive; once the queue is empty the mock answers ok.",
   "The recorded files are the ones the Session's folder holds after the run has exited: {profile}/projects/{projectKey}/{sessionId}/ (sessionFiles below, forward slashes)."
  ],
@@ -32,7 +32,7 @@
   "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
   "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
  },
- "summary": "The journal, the agent transcripts and the completion snapshot of a Workflow run, and the replay key of each agent() call: two agents (ok), a throw after one result (throw), two refused agents (fail), parallel() with replies in another order (par), the fork, slot and join chains (chain), each option of the key (keys), a stall and its retry (stall), stalls on every attempt (stall-out), a run the print wait ceiling stops (killed) and --no-session-persistence (no-persist).",
+ "summary": "The journal, the agent transcripts and the completion snapshot of a Workflow run, and the replay key of each agent() call: two agents (ok), a throw after one result (throw), two refused agents (fail), parallel() with replies in another order (par), the fork, slot and join chains (chain), each option of the key (keys), a stall and its retry (stall), stalls on every attempt (stall-out), a run the print wait ceiling stops (killed), --no-session-persistence (no-persist), agents refused with HTTP 429 among others that answer (limit) and slots that wait on something else before their call (awaits).",
  "cases": [
   {
    "case": "ok",
@@ -4309,6 +4309,2216 @@
      }
     ]
    }
+  },
+  {
+   "case": "limit",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "4",
+    "CLAUDE_CODE_MAX_RETRIES": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-limit', description: 'Agents a rate limit refuses' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-LIMA: answer with one word.');\nconst second = await agent('MARKER-MIKE: answer with one word.');\nconst both = await parallel([\n  () => agent('MARKER-NOVEMBER: answer with one word.'),\n  async () => {\n    await new Promise((done) => setTimeout(done, 300));\n    return agent('MARKER-OSCAR: answer with one word.');\n  },\n]);\nconst last = await agent('MARKER-PAPA: answer with one word.');\nreturn { first, second, both, last };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-limit', description: 'Agents a rate limit refuses' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-LIMA: answer with one word.');\nconst second = await agent('MARKER-MIKE: answer with one word.');\nconst both = await parallel([\n  () => agent('MARKER-NOVEMBER: answer with one word.'),\n  async () => {\n    await new Promise((done) => setTimeout(done, 300));\n    return agent('MARKER-OSCAR: answer with one word.');\n  },\n]);\nconst last = await agent('MARKER-PAPA: answer with one word.');\nreturn { first, second, both, last };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    },
+    {
+     "entry": 3,
+     "status": 429,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "rate_limit_error",
+       "message": "LIMITED-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 4,
+     "text": "MIKE-FORTY-SEVEN"
+    },
+    {
+     "entry": 5,
+     "status": 429,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "rate_limit_error",
+       "message": "LIMITED-FORTY-SEVEN"
+      }
+     }
+    },
+    {
+     "entry": 6,
+     "heldMs": 1000,
+     "text": "OSCAR-FORTY-SEVEN"
+    },
+    {
+     "entry": 7,
+     "status": 429,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "rate_limit_error",
+       "message": "LIMITED-FORTY-SEVEN"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 8,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "MARKER-LIMA: answer with one word."
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "MARKER-MIKE: answer with one word."
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "MARKER-NOVEMBER: answer with one word."
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "MARKER-OSCAR: answer with one word."
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "MARKER-PAPA: answer with one word."
+     },
+     {
+      "seq": 8,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-limit",
+     "runId": "{runId}",
+     "summary": "Agents a rate limit refuses",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-limit-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Agents a rate limit refuses\" completed",
+     "result": "{\"first\":null,\"second\":\"MIKE-FORTY-SEVEN\",\"both\":[null,\"OSCAR-FORTY-SEVEN\"],\"last\":null}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-limit-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": "[MARKER-LIMA: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN\n[MARKER-NOVEMBER: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN\n[MARKER-PAPA: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+     "recovery": null,
+     "usage": "<agent_count>5</agent_count><agents_done>2</agents_done><agents_error>3</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent5}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent5}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-limit-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:08fecd9b8ed68b45b17909f717f4aaef1c5fbe30f960fbf96f5bc3bdc2e62bd7",
+      "agentId": "{agent1}",
+      "label": "MARKER-LIMA: answer with one word."
+     },
+     {
+      "type": "started",
+      "key": "v2:7c970cafc2c8cd29266dab3fb6cdcde0f5de153b4e5e0aba20f64117a0a93476",
+      "agentId": "{agent2}",
+      "label": "MARKER-MIKE: answer with one word."
+     },
+     {
+      "type": "failed",
+      "key": "v2:08fecd9b8ed68b45b17909f717f4aaef1c5fbe30f960fbf96f5bc3bdc2e62bd7",
+      "agentId": "{agent1}"
+     },
+     {
+      "type": "result",
+      "key": "v2:7c970cafc2c8cd29266dab3fb6cdcde0f5de153b4e5e0aba20f64117a0a93476",
+      "agentId": "{agent2}",
+      "result": "MIKE-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:cc90a6047702c0ccce6c7c0a2f413f3be2693403a06933289bf6143db04547f9",
+      "agentId": "{agent3}",
+      "label": "MARKER-NOVEMBER: answer with one word."
+     },
+     {
+      "type": "started",
+      "key": "v2:324c4c378d57a054c2fb243b82873f6f6795a08828547aa1f224403b4a7162bd",
+      "agentId": "{agent4}",
+      "label": "MARKER-OSCAR: answer with one word."
+     },
+     {
+      "type": "failed",
+      "key": "v2:cc90a6047702c0ccce6c7c0a2f413f3be2693403a06933289bf6143db04547f9",
+      "agentId": "{agent3}"
+     },
+     {
+      "type": "result",
+      "key": "v2:324c4c378d57a054c2fb243b82873f6f6795a08828547aa1f224403b4a7162bd",
+      "agentId": "{agent4}",
+      "result": "OSCAR-FORTY-SEVEN",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:8bc705b6e9b817a63510ef2c56fc817ed20608abf4e779077a04aa3613d0c09b",
+      "agentId": "{agent5}",
+      "label": "MARKER-PAPA: answer with one word."
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-limit', description: 'Agents a rate limit refuses' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('MARKER-LIMA: answer with one word.');\nconst second = await agent('MARKER-MIKE: answer with one word.');\nconst both = await parallel([\n  () => agent('MARKER-NOVEMBER: answer with one word.'),\n  async () => {\n    await new Promise((done) => setTimeout(done, 300));\n    return agent('MARKER-OSCAR: answer with one word.');\n  },\n]);\nconst last = await agent('MARKER-PAPA: answer with one word.');\nreturn { first, second, both, last };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-limit-{runId}.js",
+     "result": {
+      "first": null,
+      "second": "MIKE-FORTY-SEVEN",
+      "both": [
+       null,
+       "OSCAR-FORTY-SEVEN"
+      ],
+      "last": null
+     },
+     "agentCount": 5,
+     "logs": [
+      "[MARKER-LIMA: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+      "[MARKER-NOVEMBER: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+      "[MARKER-PAPA: answer with one word.] failed: API Error: Request rejected (429) · LIMITED-FORTY-SEVEN"
+     ],
+     "durationMs": "{durationMs}",
+     "summary": "Agents a rate limit refuses",
+     "workflowName": "journal-limit",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "MARKER-LIMA: answer with one word.",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-LIMA: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "MARKER-MIKE: answer with one word.",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-MIKE: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "MIKE-FORTY-SEVEN"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "MARKER-NOVEMBER: answer with one word.",
+       "agentId": "{agent3}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-NOVEMBER: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "MARKER-OSCAR: answer with one word.",
+       "agentId": "{agent4}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-OSCAR: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "OSCAR-FORTY-SEVEN"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 5,
+       "label": "MARKER-PAPA: answer with one word.",
+       "agentId": "{agent5}",
+       "model": "claude-opus-5-5",
+       "state": "error",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MARKER-PAPA: answer with one word.",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "error": "API Error: Request rejected (429) · LIMITED-FORTY-SEVEN",
+       "tokens": 0,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}"
+      }
+     ],
+     "totalTokens": 26,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-LIMA: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "MARKER-LIMA: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-MIKE: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "MARKER-MIKE: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-NOVEMBER: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "MARKER-NOVEMBER: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-OSCAR: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "MARKER-OSCAR: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent5}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "MARKER-PAPA: answer with one word.",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent5}",
+      "task": "MARKER-PAPA: answer with one word.",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "case": "awaits",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "32"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'journal-awaits', description: 'Slots that wait on something' };\nawait new Promise((done) => setTimeout(done, 1500));\nclass Mine extends Promise {}\nconst nothing = async () => {};\nconst later = (ms) => new Promise((done) => setTimeout(done, ms));\nconst slots = await parallel([\n  async () => { await 5; return agent('AWAIT value'); },\n  async () => { await undefined; await 'x'; return agent('AWAIT values'); },\n  async () => { await { then(done) { done(1); } }; return agent('AWAIT thenable'); },\n  async () => { await Promise.all([nothing(), 2]); return agent('AWAIT all'); },\n  async () => { await Promise.race([nothing(), 2]); return agent('AWAIT race'); },\n  async () => { await Promise.allSettled([Promise.reject(1), 2]); return agent('AWAIT settled'); },\n  async () => { await (async () => new Promise((done) => done(3)))(); return agent('AWAIT returned'); },\n  async () => { await later(20); return agent('AWAIT timer'); },\n  () => Promise.resolve().then(() => agent('AWAIT then')),\n  async () => { for await (const x of [1, 2]) {} return agent('AWAIT list'); },\n  async () => {\n    async function* two() { yield 1; yield 2; }\n    for await (const x of two()) {}\n    return agent('AWAIT generator');\n  },\n  async () => { await new Mine((done) => done(1)); return agent('AWAIT subclass'); },\n  () => new Mine((done) => done(1)).then(() => agent('AWAIT subclass then')),\n  async () => { try { await Promise.reject(new Error('x')); } catch {} return agent('AWAIT rejected'); },\n  () => new Promise((done) => setTimeout(() => done(agent('AWAIT callback')), 20)),\n  async () => { await 1; await agent('AWAIT first'); await 2; return agent('AWAIT second'); },\n  async () => {\n    await 1;\n    await parallel([async () => { await 2; return agent('AWAIT inner'); }]);\n    return agent('AWAIT outer');\n  },\n  async () => { await 1; return await { then(done) { done(agent('AWAIT in then')); } }; },\n]);\nawait 1;\nconst after = await agent('AWAIT after');\nconst order = [];\nconst steps = async (name, waits) => {\n  for (const wait of waits) { await wait; order.push(name); }\n};\nconst chained = (name) => {\n  const say = () => { order.push(name); };\n  return Promise.resolve().then(say).then(say).then(say);\n};\nawait Promise.all([\n  steps('value', [1, 2, 3]),\n  steps('promise', [Promise.resolve(), Promise.resolve(), Promise.resolve()]),\n  chained('then'),\n  steps('again', [1, 2, 3]),\n]);\nconst p = nothing();\nconst tries = (f) => { try { return f(); } catch (e) { return e.name; } };\nconst facts = {\n  constructor: p.constructor === Promise,\n  constructorName: String(p.constructor?.name),\n  prototypeConstructor: Promise.prototype.constructor === Promise,\n  isPromise: p instanceof Promise,\n  tag: Object.prototype.toString.call(p),\n  resolveSame: Promise.resolve(p) === p,\n  thenResult: p.then(() => {}) instanceof Promise,\n  subclassThen: new Mine(() => {}).then(() => {}) instanceof Mine,\n  subclassConstructor: new Mine(() => {}).constructor === Mine,\n  thenName: Promise.prototype.then.name + '/' + Promise.prototype.then.length,\n  sameThen: p.then === Promise.prototype.then,\n  ownKeys: Reflect.ownKeys(p).length,\n  setThen: tries(() => { Promise.prototype.then = () => {}; return 'set'; }),\n  setConstructor: tries(() => { Promise.prototype.constructor = Object; return 'set'; }),\n  setOwnConstructor: tries(() => { p.constructor = Object; return 'set'; }),\n  setOwnThen: tries(() => { p.then = () => {}; return 'set'; }),\n  frozen: Object.isFrozen(Promise.prototype),\n  queueMicrotask: typeof queueMicrotask,\n};\nreturn { slots, after, order, facts };\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUse": {
+      "name": "Workflow",
+      "id": "toolu_wf47",
+      "input": {
+       "script": "export const meta = { name: 'journal-awaits', description: 'Slots that wait on something' };\nawait new Promise((done) => setTimeout(done, 1500));\nclass Mine extends Promise {}\nconst nothing = async () => {};\nconst later = (ms) => new Promise((done) => setTimeout(done, ms));\nconst slots = await parallel([\n  async () => { await 5; return agent('AWAIT value'); },\n  async () => { await undefined; await 'x'; return agent('AWAIT values'); },\n  async () => { await { then(done) { done(1); } }; return agent('AWAIT thenable'); },\n  async () => { await Promise.all([nothing(), 2]); return agent('AWAIT all'); },\n  async () => { await Promise.race([nothing(), 2]); return agent('AWAIT race'); },\n  async () => { await Promise.allSettled([Promise.reject(1), 2]); return agent('AWAIT settled'); },\n  async () => { await (async () => new Promise((done) => done(3)))(); return agent('AWAIT returned'); },\n  async () => { await later(20); return agent('AWAIT timer'); },\n  () => Promise.resolve().then(() => agent('AWAIT then')),\n  async () => { for await (const x of [1, 2]) {} return agent('AWAIT list'); },\n  async () => {\n    async function* two() { yield 1; yield 2; }\n    for await (const x of two()) {}\n    return agent('AWAIT generator');\n  },\n  async () => { await new Mine((done) => done(1)); return agent('AWAIT subclass'); },\n  () => new Mine((done) => done(1)).then(() => agent('AWAIT subclass then')),\n  async () => { try { await Promise.reject(new Error('x')); } catch {} return agent('AWAIT rejected'); },\n  () => new Promise((done) => setTimeout(() => done(agent('AWAIT callback')), 20)),\n  async () => { await 1; await agent('AWAIT first'); await 2; return agent('AWAIT second'); },\n  async () => {\n    await 1;\n    await parallel([async () => { await 2; return agent('AWAIT inner'); }]);\n    return agent('AWAIT outer');\n  },\n  async () => { await 1; return await { then(done) { done(agent('AWAIT in then')); } }; },\n]);\nawait 1;\nconst after = await agent('AWAIT after');\nconst order = [];\nconst steps = async (name, waits) => {\n  for (const wait of waits) { await wait; order.push(name); }\n};\nconst chained = (name) => {\n  const say = () => { order.push(name); };\n  return Promise.resolve().then(say).then(say).then(say);\n};\nawait Promise.all([\n  steps('value', [1, 2, 3]),\n  steps('promise', [Promise.resolve(), Promise.resolve(), Promise.resolve()]),\n  chained('then'),\n  steps('again', [1, 2, 3]),\n]);\nconst p = nothing();\nconst tries = (f) => { try { return f(); } catch (e) { return e.name; } };\nconst facts = {\n  constructor: p.constructor === Promise,\n  constructorName: String(p.constructor?.name),\n  prototypeConstructor: Promise.prototype.constructor === Promise,\n  isPromise: p instanceof Promise,\n  tag: Object.prototype.toString.call(p),\n  resolveSame: Promise.resolve(p) === p,\n  thenResult: p.then(() => {}) instanceof Promise,\n  subclassThen: new Mine(() => {}).then(() => {}) instanceof Mine,\n  subclassConstructor: new Mine(() => {}).constructor === Mine,\n  thenName: Promise.prototype.then.name + '/' + Promise.prototype.then.length,\n  sameThen: p.then === Promise.prototype.then,\n  ownKeys: Reflect.ownKeys(p).length,\n  setThen: tries(() => { Promise.prototype.then = () => {}; return 'set'; }),\n  setConstructor: tries(() => { Promise.prototype.constructor = Object; return 'set'; }),\n  setOwnConstructor: tries(() => { p.constructor = Object; return 'set'; }),\n  setOwnThen: tries(() => { p.then = () => {}; return 'set'; }),\n  frozen: Object.isFrozen(Promise.prototype),\n  queueMicrotask: typeof queueMicrotask,\n};\nreturn { slots, after, order, facts };\n"
+      }
+     }
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FORTY-SEVEN"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 24,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main"
+     },
+     {
+      "seq": 2,
+      "role": "main"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "task": "AWAIT value"
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "task": "AWAIT then"
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "task": "AWAIT rejected"
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "task": "AWAIT first"
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "task": "AWAIT subclass then"
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "task": "AWAIT values"
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "task": "AWAIT all"
+     },
+     {
+      "seq": 10,
+      "role": "agent",
+      "task": "AWAIT race"
+     },
+     {
+      "seq": 11,
+      "role": "agent",
+      "task": "AWAIT settled"
+     },
+     {
+      "seq": 12,
+      "role": "agent",
+      "task": "AWAIT in then"
+     },
+     {
+      "seq": 13,
+      "role": "agent",
+      "task": "AWAIT subclass"
+     },
+     {
+      "seq": 14,
+      "role": "agent",
+      "task": "AWAIT returned"
+     },
+     {
+      "seq": 15,
+      "role": "agent",
+      "task": "AWAIT thenable"
+     },
+     {
+      "seq": 16,
+      "role": "agent",
+      "task": "AWAIT list"
+     },
+     {
+      "seq": 17,
+      "role": "agent",
+      "task": "AWAIT generator"
+     },
+     {
+      "seq": 18,
+      "role": "agent",
+      "task": "AWAIT inner"
+     },
+     {
+      "seq": 19,
+      "role": "agent",
+      "task": "AWAIT timer"
+     },
+     {
+      "seq": 20,
+      "role": "agent",
+      "task": "AWAIT callback"
+     },
+     {
+      "seq": 21,
+      "role": "agent",
+      "task": "AWAIT second"
+     },
+     {
+      "seq": 22,
+      "role": "agent",
+      "task": "AWAIT outer"
+     },
+     {
+      "seq": 23,
+      "role": "agent",
+      "task": "AWAIT after"
+     },
+     {
+      "seq": 24,
+      "role": "main"
+     }
+    ],
+    "toolUseResult": {
+     "status": "async_launched",
+     "taskId": "{taskId}",
+     "taskType": "local_workflow",
+     "workflowName": "journal-awaits",
+     "runId": "{runId}",
+     "summary": "Slots that wait on something",
+     "transcriptDir": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-awaits-{runId}.js"
+    },
+    "notification": {
+     "status": "completed",
+     "summary": "Dynamic workflow \"Slots that wait on something\" completed",
+     "result": "{\"slots\":[\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\"],\"after\":\"ok\",\"order\":[\"value\",\"promise\",\"then\",\"again\",\"value\",\"promise\",\"then\",\"again\",\"value\",\"promise\",\"then\",\"again\"],\"facts\":{\"constructor\":true,\"constructorName\":\"Promise\",\"prototypeConstructor\":true,\"isPromise\":true,\"tag\":\"[object Promise]\",\"resolveSame\":true,\"thenResult\":true,\"subclassThen\":true,\"subclassConstructor\":true,\"thenName\":\"then/2\",\"sameThen\":true,\"ownKeys\":0,\"setThen\":\"TypeError\",\"setConstructor\":\"TypeError\",\"setOwnConstructor\":\"TypeError\",\"setOwnThen\":\"TypeError\",\"frozen\":true,\"queueMicrotask\":\"undefined\"}}",
+     "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-awaits-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+     "failures": null,
+     "recovery": null,
+     "usage": "<agent_count>21</agent_count><agents_done>21</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>273</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+    },
+    "sessionFiles": [
+     "subagents/workflows/{runId}/agent-{agent2}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent2}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent16}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent16}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent12}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent12}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent1}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent1}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent19}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent19}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent21}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent21}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent6}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent6}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent14}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent14}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent18}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent18}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent17}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent17}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent10}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent10}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent5}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent5}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent4}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent4}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent20}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent20}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent13}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent13}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent7}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent7}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent15}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent15}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent11}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent11}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent8}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent8}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent9}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent9}.meta.json",
+     "subagents/workflows/{runId}/agent-{agent3}.jsonl",
+     "subagents/workflows/{runId}/agent-{agent3}.meta.json",
+     "subagents/workflows/{runId}/journal.jsonl",
+     "workflows/scripts/journal-awaits-{runId}.js",
+     "workflows/{runId}.json"
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:24f3bae605bc90372552dc7d42f8642926f8d011baef554e900bec86aa0b0460",
+      "agentId": "{agent1}",
+      "label": "AWAIT value"
+     },
+     {
+      "type": "started",
+      "key": "v2:f44dd29bb408f24c817310039368b5492c8cb68e00c6e99ed39e75814ab4c0c7",
+      "agentId": "{agent2}",
+      "label": "AWAIT then"
+     },
+     {
+      "type": "started",
+      "key": "v2:cdb3cb5aca5798625327aa74d78227ce33a109a63ae2e48abf980e88356d7e40",
+      "agentId": "{agent3}",
+      "label": "AWAIT subclass then"
+     },
+     {
+      "type": "started",
+      "key": "v2:a3d649c2964282e86ea516e57c2b29319a88395715e5552c412e2f3d741331e3",
+      "agentId": "{agent4}",
+      "label": "AWAIT rejected"
+     },
+     {
+      "type": "started",
+      "key": "v2:1497f7749193da591de19b51732e4956a699afbaf0441bacf01bf28c4c1470a9",
+      "agentId": "{agent5}",
+      "label": "AWAIT first"
+     },
+     {
+      "type": "started",
+      "key": "v2:b0b0ac9b0d67bb98bdbfcca81addd0b04e5de037c637f205be2464fc743f76b9",
+      "agentId": "{agent6}",
+      "label": "AWAIT values"
+     },
+     {
+      "type": "started",
+      "key": "v2:1089c931da836488521122da47493b764ee8ff8a09015fa5f9312448a2af250a",
+      "agentId": "{agent7}",
+      "label": "AWAIT thenable"
+     },
+     {
+      "type": "started",
+      "key": "v2:4d1f248f66bd3fed6be6930519f02f522696e68bc40efd720a4b81d00e308248",
+      "agentId": "{agent8}",
+      "label": "AWAIT all"
+     },
+     {
+      "type": "started",
+      "key": "v2:cf4ebb4858351ae58f8f0c5ba56984d88ec256e773731cb08585c034b2b38129",
+      "agentId": "{agent9}",
+      "label": "AWAIT race"
+     },
+     {
+      "type": "started",
+      "key": "v2:68e52b28755b623754193ea8e41f423509ee522d0f2727abce4afc8c85c1c39c",
+      "agentId": "{agent10}",
+      "label": "AWAIT settled"
+     },
+     {
+      "type": "started",
+      "key": "v2:3078af4a117e53761475f2c808c68fcbf183bd95ca35c881591eee07f1c3ff7e",
+      "agentId": "{agent11}",
+      "label": "AWAIT in then"
+     },
+     {
+      "type": "started",
+      "key": "v2:82045df41a254a4c678df1ca9c7068b0f6d56b576119c996a0d8dc42334757eb",
+      "agentId": "{agent12}",
+      "label": "AWAIT returned"
+     },
+     {
+      "type": "started",
+      "key": "v2:539135b6cbf123aac389104623a17521ae65bdb65a52020079bba7b3cf810381",
+      "agentId": "{agent13}",
+      "label": "AWAIT subclass"
+     },
+     {
+      "type": "started",
+      "key": "v2:4c12636e5b149418a18d7efd1354bbf3f376e11e919b387c66646a666e7a6fd0",
+      "agentId": "{agent14}",
+      "label": "AWAIT list"
+     },
+     {
+      "type": "started",
+      "key": "v2:a010040f439ffb06e8a71ffe962e5962c27bf1438f067ba3df1cf070fda67e79",
+      "agentId": "{agent15}",
+      "label": "AWAIT generator"
+     },
+     {
+      "type": "started",
+      "key": "v2:0060b24026f047d0197742f1603a860d2d9d59174bd5bc6db1ff679d74ba1d62",
+      "agentId": "{agent16}",
+      "label": "AWAIT inner"
+     },
+     {
+      "type": "started",
+      "key": "v2:f6427d3c3b7f7408f763af5497d610564c833bebb57d4449497b870435da0235",
+      "agentId": "{agent17}",
+      "label": "AWAIT timer"
+     },
+     {
+      "type": "started",
+      "key": "v2:038964ca524d587b839925fe8e9c26008aa0c2572e720bba12866c9fbbd500c0",
+      "agentId": "{agent18}",
+      "label": "AWAIT callback"
+     },
+     {
+      "type": "result",
+      "key": "v2:24f3bae605bc90372552dc7d42f8642926f8d011baef554e900bec86aa0b0460",
+      "agentId": "{agent1}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:a010040f439ffb06e8a71ffe962e5962c27bf1438f067ba3df1cf070fda67e79",
+      "agentId": "{agent15}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:a3d649c2964282e86ea516e57c2b29319a88395715e5552c412e2f3d741331e3",
+      "agentId": "{agent4}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:f44dd29bb408f24c817310039368b5492c8cb68e00c6e99ed39e75814ab4c0c7",
+      "agentId": "{agent2}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:1497f7749193da591de19b51732e4956a699afbaf0441bacf01bf28c4c1470a9",
+      "agentId": "{agent5}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:cdb3cb5aca5798625327aa74d78227ce33a109a63ae2e48abf980e88356d7e40",
+      "agentId": "{agent3}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:b0b0ac9b0d67bb98bdbfcca81addd0b04e5de037c637f205be2464fc743f76b9",
+      "agentId": "{agent6}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:4d1f248f66bd3fed6be6930519f02f522696e68bc40efd720a4b81d00e308248",
+      "agentId": "{agent8}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:cf4ebb4858351ae58f8f0c5ba56984d88ec256e773731cb08585c034b2b38129",
+      "agentId": "{agent9}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:539135b6cbf123aac389104623a17521ae65bdb65a52020079bba7b3cf810381",
+      "agentId": "{agent13}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:3078af4a117e53761475f2c808c68fcbf183bd95ca35c881591eee07f1c3ff7e",
+      "agentId": "{agent11}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:68e52b28755b623754193ea8e41f423509ee522d0f2727abce4afc8c85c1c39c",
+      "agentId": "{agent10}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:1089c931da836488521122da47493b764ee8ff8a09015fa5f9312448a2af250a",
+      "agentId": "{agent7}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:82045df41a254a4c678df1ca9c7068b0f6d56b576119c996a0d8dc42334757eb",
+      "agentId": "{agent12}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:4c12636e5b149418a18d7efd1354bbf3f376e11e919b387c66646a666e7a6fd0",
+      "agentId": "{agent14}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:0060b24026f047d0197742f1603a860d2d9d59174bd5bc6db1ff679d74ba1d62",
+      "agentId": "{agent16}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:f6427d3c3b7f7408f763af5497d610564c833bebb57d4449497b870435da0235",
+      "agentId": "{agent17}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "result",
+      "key": "v2:038964ca524d587b839925fe8e9c26008aa0c2572e720bba12866c9fbbd500c0",
+      "agentId": "{agent18}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:032d1d8fb8f6d782ce5bc0492a5e77a945f64f500fc2719aed9b681be194e6ad",
+      "agentId": "{agent19}",
+      "label": "AWAIT second"
+     },
+     {
+      "type": "result",
+      "key": "v2:032d1d8fb8f6d782ce5bc0492a5e77a945f64f500fc2719aed9b681be194e6ad",
+      "agentId": "{agent19}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:4d1305fb4fb0056e2707e761fcd9d4abd69f1fe260e12a9bba311829b196eb05",
+      "agentId": "{agent20}",
+      "label": "AWAIT outer"
+     },
+     {
+      "type": "result",
+      "key": "v2:4d1305fb4fb0056e2707e761fcd9d4abd69f1fe260e12a9bba311829b196eb05",
+      "agentId": "{agent20}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     },
+     {
+      "type": "started",
+      "key": "v2:b7d833684866168e4486db963e13846037cfa04d145f31e8e8d022833acefd47",
+      "agentId": "{agent21}",
+      "label": "AWAIT after"
+     },
+     {
+      "type": "result",
+      "key": "v2:b7d833684866168e4486db963e13846037cfa04d145f31e8e8d022833acefd47",
+      "agentId": "{agent21}",
+      "result": "ok",
+      "remoteControlDeviceReport": false,
+      "sessionId": "{sessionId}"
+     }
+    ],
+    "snapshot": {
+     "runId": "{runId}",
+     "timestamp": "{isoTime}",
+     "taskId": "{taskId}",
+     "script": "export const meta = { name: 'journal-awaits', description: 'Slots that wait on something' };\nawait new Promise((done) => setTimeout(done, 1500));\nclass Mine extends Promise {}\nconst nothing = async () => {};\nconst later = (ms) => new Promise((done) => setTimeout(done, ms));\nconst slots = await parallel([\n  async () => { await 5; return agent('AWAIT value'); },\n  async () => { await undefined; await 'x'; return agent('AWAIT values'); },\n  async () => { await { then(done) { done(1); } }; return agent('AWAIT thenable'); },\n  async () => { await Promise.all([nothing(), 2]); return agent('AWAIT all'); },\n  async () => { await Promise.race([nothing(), 2]); return agent('AWAIT race'); },\n  async () => { await Promise.allSettled([Promise.reject(1), 2]); return agent('AWAIT settled'); },\n  async () => { await (async () => new Promise((done) => done(3)))(); return agent('AWAIT returned'); },\n  async () => { await later(20); return agent('AWAIT timer'); },\n  () => Promise.resolve().then(() => agent('AWAIT then')),\n  async () => { for await (const x of [1, 2]) {} return agent('AWAIT list'); },\n  async () => {\n    async function* two() { yield 1; yield 2; }\n    for await (const x of two()) {}\n    return agent('AWAIT generator');\n  },\n  async () => { await new Mine((done) => done(1)); return agent('AWAIT subclass'); },\n  () => new Mine((done) => done(1)).then(() => agent('AWAIT subclass then')),\n  async () => { try { await Promise.reject(new Error('x')); } catch {} return agent('AWAIT rejected'); },\n  () => new Promise((done) => setTimeout(() => done(agent('AWAIT callback')), 20)),\n  async () => { await 1; await agent('AWAIT first'); await 2; return agent('AWAIT second'); },\n  async () => {\n    await 1;\n    await parallel([async () => { await 2; return agent('AWAIT inner'); }]);\n    return agent('AWAIT outer');\n  },\n  async () => { await 1; return await { then(done) { done(agent('AWAIT in then')); } }; },\n]);\nawait 1;\nconst after = await agent('AWAIT after');\nconst order = [];\nconst steps = async (name, waits) => {\n  for (const wait of waits) { await wait; order.push(name); }\n};\nconst chained = (name) => {\n  const say = () => { order.push(name); };\n  return Promise.resolve().then(say).then(say).then(say);\n};\nawait Promise.all([\n  steps('value', [1, 2, 3]),\n  steps('promise', [Promise.resolve(), Promise.resolve(), Promise.resolve()]),\n  chained('then'),\n  steps('again', [1, 2, 3]),\n]);\nconst p = nothing();\nconst tries = (f) => { try { return f(); } catch (e) { return e.name; } };\nconst facts = {\n  constructor: p.constructor === Promise,\n  constructorName: String(p.constructor?.name),\n  prototypeConstructor: Promise.prototype.constructor === Promise,\n  isPromise: p instanceof Promise,\n  tag: Object.prototype.toString.call(p),\n  resolveSame: Promise.resolve(p) === p,\n  thenResult: p.then(() => {}) instanceof Promise,\n  subclassThen: new Mine(() => {}).then(() => {}) instanceof Mine,\n  subclassConstructor: new Mine(() => {}).constructor === Mine,\n  thenName: Promise.prototype.then.name + '/' + Promise.prototype.then.length,\n  sameThen: p.then === Promise.prototype.then,\n  ownKeys: Reflect.ownKeys(p).length,\n  setThen: tries(() => { Promise.prototype.then = () => {}; return 'set'; }),\n  setConstructor: tries(() => { Promise.prototype.constructor = Object; return 'set'; }),\n  setOwnConstructor: tries(() => { p.constructor = Object; return 'set'; }),\n  setOwnThen: tries(() => { p.then = () => {}; return 'set'; }),\n  frozen: Object.isFrozen(Promise.prototype),\n  queueMicrotask: typeof queueMicrotask,\n};\nreturn { slots, after, order, facts };\n",
+     "scriptPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\workflows\\scripts\\journal-awaits-{runId}.js",
+     "result": {
+      "slots": [
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok",
+       "ok"
+      ],
+      "after": "ok",
+      "order": [
+       "value",
+       "promise",
+       "then",
+       "again",
+       "value",
+       "promise",
+       "then",
+       "again",
+       "value",
+       "promise",
+       "then",
+       "again"
+      ],
+      "facts": {
+       "constructor": true,
+       "constructorName": "Promise",
+       "prototypeConstructor": true,
+       "isPromise": true,
+       "tag": "[object Promise]",
+       "resolveSame": true,
+       "thenResult": true,
+       "subclassThen": true,
+       "subclassConstructor": true,
+       "thenName": "then/2",
+       "sameThen": true,
+       "ownKeys": 0,
+       "setThen": "TypeError",
+       "setConstructor": "TypeError",
+       "setOwnConstructor": "TypeError",
+       "setOwnThen": "TypeError",
+       "frozen": true,
+       "queueMicrotask": "undefined"
+      }
+     },
+     "agentCount": 21,
+     "logs": [],
+     "durationMs": "{durationMs}",
+     "summary": "Slots that wait on something",
+     "workflowName": "journal-awaits",
+     "status": "completed",
+     "startTime": "{epochMs}",
+     "defaultModel": "claude-opus-5-5",
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "AWAIT value",
+       "agentId": "{agent1}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT value",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "AWAIT then",
+       "agentId": "{agent2}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT then",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "AWAIT subclass then",
+       "agentId": "{agent3}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT subclass then",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "AWAIT rejected",
+       "agentId": "{agent4}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT rejected",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 5,
+       "label": "AWAIT first",
+       "agentId": "{agent5}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT first",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 6,
+       "label": "AWAIT values",
+       "agentId": "{agent6}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT values",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 7,
+       "label": "AWAIT thenable",
+       "agentId": "{agent7}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT thenable",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 8,
+       "label": "AWAIT all",
+       "agentId": "{agent8}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT all",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 9,
+       "label": "AWAIT race",
+       "agentId": "{agent9}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT race",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 10,
+       "label": "AWAIT settled",
+       "agentId": "{agent10}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT settled",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 11,
+       "label": "AWAIT in then",
+       "agentId": "{agent11}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT in then",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 12,
+       "label": "AWAIT returned",
+       "agentId": "{agent12}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT returned",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 13,
+       "label": "AWAIT subclass",
+       "agentId": "{agent13}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT subclass",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 14,
+       "label": "AWAIT list",
+       "agentId": "{agent14}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT list",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 15,
+       "label": "AWAIT generator",
+       "agentId": "{agent15}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT generator",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 16,
+       "label": "AWAIT inner",
+       "agentId": "{agent16}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT inner",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 17,
+       "label": "AWAIT timer",
+       "agentId": "{agent17}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT timer",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 18,
+       "label": "AWAIT callback",
+       "agentId": "{agent18}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT callback",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 19,
+       "label": "AWAIT second",
+       "agentId": "{agent19}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT second",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 20,
+       "label": "AWAIT outer",
+       "agentId": "{agent20}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT outer",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 21,
+       "label": "AWAIT after",
+       "agentId": "{agent21}",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AWAIT after",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "ok"
+      }
+     ],
+     "totalTokens": 273,
+     "totalToolCalls": 0
+    },
+    "transcripts": [
+     {
+      "agent": "{agent1}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT value",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent1}",
+      "task": "AWAIT value",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent2}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT then",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent2}",
+      "task": "AWAIT then",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent3}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT subclass then",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent3}",
+      "task": "AWAIT subclass then",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent4}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT rejected",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent4}",
+      "task": "AWAIT rejected",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent5}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT first",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent5}",
+      "task": "AWAIT first",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent6}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT values",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent6}",
+      "task": "AWAIT values",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent7}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT thenable",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent7}",
+      "task": "AWAIT thenable",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent8}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT all",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent8}",
+      "task": "AWAIT all",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent9}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT race",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent9}",
+      "task": "AWAIT race",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent10}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT settled",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent10}",
+      "task": "AWAIT settled",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent11}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT in then",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent11}",
+      "task": "AWAIT in then",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent12}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT returned",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent12}",
+      "task": "AWAIT returned",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent13}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT subclass",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent13}",
+      "task": "AWAIT subclass",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent14}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT list",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent14}",
+      "task": "AWAIT list",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent15}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT generator",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent15}",
+      "task": "AWAIT generator",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent16}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT inner",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent16}",
+      "task": "AWAIT inner",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent17}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT timer",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent17}",
+      "task": "AWAIT timer",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent18}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT callback",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent18}",
+      "task": "AWAIT callback",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent19}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT second",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent19}",
+      "task": "AWAIT second",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent20}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT outer",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent20}",
+      "task": "AWAIT outer",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     },
+     {
+      "agent": "{agent21}",
+      "meta": {
+       "agentType": "workflow-subagent",
+       "isBuiltIn": true,
+       "description": "AWAIT after",
+       "spawnDepth": 1,
+       "requestShape": "foreground",
+       "requestNonInteractive": true,
+       "model": "claude-opus-5-5",
+       "modelNotNamed": true,
+       "pickedEffortModel": "claude-opus-5-5",
+       "inWorkflowRun": true
+      },
+      "agentIdMember": "{agent21}",
+      "task": "AWAIT after",
+      "records": [
+       "user",
+       "attachment/deferred_tools_delta",
+       "attachment/environment",
+       "attachment/model",
+       "attachment/skill_listing",
+       "attachment/session_context",
+       "attachment/date",
+       "attachment/remote_session_change",
+       "attachment/prompt_snapshot",
+       "api-request-shape",
+       "api-request-blob",
+       "api-request-blob",
+       "api-request",
+       "assistant",
+       "attachment/prompt_snapshot"
+      ]
+     }
+    ]
+   }
   }
  ],
  "identity": {
@@ -4322,5 +6532,5 @@
   "{epochMs} replaces startTime, startedAt, queuedAt and lastProgressAt; {isoTime} the snapshot's timestamp; {durationMs} every durationMs and <duration_ms>.",
   "A replay key is not normalized: it depends on the preceding key, the prompt and the options alone."
  ],
- "coverage": "Recorded: the journal's launched, started, result and failed entries and their order, the completion snapshot, each agent's metadata and transcript (none with --no-session-persistence), the replay keys of every option of the key and of the fork, slot and join chains, the notification's diagnostics. Not recorded: a resumed run, so the reading of a journal (succeeded, failed, started-only and unreadable entries) is read from source (chunk-dy1shxyf.js yKs) and unmeasured; an interrupted run whose journal a later run reopens and a malformed journal cannot be seeded by the harness (source only); a chain followed across an await inside a slot (source only, chunk-dy1shxyf.js ho); child workflows (ticket 45)."
+ "coverage": "Recorded: the journal's launched, started, result and failed entries and their order, the completion snapshot, each agent's metadata and transcript (none with --no-session-persistence), the replay keys of every option of the key and of the fork, slot and join chains, the notification's diagnostics and failures, when a call refused with 429 is journaled as failed, the chain a slot's calls extend after each kind of wait, and what Promise looks like to a script. Not recorded: a resumed run, so the reading of a journal (succeeded, failed, started-only and unreadable entries) is read from source (chunk-dy1shxyf.js yKs) and unmeasured; an interrupted run whose journal a later run reopens and a malformed journal cannot be seeded by the harness (source only); a call refused with 429 while another that began before it still runs (source only, chunk-dy1shxyf.js Kt); child workflows (ticket 45)."
 }

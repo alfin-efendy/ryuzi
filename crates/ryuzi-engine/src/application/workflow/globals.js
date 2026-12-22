@@ -50,65 +50,66 @@
 
   // The chain of replay keys an agent() call extends: the run's, or that of the parallel() or
   // pipeline() slot the code runs in, across the slot's awaits. The comparator keeps it in an
-  // AsyncLocalStorage (chunk-dy1shxyf.js `eo` and `go`). QuickJS tells nothing of an await, so
-  // `constructor` below is not %Promise%, which makes an await of a promise subscribe through
-  // `then` as then() does, and `then` keeps the chain it was subscribed in: the job that goes on
-  // enters that chain first. An await of a value that is no promise keeps the chain of the code
-  // that ran last.
-  let current = { __proto__: null, prev: '' };
-  const proto = Promise.prototype;
-  const subscribe = proto.then;
-  const settled = Promise.resolve();
-  // The promise whose `constructor` was read last, as an await reads it just before `then`.
-  let awaited;
-  // What a script put in the place of then(), which its awaits do not call.
-  let replaced;
-  const enter = (chain) => {
-    apply(subscribe, settled, [() => { current = chain; }]);
-    awaited = undefined;
+  // AsyncLocalStorage (chunk-dy1shxyf.js `eo` and `go`). QuickJS has none, so each job that goes
+  // on with a script's code has another right before it that enters the chain the code waited in:
+  // `follow` subscribes that one to the promise just before the engine subscribes the code. The
+  // engine reads `constructor` of a promise an await or then() subscribes to, which is where the
+  // accessor below follows it; the runner tells of the promises an await makes for a value that
+  // is no promise, and of those then() makes, whose parent the code waits for.
+  const chained = (prev) => {
+    const chain = { __proto__: null, prev, enter() { current = chain; } };
+    return chain;
   };
-  const within = (chain, callback) =>
-    typeof callback !== 'function'
-      ? callback
-      : (value) => {
-          enter(chain);
-          current = chain;
-          return callback(value);
-        };
-  const own = (target, name, value) =>
-    defineProperty(target, name, {
-      __proto__: null, value, writable: true, enumerable: true, configurable: true,
-    });
-  defineProperty(proto, 'constructor', {
+  let current = chained('');
+  const Native = Promise;
+  const subscribe = Native.prototype.then;
+  // The chain each promise was made in, for the job that runs a thenable's own then().
+  const chains = new Seen();
+  // What `follow` has then() make in the place of a promise, which nothing would wait for.
+  const nothing = () => {};
+  const unwaited = {
+    __proto__: null,
+    [Symbol.species]: function (start) { start(nothing, nothing); },
+  };
+  let following = false;
+  const follow = (promise) => {
+    following = true;
+    try {
+      // then() makes its result with `constructor`: another than Promise's is the script's own
+      // code, which must not run here.
+      const foreign = promise.constructor !== unwaited;
+      if (foreign) {
+        if (hasOwn(promise, 'constructor')) return;
+        defineProperty(promise, 'constructor', {
+          __proto__: null, value: unwaited, configurable: true,
+        });
+      }
+      apply(subscribe, promise, [current.enter, current.enter]);
+      if (foreign) delete promise.constructor;
+    } catch {
+      // Not a promise: Promise.prototype itself, or an object that inherits from it.
+    } finally {
+      following = false;
+    }
+  };
+  defineProperty(Native.prototype, 'constructor', {
     __proto__: null,
     get() {
-      awaited = this;
-      return undefined;
+      if (following) return unwaited;
+      follow(this);
+      return Native;
     },
-    set(value) {
-      if (this !== proto) own(this, 'constructor', value);
-    },
+    enumerable: false,
+    configurable: false,
   });
-  defineProperty(proto, 'then', {
-    __proto__: null,
-    get() {
-      const forAwait = awaited === this;
-      awaited = undefined;
-      if (!forAwait && replaced !== undefined) return replaced.value;
-      const chain = current;
-      return function then(onFulfilled, onRejected) {
-        try {
-          return apply(subscribe, this, [within(chain, onFulfilled), within(chain, onRejected)]);
-        } finally {
-          awaited = undefined;
-        }
-      };
-    },
-    set(value) {
-      if (this === proto) replaced = { __proto__: null, value };
-      else own(this, 'then', value);
-    },
-  });
+  const watch = (promise, parent, runs) => {
+    if (runs) {
+      current = get(chains, promise) ?? current;
+    } else if (!following) {
+      put(chains, promise, current);
+      follow(parent ?? promise);
+    }
+  };
 
   // What parallel() and pipeline() do to the caller's chain (chunk-dy1shxyf.js `ho`): it goes on
   // from a fork at once, each slot starts a chain of its own, and the caller's takes in the last
@@ -121,7 +122,7 @@
     return {
       __proto__: null,
       slot(index) {
-        return (slots[index] = { __proto__: null, prev: host.link(base, helper, index) });
+        return (slots[index] = chained(host.link(base, helper, index)));
       },
       join() {
         const ends = setPrototypeOf([], null);
@@ -279,7 +280,6 @@
       }
     }
     return await together('pipeline', split, itemized.length, async (index) => {
-      const chain = current;
       const item = itemized[index];
       let value = await item;
       for (let step = 0; step < staged.length; step++) {
@@ -287,8 +287,6 @@
           break;
         }
         const stage = staged[step];
-        // An item or a result that is no promise was awaited outside the slot's chain.
-        current = chain;
         value = await stage(value, item, index);
       }
       return value;
@@ -486,4 +484,6 @@
       host.release(key);
     }
   };
+
+  return watch;
 })();

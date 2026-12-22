@@ -7,15 +7,15 @@
 //!
 //! `parallel()` and `pipeline()` run in the script: they start every slot at once, and a failed
 //! slot holds `null` and is reported. Each agent() call carries its replay key
-//! ([`super::journal`]); the prelude keeps the chain a call extends, and the host hashes it. `workflow()` runs the child workflow the application
-//! resolves in a run of its own, with the same callbacks, clock and budget; the child gets no
-//! `workflow()`, so workflows nest one level deep, as in the reference. At most
-//! [`RUNNING_CHILDREN`] children of a run execute at once, each on a thread of the run; a further
-//! call waits for one of them, in the order of the calls, and at most [`OUTSTANDING_CHILDREN`]
-//! calls are outstanding. A timer is the [`Clock`]'s. When a run ends, its host is dropped: its
-//! timers are released, its waiting children dropped, and its running children stopped and waited
-//! for, so nothing of the run reaches the callbacks once the runner returned. The agents the
-//! application started are its own to end.
+//! ([`super::journal`]); the prelude keeps the chain a call extends, and the host hashes it.
+//! `workflow()` runs the child workflow the application resolves in a run of its own, with the
+//! same callbacks, clock and budget; the child gets no `workflow()`, so workflows nest one level
+//! deep, as in the reference. At most [`RUNNING_CHILDREN`] children of a run execute at once,
+//! each on a thread of the run; a further call waits for one of them, in the order of the calls,
+//! and at most [`OUTSTANDING_CHILDREN`] calls are outstanding. A timer is the [`Clock`]'s. When a
+//! run ends, its host is dropped: its timers are released, its waiting children dropped, and its
+//! running children stopped and waited for, so nothing of the run reaches the callbacks once the
+//! runner returned. The agents the application started are its own to end.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
