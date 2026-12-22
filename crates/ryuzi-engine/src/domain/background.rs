@@ -386,10 +386,14 @@ pub fn resumption(value: &str, holding: Holding) -> Resumption {
     }
     let mut holders = (holding.registrations.iter())
         .filter(|registration| registration["sessionId"] == value)
-        .map(|registration| registration["kind"].as_str())
+        // A shell that left its conversation to a job does not hold it (chunk-brsxhrk4.js `m$t`).
+        .filter(|registration| {
+            registration["kind"] != "interactive" || registration.get("parkedJobId").is_none()
+        })
+        .filter_map(|registration| registration["kind"].as_str())
         .peekable();
     if holders.peek().is_some() {
-        let background = holders.any(|kind| matches!(kind, Some("bg" | "daemon-worker")));
+        let background = holders.any(|kind| matches!(kind, "bg" | "daemon-worker"));
         return Resumption::Copy(if background { Running } else { OpenElsewhere });
     }
     let job = match holding.job {
@@ -955,6 +959,21 @@ mod tests {
             resumption(ID, registered(&[("another", "bg")])),
             Resumption::Continue(None)
         );
+        // A shell that left its conversation to a job holds nothing, and neither does a
+        // registration without a kind (chunk-brsxhrk4.js `m$t`).
+        for left in [
+            json!({"sessionId": ID, "kind": "interactive", "parkedJobId": "0c12c12c"}),
+            json!({"sessionId": ID}),
+        ] {
+            let holding = Holding {
+                registrations: vec![left],
+                ..kept(Some(job.clone()))
+            };
+            assert_eq!(
+                resumption(ID, holding),
+                Resumption::Continue(Some(job.clone()))
+            );
+        }
         for (holders, reason) in [
             (&[(ID, "bg")][..], Running),
             (&[(ID, "daemon-worker")], Running),
