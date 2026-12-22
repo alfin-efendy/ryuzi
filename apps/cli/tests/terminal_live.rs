@@ -95,7 +95,8 @@ fn go_pick<'a>(
                 go::Api::Responses => "responses",
                 go::Api::GenerateContent => "generate-content",
             };
-            let price = m.input_price? + m.output_price?;
+            // Paid proof needs a paid Model (ADR 0084); the Go list also carries free ones.
+            let price = Some(m.input_price? + m.output_price?).filter(|p| *p > 0.0)?;
             Some(((wire != requested, !small(m)), price, m, wire))
         })
         .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
