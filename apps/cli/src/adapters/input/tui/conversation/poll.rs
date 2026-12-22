@@ -109,7 +109,14 @@ impl Conversation {
             let next = match running.handoff.take() {
                 Some(reply) => Ok(Event::TakePrompts(reply)),
                 None => loop {
-                    match running.events.try_recv().map(Event::shown) {
+                    let received = running.events.try_recv();
+                    // The prompt's hooks let it through and the journal has it.
+                    if matches!(received, Ok(driver::Event::Requesting)) {
+                        if let Some((route, prompt)) = running.unasked_title.take() {
+                            self.titles.ask(&route, &prompt);
+                        }
+                    }
+                    match received.map(Event::shown) {
                         Ok(None) => continue,
                         Ok(Some(event)) => break Ok(event),
                         Err(error) => break Err(error),

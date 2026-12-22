@@ -5171,7 +5171,7 @@ fn tool_shell_with<'a>(
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
     let mut shell = shell(boot, conversation.with_actions(actions, save_rule));
-    shell.login_recording("anthropic");
+    shell.login_recording(provider.id());
     shell.transcript.clear();
     (
         shell,

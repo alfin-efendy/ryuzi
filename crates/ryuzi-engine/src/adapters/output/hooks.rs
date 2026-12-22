@@ -961,6 +961,10 @@ impl PromptHooks for Commands {
         self.disabled
     }
 
+    fn judges_prompts(&self) -> bool {
+        !self.prompt.is_empty()
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,

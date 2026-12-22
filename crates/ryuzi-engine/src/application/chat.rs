@@ -796,8 +796,8 @@ impl Outgoing {
     /// What a background sub-agent launched now sends on, beside the Turn and after it: the
     /// Provider, account and Model that answer the Turn now, under the Turn's ID, with no Combo
     /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
-    /// None before a Combo's first answer.
-    pub(super) fn launching(&self) -> Option<Outgoing> {
+    /// A Session's title request goes the same way. None before a Combo's first answer.
+    pub fn launching(&self) -> Option<Outgoing> {
         let (provider, credential, model) = match &self.attempts {
             Some(attempts) => attempts.responding()?,
             None => (

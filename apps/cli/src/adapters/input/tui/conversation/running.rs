@@ -13,6 +13,9 @@ pub(super) enum Stop {
 pub(super) struct Running {
     /// Whether this Turn's prompt sent the Session's title request.
     pub(super) asked_title: bool,
+    /// The prompt whose title request waits for the prompt's hooks, which may block it, and the
+    /// request's route.
+    pub(super) unasked_title: Option<(Outgoing, Message)>,
     pub(super) stopping: Option<Stop>,
     /// A prompt taken from the queue is already shown as submitted.
     pub(super) delivered: bool,

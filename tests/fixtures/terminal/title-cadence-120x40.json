@@ -2618,8 +2618,7 @@
       "mainRequests": [
        {
         "prompts": [
-         "abcdefghi",
-         "   abcdefghi   "
+         "abcdefghi"
         ],
         "joinedTheRunningTurn": false
        }
@@ -2641,7 +2640,6 @@
       "mainRequests": [
        {
         "prompts": [
-         "abcdefghi",
          "   abcdefghi   "
         ],
         "joinedTheRunningTurn": false
@@ -2666,8 +2664,6 @@
       "mainRequests": [
        {
         "prompts": [
-         "abcdefghi",
-         "   abcdefghi   ",
          "abcdefghij"
         ],
         "joinedTheRunningTurn": false
@@ -3257,5 +3253,5 @@
    ]
   }
  ],
- "coverage": "One run per case. queued-absorbed: Ctrl+C twice did not end that launch and the harness ended it after the last snapshot; nothing compared depends on the exit. Not measured: a prompt over the input cap, a title reply that is JSON without a title field (static: unusable), a title reply after an exit (the process is gone), a Session opened by --continue, --resume, a fork or the picker at launch (static and tests/fixtures/sessions), print mode, Windows Terminal itself."
+ "coverage": "One run per case. queued-absorbed, rename-held-false and the first launch of held-resume: Ctrl+C twice did not end the launch and the harness ended it after the last snapshot; nothing compared depends on the exit. Not measured: a prompt over the input cap, a title reply that is JSON without a title field (static: unusable), a title reply after an exit (the process is gone), a Session opened by --continue, --resume, a fork or the picker at launch (static and tests/fixtures/sessions), print mode, Windows Terminal itself."
 }

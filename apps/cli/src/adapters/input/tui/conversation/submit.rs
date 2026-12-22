@@ -143,11 +143,17 @@ impl Conversation {
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                let asked_title = self.generate_titles
+                let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
-                    && super::super::terminal::title_enabled()
-                    && self.titles.ask(&outgoing, &submission.request);
+                    && super::super::terminal::title_enabled();
+                // A blocked prompt is never sent, so the title request waits for the prompt's hooks.
+                let judged = hooks.as_ref().is_some_and(driver::TurnHooks::judges_prompts);
+                let asked_title =
+                    asks_title && !judged && self.titles.ask(&outgoing, &submission.request);
+                let unasked_title = (asks_title && judged)
+                    .then(|| Some((outgoing.launching()?, submission.request)))
+                    .flatten();
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()
@@ -178,6 +184,7 @@ impl Conversation {
                     now,
                 );
                 running.asked_title = asked_title;
+                running.unasked_title = unasked_title;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -941,6 +948,7 @@ pub(super) fn start(
     });
     Running {
         asked_title: false,
+        unasked_title: None,
         stopping: None,
         delivered: false,
         before_command: None,
