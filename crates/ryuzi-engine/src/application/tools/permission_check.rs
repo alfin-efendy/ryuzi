@@ -760,6 +760,13 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // SendMessage refuses a broadcast and a team address before any lookup or question
+        // (fixtures/background/list-agents-command-120x40.json, sends).
+        if name == messaging::SEND.name {
+            if let Some(text) = messaging::refusal(call) {
+                return refused(text);
+            }
+        }
         // TaskStop checks its input and looks its task up before its permission decision, so an
         // ID that names no task is refused without a question and lists no denial
         // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
@@ -1054,6 +1061,7 @@ impl<E: Effects> Actions<E> {
                     None => Decision::Ask(Ask::Mcp),
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
+                (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);

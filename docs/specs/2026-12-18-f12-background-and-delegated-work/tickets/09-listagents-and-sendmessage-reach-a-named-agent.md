@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/09
 type: story
 title: "ListAgents and SendMessage expose local recipients"
-status: ready-for-agent
+status: done
 blocked_by: [39]
 covers: [R18, R19]
 areas: [agent-messaging]

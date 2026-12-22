@@ -1070,7 +1070,15 @@ mod exit_plan_tests {
         // The test disk has no shell, so Bash is absent.
         assert_eq!(
             actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
-            ["Edit", "Glob", "Grep", "Read", "ToolSearch", "Write"]
+            [
+                "Edit",
+                "Glob",
+                "Grep",
+                "ListAgents",
+                "Read",
+                "ToolSearch",
+                "Write"
+            ]
         );
         // Pin the print definitions independently of the interactive inventory.
         let expected = [
@@ -1100,6 +1108,8 @@ mod exit_plan_tests {
                               with their numbers, or the number of matches in each file.",
                 schema: r#"{"type":"object","properties":{"pattern":{"type":"string","description":"The regular expression to search for"},"path":{"type":"string","description":"The file or folder to search; the working directory when left out"},"glob":{"type":"string","description":"Only files whose paths match this glob, such as *.rs or *.{ts,tsx}"},"output_mode":{"type":"string","enum":["content","files_with_matches","count"],"description":"files_with_matches lists the files, content the matching lines, count the matches in each file"},"-B":{"type":"number","description":"Lines of context before each match, in content mode"},"-A":{"type":"number","description":"Lines of context after each match, in content mode"},"-C":{"type":"number","description":"Lines of context before and after each match, in content mode"},"context":{"type":"number","description":"The same as -C"},"-n":{"type":"boolean","description":"Show line numbers in content mode; on unless false"},"-i":{"type":"boolean","description":"Ignore case"},"-o":{"type":"boolean","description":"Show only the matched parts of lines, in content mode"},"type":{"type":"string","description":"Only files of this type, such as rust, py or js"},"head_limit":{"type":"number","description":"Return at most this many entries; 250 when left out, all with 0"},"offset":{"type":"number","description":"Skip this many entries first"},"multiline":{"type":"boolean","description":"Let matches span lines, with . matching line ends"}},"required":["pattern"],"additionalProperties":false}"#,
             },
+            // fixtures/background/list-agents-command-120x40.json offers ListAgents directly.
+            super::super::messaging::LIST,
             // fixtures/context/read-tool-results-more-print.json retries big.txt with allow_large.
             ToolSpec {
                 name: "Read",
@@ -1122,7 +1132,7 @@ mod exit_plan_tests {
             },
         ];
         assert_eq!(actions.judged().offered(true), expected);
-        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch");
+        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch");
         let Check::Refuse(result, Report::Refused) =
             actions.check(&call("e", "ExitPlanMode", json!({})))
         else {
@@ -1422,7 +1432,7 @@ mod exit_plan_tests {
             .iter()
             .any(|t| t.name == ENTER.name || t.name == SPEC.name));
         assert!(judged.announcement().unwrap().ends_with(
-            ":\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch"
+            ":\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
         ));
         let search = |query: &str| {
             let call = call("s", "ToolSearch", json!({ "query": query }));

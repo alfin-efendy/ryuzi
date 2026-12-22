@@ -7,6 +7,7 @@
 
 mod background;
 mod key_handling;
+mod list_agents;
 mod login;
 mod panels;
 mod permission_rows;
@@ -67,7 +68,8 @@ use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
 use crate::application::tools::{
-    self, bash, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED, REJECTED,
+    self, bash, messaging, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED,
+    REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
@@ -87,8 +89,9 @@ use permission_rows::{
 };
 pub(super) use running::MOVE_HINT;
 use running::{
-    resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call, CallContext,
-    McpTool, McpTools, Phase, Running, Stop, Thinking, Wait, INTERRUPTION, STILL_RUNNING,
+    message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
+    CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking, Wait, INTERRUPTION,
+    STILL_RUNNING,
 };
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
@@ -534,6 +537,19 @@ fn transcript(
                         search_error(&result.content, &mut entries);
                         continue;
                     }
+                    if messaging::is_tool(&call.tool) {
+                        let ran = match result.outcome {
+                            Outcome::Ran(_) => Some(true),
+                            Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
+                                Some(false)
+                            }
+                            _ => None,
+                        };
+                        if let Some(rows) = message_rows(&call.tool, ran, &result.content) {
+                            entries.extend(rows.map(Entry::Refusal));
+                            continue;
+                        }
+                    }
                     if call.tool == tools::plan::ENTER.name {
                         // A separate tool marker follows both No and an ordinary Escape
                         // before the question. Replacement can leave no tool marker at all.
@@ -777,7 +793,7 @@ impl Event {
                 content: if matches!(report, Report::Ran { .. })
                     && matches!(
                         called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Monitor"
+                        "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
                     ) {
                     called.result.content
                 } else {
@@ -2907,7 +2923,12 @@ impl Conversation {
                 .filter(|call| {
                     !matches!(
                         call.tool.as_str(),
-                        "ToolSearch" | "AskUserQuestion" | "ExitPlanMode" | "EnterPlanMode"
+                        "ToolSearch"
+                            | "AskUserQuestion"
+                            | "ExitPlanMode"
+                            | "EnterPlanMode"
+                            | "ListAgents"
+                            | "SendMessage"
                     )
                 })
                 .map(|call| {

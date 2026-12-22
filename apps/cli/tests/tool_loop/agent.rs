@@ -572,8 +572,12 @@ fn run_1() {
         .as_str()
         .unwrap()
         .starts_with("You are a sub-agent:"));
-    // As recorded (run-1, request 3): Agent too (f12-background-and-delegated-work/02).
-    assert_eq!(run.offered()[at[2]], SUBAGENT_OFFERED);
+    // As recorded (run-1, request 3): Agent too (f12-background-and-delegated-work/02), and no
+    // ListAgents in the background.
+    let background: Vec<&str> = (SUBAGENT_OFFERED.iter().copied())
+        .filter(|tool| *tool != "ListAgents")
+        .collect();
+    assert_eq!(run.offered()[at[2]], background);
     assert_eq!(child["messages"].as_array().unwrap().len(), 2);
     assert_eq!(
         child["messages"][0]["content"][1]["text"],
@@ -1475,7 +1479,7 @@ fn file_exclusions() {
         // Agent too, as every recorded sub-agent below the spawn depth limit is offered it
         // (f12-background-and-delegated-work/02).
         assert_eq!(tools_of(&child)[0], "Agent");
-        assert_eq!(tools_of(&child)[1..], OFFERED[2..8]);
+        assert_eq!(tools_of(&child)[1..], SUBAGENT_OFFERED[2..9]);
         assert!(!attributed(&child, "Say PROBE_OK."));
         // B5 for disallowedTools follows rule 9. This case was not measured.
         let result = &run.tool_results(2)[0];
@@ -1523,7 +1527,7 @@ fn exclusions_leave_nothing() {
     // and Agent below the spawn depth limit (f12-background-and-delegated-work/02), and the Cron
     // tools (fixtures/background/subagent-types-print.json, the sub-agents' deferred tools).
     let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
-               NotebookEdit, TaskStop, WebFetch, WebSearch, CronCreate, CronDelete, CronList";
+               NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch, CronCreate, CronDelete, CronList";
     let setup = probe(&format!("disallowedTools: {all}, Agent"));
     let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
     assert_eq!(
