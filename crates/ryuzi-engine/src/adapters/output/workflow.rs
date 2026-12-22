@@ -48,8 +48,8 @@ use rquickjs::context::intrinsic::{
 };
 use rquickjs::context::EvalOptions;
 use rquickjs::function::Rest;
-use rquickjs::promise::PromiseState;
-use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Runtime, Value};
+use rquickjs::promise::{PromiseHookType, PromiseState};
+use rquickjs::{Coerced, Context, Ctx, Exception, FromJs, Function, Persistent, Runtime, Value};
 
 use crate::application::workflow::{
     overlong_script, too_large, too_much_held, Bound, Bounds, Call, Copies, Held, Host, Outcome,
@@ -156,10 +156,15 @@ fn run(bounds: Bounds, script: &Script, host: Box<dyn Host>, stop: &Stop) -> Out
     runtime.set_max_stack_size(bounds.stack);
     let interrupt = ends.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || interrupt.reached().is_some())));
+    let watcher = Rc::new(Watcher::default());
+    let told = watcher.clone();
+    runtime.set_promise_hook(Some(Box::new(move |ctx, event, promise, parent| {
+        told.tell(&ctx, event, promise, parent);
+    })));
     let Ok(context) = Context::custom::<Intrinsics>(&runtime) else {
         return Outcome::Exhausted(Bound::Memory);
     };
-    let outcome = context.with(|ctx| Run::new(&ctx, ends.clone(), host).outcome(script));
+    let outcome = context.with(|ctx| Run::new(&ctx, ends.clone(), watcher, host).outcome(script));
     // The context goes before the runtime it belongs to.
     drop(context);
     drop(runtime);
@@ -186,6 +191,47 @@ impl Ends {
             Some(Outcome::Exhausted(Bound::Time))
         } else {
             None
+        }
+    }
+}
+
+/// The function the host's prelude gave to be told of the context's promises, if it gave one
+/// ([`Host::prelude`]).
+#[derive(Default)]
+struct Watcher {
+    function: RefCell<Option<Persistent<Function<'static>>>>,
+    /// The function runs: the promises it makes are its own and not told.
+    running: Cell<bool>,
+}
+
+impl Watcher {
+    fn tell<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        event: PromiseHookType,
+        promise: Value<'js>,
+        parent: Value<'js>,
+    ) {
+        let runs = match event {
+            PromiseHookType::Init => false,
+            PromiseHookType::Before => true,
+            PromiseHookType::After | PromiseHookType::Resolve => return,
+        };
+        if self.running.get() {
+            return;
+        }
+        let Some(function) = self.function.borrow().clone() else {
+            return;
+        };
+        self.running.set(true);
+        let told = function
+            .restore(ctx)
+            .and_then(|function| function.call::<_, ()>((promise, parent, runs)));
+        self.running.set(false);
+        if told.is_err() {
+            // The engine goes on with what it was doing. A bound or a stop that ended the
+            // function ends the run at the next check.
+            ctx.catch();
         }
     }
 }
@@ -348,6 +394,7 @@ struct Calls<'js> {
 struct Run<'a, 'js> {
     ctx: &'a Ctx<'js>,
     ends: Rc<Ends>,
+    watcher: Rc<Watcher>,
     calls: Rc<RefCell<Calls<'js>>>,
     /// Where a host function's later answer goes, and where the run waits for it.
     later: Sender<(u64, Settlement)>,
@@ -355,12 +402,13 @@ struct Run<'a, 'js> {
 }
 
 impl<'a, 'js> Run<'a, 'js> {
-    fn new(ctx: &'a Ctx<'js>, ends: Rc<Ends>, host: Box<dyn Host>) -> Self {
+    fn new(ctx: &'a Ctx<'js>, ends: Rc<Ends>, watcher: Rc<Watcher>, host: Box<dyn Host>) -> Self {
         let (later, answers) = mpsc::channel();
         let copies = host.copies();
         Run {
             ctx,
             ends,
+            watcher,
             calls: Rc::new(RefCell::new(Calls {
                 host,
                 next: 0,
@@ -376,8 +424,10 @@ impl<'a, 'js> Run<'a, 'js> {
         self.ends.clock.start();
         let outcome = self.prepare(script).and_then(|main| self.drive(main));
         // A waiting promise's resolving functions belong to the context, which ends with the run:
-        // release them here, while it lives, and the text their calls held with them.
+        // release them here, while it lives, and the text their calls held with them. The
+        // prelude's function belongs to it too.
         self.calls.borrow_mut().waiting.clear();
+        self.watcher.function.take();
         outcome.unwrap_or_else(|outcome| outcome)
     }
 
@@ -531,15 +581,21 @@ impl<'a, 'js> Run<'a, 'js> {
         }
     }
 
-    /// Runs the host's prelude, if it has one, once the body compiled and before it runs.
+    /// Runs the host's prelude, if it has one, once the body compiled and before it runs, and
+    /// keeps the function it gives to be told of the promises made from then on.
     fn introduce(&self) -> Result<(), Outcome> {
         // The prelude calls the host: the borrow ends before it runs.
         let prelude = self.calls.borrow().host.prelude().map(str::to_owned);
         match prelude {
-            Some(prelude) => self
-                .ctx
-                .eval::<(), _>(prelude)
-                .map_err(|error| self.failed(error)),
+            Some(prelude) => {
+                let given = self.ctx.eval::<Value, _>(prelude);
+                let given = given.map_err(|error| self.failed(error))?;
+                if let Some(function) = given.into_function() {
+                    let kept = Persistent::save(self.ctx, function);
+                    self.watcher.function.replace(Some(kept));
+                }
+                Ok(())
+            }
             None => Ok(()),
         }
     }
@@ -684,5 +740,6 @@ fn settle<'js>(
 }
 
 mod check;
+pub mod records;
 #[cfg(test)]
 mod tests;

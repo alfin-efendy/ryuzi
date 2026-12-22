@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+mod chains;
+
 use super::{
     AgentCall, Callbacks, ChildScript, Clock, Globals, Helper, Lineup, Progress, Reference,
     Resolution, Timer, Wall,
@@ -59,11 +61,15 @@ struct State {
 #[derive(Default)]
 struct Recorder {
     state: Mutex<State>,
+    /// Each call's prompt and replay key, apart from the call as [`Recorder::agents`] gives it.
+    keys: Mutex<Vec<(String, String)>>,
     changed: Condvar,
     /// Agents answered during the call, by prompt; the others run until the test answers.
     replies: Mutex<HashMap<String, Result<Value, String>>>,
     /// Every agent without a reply is answered with its prompt.
     echo: bool,
+    /// What [`Callbacks::ignores_model`] answers.
+    ignores_model: bool,
     children: Mutex<HashMap<Reference, Result<ChildScript, String>>>,
     held_lookup: Mutex<Option<mpsc::Sender<Resolution>>>,
     spent: AtomicU64,
@@ -191,6 +197,10 @@ impl Recorder {
             .collect()
     }
 
+    fn keys(&self) -> Vec<(String, String)> {
+        self.keys.lock().unwrap().clone()
+    }
+
     fn agents(&self) -> Vec<AgentCall> {
         self.seen()
             .into_iter()
@@ -221,7 +231,13 @@ impl Recorder {
 }
 
 impl Callbacks for Recorder {
-    fn agent(&self, call: AgentCall, answer: Answer) {
+    fn ignores_model(&self) -> bool {
+        self.ignores_model
+    }
+
+    fn agent(&self, mut call: AgentCall, answer: Answer) {
+        let key = std::mem::take(&mut call.key);
+        self.keys.lock().unwrap().push((call.prompt.clone(), key));
         let reply = self.replies.lock().unwrap().get(&call.prompt).cloned();
         let reply = reply.or_else(|| self.echo.then(|| Ok(json!(call.prompt))));
         let prompt = call.prompt.clone();
@@ -452,6 +468,7 @@ fn call(prompt: &str, options: Option<Value>, phase: Option<&str>) -> AgentCall 
         prompt: prompt.into(),
         options,
         phase: phase.map(str::to_owned),
+        key: String::new(),
     }
 }
 

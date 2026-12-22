@@ -503,6 +503,15 @@ fn main() -> ExitCode {
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
             );
+            // RYUZI_AGENT_PROGRESS_SUMMARIES and RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES: the
+            // comparator's CLAUDE_CODE_ variables of those names (ADR 0004). The disable switch is
+            // read again at each look at a sub-agent.
+            let summaries = application::tools::agent::Summaries::from_env(
+                |name| env::var(name).ok(),
+                |name| env::var(name).ok(),
+            );
+            (assembled.actions.lock().unwrap_or_else(PoisonError::into_inner))
+                .set_progress_summaries(summaries);
             // A workflow's agents start on the same runner, at most a limit of a run's agents
             // at once (F12 R66).
             let processors = std::thread::available_parallelism().map_or(1, usize::from);
@@ -510,9 +519,13 @@ fn main() -> ExitCode {
                 processors,
                 env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
             );
+            // Each run's journal, its agents' transcripts and its snapshot go to the
+            // Session's folder.
             (assembled.turns).start_workflow_agents(
                 || Local::new(|name| env::var(name).ok(), true),
                 limit,
+                Arc::new(adapters::output::workflow::records::Disk),
+                assembled.chat.credential_mask().clone(),
             );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.

@@ -34,6 +34,9 @@ mod mcp_tasks;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/progress.rs"]
+mod progress;
+#[cfg(windows)]
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
 #[cfg(windows)]
@@ -54,6 +57,8 @@ mod workflow_model;
 mod workflow;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[path = "print/workflow_journal.rs"]
+mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;

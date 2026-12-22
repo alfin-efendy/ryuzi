@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::io;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
@@ -67,7 +68,7 @@ pub struct Records {
     since: Vec<(ModelRef, Usage)>,
     held: Vec<HeldResult>,
     holds: bool,
-    runs: RefCell<Vec<(String, String)>>,
+    runs: Arc<Mutex<Vec<(String, String)>>>,
     began: RefCell<Vec<Background>>,
     ended: RefCell<Vec<String>>,
     answering: RefCell<String>,
@@ -114,7 +115,7 @@ impl Records {
             since: Vec::new(),
             held: Vec::new(),
             holds: false,
-            runs: RefCell::default(),
+            runs: Arc::default(),
             began: RefCell::default(),
             ended: RefCell::default(),
             answering: RefCell::default(),
@@ -162,6 +163,13 @@ impl Records {
     /// empty lists, its own state and ADR 0020's zero values
     /// (a clearance record).
     pub fn init<E: Effects>(&mut self, actions: &Actions<E>, key_source: &str) {
+        if let Some(on) = actions.agents.summaries() {
+            let (session, runs) = (self.session.clone(), self.runs.clone());
+            on.observe(move |progress| {
+                let run = Self::task_run(&runs, &progress.task);
+                Self::write_progress(&session, &run, progress);
+            });
+        }
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
         let mut tools: Vec<String> = actions
@@ -701,17 +709,33 @@ impl Records {
     }
 
     /// Writes a sub-agent's task_progress record for the tool use `progress` tells
-    /// (fixtures/background/task-records-print.json, task_progress).
+    /// (fixtures/background/task-records-print.json, task_progress), or for its progress summary:
+    /// the label as the description and the summary, and no last tool
+    /// (fixtures/background/agent-progress-print.json, enabled, taskProgress[1]).
     fn progress(&self, progress: &agent::Progress) {
+        Self::write_progress(&self.session, &self.run_id(&progress.task), progress);
+    }
+
+    fn write_progress(session: &str, run: &str, progress: &agent::Progress) {
         let mut record = json!({"type":"system","subtype":"task_progress",
-            "task_id":progress.task,"run_id":self.run_id(&progress.task)});
+            "task_id":progress.task,"run_id":run});
         record["tool_use_id"] = json!(progress.call);
-        record["description"] = json!(activity(&progress.tool));
+        let description = match (&progress.summary, &progress.tool) {
+            (Some(summary), _) => summary.clone(),
+            (None, Some(tool)) => activity(tool),
+            (None, None) => String::new(),
+        };
+        record["description"] = json!(description);
         record["subagent_type"] = json!(progress.kind);
         record["usage"] = json!({"total_tokens":progress.tokens,
             "tool_uses":progress.tool_uses,"duration_ms":progress.duration_ms});
-        record["last_tool_name"] = json!(progress.tool.name);
-        system(record, &self.session);
+        if let Some(tool) = &progress.tool {
+            record["last_tool_name"] = json!(tool.name);
+        }
+        if let Some(summary) = &progress.summary {
+            record["summary"] = json!(summary);
+        }
+        system(record, session);
     }
 
     /// Writes a task's change and its notification, as [`Records::task_ended`] tells them; a
@@ -860,7 +884,11 @@ impl Records {
 
     /// The run ID the task records of background command `task` give it, the same in each.
     fn run_id(&self, task: &str) -> String {
-        let mut runs = self.runs.borrow_mut();
+        Self::task_run(&self.runs, task)
+    }
+
+    fn task_run(runs: &Mutex<Vec<(String, String)>>, task: &str) -> String {
+        let mut runs = runs.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, run)) = runs.iter().find(|(known, _)| known == task) {
             return run.clone();
         }

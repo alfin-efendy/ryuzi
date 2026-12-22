@@ -334,6 +334,9 @@ pub enum Event {
 pub struct Streamed {
     pub event: serde_json::Value,
     pub after: Duration,
+    /// The Model and usage so far if this event starts a tool call. A client
+    /// stopping at the call cannot wait for the final usage.
+    pub tool_start: Option<Box<(String, Usage)>>,
 }
 
 /// A complete text or thinking block, with the message it belongs to: the message's ID and Model
