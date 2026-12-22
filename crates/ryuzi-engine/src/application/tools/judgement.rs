@@ -95,7 +95,8 @@ pub struct Judgement {
     shell_missing: bool,
     /// Whether the effects can run workflow scripts.
     workflows: bool,
-    /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation.
+    /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation,
+    /// or a workflow agent's own, for the schema of its call.
     pub(super) structured: Option<structured_output::Structured>,
 }
 
@@ -337,13 +338,20 @@ impl Judgement {
         tools
     }
 
-    /// The StructuredOutput tool, offered to the main conversation only, sorted by name among the
-    /// built-in tools (fixtures/print/json-schema-structured-output.json, offeredTool).
+    /// The StructuredOutput tool offered here: print mode's to the main conversation only,
+    /// sorted by name among the built-in tools
+    /// (fixtures/print/json-schema-structured-output.json, offeredTool), or a workflow agent's
+    /// own to that agent.
     pub(super) fn structured_spec(&self) -> Option<ToolSpec> {
+        let child = matches!(self.agents, agent::Scope::Child(_));
         self.structured
             .as_ref()
-            .filter(|_| !matches!(self.agents, agent::Scope::Child(_)))
+            .filter(|structured| structured.is_agents() == child)
             .map(|structured| structured.spec)
+    }
+
+    fn structured_for_agent(&self) -> bool {
+        (self.structured.as_ref()).is_some_and(structured_output::Structured::is_agents)
     }
 
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
@@ -370,7 +378,10 @@ impl Judgement {
             })
             .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| !needs_shell(tool.name) || shell)
-            .chain(self.structured_spec())
+            .chain(
+                self.structured_spec()
+                    .filter(|_| !self.structured_for_agent()),
+            )
             .collect::<Vec<_>>();
         let spec = match self.background_agents {
             true => Some(agent::SHELL),
@@ -417,6 +428,12 @@ impl Judgement {
         if let Some(declared) = &self.agent_tools {
             tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
         }
+        // A workflow agent's StructuredOutput comes after its other tools
+        // (fixtures/background/workflow-schema-print.json, valid).
+        tools.extend(
+            self.structured_spec()
+                .filter(|_| self.structured_for_agent()),
+        );
         tools
     }
 
@@ -691,6 +708,16 @@ impl<E: Effects> Actions<E> {
         judged
             .structured
             .as_ref()
+            .map(structured_output::Structured::begin)
+    }
+
+    /// The attempts of the workflow agent that starts now, when its call gave a schema.
+    pub(super) fn structured_agent_turn(&self) -> Option<structured_output::Turn> {
+        let judged = self.judged();
+        judged
+            .structured
+            .as_ref()
+            .filter(|structured| structured.is_agents())
             .map(structured_output::Structured::begin)
     }
 

@@ -6,6 +6,9 @@
 
 use serde_json::{Map, Number, Value};
 
+mod agent;
+pub use agent::{check_agent_schema, Fault};
+
 /// Each way `data` fails `schema`, as `<path>: <words>`, in the comparator's order; none when it
 /// satisfies it.
 pub fn validate(schema: &Value, data: &Value) -> Vec<String> {

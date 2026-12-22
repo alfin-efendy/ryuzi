@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::structured_output;
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
@@ -1593,6 +1594,19 @@ Your final message goes back to the script word for word, as the value its agent
 
 That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
 
+/// The instructions of a workflow agent whose call gave a schema, before [`FRAME`]: Ryuzi's own
+/// words for the facts the comparator's carry
+/// (fixtures/background/workflow-schema-print.json, valid, agentRequest.system).
+const WORKFLOW_SCHEMA: &str = "You are an agent that a workflow script started. Use your tools to carry out the task.
+
+You must give your final answer through the StructuredOutput tool: call it exactly once, with the whole answer as its input. The tool's input schema is the shape the answer must have.
+- Do the work first (read files, run commands and so on), then call StructuredOutput with your answer.
+- Do not put the answer in a text response: the script reads the StructuredOutput call alone.
+- When the input fails the schema, read the error and call StructuredOutput again with the shape corrected.
+- Once a call of StructuredOutput succeeds, end your turn: no confirmation is needed.
+
+That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
+
 /// What the agents of a workflow run start from (F12 R66; ticket 44): the main conversation's
 /// Actions as the Workflow call found them, readied for the default `workflow-subagent` type:
 /// every tool of the main conversation but SendUserMessage, Agent and Workflow, the Session's
@@ -1671,15 +1685,25 @@ impl<E: Effects> Actions<E> {
 impl Template {
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by.
+    /// agent as the task the runner names it by. With `structured`, the tool of a call with
+    /// `schema`, the agent is offered it and told to answer through it.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        structured: Option<structured_output::Structured>,
     ) -> (Actions<E>, Background) {
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
-        let judgement = Arc::new(Mutex::new(self.judgement.clone()));
+        let mut context = self.context.clone();
+        let mut judgement = self.judgement.clone();
+        if let Some(structured) = structured {
+            if let Some(main) = Arc::make_mut(&mut context).system.get_mut(2) {
+                main.text = format!("{WORKFLOW_SCHEMA}\n\n{FRAME}");
+            }
+            judgement.structured = Some(structured);
+        }
+        let judgement = Arc::new(Mutex::new(judgement));
         worker.judgement = judgement.clone();
         worker.agents = self.runner.for_worker();
         worker.agents.live = Some(self.live.clone());
@@ -1698,7 +1722,7 @@ impl Template {
             kind: super::workflow::agents::NAME.to_owned(),
             built_in: true,
             prompt,
-            context: self.context.clone(),
+            context,
             judgement,
             shell: self.shell,
             limit: self.runner.max_turns,
@@ -2099,6 +2123,11 @@ fn drive<E: Effects>(
         Some((messages, _)) => messages.clone(),
         None => vec![Message::User(child.prompt.clone())],
     };
+    // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
+    // or its retries ran out, before the next request.
+    let structured = actions.structured_agent_turn();
+    let answered =
+        || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let result = loop {
         let result = run_with_hooks(
             actions,
@@ -2111,6 +2140,9 @@ fn drive<E: Effects>(
                 let conversation = matches!(request, TurnRequest::Conversation(..));
                 let (messages, tools, context, turn) = match request {
                     TurnRequest::Conversation(wire, ..) => {
+                        if answered() {
+                            return Err(TurnError::Invalid("structured output".into()));
+                        }
                         if limit == Some(rounds) {
                             return Err(TurnError::Invalid(format!(
                                 "Error: Reached max turns ({rounds})"
@@ -2203,9 +2235,26 @@ fn drive<E: Effects>(
             record,
             before,
         );
+        // One that ends with text before an accepted call is reminded once, and goes on
+        // (fixtures/background/workflow-schema-print.json, text-valid).
+        let remind = result.as_ref().is_ok_and(|turn| !turn.stopped)
+            && !cancel.is_cancelled()
+            && (structured.as_ref()).is_some_and(structured_output::Turn::remind);
         // The shell's background sub-agent waits for its own sub-agents once its Turn has ended, and
         // hears of their ends in a Turn of its own (nested-agents-held-120x40.json).
         let turn = match result {
+            Ok(turn) if remind => {
+                let reminder =
+                    Message::UserBlocks(vec![Content::Text(structured_output::REMINDER.into())]);
+                if let Err(why) = record(&reminder, None) {
+                    break Err(TurnError::Failed(format!(
+                        "the Session could not be recorded: {why}"
+                    )));
+                }
+                messages.extend(turn.messages);
+                messages.push(reminder);
+                continue;
+            }
             Ok(turn)
                 if apart && !turn.stopped && !cancel.is_cancelled() && nesting::waits(actions) =>
             {
@@ -2242,6 +2291,10 @@ fn drive<E: Effects>(
     actions.read = reads;
     actions.plan_profile = profile;
     match result {
+        Err(TurnError::Invalid(_)) if answered() && !cancel.is_cancelled() => {
+            actions.agents.stats.completed += 1;
+            Ok(Ended::Completed(String::new(), tokens(&last), calls))
+        }
         Ok(turn) if turn.stopped || cancel.is_cancelled() => Ok(Ended::Stopped),
         Ok(turn) => {
             actions.agents.stats.completed += 1;

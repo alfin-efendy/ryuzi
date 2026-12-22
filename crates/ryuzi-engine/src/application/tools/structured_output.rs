@@ -3,7 +3,12 @@
 //! failed it (tests/fixtures/print/json-schema-structured-output.json, facts). The tool name, the
 //! short results and the words of a failed check are the comparator's; the description and the
 //! reminder are Ryuzi's own (ADR 0025).
-use std::sync::{Arc, Mutex, PoisonError};
+//!
+//! A workflow script's agent() call with `schema` gives its agent the same tool, offered after
+//! the agent's other tools, with a description of its own
+//! (tests/fixtures/background/workflow-schema-print.json).
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::{Map, Number, Value};
 
@@ -17,6 +22,10 @@ pub const NAME: &str = "StructuredOutput";
 const DESCRIPTION: &str = "Gives your final answer in the structured format the user asked for. \
                            Call it once, at the end, with the whole answer as its input.";
 
+const AGENT_DESCRIPTION: &str = "Gives your final answer to the workflow script in the structured \
+                                 format it asks for. You must call it exactly once, at the end of \
+                                 your work, with the whole answer as its input.";
+
 /// The result of a call whose input satisfies the schema.
 pub const ACCEPTED: &str = "Structured output provided successfully";
 
@@ -28,12 +37,15 @@ pub const REMINDER: &str = "Your answer is not complete until it comes through t
                             StructuredOutput tool. Call StructuredOutput now with your final \
                             answer.";
 
-/// The tool of a Session whose client gave a schema, and the attempts of its running Turn.
+/// The tool of a Session whose client gave a schema, and the attempts of its running Turn; or
+/// the tool of a workflow agent whose call gave one, and the attempts of its run.
 #[derive(Clone, Debug)]
 pub struct Structured {
     pub(super) spec: ToolSpec,
     schema: Arc<Value>,
     attempts: Arc<Mutex<Attempts>>,
+    /// Whether it is a workflow agent's, not the main conversation's.
+    agent: bool,
 }
 
 /// Two Sessions' tools are the same tool when they offer the same schema.
@@ -89,18 +101,37 @@ impl Outcome {
 pub struct Turn(Arc<Mutex<Attempts>>);
 
 impl Structured {
-    /// The tool for `schema`. The definition is interned once per Session for the life of the
-    /// process, as ToolSpec borrows static strings.
+    /// The main conversation's tool for `schema`.
     pub fn new(schema: Value) -> Structured {
+        Structured::offering(schema, DESCRIPTION, false)
+    }
+
+    /// A workflow agent's tool for `schema`.
+    pub fn for_agent(schema: Value) -> Structured {
+        Structured::offering(schema, AGENT_DESCRIPTION, true)
+    }
+
+    fn offering(schema: Value, description: &'static str, agent: bool) -> Structured {
         Structured {
             spec: ToolSpec {
                 name: NAME,
-                description: DESCRIPTION,
-                schema: schema.to_string().leak(),
+                description,
+                schema: interned(schema.to_string()),
             },
             schema: Arc::new(schema),
             attempts: Arc::default(),
+            agent,
         }
+    }
+
+    /// Whether it is a workflow agent's tool.
+    pub(super) fn is_agents(&self) -> bool {
+        self.agent
+    }
+
+    /// How the calls so far end the run that offers it, if they do.
+    pub(super) fn outcome(&self) -> Option<Outcome> {
+        Turn(self.attempts.clone()).outcome()
     }
 
     /// Starts a Turn with no attempt yet.
@@ -151,6 +182,19 @@ impl Turn {
         attempts.reminded = true;
         remind
     }
+}
+
+/// `text` for the life of the process, as ToolSpec borrows static strings: each distinct schema
+/// is kept once, however many agents it is given to.
+fn interned(text: String) -> &'static str {
+    static KEPT: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(kept) = kept.get(text.as_str()) {
+        return kept;
+    }
+    let text: &'static str = text.leak();
+    kept.insert(text);
+    text
 }
 
 fn lock(attempts: &Mutex<Attempts>) -> std::sync::MutexGuard<'_, Attempts> {

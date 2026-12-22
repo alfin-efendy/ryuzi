@@ -6,6 +6,12 @@
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
+//! A call with `schema` gives its agent the StructuredOutput tool for it, and returns the input
+//! of the agent's last accepted call of it. The call throws when the agent ends without one, or
+//! after five calls that failed the schema; a schema that is no valid JSON Schema, or that no
+//! input can satisfy, throws before any agent starts
+//! (fixtures/background/workflow-schema-print.json).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
@@ -20,12 +26,14 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::super::agent::Template;
+use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Progress, Reference, Resolution,
 };
 use crate::application::workflow::Answer;
 use crate::domain::action::ToolUse;
+use crate::domain::json_schema::{check_agent_schema, Fault};
 use crate::domain::turn::Usage;
 
 /// The agent type a call without `agentType` starts (chunk-1f6nf5nf.js `C_o`).
@@ -89,6 +97,9 @@ pub struct Attempt {
     pub label: String,
     pub stall: Option<Duration>,
     pub cancel: Cancel,
+    /// The StructuredOutput tool of a call with `schema`: the agent is offered it, and it keeps
+    /// what the agent's calls of it did.
+    pub structured: Option<Structured>,
 }
 
 /// How an attempt ended on the shared child runner: with the agent's final message; failed for
@@ -357,16 +368,19 @@ impl Crew {
     }
 
     /// Runs the call numbered `index` to its end, starting it again after each stall up to
-    /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
-    /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
-    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt or
-    /// the budget was spent before it could start. A stopped run answers nothing. Every
-    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
+    /// [`RETRIES`] times, and answers it: with the final message, or with a `schema` the input
+    /// of the agent's accepted StructuredOutput call; with `null` when the agent failed or its
+    /// attempt was stopped while the run goes on (chunk-dy1shxyf.js,
+    /// `if(A.apiError){...return null}`); or with an error when it stalled on every attempt, the
+    /// budget was spent before it could start, or it completed without an accepted call. A
+    /// stopped run answers nothing. Every attempt's tokens and tool uses count, however it ended
+    /// (chunk-j66yfj5v.js `R6l`).
     fn run(
         &self,
         index: usize,
         prompt: &str,
         label: &str,
+        schema: Option<&Value>,
         stall: Option<Duration>,
         answer: Answer,
     ) {
@@ -391,11 +405,14 @@ impl Crew {
                 1 => label.to_owned(),
                 n => format!("{label} (retry {})", n - 1),
             };
+            // Each attempt counts its own failed calls.
+            let structured = schema.map(|schema| Structured::for_agent(schema.clone()));
             let waiting = (self.start)(Attempt {
                 prompt: framed(prompt),
                 label: named,
                 stall,
                 cancel,
+                structured: structured.clone(),
             });
             let spawned = waiting();
             lock(&self.running).retain(|(running, _)| *running != index);
@@ -405,12 +422,7 @@ impl Crew {
             tally.counts.tokens += spawned.tokens;
             tally.counts.tool_uses += spawned.tool_uses;
             let ended = match spawned.end {
-                End::Completed(text) => {
-                    let counts = &mut tally.counts;
-                    counts.done += 1;
-                    counts.empty += usize::from(empty(&text));
-                    Some((State::Done, Ok(Some(Value::String(text)))))
-                }
+                End::Completed(text) => Some(completed(&mut tally.counts, structured, text)),
                 End::Stopped if self.stopped() => {
                     tally.counts.stopped += 1;
                     drop(tally);
@@ -478,13 +490,22 @@ impl Callbacks for Agents {
             });
             index
         };
+        let schema = options.and_then(|options| options.get("schema"));
+        let schema = schema.filter(|schema| !falsy(schema)).cloned();
+        if let Some(fault) = schema.as_ref().and_then(|s| check_agent_schema(s).err()) {
+            // No agent starts, and the call counts as one that failed (malformed).
+            lock(&crew.tally).counts.errors += 1;
+            crew.set(index, State::Failed, 1);
+            return answer.error(refusal(fault));
+        }
         let stall = match options.and_then(|options| options.get("stallMs")) {
             None | Some(Value::Null) => crew.stall,
             Some(value) => stall_ms(value),
         };
         let prompt = call.prompt;
         let running = crew.clone();
-        let job: Job = Box::new(move || running.run(index, &prompt, &label, stall, answer));
+        let job: Job =
+            Box::new(move || running.run(index, &prompt, &label, schema.as_ref(), stall, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
@@ -499,6 +520,67 @@ impl Callbacks for Agents {
     /// The output tokens the run's agents spent so far: `budget.spent()`.
     fn spent(&self) -> u64 {
         lock(&self.0.tally).usage.output_tokens
+    }
+}
+
+/// Counts an attempt that completed and gives how its call ends: with the final message `text`,
+/// or, for a call with a schema, as the calls of its StructuredOutput tool `structured` ended
+/// it. One that ended without an accepted call counts as done with an empty result, one whose
+/// retries ran out as an error (fixtures/background/workflow-schema-print.json, text-only and
+/// exhausted).
+fn completed(
+    counts: &mut Counts,
+    structured: Option<Structured>,
+    text: String,
+) -> (State, Result<Option<Value>, String>) {
+    let Some(structured) = structured else {
+        counts.done += 1;
+        counts.empty += usize::from(empty(&text));
+        return (State::Done, Ok(Some(Value::String(text))));
+    };
+    match structured.outcome() {
+        Some(Outcome::Accepted(value)) => {
+            counts.done += 1;
+            counts.empty += usize::from(empty(&value.to_string()));
+            (State::Done, Ok(Some(value)))
+        }
+        Some(Outcome::Exhausted {
+            attempts, error, ..
+        }) => {
+            counts.errors += 1;
+            let message = format!(
+                "agent({{schema}}) got no valid output: StructuredOutput retry cap ({attempts}) \
+                 exceeded after {attempts} failed calls. The last error: {error}"
+            );
+            (State::Failed, Err(message))
+        }
+        None => {
+            counts.done += 1;
+            counts.empty += 1;
+            let message = "agent({schema}): the agent ended without calling StructuredOutput \
+                           successfully, even after a reminder to call it";
+            (State::Done, Err(message.into()))
+        }
+    }
+}
+
+/// Why a call with a refused schema started no agent. Ryuzi's own words.
+fn refusal(fault: Fault) -> String {
+    let what = match fault {
+        Fault::Invalid(detail) => format!("the schema is not a valid JSON Schema: {detail}"),
+        Fault::Unusable(detail) => format!("unusable JSON Schema: {detail}"),
+    };
+    format!("agent({{schema}}): {what}. No agent was started: correct the schema and call again.")
+}
+
+/// Whether a script reads `value` as false: an option so set is not set.
+fn falsy(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(set) => !set,
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        _ => false,
     }
 }
 
