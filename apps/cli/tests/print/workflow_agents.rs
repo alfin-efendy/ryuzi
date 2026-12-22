@@ -797,6 +797,47 @@ fn a_stalled_agent_starts_again_and_its_retry_answers() {
     );
 }
 
+// F12 R22, ticket 06: the progress summaries are not a workflow's agents'.
+
+/// With RYUZI_AGENT_PROGRESS_SUMMARIES set, a workflow's agent held past a sub-agent's first
+/// look, 30 seconds from its start, with three messages in its conversation, gets no summary
+/// request and leaves no task_progress record: the comparator summarizes only the runs of its
+/// background agent runner (chunk-4zpg8dzx.js, `GMe`), which its workflow engine does not use
+/// (chunk-dy1shxyf.js imports no `GMe`).
+#[test]
+fn a_workflow_agent_gets_no_progress_summary() {
+    let case = case("one");
+    let probe = FreshDirs::new();
+    let held = gate(probe.harness(), "held");
+    let read = json!({"file_path": "{ws}/note.txt"}).to_string();
+    let agents = vec![
+        agent_reply(
+            "ALPHA",
+            "@unless tool_result",
+            tool_use_script("msg_read06", "toolu_read06", "Read", &read),
+        ),
+        agent_text(
+            "ALPHA",
+            &format!("@match tool_result\n@hold {held}"),
+            "ALPHA-FORTY-FOUR",
+        ),
+        // A summary request would take this.
+        agent_text("ALPHA", "@match tool_result", "Reading the note"),
+    ];
+    let on = [("RYUZI_AGENT_PROGRESS_SUMMARIES", "1")];
+    let running = Running::start(&case, agents, &on);
+    running.agents(2);
+    std::thread::sleep(Duration::from_secs(34));
+    let asked = running.requests().iter().filter(|r| r.agent()).count();
+    running.release(&held);
+    let records = running.finish().records();
+    assert_eq!(asked, 2, "a summary request went out");
+    let progress: Vec<&Value> = (records.iter())
+        .filter(|record| record["subtype"] == "task_progress")
+        .collect();
+    assert!(progress.is_empty(), "{progress:?}");
+}
+
 // AC5: the Session's permission mode and rules reach the agent.
 
 /// The agent's Write follows the Session's rules and mode: under an ask rule or with no rule in
