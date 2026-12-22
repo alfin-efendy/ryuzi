@@ -120,14 +120,19 @@ pub fn wait_for_rows(label: &str, rows: &[(usize, String)], height: usize) -> St
     wait_for(label, &rows_text(rows, height))
 }
 
-/// `step` without the wait for quiet output after it, its label followed by ` input`, then the
-/// wait for `rows` ([`wait_for_rows`]) under the step's own label: the snapshot of a key or text
-/// step taken when the rows its check reads are drawn.
-pub fn drawn_rows(step: Step, rows: &[(usize, String)], height: usize) -> [Step; 2] {
+/// `step` without the wait for quiet output after it, its label followed by ` input`: the action
+/// of a key or text step whose snapshot the waits after it take, under the step's own label.
+pub fn acting(step: Step) -> Step {
     let label = step.label();
     let input = format!("{label} input");
-    let action = Step(step.0.replacen(&quote(&label), &quote(&input), 1));
-    [quick(action), wait_for_rows(&label, rows, height)]
+    quick(Step(step.0.replacen(&quote(&label), &quote(&input), 1)))
+}
+
+/// `step` as [`acting`], then the wait for `rows` ([`wait_for_rows`]) under the step's own label:
+/// the snapshot of a key or text step taken when the rows its check reads are drawn.
+pub fn drawn_rows(step: Step, rows: &[(usize, String)], height: usize) -> [Step; 2] {
+    let label = step.label();
+    [acting(step), wait_for_rows(&label, rows, height)]
 }
 
 impl Step {
