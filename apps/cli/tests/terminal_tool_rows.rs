@@ -1456,7 +1456,17 @@ mod result_kinds {
         let fixture = common::fixture("terminal/result-kinds-120x40.json");
         let case = clicks_case(&fixture, name);
         let probe = Probe::new();
-        let ws = workspace(&probe);
+        // The recorded run's folder put the Workspace path of the missing file's error on a
+        // row of its own ("missing", rows 9 and 10). A shorter test root keeps the path on the
+        // row before, so the Workspace stands in a folder that makes its path 80 characters
+        // long, which wraps as recorded. Rows read that folder as <run>.
+        let run = match 76usize.checked_sub(probe.home.display().to_string().chars().count()) {
+            Some(pad) if pad > 0 => probe.home.join("p".repeat(pad)),
+            _ => probe.home.clone(),
+        };
+        let ws = run.join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        probe.seed_profile(&[&ws]);
         let path = ws.join("note.txt");
         if matches!(name, "over" | "edit" | "long" | "huge" | "error") {
             fs::write(&path, "old\n").unwrap();
@@ -1659,7 +1669,7 @@ mod result_kinds {
                 {
                     continue;
                 }
-                let actual = row(screen, at).replace(&probe.home.display().to_string(), "<run>");
+                let actual = row(screen, at).replace(&run.display().to_string(), "<run>");
                 assert_eq!(actual, want, "{name} {label} row {at}");
                 checked += 1;
             }

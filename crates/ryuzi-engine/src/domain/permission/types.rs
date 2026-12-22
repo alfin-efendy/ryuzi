@@ -260,6 +260,8 @@ pub enum Grant {
     PlanFile,
     /// A read inside a working directory.
     Workspace,
+    /// A workflow script a Session saved.
+    SavedScript,
 }
 
 /// Why a call is refused without asking.

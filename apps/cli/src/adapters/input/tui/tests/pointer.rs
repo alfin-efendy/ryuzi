@@ -766,6 +766,86 @@ fn rows_scrolled_out_before_a_release_are_copied_wherever_the_view_then_is() {
     assert!(text.starts_with(&scrolled_off()), "{text}");
 }
 
+/// A prompt that wraps over several rows is copied as the line it was, also when its first and
+/// middle rows have scrolled out of view (fixtures/terminal/copy-soft-wraps-120x40.json, prompt).
+#[test]
+fn a_joined_text_is_copied_after_its_middle_row_scrolled_out_of_view() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let prompt = (1..=60)
+        .map(|n| format!("word{n:02}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    shell.transcript.push(Entry::Submitted {
+        line: prompt.clone(),
+        result: vec![],
+    });
+    shell.transcript.push(Entry::reply(
+        (1..=60).map(numbered).collect::<Vec<_>>().join("\n"),
+    ));
+    for _ in 0..100 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    let first = shell
+        .screen()
+        .iter()
+        .position(|row| row.starts_with("❯ word01"))
+        .unwrap();
+    press_at(&mut shell, first, 0);
+    move_to(&mut shell, first + 3, 119);
+    release_at(&mut shell, first + 3, 119);
+    for _ in 0..100 {
+        pointer(&mut shell, 65, 20, 30, false);
+        if !shell.screen().iter().any(|row| row.contains("word30")) {
+            break;
+        }
+    }
+    let shown = shell.screen();
+    assert!(!shown.iter().any(|row| row.contains("word30")), "{shown:?}");
+    assert_eq!(shell.selected_text(), format!("❯ {prompt}"));
+}
+
+/// The bullet of a call's row is selected with it (fixtures/terminal/copy-soft-wraps-120x40.json,
+/// bash and write). The bullet of a row that names no call is not: the reference draws it in a box
+/// that a selection leaves out (chunk-mkqsfv3s.js `Qi`, used by `OS`, `Ow`, `jw` and `fm` of
+/// chunk-d6s07s7y.js).
+#[test]
+fn only_a_calls_bullet_is_copied_with_its_row() {
+    let copied = |entry: Entry, title: &str| {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript.push(entry);
+        let row = row_of(&shell, title);
+        press_at(&mut shell, row, 0);
+        move_to(&mut shell, row, 119);
+        release_at(&mut shell, row, 119);
+        shell.selected_text()
+    };
+    let answered = |row: &str| Entry::Answered {
+        row: row.into(),
+        result: vec!["done".into()],
+    };
+    let rows = |row: &str| Entry::Rows(vec![row.into(), "  ⎿ \u{a0}done".into()]);
+    for title in [
+        "Entered plan mode",
+        "Answered Ryuzi's questions:",
+        "Declined to answer Ryuzi's questions:",
+    ] {
+        assert_eq!(copied(answered(&format!("● {title}")), title), title);
+    }
+    let title = "Summarized conversation";
+    assert_eq!(copied(rows(&format!("● {title}")), title), title);
+    for title in [
+        "● Skill(review)",
+        "● Updated plan",
+        "● 2 background agents launched (↓ to manage)",
+    ] {
+        assert_eq!(copied(rows(title), title), title);
+    }
+    let title = "● Update(notes.txt)";
+    assert_eq!(copied(answered(title), title), title);
+}
+
 #[test]
 fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
     let mut boot = Boot::default();

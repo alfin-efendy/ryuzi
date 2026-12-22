@@ -49,6 +49,9 @@ An identifiable activity owned by a **Session** that can produce output or requi
 **Observer**:
 A client following a **Task**. Losing an **Observer** is distinct from stopping the **Task**.
 
+**Observer agent**:
+A sub-agent that an agent type's `observer` member names to watch each conversation of that type. It is sent a digest of what that conversation does and may report to it. It takes no part in the watched work, and it is distinct from an **Observer**.
+
 **Client**:
 A program through which a user opens a **Session** and drives its **Turns**: print mode and the interactive shell today. It is distinct from an **Observer**, which follows a **Task**.
 

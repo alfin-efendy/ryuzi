@@ -537,10 +537,10 @@ fn stream_reply(
     if let Some(ms) = answer.delay {
         thread::sleep(Duration::from_millis(ms));
     }
-    if let Some(status) = answer.status {
+    if let Some((status, headers, code)) = answer.status {
         let id = request_id(shared, seq, stream.api);
-        let body = error_body(stream.api, status, None);
-        return match write_json(writer, status, &id, &body, &[]) {
+        let body = error_body(stream.api, status, code.as_deref());
+        return match write_json(writer, status, &id, &body, &headers) {
             Ok(_) => (status, 0, true),
             Err(_) => (0, 0, false),
         };
@@ -549,7 +549,18 @@ fn stream_reply(
         Some(script) => script
             .iter()
             .map(|event| {
-                let event = event.replace("{{model}}", stream.model);
+                let mut event = event.replace("{{model}}", stream.model);
+                // A queued SendMessage or TaskStop names the sub-agent the last launch result
+                // gave.
+                if event.contains("{{agent_id}}") {
+                    if let Some((_, rest)) = stream.body.rsplit_once("agentId: ") {
+                        let id: String = rest
+                            .chars()
+                            .take_while(char::is_ascii_alphanumeric)
+                            .collect();
+                        event = event.replace("{{agent_id}}", &id);
+                    }
+                }
                 // A queued Read needs the random path from Bash's preceding tool result.
                 // The request already escaped it once. partial_json adds a second layer.
                 if event.contains("{{task_output}}") {
@@ -559,6 +570,12 @@ fn stream_reply(
                         .and_then(|(_, rest)| rest.split_once(". You will"))
                     {
                         return event.replace("{{task_output}}", &escape(path));
+                    }
+                }
+                // A queued SendMessage can name the sub-agent a ListAgents result listed by ID.
+                if event.contains("{{listed_agent}}") {
+                    if let Some(id) = listed_agent(stream.body) {
+                        return event.replace("{{listed_agent}}", id);
                     }
                 }
                 event
@@ -628,19 +645,30 @@ fn stream_reply(
 }
 
 /// How a queued script's directives answer: after the file `gate` exists, `delay` ms after the
-/// request arrived, with an API error of `status` in place of the stream.
+/// request arrived, with the API error `status` in place of the stream: its status, response
+/// headers and error code.
 #[derive(Default)]
 struct Answer {
     gate: Option<String>,
     delay: Option<u64>,
-    status: Option<u16>,
+    status: Option<(u16, Vec<(String, String)>, Option<String>)>,
+}
+
+/// The ID of the last sub-agent a ListAgents result of the request `body` lists by its ID: a row
+/// of two spaces, `a` and 16 hexadecimal digits, after an escaped line end.
+fn listed_agent(body: &str) -> Option<&str> {
+    body.rsplit(r"\n  ").find_map(|rest| {
+        let id = rest.split_once("  ")?.0;
+        let hex = id.strip_prefix('a')?;
+        (hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+    })
 }
 
 /// Takes the first queued script whose directives accept a request with `body`, and gives its
 /// events with how it answers. A script opens with directive lines: `@match TEXT` (the body holds
 /// TEXT), `@unless TEXT` (it does not), `@hold PATH` (the reply waits until the file PATH
-/// exists), `@delay MS` (it waits MS milliseconds) and `@status CODE` (it is that API error). A
-/// script without directives accepts every request.
+/// exists), `@delay MS` (it waits MS milliseconds) and `@status CODE[;NAME=VALUE]...` (it is that
+/// API error, as `--respond status:` takes it). A script without directives accepts every request.
 fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<String>, Answer)> {
     let accepts = |script: &Vec<String>| {
         directives(script).all(|(name, value)| match name {
@@ -659,7 +687,10 @@ fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<St
     let answer = Answer {
         gate: value("@hold"),
         delay: value("@delay").and_then(|ms| ms.parse().ok()),
-        status: value("@status").and_then(|code| code.parse().ok()),
+        status: value("@status").and_then(|spec| match parse_plan(&format!("status:{spec}")) {
+            Ok(Plan::Status(status, headers, code)) => Some((status, headers, code)),
+            _ => None,
+        }),
     };
     let mut events = script;
     if directives(&events).next().is_some() {
@@ -1678,6 +1709,17 @@ data: {}"
         );
         assert!(child.contains("event: child") && !child.contains("@hold"));
         assert!(shared.queued.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_status_directive_answers_as_the_status_plan_of_the_same_text() {
+        let mut shared = shared_with(&[]);
+        let directive = "@status 429;x-should-retry=false".to_owned();
+        shared.queued = Mutex::new(vec![vec![directive, "{}".to_owned()]].into());
+        let refused = answer_stream(&shared, 1, "m");
+        assert!(refused.starts_with("HTTP/1.1 429 "), "{refused}");
+        assert!(refused.contains("\r\nx-should-retry: false\r\n"));
+        assert!(refused.contains("rate_limit_error"));
     }
 
     #[test]

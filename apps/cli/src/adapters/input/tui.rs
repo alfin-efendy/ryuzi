@@ -85,6 +85,7 @@ use dialogs::Answer;
 use keys::{Input, Key};
 pub use terminal::name_console;
 use terminal::{Console, Event};
+pub use theme::takes_colours;
 use view::Entry;
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/101
 type: story
 title: "Copy every wrapped text without the line breaks of the screen"
-status: ready-for-agent
+status: done
 blocked_by: [98]
 covers: [R22]
 areas: [screen/copy-soft-wraps]
