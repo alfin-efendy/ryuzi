@@ -2,7 +2,7 @@
 //! QuickJS that runs workflow scripts (ADR 0088), with the words the comparator's engine has for
 //! one that is none (tests/fixtures/background/workflow-schema-print.json, schemas).
 
-use rquickjs::{Context, Function, Runtime};
+use rquickjs::{qjs, Context, Function, Runtime};
 
 thread_local! {
     static ENGINE: Option<(Runtime, Context)> = Runtime::new().ok().and_then(|runtime| {
@@ -19,6 +19,10 @@ pub fn test(pattern: &str, flags: &str, text: &str) -> Result<bool, String> {
             return Err("there is no engine to read it".to_owned());
         };
         context.with(|ctx| {
+            // The engine bounds its stack from where it was made, and a schema is read far below
+            // that: count from here.
+            // SAFETY: the context and its runtime live, and are used, on this thread alone.
+            unsafe { qjs::JS_UpdateStackTop(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
             let found = ctx
                 .eval::<Function, _>(
                     "(pattern, flags, text) => new RegExp(pattern, flags).test(text)",
@@ -220,6 +224,33 @@ mod tests {
             let judged = test(pattern, "u", "");
             assert_eq!(judged, Err(detail.to_owned()), "{pattern}");
         }
+    }
+
+    /// A pattern is read as well far down in a schema or an answer as at its top: the engine counts
+    /// its stack from where it is used, not from where it was first used.
+    #[test]
+    fn a_pattern_is_read_however_deep_it_stands() {
+        use serde_json::json;
+        let mut defs = serde_json::Map::new();
+        for n in 0..900 {
+            let next = json!({"$ref": format!("#/$defs/d{}", n + 1)});
+            defs.insert(format!("d{n}"), json!({"patternProperties": {"^a$": next}}));
+        }
+        defs.insert("d900".into(), json!({"type": "string"}));
+        let chain =
+            json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/d0"}}, "$defs": defs});
+        let tree = json!({"patternProperties": {"^a$": {"$ref": "#/$defs/t"}}, "$defs": {
+            "t": {"pattern": "^y$", "allOf": [{"$ref": "#/$defs/u"}]},
+            "u": {"patternProperties": {"^a$": {"$ref": "#/$defs/t"}}}}});
+        let mut answer = json!("x");
+        for _ in 0..120 {
+            answer = json!({ "a": answer });
+        }
+        let failure = format!("{}: must match pattern \"^y$\"", "/a".repeat(120));
+        assert_eq!(
+            (check_agent_schema(&chain, test), validate(&tree, &answer, test)),
+            (Ok(()), Ok(vec![failure]))
+        );
     }
 
     /// Every recorded answer is taken, or refused in the comparator's words and order.
