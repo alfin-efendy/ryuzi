@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::input::debug;
 use serde_json::Value;
 
 const RECORDING: &str =
@@ -121,6 +122,31 @@ fn modified_release_opens_the_target_after_the_selection_delay() {
     assert_eq!(
         clicked("https://example.invalid/page.", 8, false),
         ["https://example.invalid/page"]
+    );
+}
+
+#[test]
+fn a_failed_start_is_one_warning_in_the_debug_log() {
+    let folder = Scratch::new("link-start");
+    let file = folder.0.join("debug.txt");
+    let options = debug::Options {
+        file: Some(file.to_str().unwrap().to_owned()),
+        ..Default::default()
+    };
+    let started = debug::start(&options, |_| None);
+    debug::proceed();
+    // A refused target and a program that started return the same, and leave no line.
+    super::super::reply_links::log_failed_start(Ok(()));
+    let failure = "Could not start nowhere to open a link: gone";
+    super::super::reply_links::log_failed_start(Err(failure.into()));
+    drop(started);
+    let log = std::fs::read_to_string(&file).unwrap_or_default();
+    // Other tests of this process may write to the log while it is open: only the opener's lines.
+    let lines: Vec<&str> = log.lines().filter(|l| l.contains("open a link")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].ends_with(" [WARN] Could not start nowhere to open a link: gone"),
+        "{log}"
     );
 }
 
