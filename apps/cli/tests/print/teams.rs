@@ -264,9 +264,9 @@ fn with_teams_a_named_call_is_an_ordinary_sub_agent_and_the_lead_goes_on_while_i
 #[test]
 fn a_reserved_or_misshapen_name_is_refused_before_anything_starts() {
     let names = [
-        ("toolu_27_c", "team-lead"),
-        ("toolu_27_d", "Bad Name"),
-        ("toolu_27_e", "Main"),
+        ("toolu_f27_c", "team-lead"),
+        ("toolu_f27_d", "Bad Name"),
+        ("toolu_f27_e", "Main"),
     ];
     let mut queue: Vec<String> = names
         .iter()
