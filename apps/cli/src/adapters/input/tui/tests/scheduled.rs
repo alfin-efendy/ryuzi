@@ -177,6 +177,64 @@ fn a_due_job_compacts_a_full_conversation_first() {
         .any(|entry| matches!(entry, Entry::Submitted { line, .. } if line == fired)));
 }
 
+/// Esc during the compaction that goes before a job's prompt ends that run: the interruption is
+/// shown, nothing comes back to the composer, since the user typed nothing, and the prompt is not
+/// sent later.
+#[test]
+fn escape_ends_a_job_that_waits_for_its_compaction() {
+    let scratch = Scratch::new("scheduled-compact-escape");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut provider, release) = anthropic().gated(&["Reply."]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        vec![],
+        true,
+    );
+    let answer = || (0..3).for_each(|_| release.send(()).unwrap());
+    for prompt in ["First.", "Second.", "Third."] {
+        answer();
+        shell.prompt(prompt);
+    }
+    plant(&record, job("This prompt crosses the window.", 0.0));
+    shell.tick(Instant::now());
+    assert!(shell.conversation.busy() && !shell.conversation.turn_running());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    let last = shell.transcript.len() - 2;
+    assert!(
+        matches!(&shell.transcript[last..], [Entry::Row(fired), Entry::Row(ended)]
+            if fired.starts_with("∷ Running scheduled task") && ended.starts_with("∷ Interrupted")),
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(shell.composer.draft().text(), "");
+    answer();
+    shell.wait(|shell| shell.conversation.can_resume());
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy());
+    assert!(!record
+        .provider
+        .requests()
+        .iter()
+        .any(|request| request.messages.last() == Some(&user("This prompt crosses the window."))));
+}
+
 /// A Cron call that ran and failed shows its error under its title, not the rows of a job; one
 /// that cancelled a job shows its row (chunk-d6s07s7y.js `iC`).
 #[test]
