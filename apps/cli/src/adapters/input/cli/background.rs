@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, settings};
-use crate::domain::background::{self, ColdStart, Launch, Lookup, SessionOptions, IDLE_DETAIL};
+use crate::domain::background::{
+    self, ColdStart, CopyReason, Launch, Lookup, Resumed, Resumption, SessionOptions, IDLE_DETAIL,
+};
 
 /// `--bg` with `--print` (chunk-06334fgv.js, `Bt`).
 const PRINT_CONFLICT: &str = "--bg and --print conflict: --print never starts the interactive session that `ryuzi agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `ryuzi --bg '<task>'`.";
@@ -63,7 +65,9 @@ const ENDED: &str = "session not found — it may have already ended";
 /// one operand, or the words after `--`. `-w`, `--worktree [name]` and `--permission-mode
 /// <mode>` are the Session's, which starts with them as given
 /// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): a name is
-/// the next word unless it starts with `-`, as commander reads an optional value. A launch that
+/// the next word unless it starts with `-`, as commander reads an optional value. `--resume
+/// <value>` or `-r <value>` names the conversation the Session takes
+/// (fixtures/background/bg-resume.json); with a Session option it is not built. A launch that
 /// asks for help or the version is left to the root, and any other option is not built yet.
 pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let (head, tail) = match args.iter().position(|word| *word == "--") {
@@ -89,12 +93,19 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     }
     let mut prompt = None;
     let mut session_id = false;
+    let mut resume = None;
     let mut options = Vec::new();
     let mut words = head.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
             "--bg" | "--background" => {}
             "--session-id" if words.next().is_some() => session_id = true,
+            "--resume" | "-r" if resume.is_none() => match words.next() {
+                Some(value) if !value.is_empty() && !value.starts_with('-') => {
+                    resume = Some(value.to_owned())
+                }
+                _ => return Some(Ok(Invocation::Unsupported)),
+            },
             "-w" | "--worktree" => {
                 options.push(word.to_owned());
                 options.extend(super::worktree_name(&mut words));
@@ -120,10 +131,14 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         Some(words) if !words.is_empty() => prompt = Some(words.join(" ")),
         _ => {}
     }
+    if resume.is_some() && !options.is_empty() {
+        return Some(Ok(Invocation::Unsupported));
+    }
     Some(Ok(Invocation::Background {
         prompt: prompt.filter(|prompt| !prompt.is_empty()),
         session_id,
         options,
+        resume,
     }))
 }
 
@@ -151,15 +166,23 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 }
 
 /// The Session's process of the background job `job`: `--session-id <id>`, its Session options
-/// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), or
-/// `--resume <id>` for a woken Session, when `job` is the Session's short id.
+/// and the prompt as the one operand or after `--` (domain::background::Launch::arguments), with
+/// `--fork-session --resume <value>` before them for a copy of a conversation; or `--resume <id>`
+/// and the prompt after `--` for a Session that goes on or is woken. `job` is the Session's short
+/// id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
-    if let ["--resume", id] = args {
+    if let ["--resume", id, rest @ ..] = args {
+        let prompt = match rest {
+            [] => None,
+            ["--", prompt] => Some((*prompt).to_owned()),
+            _ => return None,
+        };
         return (job == Some(background::short_id(id)) && crate::application::session::is_uuid(id))
             .then(|| Invocation::Hosted {
                 session_id: (*id).to_owned(),
-                prompt: None,
+                prompt,
                 resume: true,
+                fork_of: None,
                 options: Default::default(),
             });
     }
@@ -169,6 +192,10 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
         return None;
     }
+    let (fork_of, rest) = match rest {
+        ["--fork-session", "--resume", value, rest @ ..] => (Some((*value).to_owned()), rest),
+        _ => (None, rest),
+    };
     let (options, taken) = background::leading_options(rest).ok()?;
     let prompt = match &rest[taken..] {
         [] => None,
@@ -180,14 +207,20 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         session_id: (*id).to_owned(),
         prompt: prompt.map(str::to_owned),
         resume: false,
+        fork_of,
         options,
     })
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
-/// Session with its `options` and prints the block once the service has acknowledged it.
-/// Nothing reaches stdout without that acknowledgement.
-pub fn launch(prompt: Option<String>, session_id: bool, options: Vec<String>) -> ExitCode {
+/// Session with its `options`, or the conversation `resume` names, and prints the block once the
+/// service has acknowledged it. Nothing reaches stdout without that acknowledgement.
+pub fn launch(
+    prompt: Option<String>,
+    session_id: bool,
+    options: Vec<String>,
+    resume: Option<String>,
+) -> ExitCode {
     let Ok(workspace) = env::current_dir() else {
         return unsupported();
     };
@@ -207,20 +240,75 @@ pub fn launch(prompt: Option<String>, session_id: bool, options: Vec<String>) ->
     let Some(profile) = daemon::Profile::current() else {
         return unsupported();
     };
+    // What the conversation allows is read before the service starts, as the reference decides
+    // first (chunk-06334fgv.js `sRc`).
+    let taken = resume.map(|value| (daemon::resumption(&profile, &value), value));
     if let Err(failure) = start_service(&profile, &workspace, || report(STARTING)) {
         return refuse(&failed(failure), 1);
     }
-    let launch = Launch {
+    let mut launch = Launch {
         session_id: history::new_session_id(),
         workspace: workspace.to_string_lossy().into_owned(),
         prompt,
         options,
         created_at: process::now_ms(),
         source: background::Source::Shell,
+        resumed: None,
     };
+    // Why the Session is a copy, and the short id of the conversation it was asked to take; or
+    // the name of the job it goes on in.
+    let mut copy = None;
+    let mut name = None;
+    if let Some((resumption, from)) = taken {
+        let copied = match resumption {
+            Resumption::Continue(job) => {
+                launch.session_id.clone_from(&from);
+                name = job
+                    .and_then(|job| job["name"].as_str().map(background::shown))
+                    .filter(|name| !name.is_empty());
+                false
+            }
+            Resumption::Copy(reason) => {
+                copy = Some((reason, background::short_id(&from).to_owned()));
+                true
+            }
+        };
+        launch.resumed = Some(Resumed { from, copy: copied });
+    }
     match daemon::dispatch(&profile, &launch) {
-        Ok(_) => answer(&block(launch.short(), launch.prompt.is_none())),
+        Ok(_) => {
+            if let Some((reason, original)) = copy {
+                report(copy_note(reason, &original, launch.short()));
+            }
+            answer(&block(
+                launch.short(),
+                launch.prompt.is_none(),
+                name.as_deref(),
+            ))
+        }
         Err(failure) => refuse(&failed(failure), 1),
+    }
+}
+
+/// The note that `copy` was started as a copy of the conversation asked for, `original` its short
+/// id, by why (chunk-06334fgv.js `Rn`, with Ryuzi's name, ADR 0003).
+fn copy_note(reason: CopyReason, original: &str, copy: &str) -> String {
+    match reason {
+        CopyReason::Running => format!(
+            "note: session {original} is already running in the background, so this started a copy as {copy}. `ryuzi attach {original}` opens the original."
+        ),
+        CopyReason::OpenElsewhere => format!(
+            "note: session {original} is open in another Ryuzi process, so this started a copy as {copy}. The original conversation is unchanged."
+        ),
+        CopyReason::HandleTaken => format!(
+            "note: another background session already uses the id {original}, so this started a copy as {copy}."
+        ),
+        CopyReason::Unresolved => format!(
+            "note: started a copy of that conversation as {copy}. To continue a session under its own id, pass its full session id (lowercase, as `ryuzi agents --json` prints it) to --resume."
+        ),
+        CopyReason::Unreadable => format!(
+            "note: could not read the saved state of background session {original}, so this started a copy as {copy}."
+        ),
     }
 }
 
@@ -245,16 +333,18 @@ pub fn start_service(
     daemon::start(profile, workspace, origin)
 }
 
-/// The block of an acknowledged launch: the short id, with the idle note when the Session has no
-/// prompt, and four hints, each command padded to 26 columns (chunk-06334fgv.js, `pJt`).
-fn block(short: &str, idle: bool) -> String {
+/// The block of an acknowledged launch: the short id, with the job's `name` when it has one and
+/// the idle note when the Session has no prompt, and four hints, each command padded to 26
+/// columns (chunk-06334fgv.js, `pJt`).
+fn block(short: &str, idle: bool, name: Option<&str>) -> String {
     let hint = |command: String, what: &str| format!("  {command:<26}{what}\n");
+    let name = name.map(|name| format!(" · {name}")).unwrap_or_default();
     let note = if idle {
         format!(" {IDLE_DETAIL}")
     } else {
         String::new()
     };
-    format!("backgrounded · {short}{note}\n")
+    format!("backgrounded · {short}{name}{note}\n")
         + &hint("ryuzi agents".into(), "list sessions")
         + &hint(format!("ryuzi attach {short}"), "open in this terminal")
         + &hint(format!("ryuzi logs {short}"), "show recent output")
@@ -290,7 +380,12 @@ pub fn failed(failure: daemon::Failure) -> String {
 /// The shell of the background Session `session_id`: a new Session of that id, launched with
 /// the Session `options` its worker starts it with, or with `resume` the Session's conversation
 /// continued.
-pub fn shell(session_id: String, resume: bool, options: SessionOptions) -> Invocation {
+pub fn shell(
+    session_id: String,
+    resume: bool,
+    fork_of: Option<String>,
+    options: SessionOptions,
+) -> Invocation {
     Invocation::Interactive {
         slash_commands: true,
         model: None,
@@ -300,9 +395,13 @@ pub fn shell(session_id: String, resume: bool, options: SessionOptions) -> Invoc
             ..Default::default()
         },
         system: Default::default(),
-        reopen: match resume {
-            true => super::Reopen::Resume(session_id),
-            false => super::Reopen::Named(session_id),
+        reopen: match (fork_of, resume) {
+            (Some(value), _) => super::Reopen::Fork {
+                source: Box::new(super::Reopen::Resume(value)),
+                id: Some(session_id),
+            },
+            (None, true) => super::Reopen::Resume(session_id),
+            (None, false) => super::Reopen::Named(session_id),
         },
         plugin_dirs: Vec::new(),
         mcp_config: None,
@@ -632,6 +731,7 @@ mod tests {
                 prompt,
                 session_id,
                 options,
+                resume: None,
             }) if options.is_empty() => (prompt, session_id),
             _ => panic!("{args:?} is no background launch without options"),
         };
@@ -678,7 +778,10 @@ mod tests {
     fn worktree_and_permission_mode_are_the_sessions_options() {
         let launch = |args: &[&str]| match parsed(args) {
             Some(Invocation::Background {
-                prompt, options, ..
+                prompt,
+                options,
+                resume: None,
+                ..
             }) => (prompt, options),
             _ => panic!("{args:?} is no background launch"),
         };
@@ -788,6 +891,7 @@ mod tests {
                 session_id,
                 prompt,
                 resume: false,
+                fork_of: None,
                 options,
             }) => {
                 assert_eq!(session_id, id);
@@ -871,6 +975,7 @@ mod tests {
         match shell(
             id.into(),
             false,
+            None,
             SessionOptions {
                 worktree: Some(Some("c12wt".into())),
                 mode: Some(Mode::Plan),
@@ -895,12 +1000,108 @@ mod tests {
         let id = "0c12c12c-1111-4222-8333-c12c12c00001";
         assert!(matches!(
             hosted(&["--resume", id], Some("0c12c12c")),
-            Some(Invocation::Hosted { session_id, prompt: None, resume: true, options }) if session_id == id && options == SessionOptions::default()
+            Some(Invocation::Hosted { session_id, prompt: None, resume: true, fork_of: None, options }) if session_id == id && options == SessionOptions::default()
         ));
         assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
         assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());
         assert!(hosted(&["--resume", id, "Say hello."], Some("0c12c12c")).is_none());
+    }
+
+    /// bg-resume.json `argv`: `--bg --resume <value> [prompt]`, `-r` its short name. Without a
+    /// value, twice, or with a Session option or `--fork-session`, it is not built.
+    #[test]
+    fn resume_takes_its_value_and_leaves_the_prompt_the_operand() {
+        let resume = |args: &[&str]| match parsed(args) {
+            Some(Invocation::Background { prompt, resume, .. }) => (resume, prompt),
+            _ => panic!("{args:?} is no background launch"),
+        };
+        let taken =
+            |value: &str, prompt: Option<&str>| (Some(value.to_owned()), prompt.map(str::to_owned));
+        assert_eq!(
+            resume(&["--bg", "--resume", "0c12c12c"]),
+            taken("0c12c12c", None)
+        );
+        assert_eq!(
+            resume(&["--bg", "-r", "Named one", "Follow-up."]),
+            taken("Named one", Some("Follow-up."))
+        );
+        assert_eq!(
+            resume(&["Follow-up.", "--resume", "x", "--bg"]),
+            taken("x", Some("Follow-up."))
+        );
+        for args in [
+            &["--bg", "--resume"][..],
+            &["--bg", "--resume", "-w"],
+            &["--bg", "--resume", ""],
+            &["--bg", "--resume", "a", "--resume", "b"],
+            &["--bg", "--resume", "a", "-w"],
+            &["--bg", "--permission-mode", "plan", "--resume", "a"],
+            &["--bg", "--resume", "a", "--fork-session"],
+        ] {
+            assert!(
+                matches!(parsed(args), Some(Invocation::Unsupported)),
+                "{args:?}"
+            );
+        }
+    }
+
+    /// bg-resume.json `sessionProcess`: the Session's process of a conversation that goes on with
+    /// a prompt and of a copy, and the shell each opens.
+    #[test]
+    fn the_sessions_process_takes_the_conversation_it_resumes() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let taken = |args: &[&str]| match hosted(args, Some("0c12c12c")) {
+            Some(Invocation::Hosted {
+                session_id,
+                prompt,
+                resume,
+                fork_of,
+                ..
+            }) if session_id == id => Some((prompt, resume, fork_of)),
+            _ => None,
+        };
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            taken(&["--resume", id, "--", "-x"]),
+            Some((some("-x"), true, None))
+        );
+        let copy = [
+            "--session-id",
+            id,
+            "--fork-session",
+            "--resume",
+            "Named one",
+        ];
+        assert_eq!(taken(&copy), Some((None, false, some("Named one"))));
+        assert_eq!(
+            taken(&[&copy[..], &["Follow-up."]].concat()),
+            Some((some("Follow-up."), false, some("Named one")))
+        );
+        assert_eq!(
+            taken(&[&copy[..], &["--", "-x"]].concat()),
+            Some((some("-x"), false, some("Named one")))
+        );
+        assert_eq!(taken(&["--resume", id, "--", "a", "b"]), None);
+
+        let reopen = |resume, fork_of: Option<&str>| match shell(
+            id.into(),
+            resume,
+            fork_of.map(str::to_owned),
+            Default::default(),
+        ) {
+            Invocation::Interactive { reopen, .. } => reopen,
+            _ => panic!("no shell"),
+        };
+        use super::super::Reopen;
+        assert_eq!(reopen(true, None), Reopen::Resume(id.into()));
+        assert_eq!(
+            reopen(false, Some("x")),
+            Reopen::Fork {
+                source: Box::new(Reopen::Resume("x".into())),
+                id: Some(id.into()),
+            }
+        );
     }
 
     /// `attach` hands its words to the command, which checks them itself.
@@ -1022,10 +1223,13 @@ mod tests {
     #[test]
     fn the_block_pads_each_hint_to_26_columns() {
         assert_eq!(
-            block("0c12c12c", false),
+            block("0c12c12c", false, None),
             "backgrounded · 0c12c12c\n  ryuzi agents              list sessions\n  ryuzi attach 0c12c12c     open in this terminal\n  ryuzi logs 0c12c12c       show recent output\n  ryuzi stop 0c12c12c       stop this session\n"
         );
-        assert!(block("0c12c12c", true)
+        assert!(block("0c12c12c", true, None)
             .starts_with("backgrounded · 0c12c12c (idle — send a prompt to start)\n"));
+        // A job with a name shows it after its id, before the idle note.
+        assert!(block("0c12c12c", true, Some("greeting"))
+            .starts_with("backgrounded · 0c12c12c · greeting (idle — send a prompt to start)\n"));
     }
 }

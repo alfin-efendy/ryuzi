@@ -61,9 +61,17 @@ impl Source {
     }
 }
 
+/// The conversation a `--bg --resume` Session takes: the one `from` names, continued under its
+/// own id, or, as a `copy`, forked into the Session's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resumed {
+    pub from: String,
+    pub copy: bool,
+}
+
 /// A Client's request that the background service start a Session: its id, its Workspace, the
-/// prompt of its first Turn, if any, the Session options it starts with, in order, and where it
-/// comes from.
+/// prompt of its first Turn, if any, the Session options it starts with, in order, where it
+/// comes from and the conversation it takes, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub session_id: String,
@@ -73,6 +81,7 @@ pub struct Launch {
     /// When the Client made the request, in milliseconds since the epoch.
     pub created_at: u64,
     pub source: Source,
+    pub resumed: Option<Resumed>,
 }
 
 impl Launch {
@@ -85,6 +94,22 @@ impl Launch {
     /// the Session's process takes it as the prompt and never as an option or a name.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec!["--session-id".to_owned(), self.session_id.clone()];
+        match &self.resumed {
+            // A conversation that goes on under its own id (fixtures/background/bg-resume.json,
+            // `expected.idle.sessionProcess` and `afterStop`).
+            Some(Resumed { from, copy: false }) => {
+                let mut arguments = vec!["--resume".to_owned(), from.clone()];
+                if let Some(prompt) = &self.prompt {
+                    arguments.extend(["--".to_owned(), prompt.clone()]);
+                }
+                return arguments;
+            }
+            // A copy (`expected.running.sessionProcess`).
+            Some(Resumed { from, copy: true }) => {
+                arguments.extend(["--fork-session", "--resume", from].map(str::to_owned));
+            }
+            None => {}
+        }
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
             let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
@@ -107,6 +132,10 @@ impl Launch {
             "options": self.options,
             "createdAt": self.created_at,
             "source": self.source.name(),
+            "resume": self.resumed.as_ref().map(|resumed| json!({
+                "from": resumed.from,
+                "fork": resumed.copy,
+            })),
         })
     }
 
@@ -146,6 +175,24 @@ impl Launch {
             Some("fleet") => Source::View,
             _ => Source::Shell,
         };
+        let resumed = match &value["resume"] {
+            Value::Null => None,
+            resume => {
+                let from = (resume["from"].as_str())
+                    .filter(|from| !from.is_empty() && !from.starts_with('-'));
+                match (from, resume["fork"].as_bool()) {
+                    (Some(from), Some(copy))
+                        if options.is_empty() && (copy || from == session_id) =>
+                    {
+                        Some(Resumed {
+                            from: from.to_owned(),
+                            copy,
+                        })
+                    }
+                    _ => return Err("the request names no conversation it can resume".into()),
+                }
+            }
+        };
         Ok(Launch {
             session_id,
             workspace,
@@ -153,6 +200,7 @@ impl Launch {
             options,
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
             source,
+            resumed,
         })
     }
 
@@ -276,6 +324,74 @@ fn resolved(path: &str) -> (String, Vec<String>) {
         }
     }
     (root, components)
+}
+
+/// Why `--bg --resume` starts a copy of a conversation instead of going on with it
+/// (chunk-06334fgv.js `Cn` and `St`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyReason {
+    /// The value is no whole Session id in lowercase.
+    Unresolved,
+    /// The conversation runs in the background.
+    Running,
+    /// Another process holds the conversation.
+    OpenElsewhere,
+    /// The job of its short id belongs to another Session.
+    HandleTaken,
+    /// The job of its short id has a record that cannot be read.
+    Unreadable,
+}
+
+/// What `--bg --resume <value>` does with the conversation the value names.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Resumption {
+    /// It goes on under its own id, in the job it had, if it had one.
+    Continue(Option<Value>),
+    Copy(CopyReason),
+}
+
+/// What a profile holds of the conversation a Session id names.
+#[derive(Debug, Default)]
+pub struct Holding {
+    /// The registrations of the profile's live processes.
+    pub registrations: Vec<Value>,
+    /// The record of the job its short id names, `Some(None)` when that cannot be read.
+    pub job: Option<Option<Value>>,
+    /// Whether a worker runs for that job.
+    pub worker: bool,
+    /// Whether a live process holds its journal for writing.
+    pub writer: bool,
+}
+
+/// What `--bg --resume value` does, given what the profile holds of `value`, in the order of the
+/// reference's checks (chunk-06334fgv.js `Cn`): the value, the processes registered for the
+/// conversation, its short id's job, that job's worker and the journal's writer.
+pub fn resumption(value: &str, holding: Holding) -> Resumption {
+    use CopyReason::{HandleTaken, OpenElsewhere, Running, Unreadable, Unresolved};
+
+    if !is_session_id(value) {
+        return Resumption::Copy(Unresolved);
+    }
+    let mut holders = (holding.registrations.iter())
+        .filter(|registration| registration["sessionId"] == value)
+        .map(|registration| registration["kind"].as_str())
+        .peekable();
+    if holders.peek().is_some() {
+        let background = holders.any(|kind| matches!(kind, Some("bg" | "daemon-worker")));
+        return Resumption::Copy(if background { Running } else { OpenElsewhere });
+    }
+    let job = match holding.job {
+        Some(None) => return Resumption::Copy(Unreadable),
+        Some(Some(job)) if job["sessionId"] != value => return Resumption::Copy(HandleTaken),
+        job => job.flatten(),
+    };
+    if holding.worker {
+        Resumption::Copy(Running)
+    } else if holding.writer {
+        Resumption::Copy(OpenElsewhere)
+    } else {
+        Resumption::Continue(job)
+    }
 }
 
 /// Only 8 lowercase hexadecimal digits name a job (chunk-06334fgv.js `Fe`).
@@ -516,6 +632,22 @@ pub fn woken(job: &Value, now: u64) -> Value {
     job["detail"] = IDLE_DETAIL.into();
     job["tempo"] = "idle".into();
     job["updatedAt"] = now.into();
+    job
+}
+
+/// The job `job` once its conversation goes on at `now` (`--bg --resume`): woken, and with a
+/// `prompt` busy with it, the prompt its detail and nothing left that it waited for
+/// (chunk-yw9syv6a.js `YEn`).
+pub fn continued(job: &Value, prompt: Option<&str>, now: u64) -> Value {
+    let mut job = woken(job, now);
+    if let Some(prompt) = prompt {
+        job["detail"] = shown(prompt).into();
+        job["tempo"] = "active".into();
+        if let Some(record) = job.as_object_mut() {
+            record.remove("needs");
+            record.remove("block");
+        }
+    }
     job
 }
 
@@ -768,7 +900,7 @@ pub fn listed(
 }
 
 /// Whether `value` is a Session id: a UUID in lowercase hexadecimal digits.
-fn is_session_id(value: &str) -> bool {
+pub fn is_session_id(value: &str) -> bool {
     let lengths: Vec<usize> = value.split('-').map(str::len).collect();
     lengths == [8, 4, 4, 4, 12]
         && value
@@ -779,6 +911,158 @@ fn is_session_id(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// chunk-06334fgv.js `Cn` and `St`: a conversation goes on under its own id only when its
+    /// value is a whole lowercase id and nothing holds it; a background registration or worker
+    /// is running, any other holder is elsewhere, and a job of its short id that is another
+    /// Session's or unreadable is not touched.
+    #[test]
+    fn a_conversation_goes_on_only_when_nothing_holds_it() {
+        use CopyReason::{HandleTaken, OpenElsewhere, Running, Unreadable, Unresolved};
+        let job = json!({"sessionId": ID, "state": "stopped"});
+        let registered = |kinds: &[(&str, &str)]| Holding {
+            registrations: (kinds.iter())
+                .map(|(session, kind)| json!({"sessionId": session, "kind": kind}))
+                .collect(),
+            ..Holding::default()
+        };
+        let kept = |record: Option<Value>| Holding {
+            job: Some(record),
+            ..Holding::default()
+        };
+        let copy = |reason| Resumption::Copy(reason);
+        assert_eq!(
+            resumption(ID, Holding::default()),
+            Resumption::Continue(None)
+        );
+        assert_eq!(
+            resumption(ID, kept(Some(job.clone()))),
+            Resumption::Continue(Some(job.clone()))
+        );
+        assert_eq!(
+            resumption(ID, registered(&[("another", "bg")])),
+            Resumption::Continue(None)
+        );
+        for (holders, reason) in [
+            (&[(ID, "bg")][..], Running),
+            (&[(ID, "daemon-worker")], Running),
+            (&[(ID, "interactive")], OpenElsewhere),
+            (&[(ID, "interactive"), (ID, "bg")], Running),
+        ] {
+            assert_eq!(resumption(ID, registered(holders)), copy(reason));
+        }
+        assert_eq!(resumption(ID, kept(None)), copy(Unreadable));
+        assert_eq!(
+            resumption(ID, kept(Some(json!({"sessionId": "another"})))),
+            copy(HandleTaken)
+        );
+        for (worker, writer, reason) in [
+            (true, false, Running),
+            (false, true, OpenElsewhere),
+            (true, true, Running),
+        ] {
+            let holding = Holding {
+                worker,
+                writer,
+                ..Holding::default()
+            };
+            assert_eq!(resumption(ID, holding), copy(reason));
+        }
+        for value in [
+            "0c12c12c",
+            "0C12C12C-1111-4222-8333-C12C12C00001",
+            "Named one",
+            "",
+        ] {
+            assert_eq!(
+                resumption(value, registered(&[(value, "bg")])),
+                copy(Unresolved),
+                "{value:?}"
+            );
+        }
+    }
+
+    /// bg-resume.json `sessionProcess` of `idle`, `running`, `runningWithPrompt` and
+    /// `partialId`: the arguments of a Session that goes on and of a copy, as the service gets
+    /// them through its pipe, where a request that resumes something else is refused.
+    #[test]
+    fn a_resume_request_survives_the_pipe_with_its_arguments() {
+        let resumed = |from: &str, copy, prompt: Option<&str>| Launch {
+            resumed: Some(Resumed {
+                from: from.to_owned(),
+                copy,
+            }),
+            ..launch(prompt)
+        };
+        for (request, arguments) in [
+            (resumed(ID, false, None), vec!["--resume", ID]),
+            (
+                resumed(ID, false, Some("-p x")),
+                vec!["--resume", ID, "--", "-p x"],
+            ),
+            (
+                resumed("Named one", true, Some("Follow-up.")),
+                vec![
+                    "--session-id",
+                    ID,
+                    "--fork-session",
+                    "--resume",
+                    "Named one",
+                    "Follow-up.",
+                ],
+            ),
+            (
+                resumed(ID, true, Some("-p x")),
+                vec![
+                    "--session-id",
+                    ID,
+                    "--fork-session",
+                    "--resume",
+                    ID,
+                    "--",
+                    "-p x",
+                ],
+            ),
+        ] {
+            assert_eq!(request.arguments(), arguments);
+            assert_eq!(Launch::from_json(&request.to_json()).unwrap(), request);
+        }
+        let mut with_options = resumed(ID, true, None);
+        with_options.options = vec!["--worktree".into()];
+        for request in [
+            resumed("0c12c12c-1111-4222-8333-c12c12c00002", false, None),
+            resumed("-x", true, None),
+            resumed("", true, None),
+            with_options,
+        ] {
+            assert!(
+                Launch::from_json(&request.to_json()).is_err(),
+                "{request:?}"
+            );
+        }
+    }
+
+    /// bg-resume.json `expected.afterStop.result`: the same job works again with its creation
+    /// time; with a prompt it is busy with it (chunk-yw9syv6a.js `YEn`), and without one it
+    /// waits idle, as a woken job does.
+    #[test]
+    fn a_job_that_goes_on_keeps_its_creation_and_works_on_the_prompt() {
+        let stopped = json!({
+            "sessionId": ID, "state": "stopped", "tempo": "idle", "detail": "stopped",
+            "needs": "a reply", "block": {}, "intent": "First.", "createdAt": 7,
+            "updatedAt": 8, "lastTerminalAt": 8,
+        });
+        let working = continued(&stopped, Some("Follow-up\n  after stop."), 9);
+        assert_eq!(
+            working,
+            json!({
+                "sessionId": ID, "state": "working", "tempo": "active",
+                "detail": "Follow-up after stop.", "intent": "First.", "createdAt": 7,
+                "updatedAt": 9, "lastTerminalAt": 8,
+            })
+        );
+        assert_eq!(continued(&stopped, None, 9), woken(&stopped, 9));
+    }
 
     /// chunk-5kmbjrwz.js `Psi`: the variable's two values win over the setting, any other value
     /// of it leaves the setting in force, and only a setting of `ask` asks.
@@ -805,6 +1089,7 @@ mod tests {
             options: vec![],
             created_at: 7,
             source: Source::Shell,
+            resumed: None,
         }
     }
 

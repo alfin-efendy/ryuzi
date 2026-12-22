@@ -124,11 +124,12 @@ pub enum Invocation {
     Doctor,
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
     /// `--session-id` was given and is ignored (ADR 0089), and the Session options it starts
-    /// with, as given.
+    /// with, as given; or with `--resume <value>`, the conversation it takes.
     Background {
         prompt: Option<String>,
         session_id: bool,
         options: Vec<String>,
+        resume: Option<String>,
     },
     /// `daemon run`: the profile's background service (ADR 0089).
     Service {
@@ -151,6 +152,8 @@ pub enum Invocation {
         session_id: String,
         prompt: Option<String>,
         resume: bool,
+        /// The conversation a background copy takes (`--fork-session --resume <value>`).
+        fork_of: Option<String>,
         options: crate::domain::background::SessionOptions,
     },
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with

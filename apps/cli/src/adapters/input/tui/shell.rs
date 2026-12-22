@@ -1453,6 +1453,7 @@ impl Shell<'_> {
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
             keybindings.as_mut(),
+            None,
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
