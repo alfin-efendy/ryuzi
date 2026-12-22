@@ -647,6 +647,7 @@ fn a_message_resumes_a_sub_agent_task_stop_stopped() {
     replayed.check_answers();
     replayed.check_children();
     replayed.check_notifications();
+    replayed.check_task_records();
     replayed.check_counts();
 }
 
