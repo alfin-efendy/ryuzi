@@ -30,6 +30,8 @@ pub struct Recording {
     /// The content of each reply in turn, in place of the pieces: a reply with a tool use stops
     /// for tool use.
     turns: Option<Vec<Vec<Content>>>,
+    /// The places in `turns` whose reply has gone to a request.
+    taken: Mutex<Vec<usize>>,
     failure: Mutex<Option<TurnError>>,
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
@@ -66,6 +68,7 @@ impl Recording {
             replies: None,
             script: None,
             turns: None,
+            taken: Mutex::default(),
             failure: Mutex::new(None),
             gate: Mutex::new(None),
             held: Mutex::default(),
@@ -108,7 +111,10 @@ impl Recording {
     /// The Provider answers the n-th request with `turns[n - 1]`'s blocks, each streamed as the
     /// Anthropic adapter reports it: a tool use's start and its complete block, a text block's
     /// start, text and end. A reply with a tool use stops for tool use; later requests get
-    /// '<name> reply <n>.'.
+    /// '<name> reply <n>.'. A request held by its prompt ([`Recording::hold_prompt`]) takes the
+    /// first reply with no content still free, the place its test keeps for it, and every other
+    /// request the first reply still free: a held sub-agent's request and the requests of the
+    /// conversation that launched it may arrive in either order.
     pub fn turns(mut self, turns: Vec<Vec<Content>>) -> Recording {
         self.turns = Some(turns);
         self
@@ -212,6 +218,20 @@ impl Provider for Recording {
             }
             _ => None,
         };
+        let slot = self.turns.as_ref().map(|turns| {
+            let mut taken = self.taken.lock().unwrap();
+            let free = |slot: &usize| !taken.contains(slot);
+            let placed = (held.is_some())
+                .then(|| {
+                    (0..turns.len())
+                        .filter(free)
+                        .find(|&slot| turns[slot].is_empty())
+                })
+                .flatten();
+            let slot = placed.unwrap_or_else(|| (0..).find(free).unwrap());
+            taken.push(slot);
+            slot
+        });
         let held = if let Some(receiver) = held {
             loop {
                 if interrupt.is_set() {
@@ -228,7 +248,7 @@ impl Provider for Recording {
         };
         if let Some(content) = held
             .as_ref()
-            .or_else(|| self.turns.as_ref().and_then(|turns| turns.get(count - 1)))
+            .or_else(|| (self.turns.as_ref()).and_then(|turns| turns.get(slot?)))
         {
             let mut text = String::new();
             let mut tool_use = false;
@@ -320,5 +340,51 @@ fn answered(request: &Request, text: String, sent: Instant) -> Reply {
         content: vec![Content::Text(text.clone())],
         text,
         requests: 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::session::Message;
+
+    fn send(provider: &Recording, prompt: &str) -> Reply {
+        let request = Request {
+            model: "one".into(),
+            messages: vec![Message::User(prompt.into())],
+            tools: Vec::new(),
+            context: Arc::default(),
+        };
+        let key = Credential::api_key("probe-key");
+        (provider.stream(
+            &request,
+            &key,
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        ))
+        .unwrap()
+    }
+
+    /// A held sub-agent's request that arrives before its Client's next request leaves that
+    /// request the reply meant for it: the shell starts a background sub-agent at its call, so
+    /// either may arrive first.
+    #[test]
+    fn a_held_request_takes_its_own_place_whichever_arrives_first() {
+        let text = |text: &str| vec![Content::Text(text.into())];
+        let mut provider = Recording::new("anthropic", "Anthropic", &["one"], Some("one"))
+            .turns(vec![text("MAIN_LAUNCHED"), vec![]]);
+        let release = provider.hold_prompt("Say SUB_ALPHA.");
+        let provider = provider.shared();
+        let held = std::thread::spawn({
+            let provider = provider.clone();
+            move || send(&provider, "Say SUB_ALPHA.")
+        });
+        while provider.requests().is_empty() {
+            std::thread::yield_now();
+        }
+        assert_eq!(send(&provider, "Go on.").content, text("MAIN_LAUNCHED"));
+        release.send(text("SUB_ALPHA done")).unwrap();
+        assert_eq!(held.join().unwrap().content, text("SUB_ALPHA done"));
     }
 }

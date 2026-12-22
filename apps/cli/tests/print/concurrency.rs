@@ -267,6 +267,11 @@ impl Running {
         }
     }
 
+    /// Ends the stdin of a run that was started with it left open.
+    pub(super) fn end_input(&mut self) {
+        drop(self.child.as_mut().unwrap().stdin.take());
+    }
+
     /// Waits for the run's end, at most [`BOUND`].
     pub(super) fn finish(mut self) -> Ran {
         let mut child = self.child.take().unwrap();
@@ -1351,6 +1356,152 @@ fn a_workflow_told_within_a_turn_counts_its_agents_usage_and_denials() {
     assert_eq!(denied, [json!("toolu_f45_write")]);
     let bodies = bodies(case);
     assert_eq!(bodies.len(), 5, "no notification request");
+}
+
+/// The result of a run in `output` whose workflow's agent call chose another Model: the script's
+/// end is told within the launching Turn when `within`, else in a Turn of its own. Each request
+/// is of 12 and 5 tokens, the main Model costs 4 and 20 dollars a million and the other 1 and 5.
+fn other_model(output: &str, within: bool) -> (Value, usize) {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let script = "export const meta = { name: 'other', description: 'Ask another Model' };
+return await agent('Answer.', { model: 'claude-probe-wf' });
+";
+    let launch = json!({ "script": script }).to_string();
+    let none = json!({"name": "nope"}).to_string();
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let mut queue = vec![
+        routed(
+            std::slice::from_ref(&main),
+            tool_use_script("msg_f48", "toolu_f48_wf", "Workflow", &launch),
+        ),
+        routed(
+            &[r#"@unless "name":"Workflow""#.to_owned()],
+            text("msg_f48_agent", "AGENT-DONE"),
+        ),
+    ];
+    if within {
+        queue.push(routed(
+            &[main.clone(), hold(&main_gate)],
+            tool_use_script("msg_f48_none", "toolu_f48_none", "Workflow", &none),
+        ));
+    }
+    queue.extend(
+        ["MAIN-DONE", "EXTRA"]
+            .map(|reply| routed(std::slice::from_ref(&main), text("msg_f48_main", reply))),
+    );
+    let case = Case::new(dirs, &queue);
+    let settings = json!({"permissions": {"allow": ["Workflow"]}, "modelPricing": {
+        "anthropic::claude-opus-5-5": {"inputUsdPerMillion": 4, "outputUsdPerMillion": 20},
+        "anthropic::claude-probe-wf": {"inputUsdPerMillion": 1, "outputUsdPerMillion": 5}}});
+    let mut argv = PROMPT.to_vec();
+    if output == "json" {
+        argv.truncate(5);
+        argv.push(output);
+    }
+    let running = case.run(&argv, "", Some(settings));
+    if within {
+        case.logged("[engine] workflow ended", 1);
+        case.open("main");
+    }
+    let ran = running.finish();
+    ran.succeeded();
+    let result = ran.results().last().copied().unwrap().clone();
+    (result, bodies(case).len())
+}
+
+/// Checks that `result` counts three requests of the main conversation and then one of the
+/// agent, each under its Model and at its price.
+fn counts_each_model(result: &Value, what: &str) {
+    let models = result["modelUsage"].as_object().unwrap();
+    let counted: Vec<_> = (models.iter())
+        .map(|(model, used)| {
+            let counts = ["inputTokens", "outputTokens"].map(|name| used[name].as_u64().unwrap());
+            (model.as_str(), counts, used["costUSD"].as_f64().unwrap())
+        })
+        .collect();
+    let expected = [
+        (MODEL, [36, 15], 0.000444),
+        ("claude-probe-wf", [12, 5], 0.000037),
+    ];
+    assert_eq!(counted, expected, "{what}");
+    assert_eq!(result["total_cost_usd"].as_f64(), Some(0.000481), "{what}");
+}
+
+/// An agent of a run told within a Turn counts under the Model its call chose, after the main
+/// conversation's, which answered first, as one told in a Turn of its own does
+/// (workflow-model-print.json, modelUsage).
+#[test]
+fn a_workflow_told_within_a_turn_counts_its_agent_under_the_model_it_ran_on() {
+    let (result, requests) = other_model("stream-json", true);
+    assert_eq!(requests, 4, "no notification request");
+    counts_each_model(&result, "within the Turn");
+}
+
+/// The result of json output counts a workflow's agent under the Model its call chose too, told
+/// within the Turn or in one of its own: it is stream-json's last result (chunk-jweyq8hm.js,
+/// `modelUsage:o.modelUsage`).
+#[test]
+fn json_output_counts_a_workflows_agent_under_the_model_it_ran_on() {
+    for within in [true, false] {
+        let (result, requests) = other_model("json", within);
+        assert_eq!(requests, 4);
+        counts_each_model(&result, if within { "within" } else { "of its own" });
+    }
+}
+
+/// A held result written because a later Turn failed counts the agent of a run that Turn told,
+/// under the Model its call chose.
+#[test]
+fn a_held_result_counts_a_workflows_agent_told_in_a_turn_that_failed() {
+    let dirs = FreshDirs::new();
+    let main_gate = Case::gate(&dirs, "main");
+    let agent_gate = Case::gate(&dirs, "agent");
+    let script = "export const meta = { name: 'other', description: 'Ask another Model' };
+return await agent('Answer.', { model: 'claude-probe-wf' });
+";
+    let launch = json!({ "script": script }).to_string();
+    let none = json!({"name": "nope"}).to_string();
+    let main = r#"@match "name":"Workflow""#.to_owned();
+    let queue = [
+        routed(
+            std::slice::from_ref(&main),
+            tool_use_script("msg_f48", "toolu_f48_wf", "Workflow", &launch),
+        ),
+        routed(
+            &[r#"@unless "name":"Workflow""#.to_owned(), hold(&agent_gate)],
+            text("msg_f48_agent", "AGENT-DONE"),
+        ),
+        routed(
+            std::slice::from_ref(&main),
+            text("msg_f48_main", "MAIN-DONE"),
+        ),
+        routed(
+            &[main.clone(), hold(&main_gate)],
+            tool_use_script("msg_f48_none", "toolu_f48_none", "Workflow", &none),
+        ),
+        routed(&[main, "@status 400".to_owned()], text("msg_f48_no", "NO")),
+    ];
+    let case = Case::new(dirs, &queue);
+    let allowed = json!({"permissions": {"allow": ["Workflow"]}});
+    let running = case.run(&PIPED, &piped(), Some(allowed));
+    case.until("the queued record's request", |case| {
+        !case.requests(&["Then this."]).is_empty()
+    });
+    case.open("agent");
+    case.logged("[engine] workflow ended", 1);
+    case.open("main");
+    let ran = running.finish();
+    assert_eq!(ran.code, Some(1));
+    let results = ran.results();
+    assert_eq!(results[0]["result"], "MAIN-DONE");
+    assert_eq!(results[1]["is_error"], true);
+    let tokens = |model: &str| {
+        let usage = &results[0]["modelUsage"][model];
+        (usage["inputTokens"].clone(), usage["outputTokens"].clone())
+    };
+    assert_eq!(tokens(MODEL), (json!(24), json!(10)));
+    assert_eq!(tokens("claude-probe-wf"), (json!(12), json!(5)));
 }
 
 /// A run that a later Turn launched and was told of lists its agent's denied call with that

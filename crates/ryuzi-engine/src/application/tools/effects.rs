@@ -177,6 +177,11 @@ impl Cancel {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
+    /// Whether `other` is a clone of this handle, so that both are of one run.
+    pub fn same(&self, other: &Cancel) -> bool {
+        Arc::ptr_eq(&self.cancelled, &other.cancelled)
+    }
+
     /// Stops everything the run under this handle does: its calls, its Provider request and its
     /// hooks, as dropping a background agent's task does.
     pub fn stop(&self) {
@@ -310,10 +315,20 @@ pub trait Effects {
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         None
     }
+    /// What reads a schema's `pattern` as a regular expression: without an engine, every text
+    /// matches every pattern.
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        |_, _, _| Ok(true)
+    }
     /// The custom workflows a Workflow call's `name` can run from `cwd`, as print mode (`print`)
     /// or the shell reads them (F12 R66, ticket 45): none without a file system.
     fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
         Default::default()
+    }
+    /// The files a Workflow call's `scriptPath` names and its launches save (F12 R66, ticket
+    /// 46): none without a file system.
+    fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        None
     }
     /// The path a foreground sub-agent names even if creating the empty file failed.
     /// Naming the path grants no ownership of a file there.
@@ -695,9 +710,16 @@ impl Effects for Box<dyn Effects + Send> {
     ) -> Option<Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         (**self).workflow_runner()
     }
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        (**self).patterns()
+    }
 
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         (**self).workflows(cwd, print)
+    }
+
+    fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        (**self).script_files()
     }
 
     fn shell_home(&self) -> Option<&str> {

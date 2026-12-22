@@ -18,6 +18,9 @@ mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
+#[cfg(windows)]
+#[path = "print/coordinator.rs"]
+mod coordinator;
 #[path = "print/cron.rs"]
 mod cron;
 #[path = "print/debug.rs"]
@@ -38,11 +41,17 @@ mod messaging;
 #[path = "print/monitor.rs"]
 mod monitor;
 #[cfg(windows)]
+#[path = "print/observers.rs"]
+mod observers;
+#[cfg(windows)]
 #[path = "print/progress.rs"]
 mod progress;
 #[cfg(windows)]
 #[path = "print/reader_gone.rs"]
 mod reader_gone;
+#[cfg(windows)]
+#[path = "print/resume.rs"]
+mod resume;
 #[cfg(windows)]
 #[path = "print/stdin.rs"]
 mod stdin;
@@ -54,17 +63,26 @@ mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[path = "print/workflow_model.rs"]
+mod workflow_model;
+
 #[path = "print/workflow.rs"]
 mod workflow;
 #[path = "print/workflow_agent_types.rs"]
 mod workflow_agent_types;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[cfg(windows)]
+#[path = "print/workflow_isolation.rs"]
+mod workflow_isolation;
 #[path = "print/workflow_journal.rs"]
 mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_paths.rs"]
+mod workflow_paths;
 #[cfg(windows)]
 #[path = "print/workflow_stagger.rs"]
 mod workflow_stagger;

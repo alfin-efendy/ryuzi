@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod coordinator;
 pub mod cron;
 mod effects;
 use effects::Worker;
@@ -122,9 +123,9 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
-    /// The workflows the last checked Workflow call was decided on, with its ID: its launch runs
-    /// the script that was validated and allowed, whatever the file holds by then.
-    reviewed: Option<(String, crate::application::workflow::lookup::Catalog)>,
+    /// What the last checked Workflow call was decided on, with its ID: its launch runs the
+    /// script that was validated and allowed, whatever the file holds by then.
+    reviewed: Option<(String, workflow::Reviewed)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
@@ -158,6 +159,8 @@ pub struct Actions<E: Effects> {
     workflow_agents: Option<(workflow::agents::Spawner, usize)>,
     /// What a run's records are kept with ([`Actions::keep_workflow_records`]).
     workflow_records: Option<workflow::records::Keeping>,
+    /// What watches the conversation whose turn these Actions run.
+    tap: Option<agent::observers::Tap>,
 }
 
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
@@ -174,6 +177,8 @@ pub struct Arrived {
     /// A sub-agent's background sub-agent that these Actions take over as running in its place
     /// ([`Actions::hand_over_agent`]), with no end yet.
     adopted: Option<agent::Active>,
+    /// What stops the run the end is of.
+    run: Option<Cancel>,
 }
 
 impl Arrived {
@@ -184,7 +189,14 @@ impl Arrived {
             end,
             then,
             adopted: None,
+            run: None,
         }
+    }
+
+    /// The end as that of the run `run` stops ([`Actions::finish_run`]).
+    pub fn of(mut self, run: Cancel) -> Self {
+        self.run = Some(run);
+        self
     }
 
     fn adopting(active: agent::Active) -> Self {
@@ -193,6 +205,7 @@ impl Arrived {
             end: None,
             then: Box::new(|| {}),
             adopted: Some(active),
+            run: None,
         }
     }
 }

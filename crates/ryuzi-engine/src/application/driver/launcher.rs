@@ -16,11 +16,12 @@ use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, Tur
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
+use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
 use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, Began, End, Resolved, Spawned, Spawner, Start, Waiting,
+    Attempt, Began, End, Isolate, Requested, Resolved, Spawned, Spawner, Start, Waiting,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -439,7 +440,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             if let Some(running) = summarizing {
                 usage = std::mem::take(&mut usage) + running.end();
             }
-            if let Some(kept) = &mut transcript {
+            // Its record is closed before its end is told, so that the run a message resumes
+            // it with can open it.
+            if let Some(mut kept) = transcript.take() {
                 kept.ended(cancel.is_cancelled());
             }
             drop(worker);
@@ -474,7 +477,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 Err(TryLockError::WouldBlock) => {
                                     if lock(&session.workers).closed {
                                         let stopped = Arrived::ended(id, None, Box::new(quiet));
-                                        let _ = parent_arrival.send(stopped);
+                                        let _ = parent_arrival.send(stopped.of(cancel.clone()));
                                         break None;
                                     }
                                     thread::park_timeout(ANSWER_STEP);
@@ -482,7 +485,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 }
                             };
                             let end = end.filter(|_| !cancel.is_cancelled());
-                            parent.finish_agent(&id, end.clone());
+                            parent.finish_run(&id, end.clone(), &cancel);
                             break end;
                         },
                         None => end.filter(|_| !cancel.is_cancelled()),
@@ -497,7 +500,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         let _ = done.send(Completion { usage, outcome });
                     });
                     // Actions that are gone take up nothing.
-                    if arrival.send(Arrived::ended(id, end, then)).is_ok() {
+                    let arrived_end = Arrived::ended(id, end, then).of(cancel.clone());
+                    if arrival.send(arrived_end).is_ok() {
                         arrived();
                     }
                 }
@@ -667,10 +671,11 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
 ) -> Spawner {
-    Arc::new(move |template: Template| -> Start {
+    Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
-        Arc::new(move |attempt: Attempt| -> Waiting {
+        let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
@@ -683,14 +688,24 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Failed("no Provider answers the Session yet".into()),
                     denials: Vec::new(),
+                    retyped: None,
                 });
             };
+            let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
+            let asked = Requested {
+                narrowing: attempt.narrowing,
+                model: attempt.model,
+                effort: attempt.effort,
+                pinned: attempt.pinned,
+                structured: attempt.structured,
+            };
             let (worker, task) = match lock(&template).worker(
                 effects(),
                 attempt.prompt,
                 &attempt.label,
-                &attempt.narrowing,
+                &asked,
+                folder,
             ) {
                 Ok(worker) => worker,
                 Err(refusal) => {
@@ -705,6 +720,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                             model: refusal.model,
                         },
                         denials: Vec::new(),
+                        retyped: None,
                     })
                 }
             };
@@ -713,16 +729,25 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .launched
                 .as_ref()
                 .expect("a workflow's agent is launched");
-            let mut model = outgoing.model();
-            if let Some(chosen) = &launched.model {
-                model.id.clone_from(chosen);
-            }
+            let turn = outgoing.model();
+            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
+            // type or the variables chose, else the Turn's.
+            let model = ModelRef {
+                provider: turn.provider.clone(),
+                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
+            };
+            let retyped = (launched.model != asked.model).then(|| launched.model.clone());
+            // The effort the call or a variable chose, else the level in force for the Turn:
+            // what a type sets of its own goes with its name.
+            let effort = (asked.effort)
+                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
+                .unwrap_or_default();
             let tools = lock(&template).names();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
             // starts, and is recorded, once the wait ended.
             let entered = (attempt.hold)(&Resolved {
                 model: format!("{}/{}", model.provider, model.id),
-                effort: (hooks.as_ref()).map_or_else(String::new, |hooks| hooks.effort.clone()),
+                effort,
                 agent_type: launched.kind.clone(),
                 tools: tools.into_iter().map(str::to_owned).collect(),
                 cwd: (worker.places().root())
@@ -737,6 +762,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Stopped,
                     denials: Vec::new(),
+                    retyped: None,
                 });
             }
             let recorder = (attempt.begin)(Began {
@@ -744,6 +770,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 kind: &launched.kind,
                 built_in: launched.built_in,
                 model: &model.id,
+                turn: &turn.id,
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
@@ -772,6 +799,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                         tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
+                        retyped,
                     };
                 };
                 let seen = std::mem::take(&mut *lock(&seen));
@@ -802,9 +830,46 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses,
                     end,
                     denials: seen.denials,
+                    retyped,
                 }
             })
-        })
+        });
+        (start, isolate)
+    })
+}
+
+/// What runs the deliveries of a Session's observers (F12 R64): each observer with something
+/// waiting on a thread of its own, one delivery after another, on the shared child runner as a
+/// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
+/// that answered the Session's last Turn, with that Turn's tool hooks. Nobody answers its
+/// questions, as in print mode. Its end goes to nobody: what it reports it says itself.
+pub(super) fn observer_delivery<E: Effects + Send + 'static>(
+    session: Arc<SessionState>,
+    effects: Arc<dyn Fn() -> E + Send + Sync>,
+    stall: Option<Duration>,
+) -> Deliver {
+    Arc::new(move |observing: Observing, observer: Arc<Pairing>| {
+        let launching = lock(&session.launching)
+            .as_ref()
+            .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
+        let Some((outgoing, hooks)) = launching else {
+            observer.abandon(&observing);
+            return;
+        };
+        let (held, effects) = (session.clone(), effects.clone());
+        let thread = thread::spawn(move || {
+            while let Some((worker, task, cancel)) = observer.next(&observing, effects()) {
+                let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+                let launcher = Launcher::detached(outgoing.clone(), held.clone());
+                let (_, completion) = launcher.launch(child, mpsc::channel().0, cancel);
+                let used = completion.recv().map(|done| done.usage);
+                observer.ran(&observing, used.unwrap_or_default());
+            }
+        });
+        // Joined when the Session ends, which stops what it launched.
+        lock(&session.workers)
+            .active
+            .push((Cancel::default(), thread));
     })
 }
 
@@ -978,6 +1043,54 @@ pub(super) fn start<E: Effects + Send + 'static>(
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);
+    }
+}
+
+/// A background sub-agent handed over at the Agent call that launched it, for its Client to
+/// launch at once ([`Launcher::launch`]): the child, the handle that stops it, and the `Outgoing`
+/// of the Provider, account and Model that answer the Turn then ([`Outgoing::launching`]).
+pub struct Handed<E: Effects> {
+    pub child: ChildRequest<E>,
+    pub cancel: Cancel,
+    pub outgoing: Arc<Outgoing>,
+}
+
+/// What hands the shell's background sub-agents over at their calls ([`hand_over`]): the
+/// Session, the Effects of each one's Actions, and where its Client takes it.
+pub(super) struct HandingOver<E: Effects> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) to: Sender<Handed<E>>,
+}
+
+/// Hands each background sub-agent queued in `parent` over to its Client at the call that
+/// launched it, on Actions of its own on the Effects of `with` ([`HandingOver`]), with what the
+/// Session's running Turn launches with ([`SessionState::launching`]): the shell launches it at
+/// once, beside the Turn, as the comparator does. Before the Session's first Turn a launch stays
+/// queued for its Client.
+pub(super) fn hand_over<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(handing) = with.downcast_mut::<HandingOver<E>>() else {
+        return;
+    };
+    let Some(outgoing) =
+        (lock(&handing.session.launching).as_ref()).map(|launching| launching.outgoing.clone())
+    else {
+        return;
+    };
+    let effects = handing.effects.clone();
+    while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
+        let handed = Handed {
+            child,
+            cancel,
+            outgoing: outgoing.clone(),
+        };
+        if let Err(mpsc::SendError(gone)) = handing.to.send(handed) {
+            // No Client takes it up: it never runs.
+            gone.cancel.stop();
+        }
     }
 }
 

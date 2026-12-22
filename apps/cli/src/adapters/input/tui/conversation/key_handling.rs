@@ -192,7 +192,6 @@ impl Conversation {
                             *transcript = self::transcript(
                                 &branch.records,
                                 self.places.as_ref(),
-                                tools::judged(&self.judgement).shell_mode(),
                                 &self.mcp,
                                 &journal,
                                 &mut self.points,

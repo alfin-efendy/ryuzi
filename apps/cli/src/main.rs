@@ -502,6 +502,7 @@ fn main() -> ExitCode {
             {
                 let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
                 actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                actions.on_ignored_workflow_model(|line| debug::log(Level::Debug, line));
                 (assembled.chat).offer(&actions);
             }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
@@ -510,6 +511,10 @@ fn main() -> ExitCode {
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
             );
+            // With RYUZI_EXPERIMENTAL_OBSERVER_AGENTS, the comparator's
+            // CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS (ADR 0004), agent types' observers run
+            // beside the conversations they watch (F12 R64).
+            (assembled.turns).start_observers(|| Local::new(|name| env::var(name).ok(), true));
             // RYUZI_AGENT_PROGRESS_SUMMARIES and RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES: the
             // comparator's CLAUDE_CODE_ variables of those names (ADR 0004). The disable switch is
             // read again at each look at a sub-agent.
@@ -743,6 +748,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
+        Ok(Invocation::Logs { words }) => cli::background::logs(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,

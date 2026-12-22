@@ -112,14 +112,16 @@ impl Book {
     }
 
     /// Writes the metadata of the run's agent `id`, and gives what records its conversation in
-    /// a saved Session.
-    pub fn agent(&self, id: &str, meta: &Value) -> Option<Recorder> {
+    /// a saved Session: one in the folder the agent works in, the worktree `folder` when it has
+    /// one of its own, else the Session's.
+    pub fn agent(&self, id: &str, meta: &Value, folder: Option<&Path>) -> Option<Recorder> {
         let records = &self.keeping.records;
         let file = self.folder().join(format!("agent-{id}.meta.json"));
         let _ = records.write(&file, &self.keeping.mask.redact(&meta.to_string()));
         self.place.persisted.then(|| {
             let file = self.folder().join(format!("agent-{id}.jsonl"));
-            let mut recorder = Recorder::new(records.conversation(file, &self.place.cwd));
+            let cwd = folder.unwrap_or(&self.place.cwd);
+            let mut recorder = Recorder::new(records.conversation(file, cwd));
             recorder.protect(&self.keeping.mask);
             recorder
         })
@@ -171,6 +173,8 @@ pub struct Told {
     pub phase: Option<String>,
     /// The `agentType` the call asked for.
     pub agent_type: Option<String>,
+    /// The call's agent works in a worktree of its own.
+    pub isolated: bool,
     /// The [`preview`] of its prompt.
     pub prompt: Option<String>,
     pub model: Option<String>,
@@ -186,6 +190,9 @@ pub struct Told {
     pub held: u64,
     /// When the call last changed.
     pub changed: u64,
+    /// The attempt the call is at, from 1; 0 for a call that could not get its worktree, whose
+    /// row names none, and no tokens, tool uses or duration (workflow-isolation-print.json,
+    /// iso-norepo, records).
     pub attempt: usize,
     /// An earlier attempt stalled.
     pub retried: bool,
@@ -281,6 +288,14 @@ impl Progressed {
         self.calls.push(call);
     }
 
+    /// Takes the next number for a call that gets no row, and names its `phase`.
+    pub fn unlisted(&mut self, phase: Option<&str>) {
+        if let Some(phase) = phase {
+            self.phase(phase);
+        }
+        self.calls.push(Told::default());
+    }
+
     /// The call numbered `index`, from 1.
     pub fn of(&mut self, index: usize) -> Option<&mut Told> {
         self.calls.get_mut(index.checked_sub(1)?)
@@ -328,6 +343,7 @@ impl Progressed {
         if !unstarted {
             put("agentType", json!(call.agent_type));
         }
+        put("isolation", json!(call.isolated.then_some("worktree")));
         put("model", json!(call.model));
         let stage = match call.stage {
             Stage::Start => "start",
@@ -370,6 +386,8 @@ impl Progressed {
 pub struct Header {
     pub task: String,
     pub script: String,
+    /// The file of the script: the one the launching call named, or the copy saved for it.
+    pub script_path: Option<String>,
     pub args: Option<Value>,
     pub name: String,
     pub description: String,
@@ -408,6 +426,9 @@ pub fn snapshot(
     put("timestamp", json!(book.time(now())));
     put("taskId", json!(header.task));
     put("script", json!(header.script));
+    if let Some(path) = &header.script_path {
+        put("scriptPath", json!(path));
+    }
     if let Some(args) = &header.args {
         put("args", args.clone());
     }

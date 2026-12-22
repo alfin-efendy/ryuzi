@@ -133,8 +133,11 @@ pub struct Records {
     /// written were denied.
     agent_denials: RefCell<Vec<ToolUse>>,
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
-    /// was counted.
-    agent_usage: RefCell<Vec<Usage>>,
+    /// was counted, with the Model ID it counts under, `None` for the main Model.
+    agent_usage: RefCell<Vec<(Option<String>, Usage)>>,
+    /// What the records keep of each SendMessage call that ran its recipient within itself, by
+    /// the call's ID ([`agent::Launched::handed_back`]).
+    handed_back: RefCell<Vec<(String, Value)>>,
     /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
     /// request has told them.
     untold_workflows: RefCell<Vec<Notification>>,
@@ -178,6 +181,7 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            handed_back: RefCell::default(),
             untold_workflows: RefCell::default(),
             workflow_calls: RefCell::default(),
         }
@@ -346,6 +350,9 @@ impl Records {
         let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
+        // The run of the task whose end started the Turn, before a send of the Turn can give a
+        // resumed sub-agent a new one (agent-resume-print.json, p-done, result origins).
+        let notified_run = notified.map(|notified| self.run_id(&notified.ended.task.id));
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false, None),
@@ -416,7 +423,6 @@ impl Records {
         // Also when the Turn fails.
         self.workflows_told_within(&run.actions());
         let launched = self.workflow_calls.take();
-        self.count_agents(&run.model);
         let prices = &run.session.turns;
         // The origin names the run of the task whose end started the Turn, a background
         // command's or a background sub-agent's
@@ -424,9 +430,12 @@ impl Records {
         // command has no task records, so its Turn's result has none, as before it had them. A
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
+        let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            let run = (notified.told == Told::Ended)
-                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let run = (notified_run
+                .as_ref()
+                .filter(|_| notified.told == Told::Ended))
+            .map(|run| ("runId", string(run)));
             let members = [
                 Some(("kind", string("task-notification"))),
                 Some(("producer", string("session-task"))),
@@ -434,6 +443,8 @@ impl Records {
             ];
             object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
+        // A Turn an observer's report started names that observer.
+        let origin = origin.or_else(|| report.map(super::report_origin));
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -454,7 +465,8 @@ impl Records {
                 End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => {
-                return Err(self.failed(error, started, (&mut run.actions(), prices), origin))
+                self.count_agents(&run.model);
+                return Err(self.failed(error, started, (&mut run.actions(), prices), origin));
             }
             Err(TurnError::Interrupted) => {
                 if let Some(part) = aborted {
@@ -469,9 +481,11 @@ impl Records {
                         self.count(&run.model, &usage);
                     }
                 }
+                self.count_agents(&run.model);
                 return Err(self.interrupted(started, (&mut run.actions(), prices), origin));
             }
             Err(error) => {
+                self.count_agents(&run.model);
                 self.release(prices, &run.actions().agents.stats);
                 return Err(fail(error));
             }
@@ -496,8 +510,11 @@ impl Records {
             Ok(turn) => self.count(model, &turn.spent()),
             Err(_) => self.count(model, usage),
         }
-        // With the ends told just now.
+        // After the Turn's own Model, which answered first, and with the ends told just now.
         self.count_agents(model);
+        for used in actions.take_observer_usage() {
+            self.count(model, &used);
+        }
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
             self.count(&helper, &usage);
@@ -554,11 +571,14 @@ impl Records {
     }
 
     /// Adds the usage of the background sub-agents whose ends were told since to the run's
-    /// totals, under `model`: the run counts a sub-agent's replies once its end is told
+    /// totals, under `model` or, on its Provider, the Model a workflow's agent() call chose: the
+    /// run counts a sub-agent's replies once its end is told
     /// (fixtures/background/print-concurrency-print.json, in-turn-text: 36 input tokens).
     fn count_agents(&mut self, model: &ModelRef) {
-        for spent in self.agent_usage.take() {
-            self.count(model, &spent);
+        for (chosen, spent) in self.agent_usage.take() {
+            let mut model = model.clone();
+            model.id = chosen.unwrap_or(model.id);
+            self.count(&model, &spent);
         }
     }
 
@@ -647,7 +667,12 @@ impl Records {
                 self.progress(progress);
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
-            self.agent_usage.borrow_mut().push(launched.usage.clone());
+            let usage = (None, launched.usage.clone());
+            self.agent_usage.borrow_mut().push(usage);
+            if let Some(record) = &launched.handed_back {
+                let kept = (notification.ended.call.clone(), record.clone());
+                self.handed_back.borrow_mut().push(kept);
+            }
         }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
@@ -658,6 +683,12 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+        // A run that went on at once with a waiting message starts after that end
+        // (agent-resume-print.json, p-race).
+        let launched = notification.ended.launched.as_ref();
+        if let Some(continued) = launched.and_then(|launched| launched.continued.as_ref()) {
+            self.began(continued);
+        }
     }
 
     /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
@@ -675,10 +706,11 @@ impl Records {
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
     /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
-    /// counts the agent's request). The calls its agents were denied join the result still held
-    /// for the Turn that launched it (perm-ask: the first result's permission_denials; the
-    /// comparator's list is that Turn's too, chunk-nnhbb6n2.js `Ot`), or else the next result
-    /// written, the running Turn's for a run it launched itself.
+    /// counts the agent's request; workflow-model-print.json: under the Model it ran on). The
+    /// calls its agents were denied join the result still held for the Turn that launched it
+    /// (perm-ask: the first result's permission_denials; the comparator's list is that Turn's
+    /// too, chunk-nnhbb6n2.js `Ot`), or else the next result written, the running Turn's for a
+    /// run it launched itself.
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
@@ -692,7 +724,7 @@ impl Records {
         else {
             return;
         };
-        self.agent_usage.borrow_mut().push(run.usage());
+        self.agent_usage.borrow_mut().extend(run.usage_by_model());
         let denials = run.denials();
         if denials.is_empty() {
             return;
@@ -844,6 +876,14 @@ impl Records {
         // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
         if began.mcp.is_some() {
             return;
+        }
+        // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
+        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
+            let task = &began.task.id;
+            self.ended.borrow_mut().retain(|ended| ended != task);
+            let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+            runs.retain(|(known, _)| known != task);
         }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
@@ -1051,8 +1091,13 @@ impl Records {
                     }
                     // A queued send's is its answer with the flag: print mode says nothing was
                     // moved, so every queued send has it (send-message-delivery-print.json).
+                    // One that resumed its recipient adds revivedAgentId, and one that ran it
+                    // within itself has the report apart (agent-resume-print.json, p-nobg).
                     None if call.name == messaging::SEND.name => {
-                        messaging::queued_record(&result.content, false)
+                        let handed = self.handed_back.borrow();
+                        (handed.iter().find(|(sent, _)| *sent == call.id))
+                            .map(|(_, record)| record.clone())
+                            .or_else(|| messaging::sent_record(&result.content, false))
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // A stop's result is its object, as the journal keeps it.
@@ -1131,9 +1176,12 @@ impl Records {
             }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch; the Cron tools' refusals in
-            // fixtures/background/cron-print.json, main).
+            // fixtures/background/cron-print.json, main; Workflow's in
+            // fixtures/background/workflow-paths-print.json, refused).
             Report::Refused
-                if tools::worktree::is_tool(&call.name) || tools::cron::is_tool(&call.name) =>
+                if tools::worktree::is_tool(&call.name)
+                    || tools::cron::is_tool(&call.name)
+                    || call.name == tools::workflow::SPEC.name =>
             {
                 let text = result
                     .content
@@ -1843,13 +1891,15 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 /// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line reports
 /// the configuration's rule (fixtures/context/tool-input-key-order-print.json and
 /// fixtures/extensions/tool-use-hooks-print.json); a Session grant is temporary; the mode or
-/// the workspace is the configuration's.
+/// the workspace is the configuration's, and so is the leave to change a saved workflow script,
+/// for a reason of its own (fixtures/background/workflow-paths-print.json, own).
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
         Grant::Rule(Source::CliArg) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
+        Grant::SavedScript => ("config", "other"),
     };
     accepted(source, reason)
 }
@@ -3177,6 +3227,7 @@ mod tests {
             (Grant::Mode, "config", "mode"),
             (Grant::PlanFile, "config", "mode"),
             (Grant::Workspace, "config", "mode"),
+            (Grant::SavedScript, "config", "other"),
         ] {
             assert_eq!(decision(grant), expected(source, reason));
         }

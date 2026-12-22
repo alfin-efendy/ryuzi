@@ -7,6 +7,8 @@ use crate::domain::session::{Entrypoint, Message};
 use std::cell::Cell;
 use std::rc::Rc;
 
+mod resume;
+
 fn identity() -> Identity {
     Identity {
         name: "ws-19".into(),
@@ -23,6 +25,8 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         status,
         ended: None,
         inbox: Default::default(),
+        shown: true,
+        observer: false,
     }
 }
 
@@ -157,7 +161,7 @@ fn a_missing_recipient_is_not_reachable() {
         r#"{"to":"Worker Alpha","message":"Say AGAIN_DONE."}"#,
     );
     let listed = [agent("a1", None, Status::Completed, Instant::now())];
-    let text = answer(&listed, &send, true);
+    let text = answer(&listed, &send, true, false);
     let value: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value.as_object().unwrap().len(), 2);
     assert_eq!(value["success"], false);
@@ -169,10 +173,37 @@ fn a_missing_recipient_is_not_reachable() {
         "Not sent — no agent named 'Worker Alpha' is reachable."
     );
     // A caller without ListAgents is told to check the spelling or use a launch's agent ID.
-    let text = answer(&listed, &send, false);
+    let text = answer(&listed, &send, false, false);
     assert!(
         !text.contains("ListAgents") && text.contains("agent ID"),
         "{text}"
+    );
+}
+
+/// A background observer takes no message, running or ended, and sends none: the comparator's
+/// words (observer-print.json, send-id; the send from an observer is read from source,
+/// chunk-nkgzbsyw.js, since an observer is offered no SendMessage).
+#[test]
+fn an_observer_takes_no_message_and_sends_none() {
+    let send = call("s", "SendMessage", r#"{"to":"a1","message":"Hello."}"#);
+    let message = |listed: &[Listed], observer: bool| {
+        let value: Value = serde_json::from_str(&answer(listed, &send, true, observer)).unwrap();
+        assert_eq!(value["success"], false);
+        value["message"].as_str().unwrap().to_owned()
+    };
+    for ended in [None, Some(Instant::now())] {
+        let listed = [Listed::observer("a1", "watcher", Instant::now(), ended)];
+        assert!(!listed[0].takes_messages());
+        assert_eq!(
+            message(&listed, false),
+            "That agent cannot receive messages (it is a background observer, or its status \
+             could not be verified)."
+        );
+    }
+    assert_eq!(
+        message(&[], true),
+        "Observers report via ObserverReport, not SendMessage. SendMessage is not available from \
+         an observer."
     );
 }
 
@@ -455,7 +486,8 @@ fn delivered<'a>(request: &'a [Message], marker: &str) -> Vec<&'a str> {
 /// its reply in the next request, once, and stays there. It is framed in Ryuzi's words (facts:
 /// from the conversation that started the sub-agent, while it worked, the message as written, to
 /// be dealt with before the task is done). The answer is success with the recorded prefix and
-/// the pin, promises no resumption, and the records keep queuedForAgent.
+/// the pin, says that a sub-agent that ends first is resumed with the message (ticket 57), and
+/// the records keep queuedForAgent.
 #[test]
 fn a_sent_message_reaches_the_sub_agents_next_tool_round_once() {
     for during_request in [1, 2] {
@@ -496,15 +528,12 @@ fn a_sent_message_reaches_the_sub_agents_next_tool_round_once() {
         let (answer, record) = sent.unwrap();
         let message = answer["message"].as_str().unwrap();
         assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
-        // Facts: the recipient and the timing; it ends without the message when it ends first.
+        // Facts: the recipient and the timing; when it ends first it is resumed with the message.
         assert!(
-            message.contains("If alpha ends before that round"),
+            message.contains("If alpha finishes before that round, it is resumed with the message"),
             "{message}"
         );
-        assert!(
-            !message.contains("resum") && !message.contains("background"),
-            "{message}"
-        );
+        assert!(!message.contains("background"), "{message}");
         let pin = json!({"id": id, "name": "alpha", "ref": reference(&id)});
         assert_eq!(
             answer.to_string(),
@@ -599,41 +628,47 @@ fn the_shells_answer_says_nothing_was_moved_and_keeps_no_flag() {
     }
 }
 
-/// A sub-agent that has ended takes no message (its resumption is ticket 57's), and a sub-agent
-/// does not message another through the main conversation's Actions.
+/// A sub-agent does not message another through the main conversation's Actions, running or
+/// ended: only the main conversation resumes one.
 #[test]
-fn an_ended_recipient_or_a_sub_agent_sender_queues_nothing() {
+fn a_sub_agent_sender_queues_nothing_and_resumes_nothing() {
     let mut memory = Memory::default();
     let mut other = Memory::default();
     let mut actions = entered(&mut memory, Entrypoint::Print);
-    launch_named(&mut actions, "a", "alpha");
+    let id = launch_named(&mut actions, "a", "alpha");
     let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
-    actions.agent_owner = Some(agent::Owner {
+    let sender = agent::Owner {
         id: "a0000000000000000".into(),
         foreground: true,
         depth: 1,
-    });
+    };
+    actions.agent_owner = Some(sender.clone());
     let (answer, record) = send(&mut actions, "alpha", "MARKER.");
     actions.agent_owner = None;
     assert_eq!(answer["success"], false);
     assert!(record.is_none());
-    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    let mut requests = Vec::new();
+    let told = worker.run_agent(
+        &cancel,
+        &mut |request, _, _| {
+            requests.push(request.messages);
+            Ok(reply(vec![Content::Text("Done.".into())], "end_turn"))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::No,
+        &mut |_, _, _| None,
+    );
     assert!(requests
         .iter()
         .all(|request| delivered(request, "MARKER").is_empty()));
-    // Its run has ended, before the main conversation took that up (the shell, while a Turn holds
-    // the Actions), and after it did.
-    let id = actions.listed_agents()[0].id.clone();
-    for taken_up in [false, true] {
-        if taken_up {
-            actions.finish_agent(&id, None);
-        }
-        let (answer, record) = send(&mut actions, "alpha", "MARKER.");
-        assert_eq!(answer["success"], false, "{answer}");
-        let message = answer["message"].as_str().unwrap();
-        assert!(message.contains("has ended"), "{message}");
-        assert!(record.is_none());
-    }
+    actions.finish_agent(&id, told);
+    assert!(!actions.agents.has_launches());
+    actions.agent_owner = Some(sender);
+    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
+    let message = answer["message"].as_str().unwrap();
+    assert_eq!(answer["success"], false, "{answer}");
+    assert!(message.contains("only the main conversation"), "{message}");
+    assert!(record.is_none());
 }
 
 /// The name `main` addresses the main conversation, so no sub-agent is registered under it

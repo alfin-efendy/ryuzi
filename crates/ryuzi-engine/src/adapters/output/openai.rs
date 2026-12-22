@@ -447,6 +447,9 @@ fn request_body(
     .to_string()
 }
 
+/// The compatibility field that holds a list of typed entries instead of text.
+const REASONING_DETAILS: &str = "reasoning_details";
+
 pub(super) fn go_chat_body(
     request: &Request,
     model: &super::catalog::go::Model,
@@ -477,6 +480,9 @@ fn chat_body(
     go: Option<&super::catalog::go::Model>,
 ) -> Value {
     let reasoning_field = go.and_then(|model| model.reasoning_field.as_deref());
+    // The entries are not kept in the history, and text must not take their place.
+    let structured = reasoning_field == Some(REASONING_DETAILS);
+    let reasoning_field = reasoning_field.filter(|_| !structured);
     let context = &request.context;
     let mut messages: Vec<Value> = context
         .system
@@ -524,7 +530,7 @@ fn chat_body(
                 for block in blocks {
                     match block {
                         Content::Text(part) => text.push_str(part),
-                        Content::Thinking { thinking, .. } if go.is_some() => {
+                        Content::Thinking { thinking, .. } if go.is_some() && !structured => {
                             reasoning.push_str(thinking)
                         }
                         Content::ToolUse(call) => calls.push(json!({
@@ -768,6 +774,20 @@ impl<'a> Stream<'a> {
                 .find_map(|name| assistant[name].as_str().filter(|text| !text.is_empty()))
             {
                 self.push_text(text, true, now, delta, event);
+            } else if self.reasoning_field == Some(REASONING_DETAILS) {
+                let entries = assistant[REASONING_DETAILS].as_array();
+                let text: String = entries
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| match entry["type"].as_str()? {
+                        "reasoning.text" => entry["text"].as_str(),
+                        "reasoning.summary" => entry["summary"].as_str(),
+                        _ => None,
+                    })
+                    .collect();
+                if !text.is_empty() {
+                    self.push_text(&text, true, now, delta, event);
+                }
             }
             for name in ["content", "refusal"] {
                 if let Some(text) = assistant[name].as_str().filter(|text| !text.is_empty()) {

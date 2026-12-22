@@ -26,6 +26,7 @@ use crate::application::tools::{
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
 
+mod scripts;
 mod transient;
 use transient::Transient;
 
@@ -921,6 +922,17 @@ impl Effects for Local {
         &self,
     ) -> Option<std::sync::Arc<dyn crate::application::workflow::Runner + Send + Sync>> {
         Some(std::sync::Arc::new(super::workflow::QuickJs::default()))
+    }
+
+    fn script_files(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
+        Some(std::sync::Arc::new(scripts::Files))
+    }
+
+    /// A schema's patterns are read by the same engine.
+    fn patterns(&self) -> crate::domain::json_schema::Patterns {
+        super::patterns::test
     }
 
     /// The workflow files of the profile and the projects (ticket 45).

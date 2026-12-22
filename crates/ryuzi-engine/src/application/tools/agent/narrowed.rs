@@ -2,15 +2,16 @@
 //! `workflow-subagent`, narrowed as the call asks (F12 R66; ticket 49; chunk-dy1shxyf.js `Pn`;
 //! fixtures/background/workflow-agent-types-print.json).
 
-use super::super::workflow::agents::{Narrowing, BINDS_NOTHING, LEFT_OUT, NAME};
+use super::super::structured_output;
+use super::super::workflow::agents::{Narrowing, Requested, BINDS_NOTHING, LEFT_OUT, NAME};
 use super::super::TOOLS;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
-    attribution_reminder, chosen, left, restrict, task_id, types, unsupported, Agent, Context,
-    Instant, Kind, Scope, Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW,
+    attribution_reminder, left, restrict, task_id, types, unsupported, Agent, Context, Instant,
+    Kind, Scope, Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW, WORKFLOW_SCHEMA,
 };
-use crate::domain::action::ToolUse;
 use crate::domain::permission::{parsed_entry, Policy};
+use std::sync::Arc;
 
 /// What follows a named type's instructions (chunk-dy1shxyf.js `ca` and `wr`;
 /// workflow-agent-types-print.json, roles): Ryuzi's own words for the comparator's facts.
@@ -50,47 +51,58 @@ impl From<String> for Refusal {
 }
 
 impl Template {
-    /// The agent `narrowing` asks for, or why none starts. The type is looked up among the types
+    /// The agent `asked` for, or why none starts. The type is looked up among the types
     /// the Session's rules leave now, by its exact name; the call's tools are taken from the
     /// type's own; the clamp stays with the agent.
-    pub(super) fn ready(&self, narrowing: &Narrowing) -> Result<Readied, Refusal> {
+    pub(super) fn ready(&self, asked: &Requested) -> Result<Readied, Refusal> {
+        let narrowing = &*asked.narrowing;
         let (policy, mode) = {
             let live = super::super::judged(&self.live);
             (live.policy.clone(), live.shell_mode())
         };
         let given = narrowing.agent_type.as_deref();
         let named = given.map(|name| self.named(name, &policy)).transpose()?;
+        // With a schema the note tells to answer through StructuredOutput (`ie.schema?ga:ca`).
+        let (default, note) = match asked.structured {
+            Some(_) => (WORKFLOW_SCHEMA, WORKFLOW_SCHEMA),
+            None => (WORKFLOW, NOTE),
+        };
         let (mut kind, instructions, built_in) = match named {
-            None => (plain(NAME), format!("{WORKFLOW}\n\n{FRAME}"), true),
+            None => (plain(NAME), format!("{default}\n\n{FRAME}"), true),
             Some(Kind::BuiltIn(built_in)) => match built_in.agent() {
                 Some(agent) => {
-                    let instructions = noted(&agent.instructions);
+                    let instructions = noted(&agent.instructions, note);
                     (agent, instructions, true)
                 }
-                None => (plain(GENERAL), noted(INSTRUCTIONS), true),
+                None => (plain(GENERAL), noted(INSTRUCTIONS, note), true),
             },
-            Some(Kind::File(agent)) => (agent.clone(), noted(&agent.instructions), false),
+            Some(Kind::File(agent)) => (agent.clone(), noted(&agent.instructions, note), false),
         };
         let (model, effort) = match given {
             // The default type keeps the Session's Model and effort.
-            None => (None, None),
+            None => (asked.model.clone(), asked.effort.clone()),
+            // The type's Model and effort stand over the variables' and under what is pinned
+            // ([`super::super::workflow::agents::Pinned`]).
             Some(_) => {
                 unsupported(&kind, mode)?;
-                let unnamed = ToolUse {
-                    id: String::new(),
-                    name: String::new(),
-                    input: Default::default(),
+                let defined = &kind.definition;
+                let model = match defined.model.as_deref() {
+                    Some(model) if !asked.pinned.model => {
+                        match (model.eq_ignore_ascii_case("inherit"), &self.runner.models) {
+                            (true, _) => None,
+                            (false, Some(models)) => Some(models(model)?),
+                            (false, None) => Some(model.to_owned()),
+                        }
+                    }
+                    _ => asked.model.clone(),
                 };
-                let (model, effort) =
-                    chosen(&unnamed, Some(&kind.definition), &self.runner.defaults);
-                let model = match (model, &self.runner.models) {
-                    (Some(selected), Some(models)) => Some(models(&selected)?),
-                    (model, _) => model,
-                };
-                (model, effort)
+                let own = defined.effort.clone().filter(|_| !asked.pinned.effort);
+                (model, own.or_else(|| asked.effort.clone()))
             }
         };
-        narrowing.check(&self.names())?;
+        let mut names = self.names();
+        names.extend(asked.structured.as_ref().map(|_| structured_output::NAME));
+        narrowing.check(&names)?;
         kind.disallowed_tools
             .extend(LEFT_OUT.iter().map(|tool| (*tool).to_owned()));
         let mut judgement = self.judgement.clone();
@@ -107,6 +119,17 @@ impl Template {
             if TOOLS.iter().any(|tool| tool.name == name) {
                 let content = content.map_or(String::new(), |content| format!("({content})"));
                 kind.disallowed_tools.push(format!("{name}{content}"));
+            }
+        }
+        // A schema's StructuredOutput joins the type's tools list, unless the type or the call
+        // takes it away (chunk-dy1shxyf.js, `[...z.tools??[],Ka]`).
+        if let Some(structured) = &asked.structured {
+            let taken = kind.disallows(structured_output::NAME)
+                || (narrowing.disallowed.iter())
+                    .any(|entry| parsed_entry(entry).0 == structured_output::NAME);
+            judgement.structured = (!taken).then(|| structured.clone());
+            if let Tools::Only(declared) = &mut kind.tools {
+                declared.extend((!taken).then(|| structured_output::NAME.to_owned()));
             }
         }
         let restricted = restrict(&mut judgement, &kind, self.shell);
@@ -145,11 +168,23 @@ impl Template {
         })
     }
 
+    /// Why no agent of `narrowing` starts, when that is known before the agent would get an ID.
+    pub fn refusal(&self, narrowing: &Arc<Narrowing>) -> Option<String> {
+        let asked = Requested {
+            narrowing: narrowing.clone(),
+            ..Requested::default()
+        };
+        let refused = self.ready(&asked).err()?;
+        refused.agent.is_none().then_some(refused.why)
+    }
+
     /// The names of the Session's tools, those no workflow agent has among them: each once and in
     /// one order, whatever ToolSearch loaded, which is offered and still in the pool.
     pub fn names(&self) -> Vec<&'static str> {
         let mut session = self.judgement.clone();
         session.agents = Scope::Main;
+        // What coordinator mode keeps from the main conversation its workers have.
+        session.coordinator = None;
         let mut names: Vec<_> = (session.offered(self.shell).iter())
             .chain(&session.pool())
             .map(|tool| tool.name)
@@ -196,10 +231,10 @@ fn plain(name: &str) -> Agent {
 }
 
 /// A named type's instructions, then the workflow note and the frame every sub-agent gets.
-fn noted(instructions: &str) -> String {
+fn noted(instructions: &str, note: &str) -> String {
     match instructions {
-        "" => format!("{NOTE}\n\n{FRAME}"),
-        body => format!("{body}\n\n{NOTE}\n\n{FRAME}"),
+        "" => format!("{note}\n\n{FRAME}"),
+        body => format!("{body}\n\n{note}\n\n{FRAME}"),
     }
 }
 
@@ -227,6 +262,22 @@ mod tests {
         assert_eq!(main.workflow_template("toolu_2").names(), before);
     }
 
+    /// A coordinator keeps few tools, but its workflow's agents do not: the names a call's
+    /// disallowedTools are checked against, and agents wait by, are the workers'.
+    #[test]
+    fn the_coordinators_tools_are_not_all_the_sessions_tools() {
+        let mut session = Memory::default();
+        let places = Places {
+            working: vec![std::env::current_dir().unwrap()],
+            home: None,
+        };
+        let main = Actions::new(Policy::default(), places, &mut session);
+        let before = main.workflow_template("toolu_1").names();
+        assert!(before.contains(&"Bash"), "{before:?}");
+        main.judged().coordinator = Some(Default::default());
+        assert_eq!(main.workflow_template("toolu_2").names(), before);
+    }
+
     /// On a mock of the effects, so nothing runs: what a clamp admits is judged by the Session's
     /// rules as without it, and what it does not admit is denied although a rule allows it.
     #[test]
@@ -246,7 +297,11 @@ mod tests {
             ..Narrowing::default()
         };
         let mut own = Memory::default();
-        let Ok((mut worker, _)) = template.worker(&mut own, "task".into(), "label", &narrowing)
+        let asked = Requested {
+            narrowing: std::sync::Arc::new(narrowing),
+            ..Requested::default()
+        };
+        let Ok((mut worker, _)) = template.worker(&mut own, "task".into(), "label", &asked, None)
         else {
             panic!("no worker");
         };

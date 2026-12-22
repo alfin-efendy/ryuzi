@@ -14,6 +14,7 @@ use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::session::{Entrypoint, Message};
+use crate::domain::turn::Usage;
 
 /// How often a sub-agent that waits for the ends of its own sub-agents looks whether it was
 /// stopped.
@@ -79,6 +80,12 @@ impl Running {
         self.0.load(Ordering::SeqCst)
     }
 
+    /// A place among them, whatever their number.
+    fn taken(&self) -> Slot {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Slot(self.0.clone())
+    }
+
     fn slot(&self, limit: usize) -> Option<Slot> {
         // Different workers can prepare launches together. Check and reserve in one update.
         self.0
@@ -107,23 +114,39 @@ pub(super) struct Place {
     pub(super) depth: usize,
     pub(super) parent: Option<String>,
     /// Held until the sub-agent ends: dropping it gives the place up. A workflow's agent holds
-    /// none: its run's own gate limits it ([`Place::workflow`]).
+    /// none: its run's own gate limits it, and neither does an observer
+    /// ([`Place::outside_the_count`]).
     _slot: Option<Slot>,
 }
 
 impl Place {
-    /// A workflow agent's place: the main conversation's sub-agent, outside the Agent tool's
-    /// count of sub-agents running (F12 R66; ticket 44).
-    pub(super) fn workflow() -> Place {
+    /// The place of a workflow's agent (F12 R66; ticket 44) or an observer (R64): the main
+    /// conversation's sub-agent, outside the Agent tool's count of sub-agents running.
+    pub(super) fn outside_the_count() -> Place {
         Place {
             depth: 1,
             parent: None,
             _slot: None,
         }
     }
+
+    /// Gives up its place among the sub-agents running.
+    pub(super) fn release(&mut self) {
+        self._slot = None;
+    }
 }
 
 impl Runner {
+    /// The place of a resumed sub-agent: one of the main conversation's, counted among those
+    /// running, and past the limit on launches (agent-resume-print.json, p-limit).
+    pub(super) fn resumed_place(&self) -> Place {
+        Place {
+            depth: 1,
+            parent: None,
+            _slot: Some(self.running.taken()),
+        }
+    }
+
     /// The runner of a background sub-agent's own Actions: the agent types, the variables and
     /// the limits of this one, and the same count of running sub-agents, so that the sub-agent
     /// launches sub-agents of its own as these Actions do.
@@ -138,6 +161,8 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            observers_on: self.observers_on,
+            observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }
@@ -173,7 +198,26 @@ impl Stats {
                 None => self.by_type.push((name.clone(), *launches)),
             }
         }
-        self.usage = std::mem::take(&mut self.usage) + other.usage.clone();
+        self.spent(None, &other.usage);
+        for (model, usage) in &other.models {
+            self.spent(Some(model), usage);
+        }
+    }
+
+    /// Adds the `usage` of agents on the Model ID `model`, `None` for the main Model.
+    pub(in crate::application::tools) fn spent(&mut self, model: Option<&str>, usage: &Usage) {
+        let total = match model {
+            None => &mut self.usage,
+            Some(model) => {
+                let known = self.models.iter().position(|(known, _)| known == model);
+                let at = known.unwrap_or_else(|| {
+                    self.models.push((model.to_owned(), Usage::default()));
+                    self.models.len() - 1
+                });
+                &mut self.models[at].1
+            }
+        };
+        *total = std::mem::take(total) + usage.clone();
     }
 
     /// Counts a launch at `depth`.

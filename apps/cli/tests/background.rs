@@ -11,6 +11,10 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/logs.rs"]
+mod logs;
+#[path = "background/restart.rs"]
+mod restart;
 #[path = "background/resume.rs"]
 mod resume;
 #[path = "background/worktree.rs"]
@@ -299,6 +303,17 @@ fn text_of(output: &str) -> String {
         }
     }
     text
+}
+
+/// The rows a Session's console output draws at its 200x50, one to a line. A console writes no
+/// cell that already holds its character, so a sentence drawn over other text is whole on the
+/// screen only, not in the output's text. `folder` takes the capture tool's file.
+fn screen_of(output: &str, folder: &Path) -> String {
+    let screen = common::shell::rendered(output.as_bytes(), (200, 50), folder);
+    (0..50)
+        .map(|index| common::shell::row(&screen, index))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The longest run of the rule character `─` in `text`: a rule spans the console's width.
@@ -592,6 +607,11 @@ mod processes {
     /// Ends the process that `pid` named when it started at `started`, if it still runs, and
     /// waits up to 10 s for it to be gone. True once it is gone.
     pub fn end(pid: u32, started: u64) -> bool {
+        end_with(pid, started, 1)
+    }
+
+    /// [`end`], with the exit status `code` for the process it ends.
+    pub fn end_with(pid: u32, started: u64, code: u32) -> bool {
         let Some((handle, start)) = open(pid) else {
             return true;
         };
@@ -601,7 +621,7 @@ mod processes {
         // SAFETY: the handle is open with terminate and synchronize access.
         unsafe {
             if WaitForSingleObject(handle.0, 0) != WAIT_OBJECT_0 {
-                TerminateProcess(handle.0, 1);
+                TerminateProcess(handle.0, code);
             }
             WaitForSingleObject(handle.0, 10_000) == WAIT_OBJECT_0
         }
@@ -1541,22 +1561,39 @@ fn check_end(first: &str) {
         _ => unreachable!(),
     }
     tree.gone();
-    wait_for(
-        Duration::from_secs(10),
-        "the worker to leave the roster",
-        || {
-            probe.read("daemon/roster.json")["workers"][&short]
-                .is_null()
-                .then_some(())
-        },
-    );
-    assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-    assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
-    assert!(probe.session(&short).is_none());
-    assert_eq!(
-        probe.control(json!({"op":"terminal","short":short}))["code"],
-        "ENOJOB"
-    );
+    // A shell that exits on its own releases its registrations. A worker or console host that
+    // is ended is a crash: the service starts another worker for the same Session (ticket 64).
+    let replaced = if first == "shell" {
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the roster",
+            || {
+                probe.read("daemon/roster.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
+        assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
+        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        assert!(probe.session(&short).is_none());
+        assert_eq!(
+            probe.control(json!({"op":"terminal","short":short}))["code"],
+            "ENOJOB"
+        );
+        None
+    } else {
+        wait_for(Duration::from_secs(40), "a replacement worker", || {
+            (worker_of(&probe, &short) != tree.worker).then_some(())
+        });
+        registered(&probe, &short);
+        owned.record();
+        let replaced = Tree::record(&probe, &short, &mut owned);
+        assert_eq!(
+            probe.read("daemon/roster.json")["workers"][&short]["attempt"],
+            2
+        );
+        Some(replaced)
+    };
     assert!(probe.exists(&format!("jobs/{short}/state.json")));
     for (pid, started) in [survivor.worker, survivor.shell, survivor.console] {
         assert!(processes::running(pid, started));
@@ -1571,6 +1608,9 @@ fn check_end(first: &str) {
         number(&lock["procStartFt"])
     ));
     survivor.gone();
+    if let Some(replaced) = replaced {
+        replaced.gone();
+    }
     owned.end();
 }
 
@@ -1860,7 +1900,7 @@ fn bash_in_a_hosted_session_has_no_background_job_variable() {
         Duration::from_secs(60),
         "the Bash permission prompt",
         || {
-            text_of(&probe.screen_output(&short))
+            screen_of(&probe.screen_output(&short), probe.dirs.harness())
                 .contains("Do you want to proceed?")
                 .then_some(())
         },
@@ -2038,10 +2078,14 @@ fn each_session_runs_in_a_pseudo_console_of_its_own() {
     assert_eq!(longest_rule(&text_of(&repaint)), 120, "{repaint:?}");
     assert!(!repaint.contains("\u{1b}[41;"), "{repaint:?}");
     thread::sleep(Duration::from_secs(1));
+    // A repaint draws the composer's rules again. The other Session may only take down the effort
+    // notice of its first ten seconds meanwhile.
+    let other = probe.screen_output(&shorts[1]);
+    let since = other.strip_prefix(&second).expect("the kept output");
     assert_eq!(
-        probe.screen_output(&shorts[1]),
-        second,
-        "the other Session changed"
+        longest_rule(&text_of(since)),
+        0,
+        "the other Session changed: {since:?}"
     );
     let unknown =
         probe.control(json!({"op": "resize", "short": "00000000", "cols": 80, "rows": 24}));
@@ -2256,7 +2300,7 @@ fn a_background_session_asks_before_bash_runs() {
     let deadline = Instant::now() + Duration::from_secs(60);
     let output = loop {
         let output = probe.screen_output(&short);
-        if text_of(&output).contains("Do you want to proceed?") {
+        if screen_of(&output, probe.dirs.harness()).contains("Do you want to proceed?") {
             break output;
         }
         if Instant::now() > deadline {
@@ -3437,7 +3481,7 @@ fn the_service_exits_after_the_last_session_settles_and_a_launch_starts_it_again
         Duration::from_secs(60),
         "the Bash permission prompt",
         || {
-            (text_of(&probe.screen_output(&short)))
+            (screen_of(&probe.screen_output(&short), probe.dirs.harness()))
                 .contains("Do you want to proceed?")
                 .then_some(())
         },

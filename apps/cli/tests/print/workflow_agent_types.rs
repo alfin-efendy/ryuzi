@@ -47,6 +47,8 @@ struct Scenario {
     agents: Vec<String>,
     /// Files put into the workspace before the launch.
     files: Vec<(&'static str, &'static str)>,
+    /// Variables set for the launch.
+    envs: Vec<(&'static str, &'static str)>,
 }
 
 impl Scenario {
@@ -88,6 +90,7 @@ impl Scenario {
             args,
             agents,
             files: Vec::new(),
+            envs: Vec::new(),
         }
     }
 
@@ -117,6 +120,7 @@ impl Scenario {
             args: Vec::new(),
             agents,
             files: Vec::new(),
+            envs: Vec::new(),
         }
     }
 
@@ -165,7 +169,8 @@ impl Scenario {
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .env("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "0")
-            .envs(dirs.git_guard());
+            .envs(dirs.git_guard())
+            .envs(self.envs.iter().copied());
         let output = command
             .stdin(Stdio::null())
             .output()
@@ -950,4 +955,159 @@ fn the_sessions_rules_hold_beside_the_clamp() {
 fn neither_bypass_permissions_nor_an_allowing_hook_lifts_the_clamp() {
     clamp_as_recorded("clamp-bypass", &[]);
     clamp_as_recorded("clamp-hook", &[]);
+}
+
+// agentType beside the other options of agent(): schema, model, effort and isolation. No case
+// records them together; they follow the reference's source (chunk-dy1shxyf.js, where the type
+// is built for the call, and chunk-apeq4vjx.js `Gjt` for the Model).
+
+/// The arguments that define the type `reviewer` with `members` beside its prompt.
+fn reviewer(members: Value) -> Vec<String> {
+    let mut definition = json!({"description": "Reviews.", "prompt": "REVIEWER-PROMPT: review."});
+    for (name, value) in members.as_object().unwrap() {
+        definition[name] = value.clone();
+    }
+    vec![
+        "--agents".to_owned(),
+        json!({"reviewer": definition}).to_string(),
+    ]
+}
+
+/// A named type of a call with schema keeps its instructions, is told in the place of the plain
+/// note to answer through StructuredOutput, and has that tool although its tools list does not
+/// name it (`Ka` added to the type's list, `ga` after its prompt). A call that takes
+/// StructuredOutput away leaves its agent without it, and one that spells it otherwise starts no
+/// agent.
+#[test]
+fn a_named_type_with_a_schema_keeps_its_instructions_and_has_structured_output() {
+    let schema =
+        "schema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] }";
+    let typed = format!("{{ agentType: 'reviewer', {schema} }}");
+    let taken =
+        format!("{{ agentType: 'reviewer', disallowedTools: ['StructuredOutput'], {schema} }}");
+    let spelled =
+        format!("{{ agentType: 'reviewer', disallowedTools: ['structuredoutput'], {schema} }}");
+    let calls_of = [
+        ("typed", typed.as_str()),
+        ("taken", taken.as_str()),
+        ("spelled", spelled.as_str()),
+    ];
+    let answer = json!({"count": 3});
+    let agents = vec![
+        calls("typed", None, "toolu_so49", "StructuredOutput", &answer),
+        says("taken", "no tool"),
+    ];
+    let mut scenario = Scenario::unmeasured(&calls_of, &[], agents);
+    scenario.args = reviewer(json!({"tools": ["Read"]}));
+    let run = scenario.run();
+    let body = run.agent("typed");
+    assert_eq!(tools(body), ["Read", "StructuredOutput"]);
+    let system = instructions(body);
+    assert!(system.starts_with("REVIEWER-PROMPT"), "{system}");
+    assert!(
+        system.contains("through the StructuredOutput tool"),
+        "{system}"
+    );
+    assert!(!system.contains("no person reads it"), "{system}");
+    assert_eq!(tools(run.agent("taken")), ["Read"]);
+    let returned = run.returned();
+    assert_eq!(returned["typed"], answer);
+    let taken = returned["taken"].as_str().unwrap();
+    assert!(taken.contains("StructuredOutput"), "{taken}");
+    let spelled = returned["spelled"].as_str().unwrap();
+    let refusal = "Error: agent() opts.disallowedTools entry 'structuredoutput' does not match \
+                   any tool, but 'StructuredOutput' exists";
+    assert!(spelled.starts_with(refusal), "{spelled}");
+    // One request each: a call of StructuredOutput that fits ends its agent.
+    assert_eq!(run.agents().len(), 2);
+}
+
+/// A type's Model and effort stand under what the call names and over the sub-agent variables,
+/// and the replies of a type's Model count under it. A type's Model also stands under the
+/// workflow's variable and under FORCE.
+#[test]
+fn a_types_model_and_effort_stand_between_the_calls_and_the_variables() {
+    let definition = json!({"model": "claude-sonnet-5-5", "effort": "low"});
+    let run = |calls_of: &[(&str, &str)], envs: &[(&'static str, &'static str)]| {
+        let agents = calls_of.iter().map(|(name, _)| says(name, "ok")).collect();
+        let mut scenario = Scenario::unmeasured(calls_of, &[], agents);
+        scenario.args = reviewer(definition.clone());
+        scenario.envs = envs.to_vec();
+        scenario.run()
+    };
+    let asked = |run: &Finished, call: &str| {
+        let body = run.agent(call);
+        let effort = body["output_config"]["effort"].as_str();
+        (
+            body["model"].as_str().unwrap().to_owned(),
+            effort.map(str::to_owned),
+        )
+    };
+    let on = |model: &str, effort: &str| (model.to_owned(), Some(effort.to_owned()));
+    let typed = "{ agentType: 'reviewer' }";
+    let called = "{ agentType: 'reviewer', model: 'claude-opus-5-5', effort: 'high' }";
+    let calls_of = [
+        ("own", typed),
+        ("called", called),
+        ("inherits", "{ agentType: 'reviewer', model: 'inherit' }"),
+        ("plain", "{}"),
+        ("general", "{ agentType: 'general-purpose' }"),
+    ];
+    let first = run(
+        &calls_of,
+        &[
+            ("RYUZI_SUBAGENT_MODEL", "claude-haiku-5-5"),
+            ("RYUZI_SUBAGENT_EFFORT", "max"),
+        ],
+    );
+    assert_eq!(asked(&first, "own"), on("claude-sonnet-5-5", "low"));
+    assert_eq!(asked(&first, "called"), on("claude-opus-5-5", "high"));
+    assert_eq!(asked(&first, "inherits"), on("claude-opus-5-5", "low"));
+    assert_eq!(asked(&first, "plain").0, "claude-haiku-5-5");
+    assert_eq!(asked(&first, "general").0, "claude-haiku-5-5");
+    let result = (first.records.iter().rev()).find(|record| record["type"] == "result");
+    let usage = &result.unwrap()["modelUsage"];
+    assert!(
+        usage["claude-sonnet-5-5"]["outputTokens"].as_u64() > Some(0),
+        "{usage}"
+    );
+    let workflow = [("RYUZI_WORKFLOW_SUBAGENT_MODEL", "claude-haiku-5-5")];
+    let force = [
+        ("RYUZI_SUBAGENT_MODEL", "claude-haiku-5-5"),
+        ("RYUZI_SUBAGENT_MODEL_FORCE", "1"),
+    ];
+    for pinned in [&workflow[..], &force[..]] {
+        let run = run(&[("own", typed)], pinned);
+        assert_eq!(asked(&run, "own").0, "claude-haiku-5-5", "{pinned:?}");
+    }
+}
+
+/// A call whose narrowing is refused makes no worktree: the refusal is the narrowing's, also
+/// outside a git repository, and its row names no worktree. A call after one that was refused
+/// its isolation keeps its own phase in its records.
+#[test]
+fn a_refused_type_makes_no_worktree_and_a_refused_remote_call_moves_no_phase() {
+    let calls_of = [
+        ("nobody", "{ agentType: 'nobody', isolation: 'worktree' }"),
+        ("far", "{ isolation: 'remote' }"),
+        ("phased", "{ phase: 'Later' }"),
+    ];
+    let run = Scenario::unmeasured(&calls_of, &[], vec![says("phased", "ok")]).run();
+    let returned = run.returned();
+    let nobody = returned["nobody"].as_str().unwrap();
+    assert!(
+        nobody.starts_with("Error: agent({agentType}): agent type 'nobody' not found."),
+        "{nobody}"
+    );
+    let left = Left::from(run.records.clone());
+    let snapshot = left.snapshot();
+    let rows = snapshot["workflowProgress"].as_array().unwrap();
+    let row = (rows.iter()).find(|row| row["type"] == "workflow_agent" && row["index"] == 1);
+    let row = row.expect("the refused call's row");
+    assert_eq!(row.get("isolation"), None, "{row}");
+    let agents = left.agents();
+    assert_eq!(agents.len(), 1);
+    let file = left.folder().join(format!("agent-{}.meta.json", agents[0]));
+    let meta: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(meta["workflowPhase"], "Later", "{meta}");
 }

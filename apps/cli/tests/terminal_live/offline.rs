@@ -145,6 +145,16 @@ fn offline_format_beats_size_and_a_switch_needs_another_priced_id() {
     );
 }
 
+#[test]
+fn offline_go_never_picks_a_free_model_for_paid_proof() {
+    let models = listed(vec![
+        priced("gift-mini", "messages", 0, 0),
+        priced("large", "messages", 9, 9),
+    ]);
+    assert_eq!(go_pick(&models, "messages", None).unwrap().0.id, "large");
+    assert!(go_pick(&models, "messages", Some("large")).is_err());
+}
+
 #[derive(Default)]
 struct Script {
     stream_error: bool,

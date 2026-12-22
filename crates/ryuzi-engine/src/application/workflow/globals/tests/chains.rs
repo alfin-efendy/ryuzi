@@ -135,6 +135,34 @@ fn labels_other_options_and_the_order_of_keys_and_tools_leave_the_key() {
     );
 }
 
+/// A `model` option the run ignores is no part of a key, in the run's own calls and in a child
+/// workflow's, whose calls are the run's (chunk-dy1shxyf.js: the child's `agent` calls the run's,
+/// which takes the option out before it keys the call).
+#[test]
+fn a_model_option_the_run_ignores_is_left_out_of_every_key() {
+    let recorder = Arc::new(Recorder {
+        echo: true,
+        ignores_model: true,
+        ..Recorder::default()
+    });
+    let recorder = recorder.child(
+        Reference::Name("inner".into()),
+        "inner",
+        "return await agent('q', { model: 'haiku' });",
+    );
+    returned(
+        &recorder,
+        "await agent('p', { model: 'haiku', effort: 'low' });
+         return await workflow('inner');",
+    );
+    let first = key("", "p", r#"{"effort":"low"}"#);
+    let second = key(&first, "q", "{}");
+    assert_eq!(
+        recorder.keys(),
+        [("p".to_owned(), first), ("q".to_owned(), second)]
+    );
+}
+
 /// Each key by its call's prompt, of a run of `body` whose agents are answered in the order of
 /// `answers`.
 fn keys_answered(body: &str, answers: &[&str]) -> Vec<(String, String)> {

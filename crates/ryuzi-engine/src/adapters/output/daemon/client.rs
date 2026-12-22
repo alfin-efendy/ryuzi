@@ -177,9 +177,10 @@ impl Drop for Screen {
     }
 }
 
-/// `attach`: draws the Session `short` on this console and passes the keys to it until Ctrl+Z,
-/// another Client takes it, or it ends. The console is given back as it was.
-pub fn attach(profile: &Profile, short: &str) -> Attached {
+/// `attach`: draws the Session `short` on this console, in its colours if `colours`, and passes
+/// the keys to it until Ctrl+Z, another Client takes it, or it ends. The console is given back as
+/// it was.
+pub fn attach(profile: &Profile, short: &str, colours: bool) -> Attached {
     let Some((columns, rows)) = size() else {
         return Attached::Failed("attach needs an interactive terminal".into());
     };
@@ -219,7 +220,7 @@ pub fn attach(profile: &Profile, short: &str) -> Attached {
         units: Vec::new(),
         pending: String::new(),
     };
-    let mut console_modes = Vec::new();
+    let (mut console_modes, mut sequence) = (Vec::new(), Vec::new());
     // Poll both handles on the owning thread. No blocked reader can keep the terminal raw
     // after a disconnect, a control event or a panic.
     #[cfg(feature = "testing")]
@@ -234,7 +235,10 @@ pub fn attach(profile: &Profile, short: &str) -> Attached {
         let idle = matches!(next, Ok(None));
         match next {
             Ok(Some((OUTPUT, bytes))) => {
-                let bytes = without_console_modes(&mut console_modes, &bytes);
+                let mut bytes = without_console_modes(&mut console_modes, &bytes);
+                if !colours {
+                    bytes = without_colours(&mut sequence, &bytes);
+                }
                 screen.modes.feed(&bytes);
                 if let Err(error) = write_screen(&bytes) {
                     return Attached::Failed(error.to_string());
@@ -358,6 +362,69 @@ fn without_console_modes(carried: &mut Vec<u8>, bytes: &[u8]) -> Vec<u8> {
     output
 }
 
+/// `bytes` of the Session's output after `carried`, without the colours they set, for a terminal
+/// that takes none; a control sequence cut at the end is carried to the next output. A background
+/// Session always draws in true colours. The reference's Client sends its colour level instead,
+/// and the Session draws at it (chunk-yw9syv6a.js `colorLevel`, chunk-gsedmfsp.js
+/// `clampForAttacher`).
+fn without_colours(carried: &mut Vec<u8>, bytes: &[u8]) -> Vec<u8> {
+    let mut input = std::mem::take(carried);
+    input.extend_from_slice(bytes);
+    let mut output = Vec::with_capacity(input.len());
+    let mut at = 0;
+    while at < input.len() {
+        let rest = &input[at..];
+        let body = match rest {
+            [0x1b] => None,
+            [0x1b, b'[', body @ ..] => (body.iter())
+                .position(|byte| (0x40..=0x7e).contains(byte))
+                .map(|end| &body[..=end]),
+            _ => {
+                output.push(rest[0]);
+                at += 1;
+                continue;
+            }
+        };
+        let Some(body) = body else {
+            *carried = rest.to_vec();
+            break;
+        };
+        let length = body.len() + 2;
+        match body.split_last() {
+            // A private marker or an intermediate byte makes it another sequence.
+            Some((b'm', codes)) if codes.iter().all(|byte| (b'0'..=b';').contains(byte)) => {
+                output.extend(attributes(codes));
+            }
+            _ => output.extend_from_slice(&rest[..length]),
+        }
+        at += length;
+    }
+    output
+}
+
+/// The sequence that sets what the SGR `codes` set but the colours; nothing when they set colours
+/// alone.
+fn attributes(codes: &[u8]) -> Vec<u8> {
+    let mut codes = codes.split(|byte| *byte == b';');
+    let mut kept = Vec::new();
+    while let Some(code) = codes.next() {
+        let number = code.split(|byte| *byte == b':').next().unwrap_or_default();
+        match std::str::from_utf8(number).map_or(Ok(0), str::parse) {
+            // `5;n` or `2;r;g;b` follows, unless the parts came after colons.
+            Ok(38 | 48 | 58) if number.len() == code.len() => {
+                let parts = if codes.next() == Some(b"2") { 3 } else { 1 };
+                codes.by_ref().take(parts).for_each(drop);
+            }
+            Ok(30..=49 | 58 | 59 | 90..=107) => {}
+            _ => kept.push(code),
+        }
+    }
+    match kept.is_empty() {
+        true => Vec::new(),
+        false => [b"\x1b[", kept.join(&b';').as_slice(), b"m"].concat(),
+    }
+}
+
 /// The text of the complete characters of `units`, keeping a trailing high surrogate there.
 fn complete(units: &mut Vec<u16>) -> String {
     let keep = match units.last() {
@@ -452,6 +519,30 @@ mod tests {
         shown.extend(without_console_modes(&mut carried, b"2hz"));
         assert_eq!(shown, b"\x1b[?1004hab\x1b[?9002hz");
         assert!(carried.is_empty());
+    }
+
+    /// A terminal without colours gets everything but them, wherever the output is cut.
+    #[test]
+    fn colours_are_left_out_for_a_terminal_that_takes_none() {
+        let output = concat!(
+            "@[38;2;215;119;87mab@[0;1;48;5;9;4mc@[mé",
+            "@[38:2::1:2:3;7md@[39;49m@[90;107;58;2;1;2;3;22me",
+            "@[>4;2m@[?25l@[2;3H@]0;38;5;1m\x07f"
+        )
+        .replace('@', "\x1b");
+        let shown = concat!(
+            "ab@[0;1;4mc@[mé",
+            "@[7md@[22me",
+            "@[>4;2m@[?25l@[2;3H@]0;38;5;1m\x07f"
+        )
+        .replace('@', "\x1b");
+        for cut in 0..=output.len() {
+            let mut carried = Vec::new();
+            let mut kept = without_colours(&mut carried, &output.as_bytes()[..cut]);
+            kept.extend(without_colours(&mut carried, &output.as_bytes()[cut..]));
+            assert_eq!(String::from_utf8_lossy(&kept), shown, "cut at {cut}");
+            assert!(carried.is_empty());
+        }
     }
 
     /// A character cut between two reads waits for its other half.

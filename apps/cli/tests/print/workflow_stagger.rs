@@ -588,7 +588,13 @@ fn calls_share_a_prefix_only_with_the_same_shared_head() {
     let (output, requests, agents) = run.finish_with_agents();
     ends_as_recorded(&same, &output, &requests);
     agents_as_recorded(&same, &agents);
-    assert_eq!(tasks(&requests), recorded_tasks(&same));
+    // Which of the two siblings asks first is a race between their threads; the hold lets only
+    // one ask before the reply, and the tasks are the recorded ones.
+    let mut told = tasks(&requests);
+    let mut recorded = recorded_tasks(&same);
+    told.sort();
+    recorded.sort();
+    assert_eq!(told, recorded);
     std::thread::scope(|scope| {
         for name in ["head-differ", "head-mixed"] {
             scope.spawn(move || {
@@ -608,29 +614,49 @@ fn calls_share_a_prefix_only_with_the_same_shared_head() {
     });
 }
 
+/// The Model and the effort a call chooses are part of its prefix: a call that names another
+/// Model (model: 7 ms apart) or another effort (effort: 3 ms) than its sibling does not wait for
+/// it. The comparator's harness answered the other Model's request `ok`, not from its queue.
+#[test]
+fn calls_that_choose_another_model_or_effort_do_not_wait_for_each_other() {
+    std::thread::scope(|scope| {
+        for (name, later, member, chosen) in [
+            ("model", "ok", "/model", "claude-sonnet-4-5"),
+            ("effort", "REPLY-LATER", "/output_config/effort", "low"),
+        ] {
+            scope.spawn(move || {
+                let mut case = case(name);
+                case["queue"][3]["text"] = later.into();
+                let run = Running::start(&case, &[ONLY_A_REPLY], &[]);
+                run.await_agents(2);
+                let (output, requests) = run.finish();
+                ends_as_recorded(&case, &output, &requests);
+                let named = |request: &&Request| {
+                    request.agent && request.body.pointer(member) == Some(&json!(chosen))
+                };
+                assert_eq!(requests.iter().filter(named).count(), 1, "{name}");
+            });
+        }
+    });
+}
+
 /// The schema a call names is part of its prefix: two calls with one schema wait, calls with two
-/// schemas do not (schema-same, schema-differ). Ryuzi's agents take no schema yet (ticket 51), so
-/// each is answered with a text where the recording's calls StructuredOutput.
+/// schemas do not (schema-same, schema-differ). Each agent answers with the recorded
+/// StructuredOutput call.
 #[test]
 fn calls_share_a_prefix_only_with_the_same_schema() {
-    let answered = |name: &str| {
-        let mut case = case(name);
-        for entry in case["queue"].as_array_mut().unwrap().iter_mut().skip(2) {
-            if entry["toolUses"].is_array() {
-                entry.as_object_mut().unwrap().remove("toolUses");
-                entry["text"] = json!("WORD");
-            }
+    for name in ["schema-same", "schema-differ"] {
+        let case = case(name);
+        let run = Running::start(&case, &[ONLY_A_REPLY], &[]);
+        if name == "schema-same" {
+            run.stays_at(1);
+            run.release();
         }
-        case
-    };
-    let run = Running::start(&answered("schema-same"), &[ONLY_A_REPLY], &[]);
-    run.stays_at(1);
-    run.release();
-    run.await_agents(2);
-    run.finish();
-    let run = Running::start(&answered("schema-differ"), &[ONLY_A_REPLY], &[]);
-    run.await_agents(2);
-    run.finish();
+        run.await_agents(2);
+        let (output, requests, agents) = run.finish_with_agents();
+        ends_as_recorded(&case, &output, &requests);
+        agents_as_recorded(&case, &agents);
+    }
 }
 
 /// -1, 1.5, a string, null, 2^53, Infinity, NaN and true are refused before an agent starts

@@ -10,6 +10,21 @@
 //!
 //! A call may name another agent type and narrow its agent's tools ([`Narrowing`]).
 //!
+//! A call's `model` and `effort` choose its requests' Model and effort, beside the sub-agent
+//! variables and the workflow's own Model variable ([`Choice`]; ticket 48;
+//! fixtures/background/workflow-model-print.json).
+//!
+//! A call with `isolation` `worktree` gets a git worktree of its own ([`Isolation`]), made once
+//! it has its slot, worked in by each of its attempts and settled before the call answers or the
+//! run ends, but for what print mode's wait ceiling stops; `remote` is not available
+//! (fixtures/background/workflow-isolation-print.json).
+//!
+//! A call with `schema` gives its agent the StructuredOutput tool for it, and returns the input
+//! of the agent's last accepted call of it. The call throws when the agent ends without one, or
+//! after five calls that failed the schema; a schema that is no valid JSON Schema, or that no
+//! input can satisfy, throws before any agent starts
+//! (fixtures/background/workflow-schema-print.json).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
@@ -22,7 +37,7 @@
 mod narrowing;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -30,18 +45,21 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::super::agent::{Template, TERMINATED};
+use super::super::agent::{Defaults, Models, Template, TERMINATED};
 use super::super::bash::{cut_middle, utf16_len};
+use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
 use super::stagger::{self, Entered, Prefix, Warmth};
+use crate::application::chat::NO_EFFORT;
 use crate::application::session::Recorder;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Helper, Progress, Reference, Resolution,
 };
 use crate::application::workflow::journal::Entry;
-use crate::application::workflow::Answer;
+use crate::application::workflow::{Answer, Settlement};
 use crate::domain::action::ToolUse;
+use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
 use crate::domain::turn::Usage;
 
 pub use narrowing::{Narrowing, BINDS_NOTHING};
@@ -62,6 +80,10 @@ pub const RETRIES: usize = 5;
 
 /// The widest limit RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS sets (chunk-gw03y702.js `GO`).
 const WIDEST: u64 = 256;
+
+/// How much of an agent's last failed StructuredOutput call a thrown error repeats, in UTF-16
+/// code units (workflow-schema-print.json, wide-error; chunk-ye70jqxe.js `boa`).
+const LAST_ERROR: usize = 600;
 
 /// The longest default label: a prompt's first 60 UTF-16 code units (chunk-dy1shxyf.js,
 /// `Ioa(bt,60)`).
@@ -107,17 +129,190 @@ pub fn limit(processors: usize, var: Option<&str>) -> usize {
     }
 }
 
-/// One attempt of a workflow agent: its framed task, its label, how long a request of it may
-/// show no progress, the handle that stops it, and how its call narrows it.
+/// The Model RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
+/// CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL (ADR 0004), gives every workflow agent, when it applies.
+/// It applies unless it is empty or `inherit`, in any case. Under RYUZI_SUBAGENT_MODEL_FORCE it
+/// applies only when `managed`, the value a managed setting gives the variable, is the same
+/// (chunk-fm7v07zc.js `vAt`, unmeasured; without one, workflow-model-print.json, f-wf).
+pub fn override_model(set: Option<&str>, force: bool, managed: Option<&str>) -> Option<String> {
+    let set = set.map(str::trim)?;
+    if set.is_empty() || set.eq_ignore_ascii_case("inherit") {
+        return None;
+    }
+    if force && managed.map(str::trim) != Some(set) {
+        return None;
+    }
+    Some(set.to_owned())
+}
+
+/// What the Model and the effort of a run's agents are chosen from, and where the line about an
+/// ignored `model` option goes: the client's debug log.
+#[derive(Clone, Default)]
+pub struct Choice {
+    pub defaults: Defaults,
+    pub models: Option<Models>,
+    pub ignored: Option<fn(&str)>,
+}
+
+impl Choice {
+    /// The Model ID the requests of a call with `options` name, `None` for the Turn's Model
+    /// (workflow-model-print.json): the workflow's variable; else with FORCE the sub-agent
+    /// variable; else the call's `model`, else that variable. `inherit` is the Turn's Model. Each
+    /// name goes through the Session's Model resolver (ADR 0036). A call's `model` that the run
+    /// ignores ([`Choice::ignored`]) is written to the debug log, whatever it holds
+    /// (chunk-dy1shxyf.js, `Workflow agent model`). Refuses a `model` that is no name, and a
+    /// name the resolver refuses.
+    fn model(&self, options: Option<&Value>) -> Result<Option<String>, String> {
+        let defaults = &self.defaults;
+        let called = options.and_then(|options| options.get("model"));
+        if let (Some(called), Some(why), Some(log)) = (called, self.ignored(), self.ignored) {
+            let value = match called {
+                Value::String(name) => name.clone(),
+                other => other.to_string(),
+            };
+            log(&format!("Workflow agent model \"{value}\" ignored: {why}"));
+        }
+        let variable = defaults.model.as_deref();
+        let name = match &defaults.workflow {
+            Some(workflow) => Some(workflow.as_str()),
+            None => match called.filter(|_| !defaults.force) {
+                Some(Value::String(name)) if !name.is_empty() => Some(name.as_str()),
+                // The reference takes a value that counts as false for no model at all.
+                None | Some(Value::Null | Value::Bool(false) | Value::String(_)) => variable,
+                Some(Value::Number(number)) if number.as_f64() == Some(0.0) => variable,
+                Some(_) => {
+                    return Err("agent() did not start an agent: its model option is not a \
+                                model's name."
+                        .into())
+                }
+            },
+        };
+        let name = name.filter(|name| !name.eq_ignore_ascii_case("inherit"));
+        match (name, &self.models) {
+            (Some(name), Some(models)) => models(name).map(Some),
+            (name, _) => Ok(name.map(str::to_owned)),
+        }
+    }
+
+    /// Why the run ignores the `model` option of its calls, when it does: the workflow's variable
+    /// or FORCE. Such a call also keys without it (chunk-dy1shxyf.js, `Me.model=void 0`).
+    fn ignored(&self) -> Option<&'static str> {
+        match &self.defaults.workflow {
+            Some(_) => Some("RYUZI_WORKFLOW_SUBAGENT_MODEL is set"),
+            None => (self.defaults.force).then_some("RYUZI_SUBAGENT_MODEL_FORCE is on"),
+        }
+    }
+
+    /// The `model` a call with `options` named itself, as it gave it, when the run takes it: what
+    /// its agent's metadata tells (chunk-4zpg8dzx.js, `ue&&{model:ue}`).
+    fn named(&self, options: Option<&Value>) -> Option<String> {
+        let name = options?.get("model")?.as_str()?;
+        (self.ignored().is_none() && !name.is_empty()).then(|| name.to_owned())
+    }
+
+    /// What of a call with `options` stands over what its agent's type names: the Model when
+    /// the workflow's variable, FORCE or the call's `model` chose it, `inherit` included, and the
+    /// effort when the call names one (chunk-apeq4vjx.js `Gjt`; chunk-dy1shxyf.js,
+    /// `Nne(ie?.effort)??`).
+    fn pinned(&self, options: Option<&Value>) -> Pinned {
+        let called = options.and_then(|options| options.get("model")?.as_str());
+        Pinned {
+            model: self.defaults.workflow.is_some()
+                || self.defaults.force
+                || called.is_some_and(|name| !name.is_empty()),
+            effort: called_effort(options).is_some(),
+        }
+    }
+
+    /// The effort the requests of a call with `options` ask for, `None` for the level in force
+    /// for the Model (workflow-model-print.json): the call's `effort` when it names a level or is
+    /// a number, which asks for none (chunk-7n4mfxe1.js `Nne`); else RYUZI_SUBAGENT_EFFORT when
+    /// it names a level.
+    fn effort(&self, options: Option<&Value>) -> Option<String> {
+        called_effort(options).or_else(|| {
+            let variable = self.defaults.effort.as_deref()?;
+            level(variable).map(str::to_owned)
+        })
+    }
+}
+
+/// The effort the call's own `options` name, if they name one.
+fn called_effort(options: Option<&Value>) -> Option<String> {
+    match options.and_then(|options| options.get("effort")) {
+        Some(Value::String(word)) => level(word)
+            .map(str::to_owned)
+            .or_else(|| numbered(word).then(|| NO_EFFORT.to_owned())),
+        Some(Value::Number(number)) => {
+            let whole = number.as_f64().is_some_and(|n| n.fract() == 0.0);
+            whole.then(|| NO_EFFORT.to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// What of a call's Model and effort stands over what its agent's type names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pinned {
+    /// The workflow's variable, FORCE or the call's `model` chose the Model.
+    pub model: bool,
+    /// The call names the effort.
+    pub effort: bool,
+}
+
+/// The effort level `word` names, in any case, `med` naming medium (chunk-pnzvqabn.js `tl`;
+/// chunk-7n4mfxe1.js `Ee`).
+pub fn level(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    let word = match word.as_str() {
+        "med" => "medium",
+        other => other,
+    };
+    let levels = ["low", "medium", "high", "xhigh", "max"];
+    levels.into_iter().find(|level| *level == word)
+}
+
+/// Whether `word` starts as a whole number, which the reference reads as a numeric effort
+/// (chunk-7n4mfxe1.js `Nne`, `parseInt`).
+fn numbered(word: &str) -> bool {
+    let word = word.trim_start();
+    let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
+    digits.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// One attempt of a workflow agent: the worktree it works in, if its call is isolated, its
+/// framed task, its label, the Model ID and the effort its requests name when its call or the
+/// variables choose them, how long a request of it may show no progress, the handle that stops
+/// it, and how its call narrows it.
 pub struct Attempt {
+    pub folder: Option<PathBuf>,
     pub prompt: String,
     pub label: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Which of the two a named type does not replace.
+    pub pinned: Pinned,
     pub stall: Option<Duration>,
     pub cancel: Cancel,
     pub narrowing: Arc<Narrowing>,
+    /// The StructuredOutput tool of a call with `schema`: the agent is offered it, and it keeps
+    /// what the agent's calls of it did.
+    pub structured: Option<Structured>,
     pub begin: Begin,
     /// Holds the attempt's agent before its first request.
     pub hold: Hold,
+}
+
+/// What a call asks of the agent of an attempt.
+#[derive(Clone, Default)]
+pub struct Requested {
+    pub narrowing: Arc<Narrowing>,
+    /// The Model ID and the effort its requests name when the call or the variables chose them.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Which of the two a named type does not replace.
+    pub pinned: Pinned,
+    /// The StructuredOutput tool of a call with `schema`.
+    pub structured: Option<Structured>,
 }
 
 /// What the Session resolved for an attempt's agent before it starts.
@@ -148,6 +343,8 @@ pub struct Began<'a> {
     pub built_in: bool,
     /// The Model it goes to.
     pub model: &'a str,
+    /// The Turn's Model.
+    pub turn: &'a str,
 }
 
 /// Told of an attempt's agent before its first request: what records its conversation, if
@@ -185,19 +382,49 @@ pub struct Spawned {
     pub tool_uses: usize,
     pub end: End,
     pub denials: Vec<ToolUse>,
+    /// The Model ID its requests named where its type set another than the call or a variable
+    /// chose, `Some(None)` for the Turn's Model: its usage counts under it.
+    pub retyped: Option<Option<String>>,
 }
 
 /// Waits for an attempt that started and gives how it ended.
 pub type Waiting = Box<dyn FnOnce() -> Spawned + Send>;
 
+/// The Model ID and the effort a call chose for its attempts' requests.
+type Chosen = (Option<String>, Option<String>);
+
 /// Starts an attempt on the Session's shared child runner.
 pub type Start = Arc<dyn Fn(Attempt) -> Waiting + Send + Sync>;
 
 /// What starts a workflow's agents on the Session's shared child runner: given what one run's
-/// agents start from, it gives what starts each of their attempts. The client sets it on the
-/// main conversation's Actions
+/// agents start from, it gives what starts each of their attempts and what makes the worktree of
+/// an isolated call. The client sets it on the main conversation's Actions
 /// ([`crate::application::tools::Actions::start_workflow_agents_with`]).
-pub type Spawner = Arc<dyn Fn(Template) -> Start + Send + Sync>;
+pub type Spawner = Arc<dyn Fn(Template) -> (Start, Isolate) + Send + Sync>;
+
+/// The git worktree made for one agent() call with isolation "worktree", its own, apart from the
+/// Session's and from every other call's (chunk-dy1shxyf.js, `ie?.isolation==="worktree"`).
+pub trait Isolation {
+    /// Its folder.
+    fn folder(&self) -> &Path;
+    /// The working directory it was made from, the main one.
+    fn origin(&self) -> &Path;
+    /// Once no attempt of the call works in it: removes it with its branch when nothing changed
+    /// in it, else leaves both.
+    fn settle(self: Box<Self>);
+}
+
+/// Makes the worktree of this name for one agent() call, or gives why none can be made.
+pub type Isolate = Arc<dyn Fn(&str) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
+
+/// Why no agent of a narrowing starts, when that is known before an agent would get its ID.
+/// The reference refuses those before it makes a call's worktree (chunk-dy1shxyf.js, the type,
+/// disallowedTools and clamp checks come before `isolation`).
+pub type Refuses = Box<dyn Fn(&Arc<Narrowing>) -> Option<String> + Send + Sync>;
+
+/// The name of the Error agent() throws when its worktree cannot be made
+/// (workflow-isolation-print.json, iso-norepo).
+const UNISOLATED: &str = "WorktreeIsolationError";
 
 /// One thing a run's gate runs once a slot is free.
 pub type Job = Box<dyn FnOnce() + Send>;
@@ -295,10 +522,11 @@ impl Gate {
     }
 }
 
-/// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls that
-/// started an agent, the agents that completed, those of them whose result was empty, those that
-/// failed, those the run's end stopped while they ran, and the tokens and tool uses of every
-/// attempt, however it ended (chunk-j66yfj5v.js `R6l` and `G`).
+/// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls the run
+/// numbered (each started an agent, or had its isolation refused), the agents that completed,
+/// those of them whose result was empty, those that failed, those the run's end stopped while
+/// they ran, and the tokens and tool uses of every attempt, however it ended
+/// (chunk-j66yfj5v.js `R6l` and `G`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub agents: usize,
@@ -344,6 +572,7 @@ impl std::fmt::Debug for Agents {
 
 struct Crew {
     start: Start,
+    choice: Choice,
     gate: Arc<Gate>,
     /// The run's hard token target, if it has one.
     total: Option<u64>,
@@ -360,8 +589,21 @@ struct Crew {
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
     stopped: AtomicBool,
+    /// Whether a stopped agent leaves its worktree ([`Agents::leave_worktrees`]).
+    leaving: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
+    /// The run's ID, which names its worktrees: set by its launch.
+    run: OnceLock<String>,
+    /// What makes the worktree of an isolated call: set by the client.
+    isolate: OnceLock<Isolate>,
+    /// What refuses an isolated call before its worktree: set by the client.
+    refuses: OnceLock<Refuses>,
+    /// Held while a worktree is made: the run makes one at a time (chunk-dy1shxyf.js,
+    /// `$a(1,UBe)`).
+    making: Mutex<()>,
+    /// What reads the patterns of a call's schema: set by its launch.
+    patterns: OnceLock<Patterns>,
     /// Which prefixes are warm: the Session's table, once the run shares it.
     warmth: OnceLock<Arc<Warmth>>,
 }
@@ -371,6 +613,8 @@ struct Tally {
     rows: Vec<Row>,
     counts: Counts,
     usage: Usage,
+    /// `usage` by the Model ID the calls chose, in order of first use.
+    models: Vec<(Option<String>, Usage)>,
     denials: Vec<ToolUse>,
     progressed: Progressed,
     failures: Failures,
@@ -417,12 +661,19 @@ struct Kept {
     model: Option<String>,
 }
 
+impl Crew {
+    fn patterns(&self) -> Patterns {
+        self.patterns.get().copied().unwrap_or(|_, _, _| Ok(true))
+    }
+}
+
 impl Agents {
     /// The agents of a run whose attempts `start` starts, at most `limit` at once, with the hard
     /// token target `total` and the stall time `stall` of a call without stallMs.
     pub fn new(start: Start, limit: usize, total: Option<u64>, stall: Option<Duration>) -> Self {
         Agents(Arc::new(Crew {
             start,
+            choice: Choice::default(),
             gate: Gate::new(limit),
             total,
             stall,
@@ -432,9 +683,30 @@ impl Agents {
             refused: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
             children: OnceLock::new(),
+            run: OnceLock::new(),
+            isolate: OnceLock::new(),
+            refuses: OnceLock::new(),
+            making: Mutex::default(),
+            patterns: OnceLock::new(),
             warmth: OnceLock::new(),
         }))
+    }
+
+    /// Chooses each agent's Model and effort from `choice`: without, an agent keeps the Turn's
+    /// Model and the level in force. Takes effect before the run's first agent() call.
+    pub fn choosing(mut self, choice: Choice) -> Self {
+        if let Some(crew) = Arc::get_mut(&mut self.0) {
+            crew.choice = choice;
+        }
+        self
+    }
+
+    /// Reads the patterns of the calls' schemas as `patterns` does.
+    pub fn reading(self, patterns: Patterns) -> Self {
+        let _ = self.0.patterns.set(patterns);
+        self
     }
 
     /// Shares `warmth`, the Session's table of warm prefixes, with its other runs; without it
@@ -516,6 +788,29 @@ impl Agents {
         let _ = self.0.children.set(children);
     }
 
+    /// Names the run's worktrees after the run's ID. A run's launch sets it, once.
+    pub(super) fn set_run(&self, id: &str) {
+        let _ = self.0.run.set(id.to_owned());
+    }
+
+    /// Makes the worktree of each isolated call with `isolate`. The client sets it, once.
+    pub fn isolate_with(&self, isolate: Isolate) {
+        let _ = self.0.isolate.set(isolate);
+    }
+
+    /// Refuses an isolated call with `refuses` before its worktree is made. The client sets
+    /// it, once.
+    pub fn refuse_with(&self, refuses: Refuses) {
+        let _ = self.0.refuses.set(refuses);
+    }
+
+    /// From now on a stopped agent's worktree stays as it is, locked, with its branch: at print
+    /// mode's wait ceiling the comparator's process ends before it cleans up
+    /// (workflow-isolation-print.json, iso-ceiling). Set before the run is stopped.
+    pub(super) fn leave_worktrees(&self) {
+        self.0.leaving.store(true, Ordering::SeqCst);
+    }
+
     /// What the notification counts.
     pub fn counts(&self) -> Counts {
         lock(&self.0.tally).counts
@@ -526,9 +821,10 @@ impl Agents {
         lock(&self.0.tally).rows.clone()
     }
 
-    /// The usage of every reply the run's agents got.
-    pub fn usage(&self) -> Usage {
-        lock(&self.0.tally).usage.clone()
+    /// The usage of every reply the run's agents got, by the Model ID the calls chose, `None` for
+    /// the Turn's Model (workflow-model-print.json, modelUsage).
+    pub fn usage_by_model(&self) -> Vec<(Option<String>, Usage)> {
+        lock(&self.0.tally).models.clone()
     }
 
     /// The calls the run's agents were denied, in the order their agents ended.
@@ -575,7 +871,8 @@ impl Crew {
     }
 
     fn set(&self, index: usize, state: State, attempt: usize) {
-        if let Some(row) = lock(&self.tally).rows.get_mut(index - 1) {
+        let mut tally = lock(&self.tally);
+        if let Some(row) = tally.rows.iter_mut().find(|row| row.index == index) {
             row.state = state;
             row.attempt = attempt;
         }
@@ -614,9 +911,9 @@ impl Crew {
     /// Tells and journals that the agent `agent` of the call numbered `index` started, and gives
     /// the call's phase.
     fn started(&self, index: usize, key: &str, label: &str, agent: &str) -> Option<String> {
-        let phase = lock(&self.tally)
-            .rows
-            .get(index - 1)
+        // A call refused its isolation takes a number and no row.
+        let phase = (lock(&self.tally).rows.iter())
+            .find(|row| row.index == index)
             .and_then(|row| row.phase.clone());
         self.tell(index, |told| {
             told.agent = Some(agent.to_owned());
@@ -632,19 +929,30 @@ impl Crew {
     }
 
     /// What an attempt of the call numbered `index` runs once its agent has an ID: it journals
-    /// the start, writes the agent's metadata and gives what records its conversation.
-    fn begin(self: &Arc<Self>, index: usize, key: &str, label: &str) -> Begin {
+    /// the start, writes the agent's metadata and gives what records its conversation. `named` is
+    /// the Model the call named itself. The metadata of an agent that works in the worktree
+    /// `folder` names it, and its conversation is one in that folder
+    /// (workflow-isolation-print.json, records).
+    fn begin(
+        self: &Arc<Self>,
+        index: usize,
+        key: &str,
+        label: &str,
+        named: Option<String>,
+        folder: Option<PathBuf>,
+    ) -> Begin {
         let crew = self.clone();
         let (key, label) = (key.to_owned(), label.to_owned());
         Box::new(move |agent| {
             crew.tell(index, |told| told.model = Some(agent.model.to_owned()));
             let phase = crew.started(index, &key, &label, agent.id);
             let kept = crew.kept.get()?;
-            let mut meta = json!({
-                "agentType": agent.kind,
-                "isBuiltIn": agent.built_in,
-                "description": label,
-            });
+            let mut meta = json!({"agentType": agent.kind, "isBuiltIn": agent.built_in});
+            if let Some(folder) = &folder {
+                meta["worktreePath"] = folder.to_string_lossy().into();
+                meta["spawnedWithWorktree"] = true.into();
+            }
+            meta["description"] = label.into();
             if let Some(phase) = phase {
                 meta["workflowPhase"] = phase.into();
             }
@@ -652,18 +960,19 @@ impl Crew {
                 ("spawnDepth", json!(1)),
                 ("requestShape", json!("foreground")),
                 ("requestNonInteractive", json!(true)),
-                ("model", json!(agent.model)),
-                ("modelNotNamed", json!(true)),
-                // The Session's own, also for a type that names another (typed-model).
-                (
-                    "pickedEffortModel",
-                    json!(kept.model.as_deref().unwrap_or(agent.model)),
-                ),
-                ("inWorkflowRun", json!(true)),
             ] {
                 meta[name] = value;
             }
-            kept.book.agent(agent.id, &meta)
+            // A Model the call named is told as it gave it; any other as the one the agent runs
+            // on, marked (workflow-journal-print.json, keys, the third call and the others).
+            meta["model"] = json!(named.as_deref().unwrap_or(agent.model));
+            if named.is_none() {
+                meta["modelNotNamed"] = true.into();
+            }
+            // The Session's own, also for a type that names another (typed-model).
+            meta["pickedEffortModel"] = agent.turn.into();
+            meta["inWorkflowRun"] = true.into();
+            kept.book.agent(agent.id, &meta, folder.as_deref())
         })
     }
 
@@ -756,28 +1065,61 @@ impl Crew {
         });
     }
 
-    /// Runs the call numbered `index` to its end, starting it again after each stall up to
-    /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
-    /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
-    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt, the
-    /// budget was spent before it could start or no agent of its narrowing starts. A stopped run
-    /// answers nothing. Every attempt's tokens and tool uses count, however it ended
-    /// (chunk-j66yfj5v.js `R6l`).
-    fn run(
+    /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
+    /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made; nothing once the run stopped while
+    /// the call waited for the worktrees made before its own.
+    fn worktree(&self, index: usize) -> Option<Result<Box<dyn Isolation>, String>> {
+        let run = self.run.get().map_or("wf", String::as_str);
+        let Some(isolate) = self.isolate.get() else {
+            return Some(Err("no worktree can be made here".to_owned()));
+        };
+        let _one = lock(&self.making);
+        (!self.stopped()).then(|| isolate(&format!("{run}-{index}")))
+    }
+
+    /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The
+    /// worktree of an isolated call is settled before the script hears of the call, unless a
+    /// stopped call leaves it ([`Agents::leave_worktrees`]).
+    fn run(self: &Arc<Self>, index: usize, call: &Keyed, wanted: &Wanted, answer: Answer) {
+        let mut worktree = None;
+        let outcome = self.attempts(index, call, wanted, &mut worktree);
+        let left = outcome.is_none() && self.leaving.load(Ordering::SeqCst);
+        if let Some(worktree) = worktree.filter(|_| !left) {
+            worktree.settle();
+        }
+        if let Some(outcome) = outcome {
+            answer.settle(outcome);
+        }
+    }
+
+    /// The attempts of the call numbered `index`, started again after each stall up to
+    /// [`RETRIES`] times, and what answers it: the final message, or with a `schema` the input
+    /// of the agent's accepted StructuredOutput call; `null` when the agent failed or its
+    /// attempt was stopped while the run goes on (chunk-dy1shxyf.js,
+    /// `if(A.apiError){...return null}`); or an error when it stalled on every attempt, the
+    /// budget was spent before it could start, its worktree could not be made or it completed
+    /// without an accepted call. A stopped run answers nothing. The worktree of an isolated call
+    /// is made once, into `worktree`, when the call starts, and every attempt works in it. Every
+    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
+    fn attempts(
         self: &Arc<Self>,
         index: usize,
         call: &Keyed,
-        prompt: &str,
-        label: &str,
-        stall: Option<Duration>,
-        answer: Answer,
-    ) {
-        let key = &*call.key;
+        wanted: &Wanted,
+        worktree: &mut Option<Box<dyn Isolation>>,
+    ) -> Option<Settlement> {
+        let Wanted {
+            prompt,
+            label,
+            stall,
+        } = wanted;
+        let (schema, stall) = (call.schema.as_ref(), *stall);
+        let (key, chosen) = (&*call.key, &call.chosen);
         let mut attempt = 1;
         let mut last = String::new();
         loop {
             if self.stopped() {
-                return;
+                return None;
             }
             if let Some(message) = self.over_budget() {
                 lock(&self.tally).counts.errors += 1;
@@ -787,9 +1129,48 @@ impl Crew {
                     told.error = Some(message.clone());
                 });
                 self.journal_failure(key, &last);
-                return answer.error(message);
+                return Some(Settlement::Error(message));
             }
             self.set(index, State::Running, attempt);
+            if call.isolated && worktree.is_none() {
+                let refuses = self.refuses.get();
+                if let Some(why) = refuses.and_then(|refuses| refuses(&call.narrowing)) {
+                    lock(&self.tally).counts.errors += 1;
+                    self.set(index, State::Failed, attempt);
+                    self.tell(index, |told| {
+                        told.stage = Stage::Error;
+                        told.error = Some(why.clone());
+                        told.isolated = false;
+                    });
+                    self.journal_failure(key, &last);
+                    return Some(Settlement::Error(why));
+                }
+                match self.worktree(index) {
+                    Some(Ok(made)) => *worktree = Some(made),
+                    Some(Err(why)) => {
+                        lock(&self.tally).counts.errors += 1;
+                        self.set(index, State::Failed, attempt);
+                        let message = format!("agent() did not start an agent: {why}");
+                        // Its row names no agent, worktree or attempt.
+                        self.tell(index, |told| {
+                            told.stage = Stage::Error;
+                            told.error = Some(message.clone());
+                            told.agent_type = None;
+                            told.isolated = false;
+                            told.attempt = 0;
+                        });
+                        self.journal_failure(key, &last);
+                        return Some(Settlement::Named(UNISOLATED, message));
+                    }
+                    None => {}
+                }
+                // A stop may have come while the worktree was made or waited for: the agent
+                // never started (chunk-0e2z8v2d.js `ijo`), so the run's end stopped none.
+                if self.stopped() {
+                    self.set(index, State::Failed, attempt);
+                    return None;
+                }
+            }
             self.tell(index, |told| told.attempt = attempt);
             let asked = records::now();
             let cancel = Cancel::default();
@@ -802,19 +1183,32 @@ impl Crew {
                 1 => label.to_owned(),
                 n => format!("{label} (retry {})", n - 1),
             };
+            let task = framed(prompt);
+            // Each attempt counts its own failed calls.
+            let structured =
+                schema.map(|schema| Structured::for_agent(schema.clone(), self.patterns()));
             // The snapshot names the call by its latest attempt; its journal and metadata keep
             // the call's own label.
             self.tell(index, |told| told.label.clone_from(&named));
+            let folder = worktree.as_ref().map(|made| made.folder().to_path_buf());
             // The attempt's time starts once its hold ended.
             let started = Arc::new(AtomicU64::new(asked));
             let waiting = (self.start)(Attempt {
-                prompt: framed(prompt),
+                folder: folder.clone(),
+                prompt: match worktree {
+                    Some(made) => noted(task, made.as_ref()),
+                    None => task,
+                },
                 label: named,
+                model: chosen.0.clone(),
+                effort: chosen.1.clone(),
+                pinned: call.pinned,
                 stall,
                 hold: self.hold(index, call, attempt == 1, cancel.clone(), &started),
                 cancel,
                 narrowing: call.narrowing.clone(),
-                begin: self.begin(index, key, label),
+                structured: structured.clone(),
+                begin: self.begin(index, key, label, call.named.clone(), folder),
             });
             let spawned = waiting();
             if !spawned.id.is_empty() {
@@ -841,6 +1235,14 @@ impl Crew {
                 }
             });
             let mut tally = lock(&self.tally);
+            // An agent whose requests got no reply counts under no Model.
+            if spawned.usage != Usage::default() {
+                let named = spawned.retyped.unwrap_or_else(|| chosen.0.clone());
+                match tally.models.iter_mut().find(|(id, _)| *id == named) {
+                    Some((_, used)) => *used = std::mem::take(used) + spawned.usage.clone(),
+                    None => (tally.models).push((named, spawned.usage.clone())),
+                }
+            }
             tally.usage = std::mem::take(&mut tally.usage) + spawned.usage;
             tally.denials.extend(spawned.denials);
             tally.counts.tokens += spawned.tokens;
@@ -856,13 +1258,10 @@ impl Crew {
                     tally.counts.stopped += usize::from(!last.is_empty());
                     drop(tally);
                     self.set(index, State::Failed, attempt);
-                    return;
+                    return None;
                 }
                 End::Completed(text) => {
-                    let counts = &mut tally.counts;
-                    counts.done += 1;
-                    counts.empty += usize::from(empty(&text));
-                    Some((State::Done, Ok(Some(Value::String(text)))))
+                    Some(completed(&mut tally.counts, structured.as_ref(), text))
                 }
                 End::Failed(reason) | End::Limited(reason) => {
                     tally.counts.errors += 1;
@@ -886,10 +1285,16 @@ impl Crew {
                 End::Stalled => {
                     tally.counts.errors += 1;
                     let ms = stall.map_or(0, |stall| stall.as_millis());
+                    let failed = structured.as_ref().map_or(0, Structured::failed);
+                    let calls = match failed {
+                        0 => String::new(),
+                        1 => ", with 1 failed StructuredOutput call on the last one".to_owned(),
+                        n => format!(", with {n} failed StructuredOutput calls on the last one"),
+                    };
                     why = Some(format!("stalled — no progress for {ms}ms"));
                     let message = format!(
                         "agent() stalled on all {attempt} attempts: each showed no progress for \
-                         {ms} ms"
+                         {ms} ms{calls}"
                     );
                     Some((State::Failed, Err(message)))
                 }
@@ -906,10 +1311,13 @@ impl Crew {
                 continue;
             };
             match &settled {
-                Ok(Some(result @ Value::String(text))) => {
+                Ok(Some(result)) if state == State::Done => {
                     self.tell(index, |told| {
                         told.stage = Stage::Done;
-                        told.result = records::preview(text);
+                        told.result = match result {
+                            Value::String(text) => records::preview(text),
+                            object => records::preview(&object.to_string()),
+                        };
                     });
                     self.journal_result(call, &spawned.id, result, &spawned.tools);
                 }
@@ -917,9 +1325,13 @@ impl Crew {
                     if let (Some(why), Ok(_)) = (&why, &settled) {
                         self.fail(format!("[{label}] failed: {why}"));
                     }
-                    self.tell(index, |told| {
-                        told.stage = Stage::Error;
-                        told.error = why;
+                    self.tell(index, |told| match &settled {
+                        // The agent is done, though its call throws for want of an object.
+                        Err(_) if state == State::Done => told.stage = Stage::Done,
+                        settled => {
+                            told.stage = Stage::Error;
+                            told.error = why.or_else(|| settled.as_ref().err().cloned());
+                        }
                     });
                     if limited {
                         lock(&self.refused).push((key.to_owned(), last.clone()));
@@ -929,21 +1341,36 @@ impl Crew {
                 }
             }
             self.set(index, state, attempt);
-            return match settled {
-                Ok(value) => answer.value(value),
-                Err(message) => answer.error(message),
-            };
+            return Some(match settled {
+                Ok(value) => Settlement::Value(value),
+                Err(message) => Settlement::Error(message),
+            });
         }
     }
 }
 
-/// What stays the same over a call's attempts.
+/// What a call asks for: its prompt, its label and the stall time of its requests.
+struct Wanted {
+    prompt: String,
+    label: String,
+    stall: Option<Duration>,
+}
+
+/// What stays the same over a call's attempts: what the journal knows it by, what it chose for
+/// them, and its parts of their prompt prefix.
 struct Keyed {
+    /// It works in a worktree of its own.
+    isolated: bool,
     /// The key the journal knows the call by.
     key: String,
     narrowing: Arc<Narrowing>,
-    /// The schema it names, if it names one, and the shared head of its task, if the call names
-    /// one that splits it: parts of its prompt prefix.
+    chosen: Chosen,
+    /// Which of the chosen two a named type does not replace ([`Choice::pinned`]).
+    pinned: Pinned,
+    /// The Model it named itself ([`Choice::named`]).
+    named: Option<String>,
+    /// The schema it names, if it names one a script does not read as false, and the shared head
+    /// of its task, if the call names one that splits it: parts of its prompt prefix.
     schema: Option<Value>,
     head: Option<String>,
     /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
@@ -989,12 +1416,40 @@ impl Callbacks for Agents {
             Ok(narrowing) => Arc::new(narrowing),
             Err(message) => return answer.error(message),
         };
+        // Only the texts "worktree" and "remote" change where an agent works. A list or an
+        // object is refused, as the reference refuses what it cannot read as a plain value
+        // (chunk-dy1shxyf.js `bs` and `fe?.isolation`).
+        let isolation = options.and_then(|options| options.get("isolation"));
+        if isolation.is_some_and(|value| value.is_array() || value.is_object()) {
+            return answer.error(
+                "agent() did not start an agent: give isolation as the text 'worktree', or leave \
+                 it out.",
+            );
+        }
+        let isolation = isolation.and_then(Value::as_str);
+        if isolation == Some("remote") {
+            // The call takes its number, counts among the run's agents and names its phase,
+            // but starts none (workflow-isolation-print.json, remote).
+            let phase = text_option(options, "phase").or(call.phase).map(cut_middle);
+            let mut tally = lock(&crew.tally);
+            tally.counts.agents += 1;
+            tally.progressed.unlisted(phase.as_deref());
+            drop(tally);
+            return answer.error(
+                "agent() did not start an agent: isolation 'remote' is not available in this \
+                 build.",
+            );
+        }
+        let isolated = isolation == Some("worktree");
         let length = options.and_then(|options| options.get("sharedHeadLength"));
         let head = stagger::shared_head(&call.prompt, length).map(str::to_owned);
         let label = cut_middle(label(&call.prompt, options));
         let refused = (lock(&crew.refused).iter())
             .map(|(key, _)| key.clone())
             .collect();
+        let chosen = (crew.choice.model(options)).map(|model| (model, crew.choice.effort(options)));
+        let named = crew.choice.named(options);
+        let pinned = crew.choice.pinned(options);
         let index = {
             let mut tally = lock(&crew.tally);
             tally.counts.agents += 1;
@@ -1005,9 +1460,13 @@ impl Callbacks for Agents {
                 label: label.clone(),
                 phase: phase.clone(),
                 agent_type: text_option(options, "agentType"),
+                isolated,
                 // A shared head is what its siblings say too: the preview leaves it out.
                 prompt: records::preview(&call.prompt[head.as_ref().map_or(0, String::len)..]),
-                model: crew.kept.get().and_then(|kept| kept.model.clone()),
+                // Until its agent starts, the Model the call or a variable chose (`jo`).
+                model: (named.clone())
+                    .or_else(|| chosen.as_ref().ok().and_then(|(model, _)| model.clone()))
+                    .or_else(|| crew.kept.get().and_then(|kept| kept.model.clone())),
                 queued,
                 changed: queued,
                 attempt: 1,
@@ -1022,24 +1481,61 @@ impl Callbacks for Agents {
             });
             index
         };
+        let schema = options.and_then(|options| options.get("schema"));
+        let schema = schema.filter(|schema| !falsy(schema)).cloned();
+        let fault = |schema| check_agent_schema(schema, crew.patterns()).err();
+        if let Some(fault) = schema.as_ref().and_then(fault) {
+            // No agent starts, and the call counts as one that failed (malformed).
+            lock(&crew.tally).counts.errors += 1;
+            crew.set(index, State::Failed, 1);
+            let message = refusal(fault);
+            crew.tell(index, |told| {
+                told.stage = Stage::Error;
+                told.error = Some(message.clone());
+                // No worktree is made for it, so its row names none.
+                told.isolated = false;
+            });
+            crew.journal_failure(&call.key, "");
+            return answer.error(message);
+        }
         let stall = match options.and_then(|options| options.get("stallMs")) {
             None | Some(Value::Null) => crew.stall,
             Some(value) => stall_ms(value),
         };
-        let prompt = call.prompt;
+        let chosen = match chosen {
+            Ok(chosen) => chosen,
+            // The call ends before an agent starts: it is told and journaled as failed for none.
+            Err(message) => {
+                lock(&crew.tally).counts.errors += 1;
+                crew.set(index, State::Failed, 1);
+                crew.tell(index, |told| {
+                    told.stage = Stage::Error;
+                    told.error = Some(message.clone());
+                    // No worktree is made for it, so its row names none.
+                    told.isolated = false;
+                });
+                crew.journal_failure(&call.key, "");
+                return answer.error(message);
+            }
+        };
+        let wanted = Wanted {
+            prompt: call.prompt,
+            label,
+            stall,
+        };
         let call = Keyed {
+            isolated,
             key: call.key,
             narrowing,
-            schema: (options.and_then(|options| options.get("schema")))
-                .filter(|schema| !schema.is_null())
-                .cloned(),
+            chosen,
+            pinned,
+            named,
+            schema,
             head,
             refused,
         };
         let running = crew.clone();
-        let job: Job = Box::new(move || {
-            running.run(index, &call, &prompt, &label, stall, answer);
-        });
+        let job: Job = Box::new(move || running.run(index, &call, &wanted, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
@@ -1089,6 +1585,76 @@ impl Callbacks for Agents {
     fn spent(&self) -> u64 {
         lock(&self.0.tally).usage.output_tokens
     }
+
+    fn ignores_model(&self) -> bool {
+        self.0.choice.ignored().is_some()
+    }
+}
+
+/// Counts an attempt that completed and gives how its call ends: with the final message `text`,
+/// or, for a call with a schema, as the calls of its StructuredOutput tool `structured` ended
+/// it. One that ended without an accepted call counts as done with an empty result, one whose
+/// retries ran out as an error (fixtures/background/workflow-schema-print.json, text-only and
+/// exhausted).
+fn completed(
+    counts: &mut Counts,
+    structured: Option<&Structured>,
+    text: String,
+) -> (State, Result<Option<Value>, String>) {
+    let Some(structured) = structured else {
+        counts.done += 1;
+        counts.empty += usize::from(empty(&text));
+        return (State::Done, Ok(Some(Value::String(text))));
+    };
+    match structured.outcome() {
+        Some(Outcome::Accepted(value)) => {
+            counts.done += 1;
+            counts.empty += usize::from(empty(&value.to_string()));
+            (State::Done, Ok(Some(value)))
+        }
+        Some(Outcome::Exhausted {
+            attempts, error, ..
+        }) => {
+            counts.errors += 1;
+            let error = spaced(&error);
+            let mut last = cut(&error, LAST_ERROR);
+            if last.len() < error.len() {
+                last.push('\u{2026}');
+            }
+            let message = format!(
+                "agent({{schema}}) got no valid output: StructuredOutput retry cap ({attempts}) \
+                 exceeded after {attempts} failed calls. The last error: {last}"
+            );
+            (State::Failed, Err(message))
+        }
+        None => {
+            counts.done += 1;
+            counts.empty += 1;
+            let message = "agent({schema}): the agent ended without calling StructuredOutput \
+                           successfully, even after a reminder to call it";
+            (State::Done, Err(message.into()))
+        }
+    }
+}
+
+/// Why a call with a refused schema started no agent. Ryuzi's own words.
+fn refusal(fault: Fault) -> String {
+    let what = match fault {
+        Fault::Invalid(detail) => format!("the schema is not a valid JSON Schema: {detail}"),
+        Fault::Unusable(detail) => format!("unusable JSON Schema: {detail}"),
+    };
+    format!("agent({{schema}}): {what}. No agent was started: correct the schema and call again.")
+}
+
+/// Whether a script reads `value` as false: an option so set is not set.
+fn falsy(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(set) => !set,
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        _ => false,
+    }
 }
 
 /// A text option of an agent() call, as given.
@@ -1136,18 +1702,27 @@ fn empty(text: &str) -> bool {
 /// its shared head ([`stagger::after_head`]), a surrogate pair cut in two dropped, with each run
 /// of white space as one space (chunk-dy1shxyf.js, `Ze`; chunk-qdr03d6g.js `Ioa`).
 fn label(prompt: &str, options: Option<&Value>) -> String {
-    let cut = text_option(options, "label").unwrap_or_else(|| {
+    let label = text_option(options, "label").unwrap_or_else(|| {
         let length = options.and_then(|options| options.get("sharedHeadLength"));
         let after = stagger::after_head(prompt, length);
-        let mut units = 0;
-        let fits = |c: &char| {
-            units += c.len_utf16();
-            units <= LABEL_UNITS
-        };
-        let told = after.as_deref().unwrap_or(prompt);
-        told.chars().take_while(fits).collect()
+        cut(after.as_deref().unwrap_or(prompt), LABEL_UNITS)
     });
-    cut.split_whitespace().collect::<Vec<_>>().join(" ")
+    spaced(&label)
+}
+
+/// The first `most` UTF-16 code units of `text`, a surrogate pair cut in two dropped.
+fn cut(text: &str, most: usize) -> String {
+    let mut units = 0;
+    let fits = |c: &char| {
+        units += c.len_utf16();
+        units <= most
+    };
+    text.chars().take_while(fits).collect()
+}
+
+/// `text` with each run of white space as one space, and none at its ends.
+fn spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The task an agent is given: the prompt framed as a workflow script's output, each of its
@@ -1157,6 +1732,21 @@ fn label(prompt: &str, options: Option<&Value>) -> String {
 pub fn framed(prompt: &str) -> String {
     let indented: Vec<String> = prompt.split('\n').map(|line| format!("  {line}")).collect();
     format!("{FRAME}{}", indented.join("\n"))
+}
+
+/// The framed `task` of an agent that works in a worktree of its own, followed after a line of
+/// three dashes by where that worktree is, that its changes stay there and what becomes of it
+/// (workflow-isolation-print.json, iso-noop, afterTask): Ryuzi's own words for the comparator's
+/// facts.
+fn noted(task: String, worktree: &dyn Isolation) -> String {
+    format!(
+        "{task}\n\n---\nYou work in a git worktree of your own at `{}`, a separate checkout of \
+         this repository. What you change there does not touch the main working directory (`{}`) \
+         or any other agent. Work as usual: when you end, a worktree you changed nothing in is \
+         deleted with its branch, and otherwise it is kept for review.",
+        worktree.folder().display(),
+        worktree.origin().display()
+    )
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

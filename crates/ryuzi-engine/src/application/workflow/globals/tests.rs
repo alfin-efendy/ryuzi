@@ -70,6 +70,8 @@ struct Recorder {
     replies: Mutex<HashMap<String, Result<Value, String>>>,
     /// Every agent without a reply is answered with its prompt.
     echo: bool,
+    /// What [`Callbacks::ignores_model`] answers.
+    ignores_model: bool,
     children: Mutex<HashMap<Reference, Result<ChildScript, String>>>,
     held_lookup: Mutex<Option<mpsc::Sender<Resolution>>>,
     spent: AtomicU64,
@@ -234,6 +236,10 @@ impl Callbacks for Recorder {
     /// As a run's agents: a malformed narrowing option refuses the call.
     fn admit(&self, options: Option<&Value>) -> Result<(), String> {
         Narrowing::of(options).map(drop)
+    }
+
+    fn ignores_model(&self) -> bool {
+        self.ignores_model
     }
 
     fn agent(&self, mut call: AgentCall, answer: Answer) {

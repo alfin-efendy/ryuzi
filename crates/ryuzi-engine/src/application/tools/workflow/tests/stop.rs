@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use super::super::super::agent::{Scope, Template};
 use super::super::super::tests::{call, places, reply, run_turn, Memory};
 use super::super::super::{bash, Actions, Cancel, Content, Grant, Message, Policy};
-use super::super::agents::{Attempt, End, Spawned, Spawner, Start, Waiting};
+use super::super::agents::{Attempt, End, Isolate, Spawned, Spawner, Start, Waiting};
 use super::super::State;
 use super::{workflow, WATCHDOG};
 use crate::application::workflow::lookup::Catalog;
@@ -53,9 +53,14 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
             tool_uses: 0,
             end: ended.recv_timeout(WATCHDOG).unwrap_or(End::Stopped),
             denials: Vec::new(),
+            retyped: None,
         })
     });
-    (Arc::new(move |_: Template| start.clone()), attempts)
+    let spawner = move |_: Template| {
+        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        (start.clone(), isolate)
+    };
+    (Arc::new(spawner), attempts)
 }
 
 /// The next `n` attempts, in the order of their tasks.
@@ -73,7 +78,7 @@ fn launched(actions: &mut Actions<&mut Memory>, name: &str, body: &str) -> Strin
     let call = workflow(json!({ "script": script }));
     // A launch takes the catalog its permission check found (ticket 45); an inline script
     // needs none of it.
-    actions.reviewed = Some((call.id.clone(), Catalog::default()));
+    actions.reviewed = Some((call.id.clone(), Catalog::default().into()));
     let (result, _) = actions.run_workflow(&call, Grant::Mode);
     assert!(
         result.content.contains("runs in the background"),

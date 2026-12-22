@@ -2,6 +2,12 @@
 //! Client that attaches later sets them on its own terminal and resets them when it leaves
 //! (fixtures/background/attach-120x40.json, `modeResend` and `launches[0].steps[5].output`).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::domain::secret;
+
 /// The DEC private modes a Client sets for the Session and resets when it leaves: the input
 /// modes, which change what the Client's terminal reports. The console's own win32-input mode
 /// (9001), the cursor (25), the alternate buffer (1049) and synchronized output (2026) are not
@@ -11,6 +17,10 @@ const TRACKED: [u16; 9] = [1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004, 2031]
 const ALTERNATE: [u16; 3] = [47, 1047, 1049];
 /// The longest escape sequence kept while its end has not arrived.
 const PENDING: usize = 4096;
+/// How many characters of what a console printed are told (chunk-dmyq58fg.js `we`), and how many
+/// bytes are kept for them: enough that a secret cut at their start is never told.
+const TOLD: usize = 200;
+const KEPT: usize = 4096;
 /// The keyboard protocol a Client asks for with the modes (chunk-yw9syv6a.js `ze`): the kitty
 /// flags popped and pushed again as 5, and modifyOtherKeys 2.
 const KEYBOARD: &str = "\x1b[<u\x1b[>5u\x1b[>4;2m";
@@ -25,6 +35,8 @@ pub struct Modes {
     title: Option<String>,
     /// An escape sequence whose end has not arrived yet.
     pending: Vec<u8>,
+    /// The end of what was written besides escape sequences, its spaces and controls one space.
+    printed: Vec<u8>,
 }
 
 impl Modes {
@@ -35,6 +47,7 @@ impl Modes {
         let mut at = 0;
         while let Some(found) = input[at..].iter().position(|&byte| byte == 0x1b) {
             let start = at + found;
+            self.text(&input[at..start]);
             match sequence(&input[start..]) {
                 Some((length, sequence)) => {
                     self.apply(sequence);
@@ -48,6 +61,21 @@ impl Modes {
                 }
             }
         }
+        self.text(&input[at..]);
+    }
+
+    fn text(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            match byte > b' ' && byte != 0x7f {
+                true => self.printed.push(byte),
+                false if self.printed.last().is_some_and(|last| *last != b' ') => {
+                    self.printed.push(b' ')
+                }
+                false => {}
+            }
+        }
+        let excess = self.printed.len().saturating_sub(KEPT);
+        self.printed.drain(..excess);
     }
 
     fn apply(&mut self, sequence: Sequence) {
@@ -70,6 +98,28 @@ impl Modes {
             Sequence::Title(title) => self.title = Some(title),
             Sequence::Other => {}
         }
+    }
+
+    /// The end of what the output read so far printed, if anything, after an ellipsis when there
+    /// was more (chunk-dmyq58fg.js `preInitErrorTail`). It is written to the job and the log, so
+    /// secrets are masked, with the end of a key that the environment key's question shows
+    /// (ADR 0010).
+    pub fn printed(&self) -> Option<String> {
+        static SHOWN_KEY: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(_API_KEY: ?)\S+").unwrap());
+        let text = String::from_utf8_lossy(&self.printed);
+        let text = secret::masked(&SHOWN_KEY.replace_all(&text, "${1}<token>"));
+        let text = text.trim();
+        match text.chars().count().saturating_sub(TOLD) {
+            0 => (!text.is_empty()).then(|| text.to_owned()),
+            more => Some(format!("…{}", text.chars().skip(more).collect::<String>())),
+        }
+    }
+
+    /// Reads another console's output from here on: what is printed counts anew.
+    pub fn next_console(&mut self) {
+        self.pending.clear();
+        self.printed.clear();
     }
 
     /// The tracked modes that are set, in the order they were first set.
@@ -207,6 +257,58 @@ mod tests {
             modes.leave(),
             "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2031l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[?1049l\x1b[>4m"
         );
+    }
+
+    /// Only what a Session writes besides escape sequences, spaces and controls counts as
+    /// printed, also when a sequence is cut between two reads; the end of it is told on one
+    /// line, its last 200 characters after an ellipsis when there was more (chunk-dmyq58fg.js
+    /// `preInitErrorTail`).
+    #[test]
+    fn the_end_of_the_text_between_sequences_is_what_was_printed() {
+        let mut modes = Modes::default();
+        for chunk in [
+            START.as_bytes(),
+            b"\r\n \x07",
+            b"\x1b[2",
+            b"J\x1b]0;a",
+            b"b\x07",
+        ] {
+            modes.feed(chunk);
+            assert_eq!(modes.printed(), None, "{chunk:?}");
+        }
+        modes.feed(b"\x1b[31mError:\x1b[0m \r\n  no caf\xc3");
+        modes.feed(b"\xa9\r\n");
+        assert_eq!(modes.printed().as_deref(), Some("Error: no caf\u{e9}"));
+        modes.feed("x".repeat(185).as_bytes());
+        let whole = format!("Error: no caf\u{e9} {}", "x".repeat(185));
+        assert_eq!(whole.chars().count(), 200);
+        assert_eq!(modes.printed(), Some(whole.clone()));
+        modes.feed(b"y");
+        assert_eq!(modes.printed(), Some(format!("\u{2026}{}y", &whole[1..])));
+        modes.feed("\u{e9}".repeat(100_000).as_bytes());
+        assert_eq!(
+            modes.printed(),
+            Some(format!("\u{2026}{}", "\u{e9}".repeat(200)))
+        );
+        // What the environment key's question shows of a key, and a whole key.
+        modes.feed(b" ANTHROPIC_API_KEY: sk-ant-...0123456789abcdefghij Do you want to use it?");
+        modes.feed(b" OPENAI_API_KEY:\x1b[1C...wxyz\r\n sk-ant-api03-0123456789abcdefghij failed");
+        let told = modes.printed().unwrap();
+        assert!(
+            told.ends_with(
+                " ANTHROPIC_API_KEY: <token> Do you want to use it? OPENAI_API_KEY:<token> <token> failed"
+            ),
+            "{told}"
+        );
+        // Another console's output: a sequence the earlier one cut short is not glued to it.
+        modes.feed(b"\x1b]0;cut");
+        modes.next_console();
+        assert_eq!(modes.printed(), None);
+        modes.feed(b"\x1b]2;next\x07");
+        assert!(modes.enter(true).ends_with("\x1b]0;next\x07"), "{modes:?}");
+        assert_eq!(modes.printed(), None);
+        modes.feed(b"x");
+        assert_eq!(modes.printed().as_deref(), Some("x"));
     }
 
     /// A sequence cut between two reads is read whole, a reset mode leaves the list and comes
