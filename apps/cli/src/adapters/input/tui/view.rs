@@ -942,6 +942,10 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Cut(row) => vec![cut(row, width)],
             Entry::Wrapped(row) => {
+                // Lines of its own after the first start two cells in: a teammate's result
+                // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
+                let (row, under) = (row.split_once('\n'))
+                    .map_or((row.as_str(), None), |(first, under)| (first, Some(under)));
                 let mut rows = wrap::words(row, width);
                 if rows.len() > 1 {
                     let rest = rows.split_off(1).join(" ");
@@ -951,6 +955,12 @@ impl Entry {
                             .map(|row| format!("  {row}")),
                     );
                 }
+                let under = under.iter().flat_map(|under| under.lines());
+                rows.extend(
+                    under
+                        .flat_map(|line| wrap::words(line, width.saturating_sub(2)))
+                        .map(|row| format!("  {row}")),
+                );
                 rows
             }
             Entry::FileChange {

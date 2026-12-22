@@ -17,6 +17,8 @@ mod running;
 mod spinner;
 mod submit;
 mod subtask;
+mod teammates;
+pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
@@ -424,6 +426,12 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                // What a team sent the lead shows as its rows did when it came.
+                if let Some(rows) = tools::team::mail_rows(prompt) {
+                    let shown = rows.iter().map(|row| web_permission_text(row, true));
+                    entries.extend(shown.map(|row| Entry::Wrapped(row.into_owned())));
+                    continue;
+                }
                 entries.push(match bash::summary_of(prompt) {
                     Some(summary) => Entry::Row(format!("● {summary}")),
                     None => Entry::Submitted {
@@ -784,10 +792,12 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && matches!(
+                    && (matches!(
                         called.call.name.as_str(),
                         "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
-                    ) {
+                    ) || called.call.name == "TaskStop"
+                        && tools::team::stopped_teammate(&called.result.content).is_some())
+                {
                     called.result.content
                 } else {
                     content
@@ -2719,6 +2729,9 @@ impl Conversation {
         if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // A teammate's row, its messages and its questions come from its own thread.
+            || !self.agents.mates.is_empty()
+            || self.agents.mates.deadline(now).is_some()
         {
             return Some(now + POLL);
         }

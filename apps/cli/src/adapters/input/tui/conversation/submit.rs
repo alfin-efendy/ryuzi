@@ -261,9 +261,8 @@ impl Conversation {
             Err(TryLockError::WouldBlock) => return false,
         };
         let Some(first) = batch.first() else {
-            return false;
+            return self.notify_team(now, transcript);
         };
-        let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
         if !self.background_exit_open() {
@@ -294,19 +293,29 @@ impl Conversation {
             }
             transcript.push(Entry::Wrapped(summary));
         }
+        let line = first.prompt.clone();
+        let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
+        self.start_notice(line, prompts, at, now)
+    }
+
+    /// Sends the `prompts` a notice starts a Turn with, whose rows are drawn from `at` in the
+    /// transcript and whose rewind point reads `line`. Without a Model, only the rows stay.
+    pub(super) fn start_notice(
+        &mut self,
+        line: String,
+        mut prompts: Vec<String>,
+        at: usize,
+        now: Instant,
+    ) -> bool {
+        let hooks = self.turn_hooks();
         self.placeholder = None;
         // A notice following only a local shell command joins the command's
         // blocks. It is not the first typed prompt (composer-shell-background).
         let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
-        let recorded = if batch.len() == 1 && !shell_first {
-            Message::User(first.prompt.clone())
+        let recorded = if prompts.len() == 1 && !shell_first {
+            Message::User(prompts.remove(0))
         } else {
-            Message::UserBlocks(
-                batch
-                    .iter()
-                    .map(|n| Content::Text(n.prompt.clone()))
-                    .collect(),
-            )
+            Message::UserBlocks(prompts.into_iter().map(Content::Text).collect())
         };
         let outgoing = if shell_first {
             self.shell_request(recorded.clone())
@@ -318,7 +327,7 @@ impl Conversation {
             return true;
         };
         self.points.push(Point {
-            line: first.prompt.clone(),
+            line,
             sent: now,
             history: Some(self.chat.history().len()),
             transcript: at,
@@ -368,7 +377,7 @@ impl Conversation {
             return Some(false);
         };
         match actions.try_lock() {
-            Ok(actions) => Some(actions.running()),
+            Ok(actions) => Some(actions.running() || actions.agents.team.has_mail()),
             Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().running()),
             Err(TryLockError::WouldBlock) => None,
         }

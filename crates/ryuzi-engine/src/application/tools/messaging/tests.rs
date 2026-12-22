@@ -16,6 +16,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         kind: "general-purpose".into(),
         started,
         status,
+        teammate: false,
         ended: None,
     }
 }

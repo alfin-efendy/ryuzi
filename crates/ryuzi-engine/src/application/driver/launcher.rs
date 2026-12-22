@@ -895,6 +895,37 @@ pub(super) fn start<E: Effects + Send + 'static>(
     }
 }
 
+/// What the shell's teammates start with ([`start_teammates`]): the Session, the Effects each
+/// one's Actions run on, and where each asks its Client.
+pub(super) struct Mating<E> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) ask: Sender<Asked>,
+}
+
+/// Starts each teammate queued in `parent` on a thread of its own, with what the Session's
+/// running Turn launches with. Its roster tells the Session's clients how it goes, so its
+/// completion is nobody's.
+pub(super) fn start_teammates<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(mating) = with.downcast_mut::<Mating<E>>() else {
+        return;
+    };
+    let (outgoing, hooks) = match &*lock(&mating.session.launching) {
+        Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
+        None => return,
+    };
+    let launcher = Launcher::detached(outgoing, mating.session.clone());
+    let stall = parent.agents.stall();
+    let effects = mating.effects.clone();
+    while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
+        let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+        launcher.launch(child, mating.ask.clone(), cancel);
+    }
+}
+
 /// The Session owns every worker even after TaskStop removes its task from Actions.
 #[derive(Default)]
 pub(super) struct Workers {

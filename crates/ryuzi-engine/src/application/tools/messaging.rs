@@ -2,10 +2,11 @@
 //! can reach, the Session's own name, and the checks and the lookup of a message's recipient
 //! (F12 R18, R19; fixtures/background/list-agents-and-send-message-120x40.json,
 //! list-agents-command-120x40.json and list-agents-command-print.json; the comparator's
-//! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js). Other Sessions
-//! (ticket 10), teammates (27) and the delivery to a sub-agent (56) or its resumption (57) are
-//! not built: a sub-agent the lookup finds is not sent to.
-use super::{Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
+//! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js). A message to a
+//! teammate, or from one, reaches its inbox ([`super::team`]). Other Sessions (ticket 10) and the
+//! delivery to a sub-agent (56) or its resumption (57) are not built: a sub-agent the lookup
+//! finds is not sent to.
+use super::{team, Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -44,6 +45,8 @@ pub fn is_tool(name: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Running,
+    /// A teammate that waits for mail.
+    Idle,
     Completed,
     Failed,
     /// Stopped before its end: by TaskStop, the background panel or a budget.
@@ -54,6 +57,7 @@ impl Status {
     fn word(self) -> &'static str {
         match self {
             Status::Running => "running",
+            Status::Idle => "idle",
             Status::Completed => "completed",
             Status::Failed => "failed",
             Status::Killed => "killed",
@@ -62,8 +66,8 @@ impl Status {
 }
 
 /// A background sub-agent of the main conversation, kept from its launch on, after its end too,
-/// for listing and lookup: its agent ID, the name its call gave, its type, when its call started
-/// it and its state.
+/// for listing and lookup, or a teammate of its roster: its agent ID, the name its call gave, its
+/// type, when its call started it and its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub id: String,
@@ -71,6 +75,8 @@ pub struct Listed {
     pub kind: String,
     pub started: Instant,
     pub status: Status,
+    /// Whether it is a teammate, listed apart from the sub-agents.
+    pub teammate: bool,
     ended: Option<Instant>,
 }
 
@@ -86,6 +92,23 @@ impl Listed {
             kind: kind.to_owned(),
             started,
             status: Status::Running,
+            teammate: false,
+            ended: None,
+        }
+    }
+
+    /// A teammate on the roster.
+    fn teammate(member: team::Teammate) -> Listed {
+        Listed {
+            id: member.id,
+            name: Some(member.name),
+            kind: member.kind,
+            started: member.started,
+            status: match member.idle {
+                true => Status::Idle,
+                false => Status::Running,
+            },
+            teammate: true,
             ended: None,
         }
     }
@@ -199,7 +222,7 @@ pub fn command_text(identity: &Identity, agents: &[Listed], now: Instant) -> Str
              running on this machine right now; peer messaging itself is available."
         );
     }
-    let rows = agents.iter().map(|agent| {
+    let row = |agent: &Listed| {
         let shown = match &agent.name {
             Some(name) => format!("{name}  ·  {}", agent.kind),
             None => agent.kind.clone(),
@@ -209,14 +232,26 @@ pub fn command_text(identity: &Identity, agents: &[Listed], now: Instant) -> Str
             agent.status.word(),
             age(now.saturating_duration_since(agent.started))
         )
-    });
-    format!("{own}\n\n{}", section(rows))
+    };
+    format!("{own}\n\n{}", sections(agents, row))
 }
 
-/// The heading of the sub-agents and their rows.
-fn section(rows: impl Iterator<Item = String>) -> String {
-    let rows: Vec<String> = rows.collect();
-    format!("Subagents ({}):\n{}", rows.len(), rows.join("\n"))
+/// The sub-agents and then the teammates, each under their heading with a row for each
+/// (team-in-process-120x40.json, t-life `list`; chunk-wyfs82a7.js `Mna`).
+fn sections(agents: &[Listed], row: impl Fn(&Listed) -> String) -> String {
+    let section = |heading: &str, teammate: bool| {
+        let rows: Vec<String> = agents
+            .iter()
+            .filter(|agent| agent.teammate == teammate)
+            .map(&row)
+            .collect();
+        (!rows.is_empty()).then(|| format!("{heading} ({}):\n{}", rows.len(), rows.join("\n")))
+    };
+    [section("Subagents", false), section("Teammates", true)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// What ListAgents gives the Model: this Session's name and ref in Ryuzi's words (ADR 0025 as
@@ -237,7 +272,7 @@ fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
              right now. A session shows up here once it starts."
         );
     }
-    let rows = agents.iter().map(|agent| {
+    let row = |agent: &Listed| {
         let shown = match &agent.name {
             Some(name) => format!("{name} [{}]", reference(&agent.id)),
             None => agent.id.clone(),
@@ -248,8 +283,8 @@ fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
             agent.status.word(),
             age(now.saturating_duration_since(agent.started))
         )
-    });
-    format!("{own}\n\n{}", section(rows))
+    };
+    format!("{own}\n\n{}", sections(agents, row))
 }
 
 /// The refusal of a SendMessage input before any lookup, in the comparator's words, which a
@@ -331,7 +366,31 @@ pub fn shown(content: &str) -> Option<String> {
 impl<E: Effects> Actions<E> {
     fn listed_agents_at(&mut self, now: Instant) -> Vec<Listed> {
         self.agents.listed.retain(|agent| agent.retained(now));
-        self.agents.listed.clone()
+        let mut agents = self.agents.listed.clone();
+        let members = self.agents.team.members();
+        agents.extend(members.into_iter().map(Listed::teammate));
+        agents
+    }
+
+    /// Delivers the SendMessage `call` to the teammate or, from a teammate, the lead it names:
+    /// the answer, or None when it names nobody on the team. The first sentence is the
+    /// comparator's, which a program parses; the rest is Ryuzi's own
+    /// (team-in-process-120x40.json, t-life and t-message).
+    fn deliver(&mut self, call: &ToolUse) -> Option<String> {
+        let from = self.judged().teammate.clone();
+        let to = call.text("to")?;
+        let (summary, text) = (
+            call.text("summary"),
+            call.text("message").unwrap_or_default(),
+        );
+        let (to, routing) = self.agents.team.send(from.as_deref(), to, summary, text)?;
+        let message = format!(
+            "Message sent to {to}'s inbox. A busy {to} reads it only once its current turn has \
+             ended."
+        );
+        let answer = json!({"success": true, "message": message, "msg_id": team::message_id(),
+            "routing": routing});
+        Some(answer.to_string())
     }
 
     /// The sub-agents of this conversation from their launches on, with the ends that arrived
@@ -369,7 +428,8 @@ impl<E: Effects> Actions<E> {
         let agents = self.listed_agents();
         let text = match call.name == LIST.name {
             true => tool_text(&self.identity(), &agents, Instant::now()),
-            false => answer(&agents, call, self.available(LIST.name)),
+            false => (self.deliver(call))
+                .unwrap_or_else(|| answer(&agents, call, self.available(LIST.name))),
         };
         let report = Report::Ran {
             grant,

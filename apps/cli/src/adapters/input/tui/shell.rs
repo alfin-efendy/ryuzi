@@ -687,6 +687,11 @@ impl Shell<'_> {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
                 }
+                // A line typed in a teammate's view goes to that teammate
+                // (fixtures/background/team-in-process-120x40.json, t-view `sent`).
+                Effect::Submit(prompt) if self.conversation.viewed_teammate().is_some() => {
+                    self.conversation.message_teammate(prompt.request());
+                }
                 Effect::Submit(prompt) if self.queue.is_empty() && self.can_drain() => {
                     self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
@@ -2793,7 +2798,19 @@ impl Shell<'_> {
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        if let Some(task) = agent {
+        let teammate = self.conversation.viewed_teammate();
+        if let (Some(task), Some(member)) = (agent, teammate) {
+            agent_hint = Some(format!(
+                "Message @{}…",
+                conversation::web_permission_text(&member.name, false)
+            ));
+            tip = None;
+            spinner = (!member.idle).then(|| {
+                let elapsed = conversation::duration(task.shell.started.elapsed());
+                format!("✽ Working… ({elapsed})")
+            });
+            group = Some(conversation::teammate_view(member, width));
+        } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
@@ -2868,7 +2885,8 @@ impl Shell<'_> {
                 .summary_notice
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
-                .or_else(|| self.conversation.dismissal()),
+                .or_else(|| self.conversation.dismissal())
+                .or_else(|| self.conversation.teammate_notice()),
             footer: self.prefilled(
                 self.composer
                     .footer()
@@ -2916,7 +2934,11 @@ impl Shell<'_> {
             }
         }
         shown.draft.agent = agent.map(|task| {
-            conversation::web_permission_text(&task.shell.description, false).into_owned()
+            let title = match teammate {
+                Some(member) => format!("@{}", member.name),
+                None => task.shell.description.clone(),
+            };
+            conversation::web_permission_text(&title, false).into_owned()
         });
         let frame = Frame {
             workspace: &self.shown,

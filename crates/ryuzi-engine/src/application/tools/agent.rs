@@ -11,6 +11,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::messaging::{Listed, Status};
+use super::team::{self, Team};
 
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
@@ -278,6 +279,9 @@ pub struct Switches {
     /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
     /// background.
     pub no_background: bool,
+    /// `RYUZI_EXPERIMENTAL_AGENT_TEAMS`: the Agent tool takes a name, and in the shell a named
+    /// call starts a teammate ([`team`]).
+    pub teams: bool,
 }
 
 impl Switches {
@@ -297,6 +301,7 @@ impl Switches {
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
             no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
+            teams: truthy("RYUZI_EXPERIMENTAL_AGENT_TEAMS"),
         }
     }
 }
@@ -454,6 +459,15 @@ pub struct Runner {
     /// The background sub-agents launched, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
+    /// The Session's teammates, which the main conversation's Actions, each teammate's and the
+    /// shell share.
+    pub team: Team,
+    /// Whether a named Agent call of the main conversation starts a teammate: the shell with
+    /// agent teams on.
+    teaming: bool,
+    /// The teammates the running Turn started that have no thread yet
+    /// ([`Actions::next_teammate`]).
+    mates: VecDeque<Queued>,
     pub(super) live: Option<SharedJudgement>,
     /// A worker follows the Session's policy, but works in its own checkout.
     pub(super) worktree_root: Option<PathBuf>,
@@ -554,6 +568,28 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// Starts each teammate with `start`, given `with`, at the Agent call that starts it, on a
+    /// thread of its own beside the Turn that runs (the shell).
+    pub fn start_teammates_with(
+        &mut self,
+        start: super::StartAgents<E>,
+        with: Box<dyn Any + Send>,
+    ) {
+        self.mate_starter = Some((start, with));
+    }
+
+    /// Whether teammates start at their calls ([`Actions::start_teammates_with`]).
+    pub fn starts_teammates(&self) -> bool {
+        self.mate_starter.is_some()
+    }
+
+    fn start_teammates(&mut self) {
+        if let Some((start, mut with)) = self.mate_starter.take() {
+            start(self, &mut *with);
+            self.mate_starter = Some((start, with));
+        }
+    }
+
     /// Where a background sub-agent's thread sends its end, for these Actions to take up.
     pub fn arrival(&self) -> std::sync::mpsc::Sender<super::Arrived> {
         self.arrivals.0.clone()
@@ -571,6 +607,8 @@ impl<E: Effects> Actions<E> {
     /// hand-over waiting in the channel must not keep a task alive.
     pub(in crate::application) fn discard_agents(&mut self) {
         self.agents.discard_launches();
+        self.agents.mates.clear();
+        self.agents.team.stop_all();
         // Their ends are dropped below, so the listing learns of the stop here.
         while let Some(active) = self.agents.active.pop() {
             self.agents.mark(&active.task.task.id, Status::Killed);
@@ -606,10 +644,10 @@ impl<E: Effects> Actions<E> {
         (arrived.then)();
     }
 
-    pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
-        let queued = self.agents.queued.pop_front()?;
-        let mut worker = Self::new(Default::default(), self.places(), effects());
-        worker.judgement = queued.child.judgement.clone();
+    /// Actions of their own for the sub-agent of `child`, on `effects`, which `cancel` stops.
+    fn worker(&mut self, effects: E, child: &Child, cancel: &Cancel) -> Self {
+        let mut worker = Self::new(Default::default(), self.places(), effects);
+        worker.judgement = child.judgement.clone();
         worker.agents = self.agents.for_worker();
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
@@ -619,12 +657,18 @@ impl<E: Effects> Actions<E> {
         worker.find_skills = self.find_skills;
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
-        let cancel = Cancel::default();
         worker.agents.ancestors.clone_from(&self.agents.ancestors);
         worker
             .agents
             .ancestors
-            .push((queued.child.turn.id.clone(), cancel.clone()));
+            .push((child.turn.id.clone(), cancel.clone()));
+        worker
+    }
+
+    pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
+        let queued = self.agents.queued.pop_front()?;
+        let cancel = Cancel::default();
+        let mut worker = self.worker(effects(), &queued.child, &cancel);
         let mut task = queued.task(None, Vec::new());
         if let Some(launched) = &mut task.launched {
             launched.summaries = worker.agents.summaries();
@@ -636,6 +680,20 @@ impl<E: Effects> Actions<E> {
         });
         worker.agents.queued.push_back(queued);
         Some((worker, cancel))
+    }
+
+    /// The next teammate waiting for a thread: its Actions, on `effects`, its task and the handle
+    /// that stops it, which its roster entry holds too.
+    pub fn next_teammate(
+        &mut self,
+        effects: impl FnOnce() -> E,
+    ) -> Option<(Self, Background, Cancel)> {
+        let queued = self.agents.mates.pop_front()?;
+        let cancel = queued.child.mate.clone()?;
+        let mut worker = self.worker(effects(), &queued.child, &cancel);
+        let task = queued.task(None, Vec::new());
+        worker.agents.queued.push_back(queued);
+        Some((worker, task, cancel))
     }
 
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
@@ -657,7 +715,7 @@ impl<E: Effects> Actions<E> {
             match status {
                 Status::Completed => stats.completed += 1,
                 Status::Failed => stats.failed += 1,
-                Status::Running | Status::Killed => {}
+                Status::Running | Status::Idle | Status::Killed => {}
             }
             if let Some(launched) = &end.ended.launched {
                 stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
@@ -753,6 +811,8 @@ struct Child {
     place: nesting::Place,
     /// Whether it runs in a worktree made for it ([`isolate`]).
     isolated: bool,
+    /// The handle that stops it, when it is a teammate: it waits for mail between its Turns.
+    mate: Option<Cancel>,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -975,6 +1035,7 @@ impl<E: Effects> Actions<E> {
         let foreground = switches.no_background && !shell;
         {
             let mut judged = self.judged();
+            judged.teams = switches.teams;
             judged.agents = Scope::Main;
             judged.agent_list = list(&agents, &built_ins);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
@@ -1006,6 +1067,8 @@ impl<E: Effects> Actions<E> {
             foreground,
             max_turns,
             stats: Stats::default(),
+            // Print mode has no team (team-in-process-print.json, on).
+            teaming: switches.teams && shell,
             ..Runner::default()
         };
     }
@@ -1172,6 +1235,28 @@ fn forced(spec: ToolSpec) -> ToolSpec {
     };
     ToolSpec { schema, ..spec }
 }
+
+/// The Agent tool `spec` with the members agent teams add, before `isolation`
+/// (fixtures/background/team-in-process-print.json, on). Each schema is made once.
+pub(super) fn teamed(spec: ToolSpec) -> ToolSpec {
+    static MADE: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let schema = match made.iter().find(|(from, _)| *from == spec.schema) {
+        Some((_, schema)) => *schema,
+        None => {
+            let added = format!("{TEAM_MEMBERS}{ISOLATION_MEMBER}");
+            let schema: &str = Box::leak(spec.schema.replacen(ISOLATION_MEMBER, &added, 1).into());
+            made.push((spec.schema, schema));
+            schema
+        }
+    };
+    ToolSpec { schema, ..spec }
+}
+
+const ISOLATION_MEMBER: &str = r#""isolation":"#;
+const TEAM_MEMBERS: &str = r#""name":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$","description":"A name for the agent: SendMessage reaches it under this name while it runs"},"team_name":{"type":"string","description":"Deprecated and ignored: a session has one team"},"mode":{"type":"string","enum":["acceptEdits","auto","bypassPermissions","default","dontAsk","plan"],"description":"Deprecated and ignored: a sub-agent takes this session's permission mode unless its agent type sets one"},"#;
 
 /// The model member of the Agent tool's schema in print mode.
 const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"#;
@@ -1472,6 +1557,7 @@ fn prepare<E: Effects>(
     call: &ToolUse,
     history: &[Message],
     model: &str,
+    teammate: bool,
 ) -> Result<Child, String> {
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
@@ -1508,7 +1594,12 @@ fn prepare<E: Effects>(
     let named_isolation = (call.text("isolation"))
         .or_else(|| defined.and_then(|defined| defined.isolation.as_deref()));
     let isolated = isolation(actions, named_isolation, forked)?;
-    let place = nesting::place(actions)?;
+    // A teammate takes none of the places among the sub-agents running, as the comparator
+    // counts none for it (chunk-g998fret.js).
+    let place = match teammate {
+        true => nesting::Place::workflow(),
+        false => nesting::place(actions)?,
+    };
     let apart = actions.agents.fork == Fork::Apart;
     let stats = &mut actions.agents.stats;
     stats.launched_at(place.depth);
@@ -1590,6 +1681,10 @@ fn prepare<E: Effects>(
     };
     let turn = AgentTurn::chosen(id, model, effort);
     child.mcp_tools.clear();
+    let frame = match teammate {
+        true => team::INSTRUCTIONS,
+        false => FRAME,
+    };
     if let Some(file) = &file {
         if let Err(text) = restrict(&mut child, file, shell) {
             actions.agents.stats.failed += 1;
@@ -1597,9 +1692,13 @@ fn prepare<E: Effects>(
         }
         if let Some(main) = context.system.get_mut(2) {
             main.text = match file.instructions.as_str() {
-                "" => FRAME.to_owned(),
-                body => format!("{body}\n\n{FRAME}"),
+                "" => frame.to_owned(),
+                body => format!("{body}\n\n{frame}"),
             };
+        }
+    } else if teammate {
+        if let Some(main) = context.system.get_mut(2) {
+            team::INSTRUCTIONS.clone_into(&mut main.text);
         }
     }
     if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
@@ -1633,6 +1732,7 @@ fn prepare<E: Effects>(
         fork: None,
         place,
         isolated,
+        mate: None,
     })
 }
 
@@ -1789,6 +1889,7 @@ impl Template {
             fork: None,
             place: nesting::Place::workflow(),
             isolated: false,
+            mate: None,
         };
         let queued = Queued {
             child,
@@ -1847,6 +1948,7 @@ fn fork_child<E: Effects>(
         fork: Some((messages, tools)),
         place,
         isolated: false,
+        mate: None,
     }
 }
 
@@ -2179,8 +2281,13 @@ fn drive<E: Effects>(
     let mut terminated = false;
     let mut messages = match &child.fork {
         Some((messages, _)) => messages.clone(),
+        None if child.mate.is_some() => {
+            let task = Team::first_prompt(&child.description, &child.prompt);
+            vec![Message::User(task)]
+        }
         None => vec![Message::User(child.prompt.clone())],
     };
+    let team = actions.agents.team.clone();
     let result = loop {
         let result = run_with_hooks(
             actions,
@@ -2242,6 +2349,9 @@ fn drive<E: Effects>(
                     _ => error,
                 })?;
                 last = reply.usage.clone();
+                if child.mate.is_some() && conversation {
+                    team.replied(&child.turn.id, tokens(&last));
+                }
                 let requested = reply.content.iter().filter_map(|content| match content {
                     Content::ToolUse(tool) if conversation && print => Some(tool),
                     _ => None,
@@ -2286,6 +2396,25 @@ fn drive<E: Effects>(
             record,
             before,
         );
+        // A teammate tells the lead how its Turn ended and waits for mail: its next Turn has
+        // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
+        // Turn alone.
+        if child.mate.is_some() {
+            let outcome = match &result {
+                Ok(turn) if !cancel.is_cancelled() => Ok(turn.reply.text.as_str()),
+                Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => Err(reason.as_str()),
+                _ => break result,
+            };
+            team.turn_ended(&child.turn.id, outcome);
+            if let Ok(turn) = result {
+                messages.extend(turn.messages);
+            }
+            let Some(prompt) = team.wait(&child.turn.id, cancel) else {
+                break Err(TurnError::Interrupted);
+            };
+            messages.push(Message::User(prompt));
+            continue;
+        }
         // The shell's background sub-agent waits for its own sub-agents once its Turn has ended, and
         // hears of their ends in a Turn of its own (nested-agents-held-120x40.json).
         let turn = match result {
@@ -2339,6 +2468,51 @@ fn drive<E: Effects>(
         }
         Err(error) => Err(error),
     }
+}
+
+/// Starts `child` as a teammate called `name`, for the Agent call `call`: it takes a place on the
+/// roster under a free name, with an agent ID of its own, and a thread of its own takes it up at
+/// once ([`Actions::next_teammate`]). The call's result (fixtures/background/
+/// team-in-process-120x40.json, t-life).
+fn spawn<E: Effects>(
+    actions: &mut Actions<E>,
+    call: &ToolUse,
+    name: &str,
+    mut child: Child,
+) -> String {
+    let name = actions.agents.team.free_name(name);
+    let id = format!(
+        "a{name}-{:016x}",
+        RandomState::new().hash_one(child.started)
+    );
+    child.turn.id.clone_from(&id);
+    {
+        let mut judged = judged(&child.judgement);
+        judged.teammate = Some(name.clone());
+        // A teammate is offered SendMessage itself, not as a deferred tool
+        // (team-in-process-120x40.json, t-life, request 4).
+        judged.discovery.loaded.insert(super::messaging::SEND.name);
+    }
+    let cancel = Cancel::default();
+    child.mate = Some(cancel.clone());
+    let description = call.text("description").unwrap_or_default().to_owned();
+    let joining = team::Joining {
+        name: name.clone(),
+        id: id.clone(),
+        kind: child.kind.clone(),
+        description: description.clone(),
+        prompt: child.prompt.clone(),
+        call: call.id.clone(),
+    };
+    actions.agents.team.join(joining, cancel);
+    actions.agents.mates.push_back(Queued {
+        child,
+        call: call.id.clone(),
+        description,
+        file: PathBuf::new(),
+    });
+    actions.start_teammates();
+    team::launch_text(&id, &name)
 }
 
 /// Launches `child` in the background for the Agent call `call`, described as `description`, or
@@ -2424,13 +2598,48 @@ pub(super) fn run_with_questions<E: Effects>(
         shell: None,
         change: None,
     };
-    let mut child = match prepare(actions, call, history, model) {
+    // The roster is flat, and a teammate's own sub-agents run within their calls
+    // (fixtures/background/team-in-process-120x40.json, t-nested and t-nofork; chunk-g998fret.js,
+    // `subagent_nested_teammate` and `subagent_teammate_background_denied`).
+    let by_teammate = actions.judged().teammate.is_some();
+    let named = call.text("name").filter(|name| !name.is_empty());
+    if by_teammate {
+        if named.is_some() {
+            return refused(team::NESTED.to_owned());
+        }
+        if (call.input.get("run_in_background")).is_some_and(|value| value == true) {
+            return refused(team::BACKGROUND.to_owned());
+        }
+    }
+    // A named call of the main conversation starts a teammate, unless it asks for a checkout or
+    // a fork of its own (chunk-g998fret.js, `spawnTeammate`).
+    let main = actions.judged().agents == Scope::Main;
+    let teammate = named.filter(|_| {
+        actions.agents.teaming
+            && main
+            && call.text("subagent_type") != Some(FORK)
+            && call.text("isolation").is_none()
+            && call.text("cwd").is_none()
+    });
+    let mut child = match prepare(actions, call, history, model, teammate.is_some()) {
         Ok(child) => child,
         Err(text) => return refused(text),
     };
+    if by_teammate && child.background {
+        return refused(format!(
+            "In-process teammates cannot spawn background agents: agent type '{}' is defined \
+             with background: true.",
+            child.kind
+        ));
+    }
+    if let Some(name) = teammate.filter(|_| !child.isolated) {
+        let text = spawn(actions, call, name, child);
+        return Ok((ToolResult::ran(&call.id, text, None), ran));
+    }
     // The disable switch (ticket 13) keeps every sub-agent in the foreground, a print mode
     // sub-agent's own launch (ticket 02) included.
     let background = !actions.agents.foreground
+        && !by_teammate
         && nesting::headless(actions, call, &child).unwrap_or_else(|| {
             actions.judged().background_agents
                 || actions.agents.fork == Fork::Apart

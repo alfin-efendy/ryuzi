@@ -138,6 +138,7 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            team: self.team.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }
@@ -343,7 +344,7 @@ mod tests {
         };
         for held in [0, 1] {
             let _held = (held == 1).then(|| place(&mut actions).unwrap());
-            let refused = super::super::prepare(&mut actions, &call, &[], "model").err();
+            let refused = super::super::prepare(&mut actions, &call, &[], "model", false).err();
             assert_eq!(refused.as_deref(), Some(super::super::NO_REPOSITORY));
             assert_eq!(actions.agents.running.count(), held);
             assert_eq!(actions.agents.stats.refused_concurrency, 0);

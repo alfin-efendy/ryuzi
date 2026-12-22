@@ -63,6 +63,11 @@ pub struct Judgement {
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
+    /// The teammate whose calls these are, its own sub-agents' included ([`super::team`]).
+    pub(super) teammate: Option<String>,
+    /// Whether agent teams are on: the Agent tool then takes a name and its ignored members
+    /// (fixtures/background/team-in-process-print.json, on).
+    pub(super) teams: bool,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -384,10 +389,13 @@ impl Judgement {
             .filter(|tool| !needs_shell(tool.name) || shell)
             .chain(self.structured_spec())
             .collect::<Vec<_>>();
-        let spec = match self.background_agents {
+        let mut spec = match self.background_agents {
             true => Some(agent::SHELL),
             false => self.agent_spec,
         };
+        if self.teams {
+            spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
         if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
                 *agent = spec;
@@ -622,6 +630,8 @@ impl<E: Effects> Actions<E> {
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 foreground_child: false,
+                teammate: None,
+                teams: false,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -667,6 +677,7 @@ impl<E: Effects> Actions<E> {
             taken: Default::default(),
             untold: Vec::new(),
             starter: None,
+            mate_starter: None,
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
@@ -870,6 +881,8 @@ impl<E: Effects> Actions<E> {
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         self.agents.listed.clear();
+        // The roster is the Session's (ADR 0094; /clear with teammates is not measured).
+        self.agents.team.stop_all();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

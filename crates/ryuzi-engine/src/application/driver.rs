@@ -27,7 +27,7 @@ use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
-    self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
+    self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
     Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
@@ -1226,7 +1226,7 @@ fn run<E: Effects>(
             };
             // What the background sub-agents this Turn starts at their calls run with: they send
             // on the Model that answers the Turn then, a fallback's after a fallback.
-            let starts = actions.starts_agents();
+            let starts = actions.starts_agents() || actions.starts_teammates();
             let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
             let launching = |outgoing: &Outgoing| {
                 if starts {
@@ -1626,8 +1626,10 @@ fn run<E: Effects>(
                             report: report.clone(),
                             // MCP results are visible until the next reply.
                             content: match report {
+                                // A teammate's launch too: it draws its call alone.
                                 _ if call.name == "Agent"
-                                    && result.outcome == Outcome::Ran(Some(true)) =>
+                                    && (result.outcome == Outcome::Ran(Some(true))
+                                        || result.content.starts_with(team::SPAWNED)) =>
                                 {
                                     result.content.clone()
                                 }
@@ -2427,6 +2429,26 @@ impl<E: Effects + Send + 'static> Handle<E> {
             mask,
             model: Arc::new(model),
         });
+    }
+
+    /// Starts each teammate the Session's main conversation spawns at its Agent call, on a
+    /// thread of its own with Actions of its own on `effects`, on the Provider, account and Model
+    /// that answer the running Turn (the shell; ADR 0094). Each question a teammate has goes on
+    /// `ask`.
+    pub fn start_teammates_at_launch(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        ask: mpsc::Sender<launcher::Asked>,
+    ) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let mating = launcher::Mating {
+            session: self.owner.session.clone(),
+            effects: Arc::new(effects),
+            ask,
+        };
+        lock(actions).start_teammates_with(launcher::start_teammates::<E>, Box::new(mating));
     }
 
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the

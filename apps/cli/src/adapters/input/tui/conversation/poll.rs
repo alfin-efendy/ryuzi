@@ -353,20 +353,30 @@ impl Conversation {
                     launched = launch;
                     break (result, request_failed);
                 }
-                event => running.tool_event(
-                    event,
-                    now,
-                    CallContext {
-                        model: self.chat.model_id(),
-                        places: self.places.as_ref(),
-                        mode: tools::judged(&self.judgement).shell_mode(),
-                        mcp: &self.mcp,
-                        flat: self.flat,
-                        preferences: &self.preferences,
-                    },
-                    transcript,
-                    &mut self.usage,
-                ),
+                event => {
+                    // The completion row that waited for a teammate this call stopped comes
+                    // under the call's rows (team-in-process-120x40.json, t-stop).
+                    let stop = matches!(&event, Event::Answered { content, .. }
+                        if tools::team::stopped_teammate(content).is_some());
+                    running.tool_event(
+                        event,
+                        now,
+                        CallContext {
+                            model: self.chat.model_id(),
+                            places: self.places.as_ref(),
+                            mode: tools::judged(&self.judgement).shell_mode(),
+                            mcp: &self.mcp,
+                            flat: self.flat,
+                            preferences: &self.preferences,
+                        },
+                        transcript,
+                        &mut self.usage,
+                    );
+                    if stop {
+                        self.agents.mates.refresh(now);
+                        transcript.extend(self.agents.mates.completion(&self.preferences));
+                    }
+                }
             }
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
@@ -465,18 +475,25 @@ impl Conversation {
             self.drop_failed_point();
         }
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
-        let worked = |conversation: &Conversation| {
+        let worked = |conversation: &mut Conversation| {
             let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
             if let Some(waiting) = conversation.agents.waiting() {
-                return Entry::Row(waiting);
+                return Some(Entry::Row(waiting));
+            }
+            // With teammates on the roster the row comes once they are gone
+            // (team-in-process-120x40.json, t-life and t-kill).
+            if !conversation.agents.mates.is_empty() {
+                let since = now.checked_sub(elapsed).unwrap_or(now);
+                conversation.agents.mates.worked_since.get_or_insert(since);
+                return None;
             }
             let mut row = worked_row(elapsed, &clock);
             if conversation.background_count() == Some(1) {
                 row.push_str(STILL_RUNNING);
             }
-            Entry::Row(row)
+            Some(Entry::Row(row))
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
@@ -534,11 +551,11 @@ impl Conversation {
                     .any(|m| matches!(m, Message::UserBlocks(_) | Message::System(_))) =>
             {
                 self.chat.finish_with(turn.messages);
-                transcript.push(worked(self));
+                transcript.extend(worked(self));
             }
             Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.push(worked(self));
+                transcript.extend(worked(self));
             }
             Err(error) => {
                 self.check_go_access();
