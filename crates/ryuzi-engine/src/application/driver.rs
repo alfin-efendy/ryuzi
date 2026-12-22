@@ -989,7 +989,7 @@ fn run<E: Effects>(
         let _ = send.send(Event::Notice(text));
     };
     let resumed = recorded_before.is_some();
-    let mut prepare = || -> Result<_, PromptFailure> {
+    let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
             return Ok(context);
         }
