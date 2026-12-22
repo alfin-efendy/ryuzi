@@ -939,9 +939,14 @@ impl Outgoing {
         interrupt: &Interrupt,
         compacting: impl Fn() + Sync,
     ) -> Option<Result<(Option<String>, Reply), TurnError>> {
+        // The summary keeps the last tool exchange, so it needs a reply before that one: the
+        // first Turn of a print run compacts after its second round, never after its first
+        // (stock fix-compact-window sonnet55-two-rounds; n112 ac2-midturn-print, too_few_groups).
+        let tail = crate::domain::journal::paired_tool_tail(messages)?;
         if settings.disabled
-            || !enough_history(messages)
-            || crate::domain::journal::paired_tool_tail(messages).is_none()
+            || !messages[..tail].iter().any(|message| {
+                matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+            })
         {
             return None;
         }
