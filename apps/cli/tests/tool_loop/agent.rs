@@ -1519,10 +1519,11 @@ fn exclusions_leave_nothing() {
     // without one (ADR 0093; fixtures/background/workflow-agent-types-print.json,
     // agentLeftCases). Without a list, what a sub-agent has holds the worktree tools
     // (subagent-worktree-print.json, child-enter), Agent below the spawn depth limit,
-    // SendMessage and, in the foreground, ListAgents.
+    // SendMessage, the Cron tools (subagent-types-print.json) and, in the foreground, ListAgents.
     let all = concat!(
         "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, ",
-        "NotebookEdit, TaskStop, WebFetch, WebSearch, ListAgents, SendMessage, Agent"
+        "NotebookEdit, TaskStop, WebFetch, WebSearch, ListAgents, SendMessage, Agent, ",
+        "CronCreate, CronDelete, CronList"
     );
     for (fields, listed) in [
         (

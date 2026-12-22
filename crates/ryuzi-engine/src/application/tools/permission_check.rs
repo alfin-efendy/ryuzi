@@ -790,6 +790,16 @@ impl<E: Effects> Actions<E> {
                 return refused(bash::no_task(id));
             }
         }
+        // The Cron tools check their input, the expression and what it names before any
+        // permission decision, so a refusal lists no denial and has no meta
+        // (fixtures/background/cron-print.json, main and fifty-one).
+        if cron::is_tool(name) {
+            match self.cron_check(call) {
+                Ok(()) => {}
+                Err(Some(text)) => return refused(text),
+                Err(None) => return invalid(),
+            }
+        }
         let denied = |denial| {
             let result = ToolResult::not_run(&call.id, denial_text(name, &denial));
             match denial {
@@ -1059,6 +1069,7 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
+                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
                 (name, ..)
                     if judged
                         .structured_spec()

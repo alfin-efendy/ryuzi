@@ -350,6 +350,11 @@ pub trait Effects {
     fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)>;
     /// Writes `content` to `path`, making its folder if it is missing.
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
+    /// Puts a file with `content` in the place of the one at `path`, making its folder if it is
+    /// missing: who reads it meanwhile gets the old or the new content whole.
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        self.write(path, content)
+    }
     /// Create exclusively or replace the expected file. Return the writer's identity.
     fn write_plan(
         &mut self,
@@ -407,6 +412,15 @@ pub trait Effects {
     }
     /// Removes the outputs the Session saved when the process exits, as print mode asks.
     fn discard_outputs_on_exit(&mut self) {}
+    /// How far local time is ahead of UTC at the UTC instant `at`, both in milliseconds, for the
+    /// schedules of the Cron tools; UTC where the local time zone is not known.
+    fn local_offset_ms(&self, _at: i64) -> i64 {
+        0
+    }
+    /// When this process started, as the system counts it, which a durable Cron job records.
+    fn process_started(&self) -> Option<u64> {
+        None
+    }
     /// Makes the worktree an EnterWorktree call asks for in the repository that holds `working`,
     /// named `name` or a generated name, with the `worktree` settings of `working`'s project, and
     /// locks it for this process (ADR 0087).
@@ -499,7 +513,8 @@ pub enum Report {
     },
     /// EnterWorktree or ExitWorktree ran under this grant, the Workspace grant standing for the
     /// tool's own check; `record` is what the comparator's records report of it: the moves'
-    /// object, or the failure's text (fixtures/background/worktree-tools-print.json).
+    /// object, or the failure's text (fixtures/background/worktree-tools-print.json). So did a
+    /// Cron tool, `record` its result's object (fixtures/background/cron-print.json).
     Worktree { grant: Grant, record: Value },
     /// Workflow ran under this grant; `record` is what the comparator's records report of it: the
     /// launch's object, or that of a script that failed to compile
@@ -801,6 +816,10 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).write(path, content)
     }
 
+    fn replace(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        (**self).replace(path, content)
+    }
+
     fn write_plan(
         &mut self,
         path: &Path,
@@ -861,6 +880,14 @@ impl Effects for Box<dyn Effects + Send> {
         cancel: &Cancel,
     ) -> web_fetch::Fetched {
         (**self).fetch(fetch, results, cancel)
+    }
+
+    fn local_offset_ms(&self, at: i64) -> i64 {
+        (**self).local_offset_ms(at)
+    }
+
+    fn process_started(&self) -> Option<u64> {
+        (**self).process_started()
     }
 }
 

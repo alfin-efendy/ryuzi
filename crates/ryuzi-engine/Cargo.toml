@@ -31,6 +31,8 @@ regex-syntax = "0.8.12"
 serde_json.workspace = true
 # Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
 unicode-segmentation.workspace = true
+# Cell widths, for cutting a scheduled prompt to its row as the shell measures it.
+unicode-width = "0.2.0"
 time = { version = "0.3.53", features = ["parsing"] }
 # IANA `timeZone` names for the transcript clocks, from the bundled database only (ADR 0086): no
 # system zone lookup and no host zoneinfo.
