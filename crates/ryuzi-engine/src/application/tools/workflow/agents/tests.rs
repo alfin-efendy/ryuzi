@@ -4,6 +4,7 @@
 //! chunk-dy1shxyf.js `ro`, `Bs`), with the recorded label of a call
 //! (fixtures/background/workflow-agents-print.json, task_progress records).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,7 +15,6 @@ use super::*;
 use crate::application::workflow::{Call, Settlement};
 
 const WAIT: Duration = Duration::from_secs(10);
-const QUIET: Duration = Duration::from_millis(150);
 
 #[test]
 fn without_an_override_the_limit_is_the_processors_less_two_from_2_to_16() {
@@ -56,13 +56,24 @@ fn an_invalid_override_leaves_the_formula() {
     }
 }
 
-/// A job that tells when it started and returns when the test lets it.
-fn held(started: &Sender<usize>, n: usize) -> (Job, Sender<()>) {
+/// How many of a test's jobs run now, and the most that ever ran at once.
+#[derive(Default)]
+struct Flight {
+    now: AtomicUsize,
+    most: AtomicUsize,
+}
+
+/// A job that tells when it started and returns when the test lets it, counted in `flight`
+/// while it runs.
+fn held(flight: &Arc<Flight>, started: &Sender<usize>, n: usize) -> (Job, Sender<()>) {
     let (release, released) = mpsc::channel::<()>();
-    let started = started.clone();
+    let (flight, started) = (flight.clone(), started.clone());
     let job: Job = Box::new(move || {
+        let now = flight.now.fetch_add(1, Ordering::SeqCst) + 1;
+        flight.most.fetch_max(now, Ordering::SeqCst);
         let _ = started.send(n);
         let _ = released.recv_timeout(WAIT);
+        flight.now.fetch_sub(1, Ordering::SeqCst);
     });
     (job, release)
 }
@@ -70,17 +81,19 @@ fn held(started: &Sender<usize>, n: usize) -> (Job, Sender<()>) {
 #[test]
 fn a_gate_runs_its_limit_at_once_and_starts_the_next_waiting_job_when_one_returns() {
     let gate = Gate::new(2);
+    let flight = Arc::new(Flight::default());
     let (started, starts) = mpsc::channel();
-    let jobs: Vec<_> = (0..3).map(|n| held(&started, n)).collect();
+    let jobs: Vec<_> = (0..3).map(|n| held(&flight, &started, n)).collect();
     let mut releases = Vec::new();
     for (job, release) in jobs {
         assert!(gate.submit(job));
         releases.push(release);
     }
+    // Two run and the third waits in line, before any of them returned.
+    assert_eq!(gate.load(), (2, 1));
     let mut first: Vec<_> = (0..2).map(|_| starts.recv_timeout(WAIT).unwrap()).collect();
     first.sort_unstable();
     assert_eq!(first, [0, 1]);
-    assert_eq!(starts.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
     assert_eq!(gate.load(), (2, 1));
     // The second job returns first: the third starts in its slot.
     releases[1].send(()).unwrap();
@@ -89,32 +102,41 @@ fn a_gate_runs_its_limit_at_once_and_starts_the_next_waiting_job_when_one_return
     releases[2].send(()).unwrap();
     gate.close();
     assert_eq!(gate.load(), (0, 0));
+    assert_eq!(
+        flight.most.load(Ordering::SeqCst),
+        2,
+        "never more than the limit"
+    );
 }
 
 #[test]
 fn a_gate_of_one_runs_its_jobs_one_at_a_time_in_order() {
     let gate = Gate::new(1);
+    let flight = Arc::new(Flight::default());
     let (started, starts) = mpsc::channel();
     let mut releases = Vec::new();
     for n in 0..4 {
-        let (job, release) = held(&started, n);
+        let (job, release) = held(&flight, &started, n);
         assert!(gate.submit(job));
         releases.push(release);
     }
     for (n, release) in releases.iter().enumerate() {
         assert_eq!(starts.recv_timeout(WAIT), Ok(n));
-        assert_eq!(starts.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
+        // The job runs and the later ones wait in line.
+        assert_eq!(gate.load(), (1, 3 - n));
         release.send(()).unwrap();
     }
     gate.close();
+    assert_eq!(flight.most.load(Ordering::SeqCst), 1, "one at a time");
 }
 
 #[test]
 fn two_gates_do_not_share_their_slots() {
     let (one, two) = (Gate::new(1), Gate::new(1));
+    let flight = Arc::new(Flight::default());
     let (started, starts) = mpsc::channel();
-    let (a, release_a) = held(&started, 1);
-    let (b, release_b) = held(&started, 2);
+    let (a, release_a) = held(&flight, &started, 1);
+    let (b, release_b) = held(&flight, &started, 2);
     assert!(one.submit(a));
     assert!(two.submit(b));
     let mut both = [
@@ -132,9 +154,12 @@ fn two_gates_do_not_share_their_slots() {
 #[test]
 fn closing_a_gate_drops_the_waiting_jobs_and_waits_for_the_running_ones() {
     let gate = Gate::new(1);
+    let flight = Arc::new(Flight::default());
     let (started, starts) = mpsc::channel();
-    let (first, release) = held(&started, 0);
-    let (second, _never) = held(&started, 1);
+    let (first, release) = held(&flight, &started, 0);
+    // The waiting job holds the only sender of `dropped`: it is gone once the job is dropped.
+    let (kept, dropped) = mpsc::channel::<()>();
+    let second: Job = Box::new(move || kept.send(()).unwrap());
     assert!(gate.submit(first));
     assert!(gate.submit(second));
     assert_eq!(starts.recv_timeout(WAIT), Ok(0));
@@ -142,14 +167,18 @@ fn closing_a_gate_drops_the_waiting_jobs_and_waits_for_the_running_ones() {
         let gate = gate.clone();
         std::thread::spawn(move || gate.close())
     };
-    std::thread::sleep(QUIET);
+    assert_eq!(
+        dropped.recv_timeout(WAIT),
+        Err(RecvTimeoutError::Disconnected),
+        "close dropped the waiting job without running it"
+    );
     assert!(!closing.is_finished(), "close waits for the running job");
     release.send(()).unwrap();
     closing.join().unwrap();
-    assert_eq!(starts.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
-    let (late, _) = held(&started, 2);
+    let (late, _) = held(&flight, &started, 2);
     assert!(!gate.submit(late));
     assert_eq!(gate.load(), (0, 0));
+    assert!(starts.try_recv().is_err(), "no job started after the first");
 }
 
 /// One attempt a test's runner was asked for: its prompt, label and stall time, where the test
@@ -183,6 +212,8 @@ fn workers() -> (Start, Workers) {
                 Err(_) => {
                     return Spawned {
                         usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
                     }
@@ -204,12 +235,20 @@ fn usage(input: u64, output: u64) -> Usage {
 fn completed(text: &str, tokens: u64, tool_uses: usize) -> Spawned {
     Spawned {
         usage: usage(12, 5),
-        end: End::Completed(Final {
-            text: text.into(),
-            tokens,
-            tool_uses,
-            duration_ms: 1,
-        }),
+        tokens,
+        tool_uses,
+        end: End::Completed(text.into()),
+        denials: Vec::new(),
+    }
+}
+
+/// An attempt that ended as `end` after its replies counted `tokens` and `tool_uses`.
+fn ended(end: End, tokens: u64, tool_uses: usize) -> Spawned {
+    Spawned {
+        usage: Usage::default(),
+        tokens,
+        tool_uses,
+        end,
         denials: Vec::new(),
     }
 }
@@ -243,12 +282,8 @@ impl Pending {
         self.settled.recv_timeout(WAIT).expect("an answer").1
     }
 
-    fn unanswered(&self) -> bool {
-        self.settled.recv_timeout(QUIET).is_err()
-    }
-
     /// No answer has come so far.
-    fn unanswered_now(&self) -> bool {
+    fn unanswered(&self) -> bool {
         self.settled.try_recv().is_err()
     }
 }
@@ -340,10 +375,8 @@ fn calls_over_the_limit_wait_in_order_and_start_as_slots_free() {
         (zero.0.as_str(), one.0.as_str()),
         (&*framed("ZERO"), &*framed("ONE"))
     );
-    assert!(
-        workers.attempts.recv_timeout(QUIET).is_err(),
-        "the third waits"
-    );
+    // The third waits in line for a slot.
+    assert_eq!(agents.0.gate.load(), (2, 1));
     let states: Vec<_> = agents.rows().iter().map(|row| row.state).collect();
     assert_eq!(states, [State::Running, State::Running, State::Queued]);
     one.3.send(completed("B", 13, 0)).unwrap();
@@ -369,11 +402,16 @@ fn a_failed_attempt_answers_null_counts_an_error_and_frees_its_slot() {
     let (_, _, _, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
     end.send(Spawned {
         usage: usage(12, 5),
-        end: End::Failed("Agent terminated early due to an API error: boom".into()),
-        denials: Vec::new(),
+        ..ended(
+            End::Failed("Agent terminated early due to an API error: boom".into()),
+            13,
+            2,
+        )
     })
     .unwrap();
-    assert_eq!(failing.answer(), Settlement::Value(None));
+    // The reference's agent() gives null for an agent that failed (chunk-dy1shxyf.js,
+    // `if(A.apiError){...return null}`), as the Callbacks contract says: not undefined.
+    assert_eq!(failing.answer(), Settlement::Value(Some(Value::Null)));
     let (prompt, _, _, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
     assert_eq!(prompt, framed("next"));
     end.send(completed("", 13, 0)).unwrap();
@@ -383,8 +421,100 @@ fn a_failed_attempt_answers_null_counts_an_error_and_frees_its_slot() {
         (counts.agents, counts.done, counts.errors, counts.empty),
         (2, 1, 1, 1)
     );
+    // The failed agent's tokens and tool uses count as well (chunk-j66yfj5v.js `R6l` sums
+    // every agent row; chunk-dy1shxyf.js `dn` reports them with the error).
+    assert_eq!((counts.tokens, counts.tool_uses), (26, 2));
     assert_eq!(agents.rows()[0].state, State::Failed);
     agents.stop();
+}
+
+/// An attempt that ends stopped while the run goes on (its runner's thread ended without a
+/// completion) fails its call with null and frees its slot: the script does not wait forever.
+#[test]
+fn an_attempt_stopped_while_the_run_goes_on_answers_null_and_frees_its_slot() {
+    let (start, workers) = workers();
+    let agents = Agents::new(start, 1, None, None);
+    let lost = call(&agents, "lost", None, None);
+    let next = call(&agents, "next", None, None);
+    let (.., end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
+    end.send(ended(End::Stopped, 0, 0)).unwrap();
+    assert_eq!(lost.answer(), Settlement::Value(Some(Value::Null)));
+    let (prompt, .., end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(prompt, framed("next"));
+    end.send(completed("done", 13, 0)).unwrap();
+    assert_eq!(next.answer(), Settlement::Value(Some(json!("done"))));
+    assert_eq!((agents.counts().errors, agents.counts().stopped), (1, 0));
+    agents.stop();
+}
+
+/// A result of white space alone counts as empty, as the reference trims a result's preview
+/// before it tests it (chunk-dy1shxyf.js `Gt`; chunk-j66yfj5v.js `ge`).
+#[test]
+fn a_result_of_white_space_alone_counts_as_empty() {
+    let (start, workers) = workers();
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "blank", None, None);
+    let (.., end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
+    end.send(completed(" \n\t", 13, 0)).unwrap();
+    assert_eq!(pending.answer(), Settlement::Value(Some(json!(" \n\t"))));
+    assert_eq!(agents.counts().empty, 1);
+    agents.stop();
+}
+
+/// A stallMs too long for a clock to hold sets no stall time: the call runs, and the script's
+/// thread does not panic.
+#[test]
+fn a_stall_option_beyond_any_clock_sets_no_stall_time() {
+    let (start, workers) = workers();
+    let agents = Agents::new(start, 1, None, Some(Duration::from_secs(9)));
+    let pending = call(&agents, "long", Some(json!({"stallMs": 1e300})), None);
+    let (_, _, stall, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(stall, None);
+    end.send(completed("ok", 13, 0)).unwrap();
+    assert_eq!(pending.answer(), Settlement::Value(Some(json!("ok"))));
+    agents.stop();
+}
+
+/// When the script returns while an agent it did not wait for still runs, the run stops that
+/// agent before its end is sent, not once the main conversation takes the end up (chunk-j66yfj5v.js
+/// `O`: the task's abort as it settles), and a completed run counts it as failed (`G`).
+#[test]
+fn a_run_that_returns_stops_its_running_agents_before_its_end_is_sent() {
+    let (start, workers) = workers();
+    let agents = Agents::new(start, 2, None, None);
+    let mut runs = super::super::Runs::default();
+    let script = "export const meta = { name: 'loose', description: 'Leave one agent running' };\n\
+                  agent('held');\n\
+                  return await agent('quick');";
+    let tool = super::super::super::tests::call(
+        "toolu_wf44",
+        "Workflow",
+        &json!({ "script": script }).to_string(),
+    );
+    let runner: Arc<dyn crate::application::workflow::Runner + Send + Sync> =
+        Arc::new(crate::adapters::output::workflow::QuickJs::default());
+    let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
+    super::super::launch(&tool, runner, &mut runs, None, Some(agents), output).unwrap();
+    let mut started = [
+        workers.attempts.recv_timeout(WAIT).unwrap(),
+        workers.attempts.recv_timeout(WAIT).unwrap(),
+    ];
+    started.sort_by_key(|attempt| attempt.0 != framed("held"));
+    let [held, quick] = started;
+    quick.3.send(completed("QUICK", 13, 1)).unwrap();
+    let end = runs.ends.recv_timeout(WAIT).expect("the run ended");
+    assert!(held.4.is_cancelled(), "the held agent was stopped");
+    runs.sender.send(end).unwrap();
+    let told = runs.next_end().expect("the end is told");
+    assert!(told.completed);
+    assert!(
+        told.notice.contains(
+            "<agent_count>2</agent_count><agents_done>1</agents_done><agents_error>1\
+             </agents_error>"
+        ),
+        "{}",
+        told.notice
+    );
 }
 
 #[test]
@@ -396,12 +526,8 @@ fn a_stalled_attempt_starts_again_as_a_retry_and_its_success_answers() {
     let (_, label, stall, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
     assert_eq!(label, "Answer with the word ECHO.");
     assert_eq!(stall, Some(Duration::from_millis(2000)));
-    end.send(Spawned {
-        usage: Usage::default(),
-        end: End::Stalled,
-        denials: Vec::new(),
-    })
-    .unwrap();
+    // The stalled attempt had made one tool call on a reply of 7 tokens.
+    end.send(ended(End::Stalled, 7, 1)).unwrap();
     let (prompt, label, _, end, _) = workers.attempts.recv_timeout(WAIT).unwrap();
     assert_eq!(prompt, framed("Answer with the word ECHO."));
     assert_eq!(label, "Answer with the word ECHO. (retry 1)");
@@ -413,6 +539,10 @@ fn a_stalled_attempt_starts_again_as_a_retry_and_its_success_answers() {
     let row = &agents.rows()[0];
     assert_eq!((row.state, row.attempt), (State::Done, 2));
     assert_eq!(agents.counts().agents, 1);
+    // The agent's count adds its attempts' (chunk-dy1shxyf.js: `gt+=A.tokens,at+=A.toolCalls`
+    // before each retry).
+    let counts = agents.counts();
+    assert_eq!((counts.tokens, counts.tool_uses), (20, 1));
     agents.stop();
 }
 
@@ -427,12 +557,7 @@ fn an_agent_stalled_on_six_attempts_fails_its_call() {
         if attempt > 1 {
             assert_eq!(label, format!("stalls (retry {})", attempt - 1));
         }
-        end.send(Spawned {
-            usage: Usage::default(),
-            end: End::Stalled,
-            denials: Vec::new(),
-        })
-        .unwrap();
+        end.send(ended(End::Stalled, 0, 0)).unwrap();
     }
     let Settlement::Error(message) = pending.answer() else {
         panic!("the call fails");
@@ -441,12 +566,10 @@ fn an_agent_stalled_on_six_attempts_fails_its_call() {
         message.contains("6") && message.contains("700"),
         "{message}"
     );
-    assert!(
-        workers.attempts.recv_timeout(QUIET).is_err(),
-        "no seventh attempt"
-    );
-    assert_eq!(agents.counts().errors, 1);
+    // The stop joins the call's thread: a seventh attempt would have been asked for already.
     agents.stop();
+    assert!(workers.attempts.try_recv().is_err(), "no seventh attempt");
+    assert_eq!(agents.counts().errors, 1);
 }
 
 #[test]
@@ -480,7 +603,7 @@ fn the_thousandth_call_starts_and_the_next_is_refused_without_a_start() {
     assert!(started <= 256, "no more than the limit started: {started}");
     // The stop joined every attempt: an answer would have come already.
     assert!(
-        calls.iter().all(Pending::unanswered_now),
+        calls.iter().all(Pending::unanswered),
         "stopped calls get no answer"
     );
 }
@@ -529,8 +652,8 @@ fn a_spent_token_target_refuses_new_calls_and_keeps_the_results_in_flight() {
     second.3.send(completed("B", 13, 0)).unwrap();
     assert_eq!(b.answer(), Settlement::Value(Some(json!("B"))));
     assert_eq!(agents.counts().agents, 3);
-    assert!(workers.attempts.recv_timeout(QUIET).is_err());
     agents.stop();
+    assert!(workers.attempts.try_recv().is_err());
 }
 
 #[test]
@@ -552,13 +675,15 @@ fn stopping_the_agents_stops_the_running_attempts_and_drops_the_waiting_calls() 
     let waiting = call(&agents, "waits", None, None);
     let (.., cancel) = workers.attempts.recv_timeout(WAIT).unwrap();
     agents.stop();
+    // The stop joined every attempt and dropped the waiting call: nothing comes after it.
     assert!(cancel.is_cancelled(), "the running attempt was stopped");
     assert!(running.unanswered() && waiting.unanswered());
     assert!(
-        workers.attempts.recv_timeout(QUIET).is_err(),
+        workers.attempts.try_recv().is_err(),
         "the waiting call never starts"
     );
     let late = call(&agents, "late", None, None);
     assert!(late.unanswered());
-    assert!(workers.attempts.recv_timeout(QUIET).is_err());
+    assert!(workers.attempts.try_recv().is_err());
+    assert_eq!(agents.counts().stopped, 1);
 }

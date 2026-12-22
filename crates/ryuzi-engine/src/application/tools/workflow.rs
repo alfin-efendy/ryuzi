@@ -332,8 +332,15 @@ impl Runs {
         let (stop, sender, id) = (run.stop.clone(), self.sender.clone(), run.id.clone());
         let started = run.started;
         let on_end = self.on_end;
+        let agents = run.agents.clone();
         let ended = move |outcome| {
             let took = started.elapsed();
+            // An agent the script did not wait for ends with the run, before the end is sent:
+            // not once the main conversation takes it up, which may be much later
+            // (chunk-j66yfj5v.js `O`, the run's abort as it settles).
+            if let Some(agents) = &agents {
+                agents.stop();
+            }
             // The Session may have ended: then nobody takes the end up.
             if sender.send(Ended { id, outcome, took }).is_ok() {
                 on_end();
@@ -355,8 +362,6 @@ impl Runs {
             Outcome::Returned(_) => State::Completed,
             _ => State::Failed,
         };
-        // An agent the script did not wait for ends with the run.
-        run.stop_agents();
         if let Some(thread) = run.thread.take() {
             let _ = thread.join();
         }
@@ -657,7 +662,12 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         }
     };
     let summary = utf16_prefix(&summary, SUMMARY_UNITS).to_owned();
-    let counts = run.counts();
+    let mut counts = run.counts();
+    // A completed run counts the agents its end stopped as failed; a failed run counts them
+    // neither done nor failed (chunk-j66yfj5v.js `Ooa`: `o==="completed"?G(b,o,...):b`).
+    if status == "completed" {
+        counts.errors += counts.stopped;
+    }
     lines.push(format!(
         "<usage><agent_count>{}</agent_count><agents_done>{}</agents_done><agents_error>{}\
          </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>{}\

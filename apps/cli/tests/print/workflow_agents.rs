@@ -165,6 +165,23 @@ impl Running {
         }
     }
 
+    /// The mock's log so far, in order: `released` where it let a held reply go, and the task of
+    /// each agent's request.
+    fn steps(&self) -> Vec<String> {
+        let log = self.mock.as_ref().unwrap().log();
+        let log: Vec<Value> = (log.iter())
+            .map(|record| serde_json::from_str(&record.to_text()).unwrap())
+            .collect();
+        (log.iter())
+            .filter_map(
+                |record| match requests_of(std::slice::from_ref(record)).pop() {
+                    Some(request) => request.agent().then(|| request.task()),
+                    None => (record["type"] == "released").then(|| "released".to_owned()),
+                },
+            )
+            .collect()
+    }
+
     /// Creates the file `gate` a held reply waits for, which releases the reply.
     fn release(&self, gate: &str) {
         std::fs::write(gate, "").unwrap();
@@ -519,6 +536,45 @@ fn a_failure_after_one_result_fails_the_run_and_counts_the_agent() {
     );
 }
 
+/// An agent whose request the Provider refuses fails, and its call gives the script null, not
+/// undefined: the recorded script returns `{ answer }`, so the run's result keeps the member
+/// (chunk-dy1shxyf.js: `if(A.apiError){...return null}`; the Callbacks contract of
+/// `application::workflow::globals`). The run completes; the notification counts the agent as
+/// failed, not done, with the tokens of its last metered reply and its tool use, as the
+/// reference counts every agent row (chunk-j66yfj5v.js `R6l`: the sum of each row's `tokens`
+/// and `toolCalls`; chunk-dy1shxyf.js `dn`: an API error reports `gt+Vr` tokens, `Vr` the last
+/// metered reply's, 12 input and 1 output token as its block completed). Not recorded: the
+/// comparator sent the refused request again (R66's gap), so the replies are the perm-allow
+/// case's Write and a refusal of its follow-up.
+#[test]
+fn a_failed_agent_answers_null_and_its_tokens_and_tool_use_count() {
+    let case = case("perm-allow");
+    let queue = case["queue"].as_array().unwrap();
+    let input = queue[2]["toolUse"]["input"].to_string();
+    let agents = vec![
+        agent_reply(
+            "Write the file",
+            "@unless tool_result",
+            tool_use_script("msg_write44", "toolu_write44", "Write", &input),
+        ),
+        format!(
+            "@unless {OFFERS_WORKFLOW}\n@match Write the file\n@match tool_result\n@status 400\n"
+        ),
+    ];
+    let run = run(&case, agents);
+    assert_eq!(run.output.status.code(), Some(0));
+    assert_eq!(run.agents().len(), 2);
+    let note = run.notification();
+    assert_eq!(tag(note, "status"), Some("completed"));
+    assert_eq!(tag(note, "result"), Some(r#"{"answer":null}"#));
+    assert_eq!(
+        counts(tag(note, "usage").unwrap()),
+        "<agent_count>1</agent_count><agents_done>0</agents_done><agents_error>1</agents_error>\
+         <agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result>\
+         <subagent_tokens>13</subagent_tokens><tool_uses>1</tool_uses>"
+    );
+}
+
 // AC2 and AC3: the per-run limit.
 
 /// Under a limit of one the agents run one at a time, in the order of their calls: each agent's
@@ -614,11 +670,17 @@ fn under_a_limit_of_two_two_agents_overlap_and_the_third_waits_for_a_slot() {
             "Thunk ZERO: answer with one word."
         ]
     );
-    std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(running.agents(2).len(), 2, "the third waits while two run");
     running.release(&quick);
     let three = running.agents(3);
     assert_eq!(three[2].task(), "Thunk TWO: answer with one word.");
+    // The third asked only once the mock had let a held reply go: it waited for a slot.
+    let steps = running.steps();
+    let at = |step: &str| steps.iter().position(|s| s == step);
+    let third = at("Thunk TWO: answer with one word.").unwrap();
+    assert!(
+        at("released").is_some_and(|released| released < third),
+        "{steps:?}"
+    );
     running.release(&slow);
     let run = running.finish();
     let records = run.records();
@@ -658,12 +720,16 @@ fn under_a_limit_of_two_a_pipeline_item_advances_without_waiting_for_the_other()
         three[2].task(),
         "Stage two for red after ONE-QUICK: answer with one word."
     );
-    std::thread::sleep(Duration::from_millis(1000));
-    assert_eq!(
-        running.agents(3).len(),
-        3,
-        "blue's stage two waits for its stage one"
-    );
+    // Red's stage two asked while blue's stage one was still held: one reply was let go so far.
+    let steps = running.steps();
+    let released: Vec<_> = (steps.iter().enumerate())
+        .filter(|(_, step)| *step == "released")
+        .map(|(n, _)| n)
+        .collect();
+    let red_two = (steps.iter())
+        .position(|step| step.starts_with("Stage two for red"))
+        .unwrap();
+    assert!(released.len() == 1 && released[0] < red_two, "{steps:?}");
     running.release(&blue);
     let run = running.finish();
     let records = run.records();

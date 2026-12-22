@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::super::agent::{Final, Template};
+use super::super::agent::Template;
 use super::super::Cancel;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Progress, Reference, Resolution,
@@ -91,21 +91,24 @@ pub struct Attempt {
     pub cancel: Cancel,
 }
 
-/// How an attempt ended on the shared child runner: with the agent's final message and the
-/// tokens the run counts for it; failed for this reason; given up after a request showed no
-/// progress for the attempt's stall time; or stopped.
+/// How an attempt ended on the shared child runner: with the agent's final message; failed for
+/// this reason; given up after a request showed no progress for the attempt's stall time; or
+/// stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
-    Completed(Final),
+    Completed(String),
     Failed(String),
     Stalled,
     Stopped,
 }
 
-/// An attempt's end with the usage of every reply it got and the calls it was denied.
+/// An attempt's end with the usage of every reply it got, the tokens and tool uses the run's
+/// notification counts for it however it ended, and the calls it was denied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spawned {
     pub usage: Usage,
+    pub tokens: u64,
+    pub tool_uses: usize,
     pub end: End,
     pub denials: Vec<ToolUse>,
 }
@@ -215,13 +218,15 @@ impl Gate {
 
 /// What a run's notification counts of its agents (chunk-j66yfj5v.js `Ooa`): the calls that
 /// started an agent, the agents that completed, those of them whose result was empty, those that
-/// failed, and the tokens and tool uses of the agents that completed.
+/// failed, those the run's end stopped while they ran, and the tokens and tool uses of every
+/// attempt, however it ended (chunk-j66yfj5v.js `R6l` and `G`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub agents: usize,
     pub done: usize,
     pub errors: usize,
     pub empty: usize,
+    pub stopped: usize,
     pub tokens: u64,
     pub tool_uses: usize,
 }
@@ -353,8 +358,10 @@ impl Crew {
 
     /// Runs the call numbered `index` to its end, starting it again after each stall up to
     /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
-    /// failed, or with an error when it stalled on every attempt or the budget was spent before
-    /// it could start. A stopped run answers nothing.
+    /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
+    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt or
+    /// the budget was spent before it could start. A stopped run answers nothing. Every
+    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
     fn run(
         &self,
         index: usize,
@@ -395,18 +402,24 @@ impl Crew {
             let mut tally = lock(&self.tally);
             tally.usage = std::mem::take(&mut tally.usage) + spawned.usage;
             tally.denials.extend(spawned.denials);
+            tally.counts.tokens += spawned.tokens;
+            tally.counts.tool_uses += spawned.tool_uses;
             let ended = match spawned.end {
-                End::Completed(done) => {
+                End::Completed(text) => {
                     let counts = &mut tally.counts;
                     counts.done += 1;
-                    counts.tokens += done.tokens;
-                    counts.tool_uses += done.tool_uses;
-                    counts.empty += usize::from(empty(&done.text));
-                    Some((State::Done, Ok(Some(Value::String(done.text)))))
+                    counts.empty += usize::from(empty(&text));
+                    Some((State::Done, Ok(Some(Value::String(text)))))
                 }
-                End::Failed(_) => {
+                End::Stopped if self.stopped() => {
+                    tally.counts.stopped += 1;
+                    drop(tally);
+                    self.set(index, State::Failed, attempt);
+                    return;
+                }
+                End::Failed(_) | End::Stopped => {
                     tally.counts.errors += 1;
-                    Some((State::Failed, Ok(None)))
+                    Some((State::Failed, Ok(Some(Value::Null))))
                 }
                 End::Stalled if attempt <= RETRIES && !self.stopped() => None,
                 End::Stalled => {
@@ -417,11 +430,6 @@ impl Crew {
                          {ms} ms"
                     );
                     Some((State::Failed, Err(message)))
-                }
-                End::Stopped => {
-                    drop(tally);
-                    self.set(index, State::Failed, attempt);
-                    return;
                 }
             };
             drop(tally);
@@ -504,7 +512,8 @@ fn text_option(options: Option<&Value>, name: &str) -> Option<String> {
 }
 
 /// The stall time a call's `stallMs` sets: none for 0, a negative number or one that is no
-/// number (chunk-dy1shxyf.js, `Number(fe.stallMs)` and `if(ce>0)`).
+/// number (chunk-dy1shxyf.js, `Number(fe.stallMs)` and `if(ce>0)`), and none for one too long
+/// for a clock to hold.
 fn stall_ms(value: &Value) -> Option<Duration> {
     let ms = match value {
         Value::Number(number) => number.as_f64(),
@@ -512,13 +521,15 @@ fn stall_ms(value: &Value) -> Option<Duration> {
         Value::Bool(true) => Some(1.0),
         _ => None,
     }?;
-    (ms.is_finite() && ms > 0.0).then(|| Duration::from_secs_f64(ms / 1000.0))
+    let stall = Duration::try_from_secs_f64(ms / 1000.0).ok();
+    stall.filter(|stall| !stall.is_zero())
 }
 
-/// Whether a completed agent's result counts as empty in the notification: nothing, an empty
-/// list or object, or an object of one empty list (chunk-j66yfj5v.js `ge`).
+/// Whether a completed agent's result counts as empty in the notification: nothing or white
+/// space alone, an empty list or object, or an object of one empty list (chunk-dy1shxyf.js `Gt`
+/// trims the result; chunk-j66yfj5v.js `ge`).
 fn empty(text: &str) -> bool {
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return true;
     }
     match serde_json::from_str::<Value>(text.trim()) {

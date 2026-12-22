@@ -22,7 +22,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::ToolUse;
 use crate::domain::session::Message;
-use crate::domain::turn::{Event as Streamed, Reply, TurnError, Usage};
+use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
 
 /// How often a sub-agent that waits for its Client's answer looks whether it was stopped.
 const ANSWER_STEP: Duration = Duration::from_millis(50);
@@ -64,10 +64,12 @@ pub struct ChildRequest<E: Effects> {
 }
 
 /// What a workflow's agent leaves besides its completion: the usage the last block of its own
-/// replies reported as it completed, and the calls it was denied.
+/// replies reported as it completed, the tool uses among those blocks, and the calls it was
+/// denied.
 #[derive(Debug, Default)]
 pub struct Seen {
     pub block: Option<Usage>,
+    pub tool_uses: usize,
     pub denials: Vec<ToolUse>,
 }
 
@@ -325,7 +327,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     let reply = watched(timeout, interrupt, |interrupt, event| {
                         let mut seeing = |streamed: Streamed| {
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
-                                lock(seen).block = Some(part.usage.clone());
+                                let mut seen = lock(seen);
+                                seen.block = Some(part.usage.clone());
+                                seen.tool_uses +=
+                                    usize::from(matches!(part.block, Block::ToolUse(_)));
                             }
                             event(streamed);
                         };
@@ -469,6 +474,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             let Some((outgoing, hooks)) = launching else {
                 return Box::new(|| Spawned {
                     usage: Usage::default(),
+                    tokens: 0,
+                    tool_uses: 0,
                     end: End::Failed("no Provider answers the Session yet".into()),
                     denials: Vec::new(),
                 });
@@ -485,17 +492,22 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 let Ok(done) = completion.recv() else {
                     return Spawned {
                         usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
                     };
                 };
                 let seen = std::mem::take(&mut *lock(&seen));
+                // An attempt that did not complete counts what its blocks reported so far
+                // (chunk-dy1shxyf.js `dn`: the last metered reply's tokens and the tool uses).
+                let mut counted = seen.block.as_ref().map_or(0, tokens);
+                let mut tool_uses = seen.tool_uses;
                 let end = match done.outcome {
-                    Outcome::Completed(mut report) => {
-                        if let Some(usage) = seen.block {
-                            report.tokens = tokens(&usage);
-                        }
-                        End::Completed(report)
+                    Outcome::Completed(report) => {
+                        counted = seen.block.as_ref().map_or(report.tokens, tokens);
+                        tool_uses = report.tool_uses;
+                        End::Completed(report.text)
                     }
                     Outcome::Failed(reason)
                         if stall.is_some_and(|stall| reason == stalled_reason(stall)) =>
@@ -507,6 +519,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 };
                 Spawned {
                     usage: done.usage,
+                    tokens: counted,
+                    tool_uses,
                     end,
                     denials: seen.denials,
                 }
