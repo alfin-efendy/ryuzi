@@ -8,6 +8,12 @@
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
+//! A call with `schema` gives its agent the StructuredOutput tool for it, and returns the input
+//! of the agent's last accepted call of it. The call throws when the agent ends without one, or
+//! after five calls that failed the schema; a schema that is no valid JSON Schema, or that no
+//! input can satisfy, throws before any agent starts
+//! (fixtures/background/workflow-schema-print.json).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
@@ -28,6 +34,7 @@ use serde_json::{json, Value};
 
 use super::super::agent::{Template, TERMINATED};
 use super::super::bash::{cut_middle, utf16_len};
+use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
 use super::stagger::{self, Entered, Prefix, Warmth};
@@ -38,6 +45,7 @@ use crate::application::workflow::globals::{
 use crate::application::workflow::journal::Entry;
 use crate::application::workflow::Answer;
 use crate::domain::action::ToolUse;
+use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
 use crate::domain::turn::Usage;
 
 /// The agent type a call without `agentType` starts (chunk-1f6nf5nf.js `C_o`).
@@ -56,6 +64,10 @@ pub const RETRIES: usize = 5;
 
 /// The widest limit RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS sets (chunk-gw03y702.js `GO`).
 const WIDEST: u64 = 256;
+
+/// How much of an agent's last failed StructuredOutput call a thrown error repeats, in UTF-16
+/// code units (workflow-schema-print.json, wide-error; chunk-ye70jqxe.js `boa`).
+const LAST_ERROR: usize = 600;
 
 /// The longest default label: a prompt's first 60 UTF-16 code units (chunk-dy1shxyf.js,
 /// `Ioa(bt,60)`).
@@ -108,6 +120,9 @@ pub struct Attempt {
     pub label: String,
     pub stall: Option<Duration>,
     pub cancel: Cancel,
+    /// The StructuredOutput tool of a call with `schema`: the agent is offered it, and it keeps
+    /// what the agent's calls of it did.
+    pub structured: Option<Structured>,
     pub begin: Begin,
     /// Holds the attempt's agent before its first request.
     pub hold: Hold,
@@ -337,6 +352,8 @@ struct Crew {
     stopped: AtomicBool,
     /// What looks the run's child workflows up: set by its launch.
     children: OnceLock<super::Offline>,
+    /// What reads the patterns of a call's schema: set by its launch.
+    patterns: OnceLock<Patterns>,
     /// Which prefixes are warm: the Session's table, once the run shares it.
     warmth: OnceLock<Arc<Warmth>>,
 }
@@ -392,6 +409,12 @@ struct Kept {
     model: Option<String>,
 }
 
+impl Crew {
+    fn patterns(&self) -> Patterns {
+        self.patterns.get().copied().unwrap_or(|_, _, _| Ok(true))
+    }
+}
+
 impl Agents {
     /// The agents of a run whose attempts `start` starts, at most `limit` at once, with the hard
     /// token target `total` and the stall time `stall` of a call without stallMs.
@@ -408,8 +431,15 @@ impl Agents {
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
             children: OnceLock::new(),
+            patterns: OnceLock::new(),
             warmth: OnceLock::new(),
         }))
+    }
+
+    /// Reads the patterns of the calls' schemas as `patterns` does.
+    pub fn reading(self, patterns: Patterns) -> Self {
+        let _ = self.0.patterns.set(patterns);
+        self
     }
 
     /// Shares `warmth`, the Session's table of warm prefixes, with its other runs; without it
@@ -721,20 +751,20 @@ impl Crew {
     }
 
     /// Runs the call numbered `index` to its end, starting it again after each stall up to
-    /// [`RETRIES`] times, and answers it: with the final message, with `null` when the agent
-    /// failed or its attempt was stopped while the run goes on (chunk-dy1shxyf.js,
-    /// `if(A.apiError){...return null}`), or with an error when it stalled on every attempt or
-    /// the budget was spent before it could start. A stopped run answers nothing. Every
-    /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
-    fn run(
-        self: &Arc<Self>,
-        index: usize,
-        call: &Keyed,
-        prompt: &str,
-        label: &str,
-        stall: Option<Duration>,
-        answer: Answer,
-    ) {
+    /// [`RETRIES`] times, and answers it: with the final message, or with a `schema` the input
+    /// of the agent's accepted StructuredOutput call; with `null` when the agent failed or its
+    /// attempt was stopped while the run goes on (chunk-dy1shxyf.js,
+    /// `if(A.apiError){...return null}`); or with an error when it stalled on every attempt, the
+    /// budget was spent before it could start, or it completed without an accepted call. A
+    /// stopped run answers nothing. Every attempt's tokens and tool uses count, however it ended
+    /// (chunk-j66yfj5v.js `R6l`).
+    fn run(self: &Arc<Self>, index: usize, call: &Keyed, wanted: &Wanted, answer: Answer) {
+        let Wanted {
+            prompt,
+            label,
+            stall,
+        } = wanted;
+        let (schema, stall) = (call.schema.as_ref(), *stall);
         let key = &*call.key;
         let mut attempt = 1;
         let mut last = String::new();
@@ -765,6 +795,9 @@ impl Crew {
                 1 => label.to_owned(),
                 n => format!("{label} (retry {})", n - 1),
             };
+            // Each attempt counts its own failed calls.
+            let structured =
+                schema.map(|schema| Structured::for_agent(schema.clone(), self.patterns()));
             // The snapshot names the call by its latest attempt; its journal and metadata keep
             // the call's own label.
             self.tell(index, |told| told.label.clone_from(&named));
@@ -776,6 +809,7 @@ impl Crew {
                 stall,
                 hold: self.hold(index, call, attempt == 1, cancel.clone(), &started),
                 cancel,
+                structured: structured.clone(),
                 begin: self.begin(index, key, label),
             });
             let spawned = waiting();
@@ -813,10 +847,7 @@ impl Crew {
                     return;
                 }
                 End::Completed(text) => {
-                    let counts = &mut tally.counts;
-                    counts.done += 1;
-                    counts.empty += usize::from(empty(&text));
-                    Some((State::Done, Ok(Some(Value::String(text)))))
+                    Some(completed(&mut tally.counts, structured.as_ref(), text))
                 }
                 End::Failed(reason) | End::Limited(reason) => {
                     tally.counts.errors += 1;
@@ -833,10 +864,16 @@ impl Crew {
                 End::Stalled => {
                     tally.counts.errors += 1;
                     let ms = stall.map_or(0, |stall| stall.as_millis());
+                    let failed = structured.as_ref().map_or(0, Structured::failed);
+                    let calls = match failed {
+                        0 => String::new(),
+                        1 => ", with 1 failed StructuredOutput call on the last one".to_owned(),
+                        n => format!(", with {n} failed StructuredOutput calls on the last one"),
+                    };
                     why = Some(format!("stalled — no progress for {ms}ms"));
                     let message = format!(
                         "agent() stalled on all {attempt} attempts: each showed no progress for \
-                         {ms} ms"
+                         {ms} ms{calls}"
                     );
                     Some((State::Failed, Err(message)))
                 }
@@ -853,10 +890,13 @@ impl Crew {
                 continue;
             };
             match &settled {
-                Ok(Some(result @ Value::String(text))) => {
+                Ok(Some(result)) if state == State::Done => {
                     self.tell(index, |told| {
                         told.stage = Stage::Done;
-                        told.result = records::preview(text);
+                        told.result = match result {
+                            Value::String(text) => records::preview(text),
+                            object => records::preview(&object.to_string()),
+                        };
                     });
                     self.journal_result(call, &spawned.id, result, &spawned.tools);
                 }
@@ -864,9 +904,13 @@ impl Crew {
                     if let (Some(why), Ok(_)) = (&why, &settled) {
                         self.fail(format!("[{label}] failed: {why}"));
                     }
-                    self.tell(index, |told| {
-                        told.stage = Stage::Error;
-                        told.error = why;
+                    self.tell(index, |told| match &settled {
+                        // The agent is done, though its call throws for want of an object.
+                        Err(_) if state == State::Done => told.stage = Stage::Done,
+                        settled => {
+                            told.stage = Stage::Error;
+                            told.error = why.or_else(|| settled.as_ref().err().cloned());
+                        }
                     });
                     if limited {
                         lock(&self.refused).push((key.to_owned(), last.clone()));
@@ -884,12 +928,19 @@ impl Crew {
     }
 }
 
+/// What a call asks for: its prompt, its label and the stall time of its requests.
+struct Wanted {
+    prompt: String,
+    label: String,
+    stall: Option<Duration>,
+}
+
 /// What stays the same over a call's attempts.
 struct Keyed {
     /// The key the journal knows the call by.
     key: String,
-    /// The schema it names, if it names one, and the shared head of its task, if the call names
-    /// one that splits it: parts of its prompt prefix.
+    /// The schema it names, if it names one a script does not read as false, and the shared head
+    /// of its task, if the call names one that splits it: parts of its prompt prefix.
     schema: Option<Value>,
     head: Option<String>,
     /// The keys of [`Crew::refused`] when the call was made (chunk-dy1shxyf.js `Se`).
@@ -947,21 +998,38 @@ impl Callbacks for Agents {
             });
             index
         };
+        let schema = options.and_then(|options| options.get("schema"));
+        let schema = schema.filter(|schema| !falsy(schema)).cloned();
+        let fault = |schema| check_agent_schema(schema, crew.patterns()).err();
+        if let Some(fault) = schema.as_ref().and_then(fault) {
+            // No agent starts, and the call counts as one that failed (malformed).
+            lock(&crew.tally).counts.errors += 1;
+            crew.set(index, State::Failed, 1);
+            let message = refusal(fault);
+            crew.tell(index, |told| {
+                told.stage = Stage::Error;
+                told.error = Some(message.clone());
+            });
+            crew.journal_failure(&call.key, "");
+            return answer.error(message);
+        }
         let stall = match options.and_then(|options| options.get("stallMs")) {
             None | Some(Value::Null) => crew.stall,
             Some(value) => stall_ms(value),
         };
-        let prompt = call.prompt;
+        let wanted = Wanted {
+            prompt: call.prompt,
+            label,
+            stall,
+        };
         let call = Keyed {
             key: call.key,
-            schema: (options.and_then(|options| options.get("schema")))
-                .filter(|schema| !schema.is_null())
-                .cloned(),
+            schema,
             head,
             refused,
         };
         let running = crew.clone();
-        let job: Job = Box::new(move || running.run(index, &call, &prompt, &label, stall, answer));
+        let job: Job = Box::new(move || running.run(index, &call, &wanted, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }
@@ -1013,6 +1081,72 @@ impl Callbacks for Agents {
     }
 }
 
+/// Counts an attempt that completed and gives how its call ends: with the final message `text`,
+/// or, for a call with a schema, as the calls of its StructuredOutput tool `structured` ended
+/// it. One that ended without an accepted call counts as done with an empty result, one whose
+/// retries ran out as an error (fixtures/background/workflow-schema-print.json, text-only and
+/// exhausted).
+fn completed(
+    counts: &mut Counts,
+    structured: Option<&Structured>,
+    text: String,
+) -> (State, Result<Option<Value>, String>) {
+    let Some(structured) = structured else {
+        counts.done += 1;
+        counts.empty += usize::from(empty(&text));
+        return (State::Done, Ok(Some(Value::String(text))));
+    };
+    match structured.outcome() {
+        Some(Outcome::Accepted(value)) => {
+            counts.done += 1;
+            counts.empty += usize::from(empty(&value.to_string()));
+            (State::Done, Ok(Some(value)))
+        }
+        Some(Outcome::Exhausted {
+            attempts, error, ..
+        }) => {
+            counts.errors += 1;
+            let error = spaced(&error);
+            let mut last = cut(&error, LAST_ERROR);
+            if last.len() < error.len() {
+                last.push('\u{2026}');
+            }
+            let message = format!(
+                "agent({{schema}}) got no valid output: StructuredOutput retry cap ({attempts}) \
+                 exceeded after {attempts} failed calls. The last error: {last}"
+            );
+            (State::Failed, Err(message))
+        }
+        None => {
+            counts.done += 1;
+            counts.empty += 1;
+            let message = "agent({schema}): the agent ended without calling StructuredOutput \
+                           successfully, even after a reminder to call it";
+            (State::Done, Err(message.into()))
+        }
+    }
+}
+
+/// Why a call with a refused schema started no agent. Ryuzi's own words.
+fn refusal(fault: Fault) -> String {
+    let what = match fault {
+        Fault::Invalid(detail) => format!("the schema is not a valid JSON Schema: {detail}"),
+        Fault::Unusable(detail) => format!("unusable JSON Schema: {detail}"),
+    };
+    format!("agent({{schema}}): {what}. No agent was started: correct the schema and call again.")
+}
+
+/// Whether a script reads `value` as false: an option so set is not set.
+fn falsy(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(set) => !set,
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        _ => false,
+    }
+}
+
 /// A text option of an agent() call, as given.
 fn text_option(options: Option<&Value>, name: &str) -> Option<String> {
     match options?.get(name)? {
@@ -1058,18 +1192,27 @@ fn empty(text: &str) -> bool {
 /// its shared head ([`stagger::after_head`]), a surrogate pair cut in two dropped, with each run
 /// of white space as one space (chunk-dy1shxyf.js, `Ze`; chunk-qdr03d6g.js `Ioa`).
 fn label(prompt: &str, options: Option<&Value>) -> String {
-    let cut = text_option(options, "label").unwrap_or_else(|| {
+    let label = text_option(options, "label").unwrap_or_else(|| {
         let length = options.and_then(|options| options.get("sharedHeadLength"));
         let after = stagger::after_head(prompt, length);
-        let mut units = 0;
-        let fits = |c: &char| {
-            units += c.len_utf16();
-            units <= LABEL_UNITS
-        };
-        let told = after.as_deref().unwrap_or(prompt);
-        told.chars().take_while(fits).collect()
+        cut(after.as_deref().unwrap_or(prompt), LABEL_UNITS)
     });
-    cut.split_whitespace().collect::<Vec<_>>().join(" ")
+    spaced(&label)
+}
+
+/// The first `most` UTF-16 code units of `text`, a surrogate pair cut in two dropped.
+fn cut(text: &str, most: usize) -> String {
+    let mut units = 0;
+    let fits = |c: &char| {
+        units += c.len_utf16();
+        units <= most
+    };
+    text.chars().take_while(fits).collect()
+}
+
+/// `text` with each run of white space as one space, and none at its ends.
+fn spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The task an agent is given: the prompt framed as a workflow script's output, each of its

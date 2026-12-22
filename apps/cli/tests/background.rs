@@ -13,6 +13,8 @@ mod attach;
 mod common;
 #[path = "background/logs.rs"]
 mod logs;
+#[path = "background/resume.rs"]
+mod resume;
 #[path = "background/worktree.rs"]
 mod worktree;
 

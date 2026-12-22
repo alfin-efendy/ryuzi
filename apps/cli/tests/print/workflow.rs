@@ -308,9 +308,7 @@ fn launched(name: &str) -> String {
     let used = &user["tool_use_result"];
     let recorded = &case["expect"]["toolUseResults"][0]["tool_use_result"];
     let members: Vec<&String> = used.as_object().unwrap().keys().collect();
-    let mut expected: Vec<&String> = recorded.as_object().unwrap().keys().collect();
-    // The script is saved for scriptPath by ticket 46.
-    expected.retain(|member| *member != "scriptPath");
+    let expected: Vec<&String> = recorded.as_object().unwrap().keys().collect();
     assert_eq!(members, expected);
     for member in ["status", "taskType", "workflowName", "summary"] {
         assert_eq!(used[member], recorded[member], "{member}");
@@ -325,11 +323,23 @@ fn launched(name: &str) -> String {
         folder.ends_with(&format!("\\{session}\\subagents\\workflows\\{run_id}")),
         "{folder}"
     );
+    // The script is saved under the slug of the workflow's name and the run's ID (ticket 46).
+    let script = used["scriptPath"].as_str().unwrap();
+    let saved = recorded["scriptPath"].as_str().unwrap();
+    let file = saved
+        .rsplit('\\')
+        .next()
+        .unwrap()
+        .replace("{runId}", run_id);
+    assert!(
+        script.ends_with(&format!("\\{session}\\workflows\\scripts\\{file}")),
+        "{script}"
+    );
     let result = run.tool_result(1);
     assert_eq!(result["tool_use_id"], "toolu_wf43");
     assert_eq!(result["is_error"], false);
     let text = result["content"].as_str().unwrap();
-    for fact in [task, used["summary"].as_str().unwrap(), folder] {
+    for fact in [task, used["summary"].as_str().unwrap(), folder, script] {
         assert!(text.contains(fact), "{fact:?} in {text}");
     }
     let note = run.last_prompt(2);

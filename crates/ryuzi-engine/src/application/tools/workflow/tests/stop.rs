@@ -73,7 +73,7 @@ fn launched(actions: &mut Actions<&mut Memory>, name: &str, body: &str) -> Strin
     let call = workflow(json!({ "script": script }));
     // A launch takes the catalog its permission check found (ticket 45); an inline script
     // needs none of it.
-    actions.reviewed = Some((call.id.clone(), Catalog::default()));
+    actions.reviewed = Some((call.id.clone(), Catalog::default().into()));
     let (result, _) = actions.run_workflow(&call, Grant::Mode);
     assert!(
         result.content.contains("runs in the background"),
