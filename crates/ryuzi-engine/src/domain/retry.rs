@@ -202,7 +202,17 @@ pub fn parse_int(text: &str) -> Option<i64> {
 /// separator (`_`, `,`, a space or a no-break space) give their number; anything else gives
 /// what a decimal parseInt reads at its start.
 pub fn js_integer(value: &str) -> f64 {
-    let parsed = |text: &str| parse_int(text).map_or(f64::NAN, |number| number as f64);
+    let parsed = |text: &str| match parse_int(text) {
+        None => f64::NAN,
+        // More than an i64 holds: the digits themselves, infinite when there are enough of them.
+        Some(number) if number.unsigned_abs() == i64::MAX as u64 => {
+            let digits = text.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let end = digits.find(|c: char| !c.is_ascii_digit());
+            let whole: f64 = digits[..end.unwrap_or(digits.len())].parse().unwrap();
+            whole.copysign(number as f64)
+        }
+        Some(number) => number as f64,
+    };
     let text = value.trim_matches(is_whitespace);
     if text.encode_utf16().count() <= 32 {
         if exponent_form(text) {

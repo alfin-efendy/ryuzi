@@ -2776,6 +2776,8 @@ mod tests {
         for (value, ms) in cases {
             assert_eq!(ceiling(value), ms, "{value:?}");
         }
+        // Digits past the largest number are infinite, and so no finite ceiling.
+        assert_eq!(ceiling(Some(&"9".repeat(400))), 600_000);
     }
 
     /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its

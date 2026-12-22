@@ -43,6 +43,9 @@ const STOP_WAIT: Duration = Duration::from_secs(1);
 const RESULT_MOST: usize = 100_000;
 /// The most UTF-16 units of why a call failed (chunk-je48z0w2.js `x`).
 const REASON_MOST: usize = 10_000;
+/// The most UTF-16 units of a line that Read's offset and limit still take a part of
+/// (chunk-je48z0w2.js `M`).
+const LINE_MOST: usize = 80_000;
 /// The end of a text that was cut.
 const CUT: &str = "… [truncated]";
 
@@ -603,17 +606,24 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Saves an answer's `text` that its notification has to cut with the Session's results: the
-    /// note that names its file (chunk-je48z0w2.js `ae`, in Ryuzi's words). None for a text that
-    /// fits, or that could not be saved, which is only cut.
+    /// note that names its file and what opens it in parts (chunk-je48z0w2.js `ae` and `I`, in
+    /// Ryuzi's words). None for a text that fits, or that could not be saved, which is only cut.
     fn save_long_answer(&mut self, text: &str) -> Option<String> {
         if utf16_len(&escape(text)) <= RESULT_MOST {
             return None;
         }
         let folder = self.own_results().into_iter().next()?;
         let file = self.effects.save_output(&folder, text).ok()?;
+        let short = |line| utf16_len(line) <= LINE_MOST;
+        let how = match text.contains('\n') && text.split('\n').all(short) {
+            true => "which Read opens in parts",
+            false => {
+                "whose lines are too long for the offset and limit of Read: take it in parts by \
+                 character range with Bash"
+            }
+        };
         Some(format!(
-            "[This answer has {} characters and was cut here. All of it is in {}, which Read \
-             opens in parts.]",
+            "[This answer has {} characters and was cut here. All of it is in {}, {how}.]",
             utf16_len(text),
             file.display()
         ))
@@ -744,6 +754,9 @@ mod tests {
             delay("99999999999"),
             Some(Duration::from_millis(2_147_483_647))
         );
+        // Digits past the largest number are infinite, and so no integer.
+        let endless = "9".repeat(400);
+        assert_eq!(delay(&endless), Some(Duration::from_millis(120_000)));
     }
 
     #[test]
@@ -860,6 +873,26 @@ mod tests {
         assert_eq!(told(&long), format!("{}… [truncated]", "é".repeat(10_000)));
         let near = "x".repeat(10_010);
         assert_eq!(told(&near), near);
+    }
+
+    /// A cut counts UTF-16 units and entities and splits neither a surrogate pair nor an entity.
+    /// The expected texts are what chunk-zehxf34x.js `g5n` and `qxo` give for the same input.
+    #[test]
+    fn a_cut_counts_utf16_units_and_splits_no_character() {
+        let text = "𝄞<é&x".repeat(4);
+        let part = "𝄞&lt;é&amp;x";
+        for (most, held) in [
+            (24, "𝄞&lt;é".to_owned()),
+            (25, "𝄞&lt;é&amp;".to_owned()),
+            (27, part.to_owned()),
+            (28, format!("{part}𝄞")),
+            (40, part.repeat(2)),
+            (41, format!("{}𝄞", part.repeat(2))),
+            (51, format!("{}𝄞&lt;é&amp;", part.repeat(2))),
+        ] {
+            assert_eq!(bounded(&text, most), format!("{held}{CUT}"), "{most}");
+        }
+        assert_eq!(bounded(&text, 52), part.repeat(4));
     }
 
     fn reply(text: &str, is_error: bool) -> CallResult {
@@ -1238,6 +1271,24 @@ mod tests {
         assert!(cut.len() > 99_000 && cut.replace("&lt;", "").is_empty());
         let file = saved.join("output.txt").display().to_string();
         assert!(rest.contains(&file) && rest.contains("25001"), "{rest}");
+    }
+
+    /// The note of a saved answer sends the Model to Read only when Read opens it in parts: an
+    /// answer of one line, or with a line of more than 80,000 units, is taken by character range
+    /// with Bash (chunk-je48z0w2.js `I` and `M`; read from the source, not recorded).
+    #[test]
+    fn a_saved_answers_note_names_what_opens_it_in_parts() {
+        let saved = PathBuf::from("/data/s1/tool-results");
+        let note = |text: String| {
+            let told = told(vec![json!({"type":"text","text":text})], &saved);
+            told.split_once("… [truncated]").unwrap().1.to_owned()
+        };
+        let lines = note("a line\n".repeat(20_000));
+        assert!(lines.contains("Read") && !lines.contains("Bash"), "{lines}");
+        for text in ["x".repeat(100_001), format!("a\n{}", "x".repeat(100_001))] {
+            let long = note(text);
+            assert!(long.contains("character range with Bash"), "{long}");
+        }
     }
 
     /// Print mode's wait ceiling counts a moved call, which has no deadline of its own

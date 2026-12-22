@@ -389,7 +389,7 @@ impl Mark {
 const START_LIMIT: Duration = Duration::from_secs(30);
 /// How often a listing after a change looks whether a call wants the stdio pipe.
 const YIELD_POLL: Duration = Duration::from_millis(100);
-/// How often a call that runs apart looks whether the pipe is free, and at its cancel.
+/// How often a call that waits for the pipe looks whether it is free, and at its cancel.
 const PIPE_POLL: Duration = Duration::from_millis(10);
 /// The failure of a call given up at its cancel.
 const CANCELLED: &str = "MCP call cancelled";
@@ -1471,30 +1471,31 @@ struct PipeCall {
 }
 
 impl PipeCall {
-    /// The pipe, once no other call holds it: none if `cancel` is set first, as a call that
-    /// runs apart may hold the pipe for long.
+    /// The pipe, once no other call holds it: none if `cancel` is set while another holds it, as
+    /// a call that runs apart may hold the pipe for long. A call that runs `apart` itself does not
+    /// take a free pipe either once it is cancelled.
     fn pipe(
         &self,
         cancel: Option<&Cancel>,
+        apart: bool,
     ) -> Option<std::sync::MutexGuard<'_, Protocol<Pipes<PipeWriter>>>> {
-        let Some(cancel) = cancel else {
-            return Some(lock(&self.protocol));
-        };
         loop {
-            if cancel.is_cancelled() {
+            let given_up = cancel.is_some_and(Cancel::is_cancelled);
+            if apart && given_up {
                 return None;
             }
             match self.protocol.try_lock() {
                 Ok(pipe) => return Some(pipe),
                 Err(TryLockError::Poisoned(pipe)) => return Some(pipe.into_inner()),
+                Err(TryLockError::WouldBlock) if given_up => return None,
                 Err(TryLockError::WouldBlock) => thread::sleep(PIPE_POLL),
             }
         }
     }
 
-    /// Makes the call of `name` with `arguments` and gives its result with what it left. A call
-    /// that runs `apart` follows `cancel` from its wait for the pipe on; any other follows it
-    /// only over a shell's pipe, once it holds the pipe.
+    /// Makes the call of `name` with `arguments` and gives its result with what it left. Every
+    /// call follows `cancel` while it waits for the pipe; once it holds the pipe, only a call that
+    /// runs `apart` or goes over a shell's pipe does.
     fn make(
         &self,
         name: &str,
@@ -1505,7 +1506,7 @@ impl PipeCall {
     ) -> (Result<CallResult, Error>, Left) {
         // A running listing gives the pipe up for the call.
         self.mark.update(|state| state.calls += 1);
-        let pipe = self.pipe(cancel.filter(|_| apart));
+        let pipe = self.pipe(cancel, apart);
         let Some(mut pipe) = pipe else {
             self.mark.update(|state| state.calls -= 1);
             return (Err(Error::Failed(CANCELLED.into())), Left::default());

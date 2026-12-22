@@ -1156,6 +1156,37 @@ mod tests {
         );
     }
 
+    /// While a call that runs apart holds the pipe, any other call that waits for it (a
+    /// sub-agent's in print mode) is given up at its cancel too, and the server never gets it.
+    #[test]
+    fn a_call_that_waits_for_a_call_aparts_pipe_is_given_up_at_its_cancel() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-apart-other");
+        let mut client = probe_client("unanswering", &scratch);
+        let (first, second) = (Cancel::default(), Cancel::default());
+        let held = client.start_call("probe", "echo", &echo_call("t1"), &first);
+        wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
+        let (send, answer) = std::sync::mpsc::channel();
+        let cancel = second.clone();
+        let waiting = thread::spawn(move || {
+            let reply = client.call_with_cancel("probe", "echo", &echo_call("t2"), &cancel);
+            let _ = send.send(reply.map(|reply| reply.content));
+            client
+        });
+        let early = answer.recv_timeout(Duration::from_millis(200));
+        assert!(early.is_err(), "it waits for the pipe");
+        second.cancel();
+        let given_up = answer.recv_timeout(Duration::from_secs(5));
+        let given_up = given_up.expect("the cancel is seen");
+        assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
+        assert!(held.unwrap().try_recv().is_err(), "the first call goes on");
+        first.cancel();
+        drop(waiting.join().unwrap());
+        let calls = methods(&scratch);
+        let calls = calls.iter().filter(|method| *method == "tools/call");
+        assert_eq!(calls.count(), 1);
+    }
+
     #[test]
     fn discovery_can_go_unanswered() {
         check_discovery("silent");
