@@ -10,12 +10,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::{lock, spend, Event, SessionState, SharedActions, TurnHooks};
+use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Interrupt;
-use crate::application::tools::agent::{tokens, Final, Template};
+use crate::application::session::Recorder;
+use crate::application::tools::agent::{
+    summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
+};
 use crate::application::tools::workflow::agents::{
     Attempt, End, Isolate, Spawned, Spawner, Start, Waiting,
 };
@@ -23,6 +26,7 @@ use crate::application::tools::{
     Actions, Answer, Arrived, Background, Cancel, Effects, Inquiry, RecordDetail,
 };
 use crate::domain::action::ToolUse;
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
 
@@ -72,6 +76,10 @@ pub struct ChildRequest<E: Effects> {
 pub struct Seen {
     pub block: Option<Usage>,
     pub tool_uses: usize,
+    /// The name of every tool use among the blocks, in order.
+    pub tools: Vec<String>,
+    /// The Provider refused its last request for a rate limit.
+    pub limited: bool,
     pub denials: Vec<ToolUse>,
 }
 
@@ -301,6 +309,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             };
             worker.start_agents_with(start::<E>, Box::new(starting));
         }
+        let summaries = worker
+            .agents
+            .summaries()
+            .map(|on| Summarizing::new(on, &task));
         let id = task.task.id;
         let (done, completion) = mpsc::channel();
         let parent = match &self.parent {
@@ -315,6 +327,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
+            let summarizing =
+                summaries.map(|s| s.start(outgoing.clone(), session.clone(), cancel.clone()));
             let end = worker.run_agent(
                 &cancel,
                 &mut |request, agent, interrupt| {
@@ -322,22 +336,43 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         return Err(TurnError::Failed(why.clone()));
                     }
                     // A tool's helper request and a foreground Agent call run on this same
-                    // thread. Only the background agent's own requests have a watchdog.
-                    let own = agent.is_some_and(|turn| turn.id == id);
-                    let timeout = stall.filter(|_| own);
-                    let seeing_own = seen.as_ref().filter(|_| own);
+                    // thread. Only the background agent's own requests have a watchdog, and
+                    // only they are what its progress summaries describe and what a
+                    // workflow counts its agent's blocks from.
+                    let own = agent.filter(|turn| turn.id == id);
+                    let timeout = stall.filter(|_| own.is_some());
+                    let seeing_own = seen.as_ref().filter(|_| own.is_some());
+                    let watch = summarizing
+                        .as_ref()
+                        .zip(own)
+                        .map(|(s, own)| (&s.watch, own));
+                    if let Some((watch, own)) = watch {
+                        lock(watch).sending(own, &request);
+                    }
                     let reply = watched(timeout, interrupt, |interrupt, event| {
                         let mut seeing = |streamed: Streamed| {
+                            if let Some((watch, _)) = watch {
+                                lock(watch).responding(Instant::now());
+                            }
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
                                 seen.block = Some(part.usage.clone());
-                                seen.tool_uses +=
-                                    usize::from(matches!(part.block, Block::ToolUse(_)));
+                                if let Block::ToolUse(tool) = &part.block {
+                                    seen.tool_uses += 1;
+                                    seen.tools.push(tool.name.clone());
+                                }
                             }
                             event(streamed);
                         };
                         outgoing.isolated(request, agent, &mut seeing, interrupt)
                     });
+                    if let Some(seen) = seeing_own {
+                        lock(seen).limited = matches!(&reply,
+                            Err(TurnError::Answered(answer)) if answer.status == 429);
+                    }
+                    if let Some((watch, _)) = watch {
+                        lock(watch).replied(&reply, Instant::now());
+                    }
                     let replied = match &reply {
                         Ok(reply) => {
                             // The Session's running total counts each reply as it comes, as it
@@ -375,6 +410,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         })
                 },
             );
+            if let Some(running) = summarizing {
+                usage = std::mem::take(&mut usage) + running.end();
+            }
             if let Some(kept) = &mut transcript {
                 kept.ended(cancel.is_cancelled());
             }
@@ -455,6 +493,141 @@ impl<E: Effects + Send + 'static> Launcher<E> {
 /// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
 fn quiet() {}
 
+/// The progress summaries of a background sub-agent about to start (spec
+/// f12-background-and-delegated-work R22): what they are, and the task they are of.
+struct Summarizing {
+    summaries: Summaries,
+    task: String,
+    call: String,
+    kind: String,
+    started: Instant,
+}
+
+/// The progress summaries of a running background sub-agent, on a thread of their own: what
+/// they watch, what tells them the sub-agent ended, and the thread, which gives back the usage of
+/// their requests.
+struct Summarized {
+    watch: Watched,
+    stop: Interrupt,
+    alive: Sender<()>,
+    thread: thread::JoinHandle<Usage>,
+}
+
+/// The time of a sub-agent's looks: waits end at once when the sub-agent ended.
+struct Ticking {
+    alive: Receiver<()>,
+    stop: Interrupt,
+    cancel: Cancel,
+}
+
+impl Clock for Ticking {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait(&mut self, wait: Duration) -> bool {
+        // The sender is dropped when the sub-agent ended.
+        matches!(
+            self.alive.recv_timeout(wait),
+            Err(RecvTimeoutError::Timeout)
+        ) && !self.ended()
+    }
+
+    fn ended(&self) -> bool {
+        self.stop.is_set() || self.cancel.is_cancelled()
+    }
+}
+
+impl Summarizing {
+    fn new(summaries: Summaries, task: &Background) -> Self {
+        let kind = task.launched.as_ref().map(|launched| launched.kind.clone());
+        Summarizing {
+            summaries,
+            task: task.task.id.clone(),
+            call: task.call.clone(),
+            kind: kind.unwrap_or_default(),
+            started: task.shell.started,
+        }
+    }
+
+    /// Starts the looks at the sub-agent: each summary request goes out on `outgoing`, as the
+    /// sub-agent's own requests do, and is counted in the Session's running total.
+    fn start(
+        self,
+        outgoing: Arc<Outgoing>,
+        session: Arc<SessionState>,
+        cancel: Cancel,
+    ) -> Summarized {
+        let watch = Watched::default();
+        let stop = Interrupt::default();
+        let (alive, waiting) = mpsc::channel();
+        let mut clock = Ticking {
+            alive: waiting,
+            stop: stop.clone(),
+            cancel,
+        };
+        let (watched, interrupt) = (watch.clone(), stop.clone());
+        let thread = thread::spawn(move || {
+            let mut spent = Usage::default();
+            summarize(
+                &self.summaries,
+                &watched,
+                &mut clock,
+                &mut |request, agent| {
+                    // A tool call ends just this summary at the start of the block. Only
+                    // the usage already reported counts (agent-progress-print, tool-reply).
+                    let attempt = Interrupt::default();
+                    let stop = attempt.clone();
+                    interrupt.on_set(Box::new(move || stop.set()));
+                    let mut called = None;
+                    let mut event = |event| {
+                        if let Streamed::Streamed(part) = event {
+                            if let Some(start) = part.tool_start {
+                                called = Some(start);
+                                attempt.set();
+                            }
+                        }
+                    };
+                    let reply = outgoing.isolated(request, Some(agent), &mut event, &attempt);
+                    interrupt.clear_close();
+                    let completed = reply.as_ref().ok().map(|r| (&r.model, &r.usage));
+                    if let Some((model, usage)) =
+                        called.as_deref().map(|(m, u)| (m, u)).or(completed)
+                    {
+                        let mut spending = spend(&session.spending);
+                        spending.limit = None;
+                        let _ = spending.charge(outgoing.answering(), model, usage);
+                        spent = std::mem::take(&mut spent) + usage.clone();
+                    }
+                    reply
+                },
+                &mut |label| {
+                    let (task, call, kind) = (&self.task, &self.call, &self.kind);
+                    self.summaries
+                        .tell(Progress::summary(task, call, kind, self.started, label));
+                },
+            );
+            spent
+        });
+        Summarized {
+            watch,
+            stop,
+            alive,
+            thread,
+        }
+    }
+}
+
+impl Summarized {
+    /// The sub-agent ended: stops the looks and a summary request in flight, and gives back
+    /// what their requests spent.
+    fn end(self) -> Usage {
+        self.stop.set();
+        drop(self.alive);
+        self.thread.join().unwrap_or_default()
+    }
+}
+
 /// What starts the agents of a Session's workflow runs on the shared child runner (F12 R66;
 /// ticket 44): each attempt runs on Actions of its own on the Effects `effects` gives, readied
 /// from its run's template, on the Provider, account and Model that answered the Session's last
@@ -476,6 +649,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
             let Some((outgoing, hooks)) = launching else {
                 return Box::new(|| Spawned {
+                    id: String::new(),
+                    tools: Vec::new(),
                     usage: Usage::default(),
                     tokens: 0,
                     tool_uses: 0,
@@ -484,18 +659,33 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 });
             };
             let folder = attempt.folder.as_deref();
+            let prompt = attempt.prompt.clone();
             let (worker, task) =
                 lock(&template).worker(effects(), attempt.prompt, &attempt.label, folder);
+            let id = task.task.id.clone();
+            let model = outgoing.model();
+            let recorder = (attempt.begin)(&id, &model.id);
             let seen = Arc::new(Mutex::new(Seen::default()));
-            let child = ChildRequest::detached(worker, task, attempt.stall)
+            let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
                 .seeing(seen.clone());
+            if let Some(recorder) = recorder {
+                child = child.with_transcript(Box::new(Conversation {
+                    recorder: Some(recorder),
+                    journal: None,
+                    prompt,
+                    model,
+                    log: TurnLog::default(),
+                }));
+            }
             let launcher = Launcher::detached(outgoing, session.clone());
             let (_, completion) = launcher.launch(child, mpsc::channel().0, attempt.cancel);
             let stall = attempt.stall;
             Box::new(move || {
                 let Ok(done) = completion.recv() else {
                     return Spawned {
+                        id,
+                        tools: Vec::new(),
                         usage: Usage::default(),
                         tokens: 0,
                         tool_uses: 0,
@@ -519,10 +709,13 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     {
                         End::Stalled
                     }
+                    Outcome::Failed(reason) if seen.limited => End::Limited(reason),
                     Outcome::Failed(reason) => End::Failed(reason),
                     Outcome::Stopped => End::Stopped,
                 };
                 Spawned {
+                    id,
+                    tools: seen.tools,
                     usage: done.usage,
                     tokens: counted,
                     tool_uses,
@@ -533,6 +726,38 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
         });
         (start, isolate)
     })
+}
+
+/// What is recorded of a workflow's agent: its conversation, from its task on, in the journal its
+/// run gave.
+struct Conversation {
+    recorder: Option<Recorder>,
+    journal: Option<SharedRecorder>,
+    prompt: String,
+    model: ModelRef,
+    log: TurnLog,
+}
+
+impl Transcript for Conversation {
+    fn open(&mut self) -> Result<(), String> {
+        let Some(mut recorder) = self.recorder.take() else {
+            return Ok(());
+        };
+        let prompt = Message::User(std::mem::take(&mut self.prompt));
+        recorder.prompt_message(&[], &prompt, &self.model, None)?;
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        self.log.append(self.journal.as_ref(), message, detail)
+    }
+
+    fn ended(&mut self, _stopped: bool) {}
 }
 
 /// Sends a background sub-agent's request with `send`, on an interrupt of its own that the

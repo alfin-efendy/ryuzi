@@ -46,6 +46,8 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
         let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = asked.send(held);
         Box::new(move || Spawned {
+            id: String::new(),
+            tools: Vec::new(),
             usage: Usage::default(),
             tokens: 0,
             tool_uses: 0,

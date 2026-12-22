@@ -133,6 +133,7 @@ pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
+        "ai-title" => Record::AiTitle(record.get("aiTitle")?.as_str()?.to_owned()),
         "custom-title" => Record::Title(record.get("customTitle")?.as_str()?.to_owned()),
         "turn-error" => Record::TurnError {
             text: record.get("text")?.as_str()?.to_owned(),
