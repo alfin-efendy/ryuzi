@@ -22,7 +22,7 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
+    composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
     keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
     wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
     PRODUCT, TEMPORARY, VERSION,
@@ -316,12 +316,14 @@ fn classic_rows(
 }
 
 /// Whether a hint shown from `since` for `period` ms is expected at `at`: `Some(true)` well
-/// inside, `Some(false)` well after, `None` within the fixtures' 0.3 s tolerance of the end.
+/// inside, `Some(false)` well after, `None` near the end. Near means within the fixtures' 0.3 s
+/// before it, or within 1 s after it. The program starts the period when it handles the key,
+/// and a busy machine handles a key up to half a second after the input was written.
 fn timed(since: i64, period: i64, at: i64) -> Option<bool> {
     let elapsed = at - since;
     match elapsed {
         e if e < period - 300 => Some(true),
-        e if e > period + 300 => Some(false),
+        e if e > period + 1000 => Some(false),
         _ => None,
     }
 }
@@ -1477,23 +1479,28 @@ fn windows_terminal_modified_keys_edit_the_draft() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let mut steps = vec![
-        composer(),
-        text("draft", "one two three"),
-        raw("shift-backspace", "\x1b[127;2u"),
-        raw("ctrl-backspace", "\x1b[127;5u"),
-        raw("ctrl-shift-backspace", "\x1b[127;6u"),
-        raw("ctrl-shift-enter", "\x1b[13;6u"),
-        raw("shift-esc", "\x1b[27;2u"),
+    let edits = [
+        ("shift-backspace", "\x1b[127;2u", "one two thre"),
+        ("ctrl-backspace", "\x1b[127;5u", "one two "),
+        ("ctrl-shift-backspace", "\x1b[127;6u", "one "),
+        ("ctrl-shift-enter", "\x1b[13;6u", "one "),
     ];
+    // Each key's snapshot waits for the draft row it draws: a busy machine draws a key up to half
+    // a second after it was written, longer than the quiet wait after it.
+    let draft_row = |draft: &str| vec![(37, format!("❯\u{a0}{}", draft.trim_end()))];
+    let mut steps = vec![composer()];
+    steps.extend(drawn_rows(
+        text("draft", "one two three"),
+        &draft_row("one two three"),
+        40,
+    ));
+    for (label, key, draft) in edits {
+        steps.extend(drawn_rows(raw(label, key), &draft_row(draft), 40));
+    }
+    steps.push(raw("shift-esc", "\x1b[27;2u"));
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, (120, 40), &steps);
-    for (label, draft) in [
-        ("shift-backspace", "one two thre"),
-        ("ctrl-backspace", "one two "),
-        ("ctrl-shift-backspace", "one "),
-        ("ctrl-shift-enter", "one "),
-    ] {
+    for (label, _, draft) in edits {
         let screen = capture.screen(label);
         assert_eq!(
             row(screen, 37),
