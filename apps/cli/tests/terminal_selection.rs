@@ -859,8 +859,14 @@ fn screen_case(name: &str, label: &str, open: &str, ready: &str, cell: (usize, u
         let (tool, input) = if open == "Ask me." {
             ("AskUserQuestion", "question")
         } else {
-            // ADR 0025 leaves out the auto mode option below the question.
-            offset = 1;
+            // ADR 0025 leaves out the auto mode option below the question, which puts the dialog
+            // one row lower than recorded. The recorded second choice takes two rows. Ryuzi's
+            // names the workspace folder, and takes two rows only when the folder is longer than
+            // 63 characters at 120 columns (the_folder_choice_wraps_at_words_and_breaks_a_long_folder
+            // in the shell's unit tests): with a shorter one, as in a short test root, the dialog
+            // sits one row lower still.
+            let folder = probe.dir("home/workspace").display().to_string();
+            offset = 1 + usize::from(folder.chars().count() <= 63);
             ("Bash", "permission")
         };
         queue.push(tool_use_script(
