@@ -4880,9 +4880,11 @@ fn replay_history_keys(name: &str) {
             }
         }
         // The sent prompts stay in the transcript above, so a wait reads the label, or a line
-        // of the draft no prompt holds; a move alone waits for quiet output.
+        // of the draft no prompt holds; a move alone waits for quiet output. The last such line
+        // is drawn when all of the typed text is: the first can be drawn while the rest still
+        // waits on a busy machine.
         let now = shown(step);
-        let new_line = now.1.iter().find(|line| {
+        let new_line = now.1.iter().rev().find(|line| {
             !line.is_empty() && !before.1.contains(line) && !seeded.contains(&line.as_str())
         });
         steps.push(if submits {
