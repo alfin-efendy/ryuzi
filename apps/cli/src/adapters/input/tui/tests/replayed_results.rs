@@ -257,7 +257,7 @@ fn a_reopened_denied_declined_or_interrupted_edit_keeps_its_rows() {
     ] {
         assert_eq!(
             unrecorded("Edit", edit_of_note(), ToolResult::not_run("call", content)),
-            [not_run.clone()],
+            std::slice::from_ref(&not_run),
             "{content}"
         );
     }

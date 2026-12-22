@@ -1453,7 +1453,7 @@ impl Call {
                 path: self.tool_path.clone().unwrap_or_default(),
                 error: tool_error(content),
                 // No recording shows a failed Write under /focus, which keeps its rows there.
-                lines: Some(self.named_lines).filter(|_| self.tool == "Edit"),
+                lines: (self.tool == "Edit").then_some(self.named_lines),
             },
             false => Entry::Answered {
                 row,
