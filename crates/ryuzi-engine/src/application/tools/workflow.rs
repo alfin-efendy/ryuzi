@@ -675,9 +675,10 @@ fn snapshot(agents: &Agents, outcome: &Outcome, took: Duration) {
 }
 
 /// How `run`, which took `took`, ended as its notification tells it: its status, its summary,
-/// and the lines after the summary: the result of a run that returned a value, the recovery note
-/// of one that failed, and the usage with the counts of its agents (chunk-j66yfj5v.js, `Ooa`;
-/// workflow-inline-print.json and workflow-agents-print.json, notifications).
+/// and the lines after the summary: the result of a run that returned a value and where its
+/// journal is, the recovery note of one that failed, why agents and slots of it failed, and the
+/// usage with the counts of its agents (chunk-j66yfj5v.js, `Ooa`; workflow-inline-print.json,
+/// workflow-agents-print.json and workflow-journal-print.json, notifications).
 fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, Vec<String>) {
     let mut lines = Vec::new();
     let status = match outcome {
@@ -710,6 +711,12 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
             )
         }
     };
+    if let Some(failures) = run.agents.as_ref().and_then(Agents::failures) {
+        lines.push(format!(
+            "<failures>{}</failures>",
+            monitor::escape(&failures)
+        ));
+    }
     let summary = utf16_prefix(&summary, SUMMARY_UNITS).to_owned();
     let mut counts = run.counts();
     // A completed run counts the agents its end stopped as failed; a failed run counts them

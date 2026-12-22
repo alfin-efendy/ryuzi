@@ -20,7 +20,8 @@ use crate::application::workflow::journal::Entry;
 /// `TKs`).
 const PREVIEW_UNITS: usize = 400;
 
-/// The most phases a run's progress names (chunk-dy1shxyf.js `ya`).
+/// The most phases of a run's progress before one that phase() names replaces the last
+/// (chunk-dy1shxyf.js `ya`).
 const PHASES: usize = 1000;
 
 /// Where the client writes a workflow run's records.
@@ -141,7 +142,7 @@ pub fn now() -> u64 {
 
 /// A preview of a prompt or a result: trimmed, cut after [`PREVIEW_UNITS`], or nothing for an
 /// empty one (chunk-dy1shxyf.js `Gt`; chunk-0e2z8v2d.js `Doa`).
-fn preview(text: &str) -> Option<String> {
+pub fn preview(text: &str) -> Option<String> {
     let text = text.trim();
     let kept = utf16_prefix(text, PREVIEW_UNITS);
     match () {
@@ -170,7 +171,8 @@ pub struct Told {
     pub phase: Option<String>,
     /// The `agentType` the call asked for.
     pub agent_type: Option<String>,
-    pub prompt: String,
+    /// The [`preview`] of its prompt.
+    pub prompt: Option<String>,
     pub model: Option<String>,
     /// The agent of the call's last attempt, once one started.
     pub agent: Option<String>,
@@ -186,6 +188,7 @@ pub struct Told {
     pub last_tool: Option<String>,
     pub tokens: u64,
     pub tool_calls: usize,
+    /// The [`preview`] of what it answered.
     pub result: Option<String>,
     pub error: Option<String>,
 }
@@ -203,18 +206,38 @@ enum Item {
 pub struct Progressed {
     /// The phases' titles; a phase's index is its place here, from 1.
     phases: Vec<String>,
+    /// The last phase was named by phase() past [`PHASES`], and no call ran in it yet.
+    spare: bool,
     items: Vec<Item>,
     calls: Vec<Told>,
     pub logs: Vec<String>,
 }
 
 impl Progressed {
-    /// Names the phase `title`, the first time it is named, while the run has room for one.
+    /// Names the phase `title` of the run's `meta` or of a call, the first time it is named.
     pub fn phase(&mut self, title: &str) {
-        if self.phases.len() < PHASES && !self.phases.iter().any(|known| known == title) {
+        self.spare = false;
+        if !self.knows(title) {
             self.phases.push(title.to_owned());
             self.items.push(Item::Phase(self.phases.len()));
         }
+    }
+
+    /// Names the phase `title` as phase() does: past [`PHASES`] in the place of the last one it
+    /// named, unless a call ran in that (chunk-dy1shxyf.js `ni`).
+    pub fn named(&mut self, title: &str) {
+        let past = self.phases.len() >= PHASES && !self.knows(title);
+        match self.phases.last_mut() {
+            Some(last) if past && self.spare => title.clone_into(last),
+            _ => {
+                self.phase(title);
+                self.spare = past;
+            }
+        }
+    }
+
+    fn knows(&self, title: &str) -> bool {
+        self.phases.iter().any(|known| known == title)
     }
 
     /// Adds the next call, numbered as the run numbers it.
@@ -278,7 +301,7 @@ impl Progressed {
             json!(call.retried.then_some("stalled")),
         );
         put("lastToolName", json!(call.last_tool));
-        put("promptPreview", json!(preview(&call.prompt)));
+        put("promptPreview", json!(call.prompt));
         put("promptFramed", json!(call.started.map(|_| true)));
         put("lastProgressAt", json!(call.changed));
         put("error", json!(call.error));
@@ -288,10 +311,7 @@ impl Progressed {
             let started = call.started.unwrap_or(call.queued);
             put("durationMs", json!(call.changed.saturating_sub(started)));
         }
-        put(
-            "resultPreview",
-            json!(call.result.as_deref().and_then(preview)),
-        );
+        put("resultPreview", json!(call.result));
         Value::Object(entry)
     }
 }

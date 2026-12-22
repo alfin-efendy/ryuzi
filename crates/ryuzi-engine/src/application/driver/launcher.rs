@@ -74,6 +74,8 @@ pub struct Seen {
     pub tool_uses: usize,
     /// The name of every tool use among the blocks, in order.
     pub tools: Vec<String>,
+    /// The Provider refused its last request for a rate limit.
+    pub limited: bool,
     pub denials: Vec<ToolUse>,
 }
 
@@ -342,6 +344,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         };
                         outgoing.isolated(request, agent, &mut seeing, interrupt)
                     });
+                    if let Some(seen) = seeing_own {
+                        lock(seen).limited = matches!(&reply,
+                            Err(TurnError::Answered(answer)) if answer.status == 429);
+                    }
                     let replied = match &reply {
                         Ok(reply) => {
                             // The Session's running total counts each reply as it comes, as it
@@ -537,6 +543,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     {
                         End::Stalled
                     }
+                    Outcome::Failed(reason) if seen.limited => End::Limited(reason),
                     Outcome::Failed(reason) => End::Failed(reason),
                     Outcome::Stopped => End::Stopped,
                 };

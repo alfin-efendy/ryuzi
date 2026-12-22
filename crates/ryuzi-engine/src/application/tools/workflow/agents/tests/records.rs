@@ -1,7 +1,7 @@
 //! What a run records of its agents with controlled workers and a port that keeps the files in
 //! memory (ticket 47): what the print tests of
 //! fixtures/background/workflow-journal-print.json cannot reach, read from source
-//! (chunk-dy1shxyf.js `br`, `Gt`, `Ho` and `zKa`; chunk-gwsjqgy4.js, the `_6l` call).
+//! (chunk-dy1shxyf.js `br`, `Gt`, `Ho`, `Kt` and `zKa`; chunk-gwsjqgy4.js, the `_6l` call).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -76,6 +76,12 @@ fn recording(
         Box::new(move || Spawned { id, ..ends(&task) })
     });
     let agents = Agents::new(start, 1, total, None);
+    let memory = kept(&agents, header);
+    (agents, memory)
+}
+
+/// Keeps the records of the run `wf_1` of `agents`, launched with `header`, in a memory.
+fn kept(agents: &Agents, header: Header) -> Arc<Memory> {
     let memory = Arc::new(Memory::default());
     let keeping = Keeping {
         records: memory.clone(),
@@ -90,7 +96,7 @@ fn recording(
     };
     agents.keep_records(keeping, place);
     agents.launched("wf_1", header);
-    (agents, memory)
+    memory
 }
 
 /// Waits until the `n` calls of `agents` ended.
@@ -253,21 +259,183 @@ fn a_call_refused_for_the_budget_is_journaled_as_failed_without_an_agent() {
     assert_eq!(refused.get("agentId"), None);
 }
 
-/// The run's log keeps its first 1000 lines, and its progress its first 1000 phases, so that a
-/// script that names without end holds no more of the host.
+/// The journal's lines, each as its type and the agent it names.
+fn told(memory: &Memory) -> Vec<String> {
+    (memory.journal().iter())
+        .map(|entry| {
+            let agent = entry["agentId"].as_str().unwrap_or_default();
+            format!("{} {agent}", entry["type"].as_str().unwrap())
+        })
+        .collect()
+}
+
+fn limit_or_answer(task: &str) -> Spawned {
+    if task.starts_with("limited") {
+        ended(End::Limited(format!("{TERMINATED}API Error: 429")), 0, 0)
+    } else {
+        completed("done", 5, 0)
+    }
+}
+
+/// A call a rate limit refused stays started: only an answer to a call made after its refusal
+/// journals it as failed, before that answer (workflow-journal-print.json, limit; for a call made
+/// before the refusal, chunk-dy1shxyf.js `Kt` and `Se`). So a later run that reads the journal
+/// starts such a call again and still takes the answers after it.
 #[test]
-fn the_run_keeps_its_first_thousand_lines_and_phases() {
+fn a_call_a_rate_limit_refused_is_failed_once_a_later_call_answers() {
+    let (agents, memory) = recording(None, Header::default(), limit_or_answer);
+    // Both calls are made before the first one is refused.
+    let gate = agents.0.gate.clone();
+    let (hold, held) = mpsc::channel::<()>();
+    assert!(gate.submit(Box::new(move || {
+        let _ = held.recv_timeout(WAIT);
+    })));
+    let first = keyed(&agents, "limited one", "k1");
+    let beside = keyed(&agents, "beside", "k2");
+    hold.send(()).unwrap();
+    settled(&agents, 2);
+    let mut expected = vec!["launched ", "started a1", "started a2", "result a2"];
+    assert_eq!(told(&memory), expected);
+    let after = keyed(&agents, "after", "k3");
+    settled(&agents, 3);
+    expected.extend(["started a3", "failed a1", "result a3"]);
+    assert_eq!(told(&memory), expected);
+    assert_eq!(memory.journal()[5]["key"], "k1");
+    // It is told as failed once, and the last refused call not at all.
+    let again = keyed(&agents, "again", "k4");
+    let last = keyed(&agents, "limited last", "k5");
+    settled(&agents, 5);
+    expected.extend(["started a4", "result a4", "started a5"]);
+    assert_eq!(told(&memory), expected);
+    drop((first, beside, after, again, last));
+    agents.stop();
+}
+
+/// A call of `prompt` under the replay key `key`.
+fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workflow::Call {
+    let (kept, answer) = Call::new(0);
+    let call = AgentCall {
+        prompt: prompt.into(),
+        options: None,
+        phase: None,
+        key: key.into(),
+    };
+    agents.agent(call, answer);
+    kept
+}
+
+/// An agent that fails while its run is being stopped leaves its call started, as one the stop
+/// ended does (chunk-dy1shxyf.js `dt`): a later run starts it again.
+#[test]
+fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
+    let (began, begun) = mpsc::channel();
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        assert!((attempt.begin)("a1", "model-1").is_none());
+        began.send(()).unwrap();
+        Box::new(move || {
+            let deadline = std::time::Instant::now() + WAIT;
+            while !attempt.cancel.is_cancelled() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Spawned {
+                id: "a1".into(),
+                ..ended(End::Failed("cut".into()), 0, 0)
+            }
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let one = keyed(&agents, "one", "k1");
+    begun.recv_timeout(WAIT).unwrap();
+    agents.stop();
+    drop(one);
+    assert_eq!(told(&memory), ["launched ", "started a1"]);
+}
+
+/// The run's log keeps its first 1000 lines, a longer line its first and last 5,000 characters
+/// (chunk-48dbct1s.js `Mb`), so that a script that logs without end holds no more of the host.
+#[test]
+fn the_run_keeps_its_first_thousand_lines_and_cuts_a_long_one() {
     let (agents, memory) = recording(None, Header::default(), spend_five);
-    for n in 0..1001 {
+    let long = format!("{}{}", "a".repeat(6000), "b".repeat(6000));
+    agents.progress(Progress::Log(long));
+    for n in 1..1001 {
         agents.progress(Progress::Log(n.to_string()));
-        agents.progress(Progress::Phase(n.to_string()));
     }
     agents.ended("completed", None, None, Duration::ZERO);
-    let snapshot = memory.snapshot();
-    for (member, last) in [("logs", json!("999")), ("workflowProgress", json!(1000))] {
-        let kept = snapshot[member].as_array().unwrap();
-        assert_eq!(kept.len(), 1000, "{member}");
-        let found = kept[999].get("index").unwrap_or(&kept[999]);
-        assert_eq!(found, &last, "{member}");
+    let logs = memory.snapshot()["logs"].take();
+    let logs = logs.as_array().unwrap();
+    assert_eq!((logs.len(), &logs[999]), (1000, &json!("999")));
+    let cut = format!(
+        "{}\n\n... [2000 characters truncated] ...\n\n{}",
+        "a".repeat(5000),
+        "b".repeat(5000)
+    );
+    assert_eq!(logs[0], json!(cut));
+}
+
+/// Past 1000 phases, one that phase() names takes the place of the last such one unless a call
+/// ran in it (chunk-dy1shxyf.js `ni`, `Cn` and `ya`), so that a script that names phases without
+/// end holds no more of the host, and each call still names its phase and the phase's number.
+#[test]
+fn past_a_thousand_phases_a_new_one_replaces_the_last_no_call_ran_in() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    for n in 1..=1002 {
+        agents.progress(Progress::Phase(n.to_string()));
     }
+    let one = call(&agents, "one", None, Some("1002"));
+    settled(&agents, 1);
+    agents.progress(Progress::Phase("next".into()));
+    agents.progress(Progress::Phase("last".into()));
+    drop(one);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+    let progress = memory.snapshot()["workflowProgress"].take();
+    let progress = progress.as_array().unwrap();
+    let entry = |at: usize| {
+        let entry = &progress[at];
+        let title = entry.get("title").unwrap_or(&entry["phaseTitle"]);
+        let index = entry.get("phaseIndex").unwrap_or(&entry["index"]);
+        (title.as_str().unwrap().to_owned(), index.as_u64().unwrap())
+    };
+    assert_eq!(progress.len(), 1003);
+    assert_eq!(entry(999), ("1000".to_owned(), 1000));
+    assert_eq!(entry(1000), ("1002".to_owned(), 1001));
+    assert_eq!(entry(1001), ("1002".to_owned(), 1001));
+    assert_eq!(entry(1002), ("last".to_owned(), 1002));
+}
+
+/// The failures the notification lists: each failed slot and each agent that answered null for a
+/// failure, in the order they failed, not the script's own log lines. Past 40,000 characters
+/// (chunk-j66yfj5v.js `te`) the rest are counted (Ryuzi's words).
+#[test]
+fn the_failures_of_a_run_are_its_failed_slots_and_agents() {
+    let (agents, _) = recording(None, Header::default(), answer_long_or_fail);
+    assert_eq!(agents.failures(), None);
+    agents.progress(Progress::Log("said".into()));
+    let slot = |index, error: String| Progress::SlotFailed {
+        helper: Helper::Pipeline,
+        index,
+        error,
+    };
+    agents.progress(slot(3, "boom".into()));
+    let two = call(&agents, "two", None, None);
+    settled(&agents, 1);
+    drop(two);
+    let first = "pipeline[3] failed: boom\n[two] failed: API Error: 500 down";
+    assert_eq!(agents.failures().as_deref(), Some(first));
+    for index in 0..5 {
+        agents.progress(slot(index, "x".repeat(9_000)));
+    }
+    agents.stop();
+    let failures = agents.failures().unwrap();
+    let line = |index: usize| format!("pipeline[{index}] failed: {}", "x".repeat(9_000));
+    let kept: Vec<String> = (0..4).map(line).collect();
+    assert_eq!(
+        failures,
+        format!(
+            "{first}\n{}\n… (1 more failure is not shown)",
+            kept.join("\n")
+        )
+    );
 }

@@ -357,13 +357,26 @@ fn a_failed_run_keeps_its_results_and_snapshots_the_error() {
         .unwrap()
         .contains("workflow.js:"));
     assert_eq!(tag(run.notification(), "diagnostics"), None);
+    assert_eq!(tag(run.notification(), "failures"), None);
     assert_eq!(left.replayed(&case), [json!("BRAVO-FORTY-SEVEN")]);
 }
 
-/// An agent whose request the Provider refuses is journaled as failed and logged; a later run
-/// would run both calls again.
+/// The notification lists the failures of the run as recorded, after what it says of the journal.
+fn assert_failures(run: &Finished, case: &Value) {
+    let note = run.notification();
+    let recorded = case["expect"]["notification"]["failures"].as_str();
+    assert_eq!(tag(note, "failures"), Some(recorded.unwrap()));
+    let named = note.find("</diagnostics>\n<failures>");
+    assert!(
+        named.is_some() && note.contains("</failures>\n<usage>"),
+        "{note}"
+    );
+}
+
+/// An agent whose request the Provider refuses is journaled as failed, logged and listed among
+/// the failures; a later run would run both calls again.
 #[test]
-fn failed_agents_are_journaled_as_failed_and_logged() {
+fn failed_agents_are_journaled_as_failed_logged_and_listed() {
     // The mock words its own error for a 400, where the recording holds the scripted body's.
     let recorded = case("fail").to_string();
     let recorded = recorded.replace("BAD-FORTY-SEVEN", "mock-provider: invalid request");
@@ -377,7 +390,47 @@ fn failed_agents_are_journaled_as_failed_and_logged() {
     assert_agents(&left, &case);
     assert_snapshot(&left, &case);
     assert_diagnostics(&run, &left);
+    assert_failures(&run, &case);
     assert_eq!(left.replayed(&case), [Value::Null, Value::Null]);
+}
+
+/// A call the Provider refuses for a rate limit (HTTP 429) stays started until a later call
+/// answers, and is journaled as failed right before that answer; the last one, with no answer
+/// after it, stays started. A later run would run it anew alone.
+#[test]
+fn a_call_refused_for_a_rate_limit_is_journaled_as_failed_once_a_later_one_answers() {
+    // The mock words its own error, and its header stands for the recorded run's setting that
+    // sends no request again.
+    let recorded = case("limit").to_string();
+    let recorded = recorded.replace("LIMITED-FORTY-SEVEN", "mock-provider: rate limited");
+    let case: Value = serde_json::from_str(&recorded).unwrap();
+    let refusal = |words: &str| {
+        let status = "@status 429;x-should-retry=false";
+        agent_reply(words, status, "event: unused".to_owned())
+    };
+    let agents = vec![
+        refusal("MARKER-LIMA"),
+        agent_text("MARKER-MIKE", "", &queued(&case, 4, "text")),
+        refusal("MARKER-NOVEMBER"),
+        agent_text("MARKER-OSCAR", "@delay 1000", &queued(&case, 6, "text")),
+        refusal("MARKER-PAPA"),
+    ];
+    let run = Running::start(&case, agents, &[]).finish();
+    let left = Left::of(&run);
+    assert_journal(&left, &case);
+    assert_agents(&left, &case);
+    assert_snapshot(&left, &case);
+    assert_failures(&run, &case);
+    // Each call failed or unfinished ends or leaves the reuse as the journal tells it: the first
+    // one failed, so nothing after it is given again.
+    assert_eq!(left.replayed(&case), vec![Value::Null; 5]);
+    // From the last answer on, the call that only started does not end the reuse.
+    let last = |entry: &Value| entry["key"].as_str().unwrap().to_owned();
+    let entries = left.entries();
+    let (unfinished, answered) = (last(&entries[9]), last(&entries[8]));
+    let mut replay = Replay::read(&left.journal.join("\n"));
+    assert_eq!(replay.hit(&unfinished), None);
+    assert_eq!(replay.hit(&answered), Some(&json!("OSCAR-FORTY-SEVEN")));
 }
 
 /// parallel() of three with replies in another order than their calls: a result is journaled as
