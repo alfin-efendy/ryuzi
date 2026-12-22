@@ -274,3 +274,26 @@ two"
     has(&lines, "  │ args: one".into());
     has(&lines, "  │ two".into());
 }
+
+/// Characters that draw nothing are shown by their code in all the review shows, so that the user
+/// approves no text they cannot see: a Hangul filler is a name JavaScript accepts (source only,
+/// chunk-sgwgm3b0.js `Iae`, which writes each as `<U+3164>`).
+#[test]
+fn characters_that_draw_nothing_are_shown_by_their_code() {
+    let script = "export const meta = { name: 'a', description: 'd\u{3164}d' };\n\
+                  const \u{3164} = 1;\nawait agent('p\u{2800}p\u{fe0f}');\n";
+    let mut prompt = replaced(script, "a\u{115f}a".into(), None);
+    let has = |prompt: &Prompt, text: &str| {
+        let rows = permission_rows(prompt, 120, 40);
+        assert!(
+            rows.iter().any(|row| row.contains(text)),
+            "{text}: {rows:?}"
+        );
+    };
+    has(&prompt, r"d\u{3164}d");
+    has(&prompt, r"p\u{2800}p\u{fe0f}");
+    has(&prompt, r"args: a\u{115f}a");
+    prompt.workflow.as_mut().unwrap().toggle();
+    has(&prompt, r"const \u{3164} = 1;");
+    has(&prompt, r"agent('p\u{2800}p\u{fe0f}')");
+}

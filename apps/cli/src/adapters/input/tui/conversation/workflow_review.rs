@@ -146,8 +146,7 @@ impl Review {
                 prompts: preview(&group),
             }
         }));
-        self.description =
-            meta.map(|meta| web_permission_text(&meta.description, true).into_owned());
+        self.description = meta.map(|meta| visible(&meta.description, true));
         self.phases = phases;
     }
 
@@ -197,7 +196,7 @@ impl Review {
             choices.push((Choice::Yes, "Yes, run it".to_owned()));
             if let Some(name) = self.rule.as_ref().and_then(|rule| rule.content.as_deref()) {
                 let name = one_line(name);
-                let folder = web_permission_text(&self.workspace, false);
+                let folder = visible(&self.workspace, false);
                 let label = format!("Yes, and don't ask again for {name} in {folder}");
                 choices.push((Choice::Save, label));
             }
@@ -234,7 +233,7 @@ impl Review {
                 }
                 expanded.push_str(part);
             }
-            let shown = web_permission_text(&expanded, false);
+            let shown = visible(&expanded, false);
             for (n, piece) in wrap::graphemes(&shown, room).into_iter().enumerate() {
                 rows.push(match n {
                     0 => format!("    {:>digits$} {piece}", index + 1),
@@ -283,7 +282,7 @@ impl Review {
         }
         if let Some(args) = &self.args {
             rows.push(String::new());
-            let args = web_permission_text(args, true);
+            let args = visible(args, true);
             rows.extend(guttered(&format!("args: {args}"), &args, room));
         }
         rows.push(String::new());
@@ -293,11 +292,25 @@ impl Review {
     }
 }
 
+/// `text` with each control, format character and character that draws nothing shown by its code,
+/// so that nothing of what the user approves is hidden; line feeds stay in a `multiline` text.
+fn visible(text: &str, multiline: bool) -> String {
+    static BLANK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[\p{Default_Ignorable_Code_Point}\u{2800}]").expect("a fixed pattern")
+    });
+    let text = web_permission_text(text, multiline);
+    let code = |found: &regex::Captures<'_>| {
+        let chars = found[0].chars();
+        chars.flat_map(char::escape_unicode).collect::<String>()
+    };
+    BLANK.replace_all(&text, code).into_owned()
+}
+
 /// `text` as one row's worth of words: white space runs as one space, and controls and format
 /// characters shown as text.
 pub(super) fn one_line(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    web_permission_text(&text, false).into_owned()
+    visible(&text, false)
 }
 
 /// `text` wrapped in `room` cells, each row two cells in.
