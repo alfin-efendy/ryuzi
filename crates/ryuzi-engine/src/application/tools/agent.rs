@@ -1693,6 +1693,9 @@ impl<E: Effects> Actions<E> {
         child.agents = Scope::Child(Vec::new());
         child.active_agent = Some(kind.name.clone());
         child.mcp_tools.clear();
+        // A workflow's agent is offered ListAgents, as a foreground sub-agent is
+        // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
+        child.foreground_child = true;
         // Every tool is declared, so only the left-out ones change the offer.
         let _ = restrict(&mut child, &kind, shell);
         if let Some(main) = context.system.get_mut(2) {

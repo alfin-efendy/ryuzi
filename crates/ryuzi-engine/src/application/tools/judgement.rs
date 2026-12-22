@@ -61,8 +61,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
-    /// Whether this sub-agent runs within its Agent call: it is offered ListAgents, which a
-    /// background one is not (subagent-run-print.json, run-2 against run-1).
+    /// Whether this sub-agent runs within its Agent call, or is a workflow's agent: it is offered
+    /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
+    /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
