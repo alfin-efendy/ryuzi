@@ -42,6 +42,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
+use crate::domain::peer;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
 use crate::domain::session::Entrypoint;
@@ -54,9 +55,10 @@ use crate::domain::vcs;
 const SENT_CONTENT: usize = 50;
 
 /// A call's input as the records show it. SendMessage's also says for its observers what it
-/// sends and to whom: the recipient, its kind, an agent ID, the main conversation or a name, and
-/// the message cut to [`SENT_CONTENT`] cells (send-message-delivery-print.json, streamInput;
-/// chunk-nkgzbsyw.js `backfillObservableInput`).
+/// sends and to whom: the recipient, its kind, another Session by its address, an agent ID, the
+/// main conversation or a name, and the message cut to [`SENT_CONTENT`] cells
+/// (send-message-delivery-print.json, streamInput; chunk-nkgzbsyw.js `backfillObservableInput`
+/// and `As`).
 fn observed_input(call: &ToolUse) -> Value {
     let mut input = call.input.clone();
     let to = call
@@ -75,6 +77,7 @@ fn observed_input(call: &ToolUse) -> Value {
         (id.strip_prefix('a')).is_some_and(|digits| digits.len() == 16 && hex(digits))
     };
     let kind = match to {
+        to if to.starts_with("uds:") || peer::pipe_name(to).is_some() => "session",
         messaging::MAIN => messaging::MAIN,
         to if agent(to) => "agent",
         _ => "name",
@@ -2876,6 +2879,12 @@ mod tests {
         assert_eq!(shown(id, "Go."), of(id, "agent", "Go."));
         assert_eq!(shown("alpha", "Go."), of("alpha", "name", "Go."));
         assert_eq!(shown("main", "Go."), of("main", "main", "Go."));
+        // Another Session by its address: a `uds:` one, or its pipe's path (chunk-nkgzbsyw.js
+        // `As` and chunk-sgwgm3b0.js `Ok`; read from source, unmeasured).
+        let pipe = r"\\.\pipe\LOCAL\ryuzi-msg-beta";
+        for to in [format!("uds:{pipe}"), pipe.to_owned()] {
+            assert_eq!(shown(&to, "Go."), of(&to, "session", "Go."));
+        }
         let long = "x".repeat(51);
         let cut = format!("{}…", "x".repeat(49));
         assert_eq!(shown("alpha", &long), of("alpha", "name", &cut));
