@@ -44,6 +44,9 @@ mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[path = "print/workflow_model.rs"]
+mod workflow_model;
+
 #[path = "print/workflow.rs"]
 mod workflow;
 #[path = "print/workflow_agents.rs"]

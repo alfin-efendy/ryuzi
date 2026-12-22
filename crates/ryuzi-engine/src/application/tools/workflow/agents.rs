@@ -6,6 +6,10 @@
 //! no progress summary of one. What an agent hands back is its final message, as the value its
 //! call returns (fixtures/background/workflow-agents-print.json).
 //!
+//! A call's `model` and `effort` choose its requests' Model and effort, beside the sub-agent
+//! variables and the workflow's own Model variable ([`Choice`]; ticket 48;
+//! fixtures/background/workflow-model-print.json).
+//!
 //! The run counts its calls and refuses one more than [`CAP`], refuses a call once its agents
 //! spent a hard token target the run was given, and starts a stalled agent again up to
 //! [`RETRIES`] times (chunk-8srvyna2.js `$oa` and `joa`; chunk-dy1shxyf.js `ro` and `Bs`). The
@@ -19,8 +23,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::super::agent::Template;
+use super::super::agent::{Defaults, Models, Template};
 use super::super::Cancel;
+use crate::application::chat::NO_EFFORT;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, Progress, Reference, Resolution,
 };
@@ -82,11 +87,126 @@ pub fn limit(processors: usize, var: Option<&str>) -> usize {
     }
 }
 
-/// One attempt of a workflow agent: its framed task, its label, how long a request of it may
-/// show no progress, and the handle that stops it.
+/// The Model RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
+/// CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL (ADR 0004), gives every workflow agent, when it applies.
+/// It applies unless it is empty or `inherit`, in any case. Under RYUZI_SUBAGENT_MODEL_FORCE it
+/// applies only when `managed`, the value a managed setting gives the variable, is the same
+/// (chunk-fm7v07zc.js `vAt`, unmeasured; without one, workflow-model-print.json, f-wf).
+pub fn override_model(set: Option<&str>, force: bool, managed: Option<&str>) -> Option<String> {
+    let set = set.map(str::trim)?;
+    if set.is_empty() || set.eq_ignore_ascii_case("inherit") {
+        return None;
+    }
+    if force && managed.map(str::trim) != Some(set) {
+        return None;
+    }
+    Some(set.to_owned())
+}
+
+/// What the Model and the effort of a run's agents are chosen from, and where the line about an
+/// ignored `model` option goes: the client's debug log.
+#[derive(Clone, Default)]
+pub struct Choice {
+    pub defaults: Defaults,
+    pub models: Option<Models>,
+    pub ignored: Option<fn(&str)>,
+}
+
+impl Choice {
+    /// The Model ID the requests of a call with `options` name, `None` for the Turn's Model
+    /// (workflow-model-print.json): the workflow's variable; else with FORCE the sub-agent
+    /// variable; else the call's `model`, else that variable. `inherit` is the Turn's Model. Each
+    /// name goes through the Session's Model resolver (ADR 0036). A call's `model` that FORCE or
+    /// the workflow's variable leaves out is written to the debug log, whatever it holds
+    /// (chunk-dy1shxyf.js, `Workflow agent model`). Refuses a `model` that is no name, and a
+    /// name the resolver refuses.
+    fn model(&self, options: Option<&Value>) -> Result<Option<String>, String> {
+        let defaults = &self.defaults;
+        let called = options.and_then(|options| options.get("model"));
+        let taken = match &defaults.workflow {
+            Some(_) => Some("RYUZI_WORKFLOW_SUBAGENT_MODEL is set"),
+            None => defaults.force.then_some("RYUZI_SUBAGENT_MODEL_FORCE is on"),
+        };
+        if let (Some(called), Some(why), Some(log)) = (called, taken, self.ignored) {
+            let value = match called {
+                Value::String(name) => name.clone(),
+                other => other.to_string(),
+            };
+            log(&format!("Workflow agent model \"{value}\" ignored: {why}"));
+        }
+        let variable = defaults.model.as_deref();
+        let name = match &defaults.workflow {
+            Some(workflow) => Some(workflow.as_str()),
+            None => match called.filter(|_| !defaults.force) {
+                Some(Value::String(name)) if !name.is_empty() => Some(name.as_str()),
+                // The reference takes a value that counts as false for no model at all.
+                None | Some(Value::Null | Value::Bool(false) | Value::String(_)) => variable,
+                Some(Value::Number(number)) if number.as_f64() == Some(0.0) => variable,
+                Some(_) => {
+                    return Err("agent() did not start an agent: its model option is not a \
+                                model's name."
+                        .into())
+                }
+            },
+        };
+        let name = name.filter(|name| !name.eq_ignore_ascii_case("inherit"));
+        match (name, &self.models) {
+            (Some(name), Some(models)) => models(name).map(Some),
+            (name, _) => Ok(name.map(str::to_owned)),
+        }
+    }
+
+    /// The effort the requests of a call with `options` ask for, `None` for the level in force
+    /// for the Model (workflow-model-print.json): the call's `effort` when it names a level or is
+    /// a number, which asks for none (chunk-7n4mfxe1.js `Nne`); else RYUZI_SUBAGENT_EFFORT when
+    /// it names a level.
+    fn effort(&self, options: Option<&Value>) -> Option<String> {
+        let called = options.and_then(|options| options.get("effort"));
+        let called = match called {
+            Some(Value::String(word)) => level(word)
+                .map(str::to_owned)
+                .or_else(|| numbered(word).then(|| NO_EFFORT.to_owned())),
+            Some(Value::Number(number)) => {
+                let whole = number.as_f64().is_some_and(|n| n.fract() == 0.0);
+                whole.then(|| NO_EFFORT.to_owned())
+            }
+            _ => None,
+        };
+        called.or_else(|| {
+            let variable = self.defaults.effort.as_deref()?;
+            level(variable).map(str::to_owned)
+        })
+    }
+}
+
+/// The effort level `word` names, in any case, `med` naming medium (chunk-pnzvqabn.js `tl`;
+/// chunk-7n4mfxe1.js `Ee`).
+pub fn level(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    let word = match word.as_str() {
+        "med" => "medium",
+        other => other,
+    };
+    let levels = ["low", "medium", "high", "xhigh", "max"];
+    levels.into_iter().find(|level| *level == word)
+}
+
+/// Whether `word` starts as a whole number, which the reference reads as a numeric effort
+/// (chunk-7n4mfxe1.js `Nne`, `parseInt`).
+fn numbered(word: &str) -> bool {
+    let word = word.trim_start();
+    let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
+    digits.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// One attempt of a workflow agent: its framed task, its label, the Model ID and the effort its
+/// requests name when its call or the variables choose them, how long a request of it may show
+/// no progress, and the handle that stops it.
 pub struct Attempt {
     pub prompt: String,
     pub label: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     pub stall: Option<Duration>,
     pub cancel: Cancel,
 }
@@ -115,6 +235,9 @@ pub struct Spawned {
 
 /// Waits for an attempt that started and gives how it ended.
 pub type Waiting = Box<dyn FnOnce() -> Spawned + Send>;
+
+/// The Model ID and the effort a call chose for its attempts' requests.
+type Chosen = (Option<String>, Option<String>);
 
 /// Starts an attempt on the Session's shared child runner.
 pub type Start = Arc<dyn Fn(Attempt) -> Waiting + Send + Sync>;
@@ -265,6 +388,7 @@ impl std::fmt::Debug for Agents {
 
 struct Crew {
     start: Start,
+    choice: Choice,
     gate: Arc<Gate>,
     /// The run's hard token target, if it has one.
     total: Option<u64>,
@@ -290,6 +414,7 @@ impl Agents {
     pub fn new(start: Start, limit: usize, total: Option<u64>, stall: Option<Duration>) -> Self {
         Agents(Arc::new(Crew {
             start,
+            choice: Choice::default(),
             gate: Gate::new(limit),
             total,
             stall,
@@ -297,6 +422,15 @@ impl Agents {
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
         }))
+    }
+
+    /// Chooses each agent's Model and effort from `choice`: without, an agent keeps the Turn's
+    /// Model and the level in force. Takes effect before the run's first agent() call.
+    pub fn choosing(mut self, choice: Choice) -> Self {
+        if let Some(crew) = Arc::get_mut(&mut self.0) {
+            crew.choice = choice;
+        }
+        self
     }
 
     /// What the notification counts.
@@ -367,6 +501,7 @@ impl Crew {
         index: usize,
         prompt: &str,
         label: &str,
+        chosen: &Chosen,
         stall: Option<Duration>,
         answer: Answer,
     ) {
@@ -394,6 +529,8 @@ impl Crew {
             let waiting = (self.start)(Attempt {
                 prompt: framed(prompt),
                 label: named,
+                model: chosen.0.clone(),
+                effort: chosen.1.clone(),
                 stall,
                 cancel,
             });
@@ -482,9 +619,18 @@ impl Callbacks for Agents {
             None | Some(Value::Null) => crew.stall,
             Some(value) => stall_ms(value),
         };
+        let chosen = match crew.choice.model(options) {
+            Ok(model) => (model, crew.choice.effort(options)),
+            Err(message) => {
+                lock(&crew.tally).counts.errors += 1;
+                crew.set(index, State::Failed, 1);
+                return answer.error(message);
+            }
+        };
         let prompt = call.prompt;
         let running = crew.clone();
-        let job: Job = Box::new(move || running.run(index, &prompt, &label, stall, answer));
+        let job: Job =
+            Box::new(move || running.run(index, &prompt, &label, &chosen, stall, answer));
         if !crew.gate.submit(job) {
             crew.set(index, State::Failed, 1);
         }

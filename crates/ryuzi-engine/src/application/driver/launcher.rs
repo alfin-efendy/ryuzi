@@ -480,7 +480,9 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
-            let (worker, task) = lock(&template).worker(effects(), attempt.prompt, &attempt.label);
+            let chosen = (attempt.model, attempt.effort);
+            let (worker, task) =
+                lock(&template).worker(effects(), attempt.prompt, &attempt.label, chosen);
             let seen = Arc::new(Mutex::new(Seen::default()));
             let child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)

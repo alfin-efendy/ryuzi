@@ -170,6 +170,11 @@ impl<E: Effects> Actions<E> {
         self.workflows.on_end = log;
     }
 
+    /// Notify the client's debug log of a workflow agent's `model` option that was ignored.
+    pub fn on_ignored_workflow_model(&mut self, log: fn(&str)) {
+        self.workflows.on_ignored_model = log;
+    }
+
     /// Starts the agents of each workflow run on the Session's shared child runner with
     /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
     /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
@@ -635,6 +640,7 @@ impl<E: Effects> Actions<E> {
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let start = spawner(self.workflow_template(&call.id));
             workflow::agents::Agents::new(start, limit, None, self.agents.stall())
+                .choosing(self.workflow_choice(self.workflows.on_ignored_model))
         });
         let effects = &mut self.effects;
         let output = |task: &str| {

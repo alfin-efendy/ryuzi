@@ -1041,9 +1041,10 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
 /// name, or gives the refusal that `--model` gives for it (ADR 0036).
 pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
-/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and
-/// RYUZI_SUBAGENT_EFFORT, the comparator's CLAUDE_CODE_SUBAGENT_MODEL,
-/// CLAUDE_CODE_SUBAGENT_MODEL_FORCE and CLAUDE_CODE_SUBAGENT_EFFORT (ADR 0004). Its
+/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE,
+/// RYUZI_SUBAGENT_EFFORT and RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
+/// CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_MODEL_FORCE, CLAUDE_CODE_SUBAGENT_EFFORT and
+/// CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL (ADR 0004). Its
 /// CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS acts only in a launch its host manages, which Ryuzi has
 /// not, so RYUZI_SUBAGENT_NO_SMALL_MODELS changes nothing (subagent-model-print.json, the n and
 /// h cases).
@@ -1052,6 +1053,8 @@ pub struct Defaults {
     pub model: Option<String>,
     pub force: bool,
     pub effort: Option<String>,
+    /// The Model every workflow agent runs on ([`super::workflow::agents::override_model`]).
+    pub workflow: Option<String>,
 }
 
 impl Defaults {
@@ -1059,10 +1062,15 @@ impl Defaults {
     /// value but an empty one.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        let force = value("RYUZI_SUBAGENT_MODEL_FORCE").is_some();
+        let workflow = value("RYUZI_WORKFLOW_SUBAGENT_MODEL");
         Defaults {
             model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
-            force: value("RYUZI_SUBAGENT_MODEL_FORCE").is_some(),
+            force,
             effort: value("RYUZI_SUBAGENT_EFFORT").map(|effort| effort.trim().to_owned()),
+            // Ryuzi reads no managed settings yet (f09-settings-and-policy): none holds the
+            // value FORCE needs.
+            workflow: super::workflow::agents::override_model(workflow.as_deref(), force, None),
         }
     }
 }
@@ -1116,18 +1124,35 @@ const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","
 
 impl<E: Effects> Actions<E> {
     /// Takes the sub-agent variables `defaults` up, once the types are enabled: with
-    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member.
+    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member. The Workflow tool's
+    /// guidance offers a model choice unless FORCE or the workflow's Model takes it, and names
+    /// what an omitted effort gives.
     pub fn set_subagent_defaults(&mut self, defaults: Defaults) {
         if defaults.force {
             let mut judged = self.judged();
             judged.agent_spec = Some(forced(judged.agent_spec.unwrap_or(SPEC)));
         }
+        let effort = defaults.effort.as_deref();
+        self.judged().workflow_spec = Some(super::workflow::spec(
+            !defaults.force && defaults.workflow.is_none(),
+            effort.and_then(super::workflow::agents::level).is_some(),
+        ));
         self.agents.defaults = defaults;
     }
 
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
+    }
+
+    /// What the Model and effort of a workflow run's agents are chosen from, an ignored model
+    /// option being written with `ignored`.
+    pub(super) fn workflow_choice(&self, ignored: fn(&str)) -> super::workflow::agents::Choice {
+        super::workflow::agents::Choice {
+            defaults: self.agents.defaults.clone(),
+            models: self.agents.models.clone(),
+            ignored: Some(ignored),
+        }
     }
 
     /// Takes the limits on sub-agents up ([`Limits::from_env`]).
@@ -1671,12 +1696,14 @@ impl<E: Effects> Actions<E> {
 impl Template {
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by.
+    /// agent as the task the runner names it by. Its requests name the Model ID `model` and ask
+    /// for the effort `effort`, each when its call or the variables chose it.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        (model, effort): (Option<String>, Option<String>),
     ) -> (Actions<E>, Background) {
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
         let judgement = Arc::new(Mutex::new(self.judgement.clone()));
@@ -1691,7 +1718,7 @@ impl Template {
         worker.read.clone_from(&self.read);
         let started = Instant::now();
         let child = Child {
-            turn: AgentTurn::chosen(task_id(started), None, None),
+            turn: AgentTurn::chosen(task_id(started), model, effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
@@ -3071,6 +3098,7 @@ mod tests {
             model: Some("claude-probe-env-04".into()),
             force: false,
             effort: Some("xhigh".into()),
+            workflow: None,
         };
         let forced = Defaults {
             force: true,
@@ -3123,6 +3151,7 @@ mod tests {
                 model: Some("haiku".into()),
                 force: true,
                 effort: None,
+                workflow: None,
             }
         );
     }

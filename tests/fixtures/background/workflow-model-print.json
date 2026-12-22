@@ -1,0 +1,3782 @@
+{
+ "case": "workflow-model-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/48, case file driver/f12_48_model.py of the comparator harness, normalized by driver/f12_48_fixture.py",
+ "conditions": [
+  "Each case is one print-mode run in stream-json with a fresh home, profile, app data and temporary directory. The trusted workspace is the working directory and holds the case's .claude/settings.local.json (localSettings). The prompt is an argument; stdin is empty. --debug-file debug.log writes into the workspace.",
+  "Every case sets CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS=0 and runs the main conversation with --model claude-opus-5-5.",
+  "Cases not named g-*: the main conversation calls Workflow with `script` (request 1) and ends its Turn (request 2). The script waits 1.5 s, then calls agent() once for each entry of `options`, one after another, with that entry as the call's options and PROBE-NN-END in its task; probe is that NN. Every request after request 2 gets the mock's fixed reply 'ok'.",
+  "Cases g-*: the main conversation loads the workflow-authoring skill, whose result carries the guidance of agent() options; guidance lists which facts it carries."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "comparatorEnvironment": {
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+ },
+ "summary": "The Model of a workflow agent is CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL unless that is empty or inherit (any case); else the call's model, else CLAUDE_CODE_SUBAGENT_MODEL, else the main Model (the call's inherit: the main Model). With CLAUDE_CODE_SUBAGENT_MODEL_FORCE the call's model is ignored and the workflow variable, set in the process environment alone or beside --managed-settings, is not used. An ignored call model writes one debug line. The effort is the call's when it names a level (any case, med for medium; an integer sends none), else CLAUDE_CODE_SUBAGENT_EFFORT, else the level in force for the Model. The Workflow tool's definition is the same in every case; the skill's guidance drops the model option under FORCE or a workflow variable that applies.",
+ "workflowDefinitionsAcrossCases": 1,
+ "script": "export const meta = { name: 'model-probe', description: 'Model and effort probes' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst options = [\n  {},\n  { model: 'sonnet' },\n  { effort: 'low' },\n  { model: 'haiku', effort: 'high' },\n  { model: 'claude-probe-full' },\n  { model: 'bogus-alias' },\n  { model: 'inherit' },\n  { model: 'opus' },\n  { model: '' },\n  { model: null, effort: null },\n  { model: 5 },\n  { effort: 'bogus' },\n  { effort: 'xhigh' },\n  { effort: 'max' },\n  { effort: 'HIGH' },\n  { effort: 'med' },\n  { effort: '' },\n  { effort: 3 },\n  { model: 'sonnet', effort: 'bogus' },\n];\nconst results = [];\nfor (let i = 0; i < options.length; i++) {\n  try {\n    results.push(await agent('PROBE-' + String(i).padStart(2, '0') + '-END: answer with one word.', options[i]));\n  } catch (error) {\n    results.push('ERROR ' + error.message);\n  }\n}\nreturn results;\n",
+ "options": [
+  "{}",
+  "{ model: 'sonnet' }",
+  "{ effort: 'low' }",
+  "{ model: 'haiku', effort: 'high' }",
+  "{ model: 'claude-probe-full' }",
+  "{ model: 'bogus-alias' }",
+  "{ model: 'inherit' }",
+  "{ model: 'opus' }",
+  "{ model: '' }",
+  "{ model: null, effort: null }",
+  "{ model: 5 }",
+  "{ effort: 'bogus' }",
+  "{ effort: 'xhigh' }",
+  "{ effort: 'max' }",
+  "{ effort: 'HIGH' }",
+  "{ effort: 'med' }",
+  "{ effort: '' }",
+  "{ effort: 3 }",
+  "{ model: 'sonnet', effort: 'bogus' }"
+ ],
+ "cases": [
+  {
+   "case": "base",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "sub-model",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "sub-effort",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "low"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "eff-main",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--effort",
+    "high",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "eff-main-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--effort",
+    "high",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "low"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "wf-empty",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": ""
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "wf-empty-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "wf-inherit",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "inherit"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "wf-inherit-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "Inherit",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 21,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-full",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "bogus-alias",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ERROR e.toLowerCase is not a function. (In 'e.toLowerCase()', 'e.toLowerCase' is undefined)",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 18,
+     "error": 1
+    },
+    "debugLogNotCompared": []
+   }
+  },
+  {
+   "case": "wf-set",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "claude-probe-wf"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-probe-wf",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-probe-wf",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-probe-wf",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-probe-wf",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-probe-wf",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-probe-wf",
+      "effort": "high"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     }
+    ]
+   }
+  },
+  {
+   "case": "wf-set-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "low"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-sonnet-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-sonnet-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-sonnet-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-sonnet-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-sonnet-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-sonnet-5-5",
+      "effort": "low"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL is set"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-alone",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "low"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-wf",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-opus-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-opus-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-opus-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-opus-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-wf-sub",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-wf-managed",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--managed-settings",
+    "{\"env\": {\"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL\": \"sonnet\"}}",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "f-wf-mismatch",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--debug-file",
+    "debug.log",
+    "--managed-settings",
+    "{\"env\": {\"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL\": \"claude-probe-managed\"}}",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 0,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 1,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 2,
+      "model": "claude-haiku-5-5",
+      "effort": "low"
+     },
+     {
+      "role": "agent",
+      "probe": 3,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 4,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 5,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 6,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 7,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 8,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 9,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 10,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 11,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 12,
+      "model": "claude-haiku-5-5",
+      "effort": "xhigh"
+     },
+     {
+      "role": "agent",
+      "probe": 13,
+      "model": "claude-haiku-5-5",
+      "effort": "max"
+     },
+     {
+      "role": "agent",
+      "probe": 14,
+      "model": "claude-haiku-5-5",
+      "effort": "high"
+     },
+     {
+      "role": "agent",
+      "probe": 15,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 16,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     },
+     {
+      "role": "agent",
+      "probe": 17,
+      "model": "claude-haiku-5-5",
+      "effort": null
+     },
+     {
+      "role": "agent",
+      "probe": 18,
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "agents": {
+     "count": 19,
+     "done": 19,
+     "error": 0
+    },
+    "debugLogNotCompared": [
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "haiku",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "claude-probe-full",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "bogus-alias",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "inherit",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "opus",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "null",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "5",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     },
+     {
+      "value": "sonnet",
+      "reason": "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on"
+     }
+    ]
+   }
+  },
+  {
+   "case": "g-base",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": true,
+     "modelMember": true,
+     "modelOfAPhase": true,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-sub-model",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": true,
+     "modelMember": true,
+     "modelOfAPhase": true,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-sub-effort",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "low"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": true,
+     "modelMember": true,
+     "modelOfAPhase": true,
+     "effortOption": true,
+     "effortWhenOmitted": "subagentDefault"
+    }
+   }
+  },
+  {
+   "case": "g-wf-empty",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": ""
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": true,
+     "modelMember": true,
+     "modelOfAPhase": true,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-wf-inherit",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "inherit"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": true,
+     "modelMember": true,
+     "modelOfAPhase": true,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-wf-set",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "claude-probe-wf"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": false,
+     "modelMember": false,
+     "modelOfAPhase": false,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-force",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": false,
+     "modelMember": false,
+     "modelOfAPhase": false,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  },
+  {
+   "case": "g-force-wf",
+   "argv": [
+    "-p",
+    "Load the guidance.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "sonnet"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "Skill"
+     ]
+    }
+   },
+   "call": {
+    "name": "Skill",
+    "input": {
+     "skill": "workflow-authoring"
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+     }
+    ],
+    "guidance": {
+     "modelOption": false,
+     "modelMember": false,
+     "modelOfAPhase": false,
+     "effortOption": true,
+     "effortWhenOmitted": "session"
+    }
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name.",
+   "paths": "CLAUDE_ environment names and .claude folders, read as RYUZI_ and .ryuzi in Ryuzi (ADR 0004, 0005)."
+  }
+ },
+ "normalizations": [
+  "Only the Model and effort of each request, the notification's result list and agent counts, the debug lines and the facts of the guidance are kept. effort is output_config.effort, null without it.",
+  "debugLogNotCompared lists each debug line 'Workflow agent model \"<value>\" ignored: <reason>' as value and reason; the replay does not compare it (the ticket)."
+ ],
+ "coverage": "Recorded: each option alone and paired over nineteen calls, an invalid alias, an unknown effort and two non-string values; the workflow, sub-agent model, force and effort variables unset, empty, inherit, conflicting and forced; --effort on the main conversation; the debug lines; the guidance. Not covered: a forced workflow variable that matches the raw setting and one that differs from it, which is read from a managed policy tier the harness does not write (source only, chunk-fm7v07zc.js `vAt`; the --managed-settings flag of the f-wf-managed and f-wf-mismatch cases is not such a tier), an agentType's own model or effort (ticket 49), catalog aliases (F04), the plugin hooks that may rewrite a spawn's model (F10) and the shell (ticket 53)."
+}
