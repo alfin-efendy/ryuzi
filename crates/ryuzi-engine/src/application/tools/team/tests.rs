@@ -11,9 +11,11 @@ use crate::application::chat::Request;
 use crate::domain::action::Content;
 use crate::domain::agent::{agent as agent_type, Agent, Tools};
 use crate::domain::context::Context;
+use crate::domain::cross_session::{Inbound, PeerSession};
+use crate::domain::peer::Unsent;
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
 fn team() -> (Team, Cancel) {
@@ -623,4 +625,257 @@ fn teammates_start_at_their_calls_only_with_teams_on() {
         actions.start_teammates_with(|_, _| {}, Box::new(()));
         assert_eq!(actions.starts_teammates(), teams);
     }
+}
+
+/// The pipe of the Session `name` of [`Machine`].
+fn pipe(name: &str) -> String {
+    format!(r"\\.\pipe\LOCAL\ryuzi-msg-{name}")
+}
+
+/// The other Sessions of this machine as a test has them, under `names`; it keeps the pipe each
+/// message went to.
+struct Machine {
+    names: &'static [&'static str],
+    sent: Mutex<Vec<String>>,
+}
+
+impl Machine {
+    fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+impl messaging::Peers for Machine {
+    fn sessions(&self) -> Vec<PeerSession> {
+        let session = |name: &&str| PeerSession {
+            name: (*name).into(),
+            reference: String::new(),
+            path: pipe(name),
+            kind: Some("interactive".into()),
+            status: Some("idle".into()),
+            cwd: String::new(),
+            started_ms: 0,
+            idle_notices: true,
+        };
+        self.names.iter().map(session).collect()
+    }
+
+    fn own(&self) -> Option<messaging::Own> {
+        Some(messaging::Own {
+            name: "ws-19".into(),
+            path: pipe("own"),
+        })
+    }
+
+    fn inbound(&self) -> Option<Inbound> {
+        None
+    }
+
+    fn send(&self, path: &str, _: &Value) -> Result<(), Unsent> {
+        self.sent.lock().unwrap().push(path.to_owned());
+        Ok(())
+    }
+
+    fn expect_idle(&self, _: &str, _: &str, _: &str) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    fn forget_idle(&self, _: &str) {}
+
+    fn message_id(&self) -> String {
+        "id".into()
+    }
+}
+
+/// [`lead`] with teams on beside the Sessions `names` of this machine.
+fn lead_beside<'a>(
+    memory: &'a mut Memory,
+    names: &'static [&'static str],
+) -> (Actions<&'a mut Memory>, Arc<Machine>) {
+    let sent = Mutex::default();
+    let machine = Arc::new(Machine { names, sent });
+    let mut actions = lead(memory, Vec::new(), true);
+    actions.set_peers(machine.clone());
+    (actions, machine)
+}
+
+/// The lead's send of `MARKER` to `to`, with `notify_when_idle` when `idle`: the answer.
+fn send_to(actions: &mut Actions<&mut Memory>, to: &str, idle: bool) -> Value {
+    let mut input = json!({"to": to, "message": "MARKER"});
+    if idle {
+        input["notify_when_idle"] = true.into();
+    }
+    serde_json::from_str(&lead_sends(actions, &input.to_string())).unwrap()
+}
+
+/// A teammate is reached by its name in any letter case and spacing, as a sub-agent is
+/// (chunk-xs97k5af.js `me`, `ci`; read from source, unmeasured), before a Session of the same
+/// name. Its address, and a name nobody here holds, still reach the Session.
+#[test]
+fn a_teammate_is_reached_before_the_session_of_its_name() {
+    let mut memory = Memory::default();
+    let (mut actions, machine) = lead_beside(&mut memory, &["alpha", "beta"]);
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let id = team.members()[0].id.clone();
+    for to in ["alpha", "Alpha", " ALPHA ", id.as_str()] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(machine.sent(), Vec::<String>::new(), "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains("to alpha's inbox"), "{to}: {answer}");
+    }
+    let Next::Prompt(prompt) = team.next(&id) else {
+        panic!("the messages")
+    };
+    assert_eq!(prompt.matches("\nMARKER\n").count(), 4, "{prompt}");
+    for to in ["beta".to_owned(), format!("uds:{}", pipe("alpha"))] {
+        let answer = send_to(&mut actions, &to, false);
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+    }
+    assert_eq!(machine.sent(), [pipe("beta"), pipe("alpha")]);
+}
+
+/// A sub-agent's name in another spelling still goes before a teammate's exact one: the
+/// sub-agents are looked at first.
+#[test]
+fn a_sub_agents_name_in_another_spelling_goes_before_a_teammates() {
+    let apart = r#"{"description":"Check","prompt":"Check it.","name":"Alpha","cwd":"."}"#;
+    let mut memory = Memory::default();
+    let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
+    launch(&mut actions, apart, Vec::new());
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let id = team.members()[0].id.clone();
+    let answer = send_to(&mut actions, "alpha", false);
+    let message = answer["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Message queued for delivery to Alpha"),
+        "{answer}"
+    );
+    assert_eq!(team.next(&id), Next::Wait);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// A teammate that left is still this conversation's own: no send by its name, its ID, a ref or
+/// the start of its name goes to a Session.
+#[test]
+fn a_send_to_a_teammate_that_left_reaches_no_session() {
+    let mut memory = Memory::default();
+    let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let id = team.members()[0].id.clone();
+    team.stop("alpha");
+    for to in ["alpha", "Alpha", id.as_str()] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(machine.sent(), Vec::<String>::new(), "{to}: {answer}");
+        assert_eq!(answer["success"], false, "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        let first = format!("No agent named '{to}' is reachable.\n");
+        assert!(message.starts_with(&first), "{to}: {message}");
+        assert!(
+            message.contains("a teammate of this session"),
+            "{to}: {message}"
+        );
+        let row = messaging::shown(&answer.to_string()).unwrap();
+        assert!(row.starts_with("Not sent \u{2014} "), "{row}");
+    }
+    let asking = send_to(&mut actions, "alpha", true);
+    let message = asking["message"].as_str().unwrap();
+    assert!(message.contains("is a teammate"), "{message}");
+    let listed = actions.list_agents_text();
+    assert!(!listed.contains("Teammates"), "{listed}");
+    for to in ["alpha [0123abcd]", "alp"] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["success"], false, "{to}: {answer}");
+    }
+    assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// Only a Session takes notify_when_idle (chunk-nkgzbsyw.js, `as`): such a send to a teammate
+/// delivers nothing, to it or to the Session of its name.
+#[test]
+fn a_send_that_asks_for_an_idle_notice_reaches_no_teammate() {
+    let mut memory = Memory::default();
+    let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let id = team.members()[0].id.clone();
+    let blank = r#"{"to":"alpha","message":"","notify_when_idle":true}"#;
+    for answer in [
+        send_to(&mut actions, "alpha", true),
+        serde_json::from_str(&lead_sends(&mut actions, blank)).unwrap(),
+    ] {
+        assert_eq!(answer["success"], false, "{answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(
+            message.contains("is a teammate") && message.contains("notify_when_idle"),
+            "{message}"
+        );
+    }
+    assert_eq!(team.next(&id), Next::Wait);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// A teammate's send to a name a sub-agent of the conversation holds reaches neither the teammate
+/// of that name nor a Session: the sub-agents are looked at first, and Ryuzi delivers nothing
+/// from a teammate to one yet.
+#[test]
+fn a_teammate_leaves_a_sub_agents_name_to_the_sub_agent() {
+    let apart = r#"{"description":"Check","prompt":"Check it.","name":"beta","cwd":"."}"#;
+    let (mut main, mut own) = (Memory::default(), Memory::default());
+    let (mut actions, machine) = lead_beside(&mut main, &["beta"]);
+    launch(&mut actions, apart, Vec::new());
+    launch(&mut actions, SPAWN, Vec::new());
+    launch(
+        &mut actions,
+        &SPAWN.replace("\"alpha\"", "\"beta\""),
+        Vec::new(),
+    );
+    let team = actions.agents.team.clone();
+    let beta = team.members()[1].id.clone();
+    let mut last = Vec::new();
+    let mut sends = Some(uses(
+        "toolu_m",
+        "SendMessage",
+        r#"{"to":"beta","summary":"a note","message":"MARKER"}"#,
+    ));
+    work(&mut actions, &mut own, |request| {
+        last = request.messages;
+        Ok(sends.take().unwrap_or_else(|| {
+            team.stop("alpha");
+            says("ALPHA-ONE")
+        }))
+    });
+    let answered = format!("{last:?}");
+    assert!(
+        answered.contains("is a sub-agent of this session"),
+        "{answered}"
+    );
+    assert_eq!(team.next(&beta), Next::Wait);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// In a session with a team, `team-lead` is the main conversation: a sub-agent of the lead, which
+/// does not send as a teammate, reaches no Session of that name.
+#[test]
+fn the_leads_name_reaches_no_session() {
+    let within = r#"{"description":"Check","prompt":"Check it.","run_in_background":false}"#;
+    let mut memory = Memory::default();
+    let (mut actions, machine) = lead_beside(&mut memory, &["team-lead"]);
+    launch(&mut actions, SPAWN, Vec::new());
+    let replies = vec![
+        uses("toolu_s", "ToolSearch", r#"{"query":"select:SendMessage"}"#),
+        uses(
+            "toolu_m",
+            "SendMessage",
+            r#"{"to":"team-lead","summary":"a note","message":"MARKER"}"#,
+        ),
+        says("CHECKED"),
+    ];
+    launch(&mut actions, within, replies);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+    let answer = send_to(&mut actions, "Team-Lead", false);
+    assert_eq!(answer["success"], false, "{answer}");
+    assert_eq!(machine.sent(), Vec::<String>::new());
 }

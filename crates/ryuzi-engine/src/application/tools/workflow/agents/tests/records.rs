@@ -73,7 +73,7 @@ pub(super) fn recording(
     let start: Start = Arc::new(move |attempt: Attempt| {
         let n = started.fetch_add(1, Ordering::SeqCst) + 1;
         let id = format!("a{n}");
-        let recorder = (attempt.begin)(&id, "model-1");
+        let recorder = (attempt.begin)(&id, "model-1", "model-1");
         assert!(recorder.is_none(), "the Session is not saved");
         let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
         Box::new(move || Spawned { id, ..ends(&task) })
@@ -245,7 +245,7 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
             .next()
             .unwrap()
             .to_owned();
-        let _ = (attempt.begin)(&format!("a-{task}"), "model-1");
+        let _ = (attempt.begin)(&format!("a-{task}"), "model-1", "model-1");
         let tool = attempt.structured.expect("the call has a schema");
         let inputs = match task.as_str() {
             "good" => vec![json!({"count": 3})],
@@ -475,7 +475,7 @@ fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workfl
 fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
     let (began, begun) = mpsc::channel();
     let start: Start = Arc::new(move |attempt: Attempt| {
-        assert!((attempt.begin)("a1", "model-1").is_none());
+        assert!((attempt.begin)("a1", "model-1", "model-1").is_none());
         began.send(()).unwrap();
         Box::new(move || {
             let deadline = std::time::Instant::now() + WAIT;
@@ -694,4 +694,75 @@ return 1;
         assert_eq!(snapshot["result"], 47, "{input}");
         assert_eq!(snapshot["script"], script, "{input}");
     }
+}
+
+/// A call whose `model` option is refused starts no agent: it is journaled as failed for no
+/// agent, and the snapshot tells it as an error under the Session's Model, as a call refused
+/// before its agent started is (workflow-journal-print.json, keys: a `failed` line with an empty
+/// `agentId`).
+#[test]
+fn a_call_with_a_refused_model_is_journaled_as_failed_without_an_agent() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let (kept, answer) = Call::new(0);
+    let call = AgentCall {
+        prompt: "one".into(),
+        options: Some(json!({"model": 5})),
+        phase: None,
+        key: "k1".into(),
+    };
+    agents.agent(call, answer);
+    drop(kept);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    assert_eq!(told(&memory), ["launched ", "failed "]);
+    assert_eq!(memory.journal()[1]["key"], "k1");
+    let refused = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(refused["state"], "error");
+    assert_eq!(refused["model"], "model-0");
+    assert!(
+        refused["error"].as_str().unwrap().contains("model option"),
+        "{refused}"
+    );
+    assert_eq!(refused.get("agentId"), None);
+}
+
+/// A refused `model` leaves an isolated call without a worktree, so its row names none, as the
+/// row of a refused `schema` does.
+#[test]
+fn an_isolated_call_with_a_refused_model_names_no_worktree() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let refused = json!({"model": 5, "isolation": "worktree"});
+    let pending = call(&agents, "one", Some(refused), None);
+    drop(pending);
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    let row = &memory.snapshot()["workflowProgress"][0];
+    assert_eq!(row["state"], "error");
+    assert_eq!(row.get("isolation"), None, "{row}");
+}
+
+/// A call that never started an agent is told under the Model its own option names, and one that
+/// names none under the Session's (chunk-dy1shxyf.js `jo`, the `model` of a queued entry).
+#[test]
+fn a_call_that_never_started_is_told_under_the_model_it_chose() {
+    let (agents, memory) = recording(None, Header::default(), spend_five);
+    let gate = agents.0.gate.clone();
+    let (hold, held) = mpsc::channel::<()>();
+    assert!(gate.submit(Box::new(move || {
+        let _ = held.recv_timeout(WAIT);
+    })));
+    let named = call(&agents, "one", Some(json!({"model": "probe-model"})), None);
+    let unnamed = call(&agents, "two", None, None);
+    agents.cancel();
+    hold.send(()).unwrap();
+    drop((named, unnamed));
+    agents.stop();
+    agents.ended("killed", None, None, Duration::ZERO);
+
+    let progress = memory.snapshot()["workflowProgress"].clone();
+    assert_eq!(progress[0]["state"], "start");
+    assert_eq!(progress[0]["model"], "probe-model");
+    assert_eq!(progress[1]["model"], "model-0");
 }

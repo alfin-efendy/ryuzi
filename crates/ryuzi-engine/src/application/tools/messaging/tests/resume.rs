@@ -792,3 +792,27 @@ fn a_sub_agent_launched_without_send_message_is_resumed_once_the_tool_is_back() 
         assert!(told.contains("SendMessage resumes it"), "{told}");
     }
 }
+
+/// f12-background-and-delegated-work/57 beside /10: a sub-agent of this conversation is the one
+/// its name means also once it has ended and left the listing, when a Session of the machine has
+/// that name. A send that asks for an idle notice is refused and any other resumes it; neither
+/// goes to the Session.
+#[test]
+fn an_ended_sub_agent_keeps_its_name_from_a_session_of_the_same_name() {
+    let (mut memory, mut other) = (Memory::default(), Memory::default());
+    let machine = Arc::new(Machine::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    actions.set_peers(machine.clone());
+    let (id, _) = ended_alpha(&mut actions, &mut other, None);
+    actions.agents.listed[0].ended = Instant::now().checked_sub(Duration::from_secs(60));
+    assert!(actions.listed_agents().is_empty());
+    let input = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": true});
+    let asking = call("s", "SendMessage", &input.to_string());
+    let (result, _, _) = actions.run_messaging(&asking, Grant::Mode);
+    let answer: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(answer["success"], false, "{answer}");
+    assert!(machine.sent().is_empty());
+    let (answer, _) = send(&mut actions, "alpha", "MARKER.");
+    assert_eq!(answer["resumedAgentId"], id, "{answer}");
+    assert!(machine.sent().is_empty());
+}

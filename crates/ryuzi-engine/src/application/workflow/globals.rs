@@ -73,6 +73,13 @@ pub trait Callbacks: Send + Sync {
 
     /// The tokens the run spent so far: `budget.spent()`.
     fn spent(&self) -> u64;
+
+    /// Whether the run's agents take their Model from elsewhere than the calls' `model` option,
+    /// which then is no part of a call's replay key (chunk-dy1shxyf.js, `Me.model=void 0`
+    /// before the key).
+    fn ignores_model(&self) -> bool {
+        false
+    }
 }
 
 /// One `agent()` call.
@@ -448,7 +455,8 @@ impl Globals {
                 name: child.name.clone(),
             });
         }
-        let mut started = json!({ "total": self.shared.total, "items": ITEMS });
+        let mut started = json!({ "total": self.shared.total, "items": ITEMS,
+            "ignoresModel": self.shared.callbacks.ignores_model() });
         if self.child.is_some() {
             started["chain"] = CALLERS.into();
         }

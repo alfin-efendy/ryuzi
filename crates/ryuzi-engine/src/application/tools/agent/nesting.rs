@@ -7,13 +7,15 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::cross_session::same_name;
 use crate::domain::session::{Entrypoint, Message};
+use crate::domain::turn::Usage;
 
 /// How often a sub-agent that waits for the ends of its own sub-agents looks whether it was
 /// stopped.
@@ -106,6 +108,65 @@ impl Drop for Slot {
     }
 }
 
+/// The agent ID and the name of each sub-agent and teammate the conversation started, at any
+/// depth: the main conversation's Actions, each sub-agent's and each teammate's share them, so
+/// that a message one sends to another's name goes to no other Session (chunk-xs97k5af.js `me`,
+/// `agentNameRegistry`).
+#[derive(Debug, Default, Clone)]
+pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
+
+#[derive(Debug)]
+struct Named {
+    id: String,
+    name: Option<String>,
+    teammate: bool,
+}
+
+impl Named {
+    fn is(&self, to: &str) -> bool {
+        same_name(to, &self.id) || (self.name.as_deref()).is_some_and(|name| same_name(to, name))
+    }
+}
+
+impl Names {
+    fn all(&self) -> MutexGuard<'_, Vec<Named>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn add(&self, id: &str, name: Option<&str>) {
+        self.all().push(Named {
+            id: id.to_owned(),
+            name: name.map(str::to_owned),
+            teammate: false,
+        });
+    }
+
+    pub(super) fn add_teammate(&self, id: &str, name: &str) {
+        self.all().push(Named {
+            id: id.to_owned(),
+            name: Some(name.to_owned()),
+            teammate: true,
+        });
+    }
+
+    /// The sub-agent `id` was not started after all.
+    pub(super) fn remove(&self, id: &str) {
+        self.all().retain(|named| named.id != id);
+    }
+
+    /// Whether `to` is the agent ID or the name of one.
+    pub(in super::super) fn hold(&self, to: &str) -> bool {
+        self.all().iter().any(|named| named.is(to))
+    }
+
+    /// Whether `to` is the agent ID or the name of a sub-agent, the teammates apart.
+    pub(in super::super) fn hold_sub_agent(&self, to: &str) -> bool {
+        let all = self.all();
+        let mut sub_agents = all.iter().filter(|named| !named.teammate);
+        sub_agents.any(|named| named.is(to))
+    }
+}
+
 /// Where a sub-agent stands: its depth, the sub-agent that launched it, if one did, and its
 /// place among the sub-agents running.
 #[derive(Debug)]
@@ -152,6 +213,8 @@ impl Runner {
     /// launches sub-agents of its own as these Actions do.
     pub(super) fn for_worker(&self) -> Runner {
         Runner {
+            peers: self.peers.clone(),
+            names: self.names.clone(),
             context: self.context.clone(),
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),
@@ -199,7 +262,26 @@ impl Stats {
                 None => self.by_type.push((name.clone(), *launches)),
             }
         }
-        self.usage = std::mem::take(&mut self.usage) + other.usage.clone();
+        self.spent(None, &other.usage);
+        for (model, usage) in &other.models {
+            self.spent(Some(model), usage);
+        }
+    }
+
+    /// Adds the `usage` of agents on the Model ID `model`, `None` for the main Model.
+    pub(in crate::application::tools) fn spent(&mut self, model: Option<&str>, usage: &Usage) {
+        let total = match model {
+            None => &mut self.usage,
+            Some(model) => {
+                let known = self.models.iter().position(|(known, _)| known == model);
+                let at = known.unwrap_or_else(|| {
+                    self.models.push((model.to_owned(), Usage::default()));
+                    self.models.len() - 1
+                });
+                &mut self.models[at].1
+            }
+        };
+        *total = std::mem::take(total) + usage.clone();
     }
 
     /// Counts a launch at `depth`.

@@ -277,11 +277,12 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(first) = batch.first() else {
+        if batch.is_empty() {
             return self.notify_team(now, transcript);
-        };
+        }
         // A run that went on by itself starts before the Turn of the end before it.
         self.launch_resumed(transcript);
+        let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
         if !self.background_exit_open() {
@@ -312,29 +313,33 @@ impl Conversation {
             }
             transcript.push(Entry::Wrapped(summary));
         }
-        let line = first.prompt.clone();
         let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
-        self.start_notice(line, prompts, at, now)
+        self.send_unprompted(prompts, at, hooks, now);
+        true
     }
 
-    /// Sends the `prompts` a notice starts a Turn with, whose rows are drawn from `at` in the
-    /// transcript and whose rewind point reads `line`. Without a Model, only the rows stay.
-    pub(super) fn start_notice(
+    /// Starts a Turn with `texts`, which no one typed: background commands' notifications, a
+    /// team's mail, or another Session's messages or idle notices. Their rows start the
+    /// transcript's entry `at`. Without a Model, or with a journal that cannot record them, only
+    /// the rows are drawn.
+    pub(super) fn send_unprompted(
         &mut self,
-        line: String,
-        mut prompts: Vec<String>,
+        texts: Vec<String>,
         at: usize,
+        hooks: Option<driver::TurnHooks>,
         now: Instant,
-    ) -> bool {
-        let hooks = self.turn_hooks();
+    ) {
+        let Some(line) = texts.first().cloned() else {
+            return;
+        };
         self.placeholder = None;
         // A notice following only a local shell command joins the command's
         // blocks. It is not the first typed prompt (composer-shell-background).
         let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
-        let recorded = if prompts.len() == 1 && !shell_first {
-            Message::User(prompts.remove(0))
+        let recorded = if texts.len() == 1 && !shell_first {
+            Message::User(line.clone())
         } else {
-            Message::UserBlocks(prompts.into_iter().map(Content::Text).collect())
+            Message::UserBlocks(texts.into_iter().map(Content::Text).collect())
         };
         let outgoing = if shell_first {
             self.shell_request(recorded.clone())
@@ -343,7 +348,7 @@ impl Conversation {
                 .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
-            return true;
+            return;
         };
         self.points.push(Point {
             line,
@@ -367,7 +372,6 @@ impl Conversation {
         );
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
-        true
     }
 
     /// Runs the prompt of a Cron job whose time came while nothing runs and no dialog is open:

@@ -1088,17 +1088,24 @@ fn a_session_reset_forgets_a_failed_background_agent() {
         message: "mock-provider: invalid request".into(),
         ..Answer::default()
     }));
-    let (provider, gate) = anthropic()
+    // The sub-agent's first request and the conversation's next one go out in either order, so
+    // the failure is the sub-agent's by its prompt.
+    let (mut provider, gate) = anthropic()
         .turns(vec![
             queued(&fixture["agent"]),
             text(fixture["mainReply"].as_str().unwrap()),
         ])
-        .scripted(Vec::new(), Some(failure));
+        .scripted(Vec::new(), None);
+    let prompt = fixture["agent"]["input"]["prompt"].as_str().unwrap();
+    provider.fail_prompt(prompt, failure);
     drop(gate);
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell(&mut boot, provider);
     shell.enter(fixture["prompt"].as_str().unwrap());
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    let replied = fixture["mainReply"].as_str().unwrap();
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row.contains(replied)), "{rows:#?}");
     let listed = |shell: &Shell| {
         shell
             .screen()

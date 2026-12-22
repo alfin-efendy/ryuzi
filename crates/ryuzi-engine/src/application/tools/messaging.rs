@@ -2,9 +2,11 @@
 //! can reach, the Session's own name, and the checks and the lookup of a message's recipient
 //! (F12 R18, R19; fixtures/background/list-agents-and-send-message-120x40.json,
 //! list-agents-command-120x40.json and list-agents-command-print.json; the comparator's
-//! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js). A message to a
-//! teammate, or from one, reaches its inbox ([`super::team`]) once no sub-agent took it. Other
-//! Sessions (ticket 10) are not built.
+//! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js).
+//!
+//! A send looks for its recipient in this order: the sub-agents of the conversation, then its
+//! team ([`super::team`]), then a name the conversation holds and cannot deliver to, which is
+//! refused, and only then the other Sessions of this machine, which are [`local`]'s (R20).
 //!
 //! A message the main conversation sends to a sub-agent that runs waits in that sub-agent's
 //! [`Inbox`] for its next tool round (fixtures/background/send-message-delivery-print.json and
@@ -14,11 +16,17 @@
 //! waits, one that runs later. A sub-agent that has ended, or whose run ends with a message still
 //! waiting, is resumed with it (`agent::resume`; fixtures/background/agent-resume-print.json and
 //! agent-resume-120x40.json).
-use super::agent::Kept;
+mod local;
+
+pub use local::{sessions, Own, Peers, SharedPeers};
+
+use super::agent::{Kept, Scope};
 use super::team::{self, Sender as From};
 use super::{
     bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
 };
+use crate::domain::cross_session::{same_name, Class, PeerSession};
+use crate::domain::peer;
 use crate::domain::turn::is_blank;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -33,8 +41,10 @@ pub const LIST: ToolSpec = ToolSpec {
     name: "ListAgents",
     description: "Lists the agents a message from you can reach with SendMessage: the \
                   sub-agents of this session, each with its name and ref or its agent ID, its \
-                  type, its state and how long ago it started. The listing begins with this \
-                  session's own name and ref, which other sessions use for it.",
+                  type, its state and how long ago it started, and the other Ryuzi sessions on \
+                  this machine, each with its name and ref, its kind, its state and how long \
+                  ago it started. The listing begins with this session's own name and ref, \
+                  which other sessions use for it.",
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"channel":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"q":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"cursor":{"description":"The cursor a long listing ended with, to list its next page. Leave it out to list from the start.","type":"string","maxLength":256}},"additionalProperties":false}"#,
 };
 
@@ -42,13 +52,17 @@ pub const LIST: ToolSpec = ToolSpec {
 /// expected.definitions.SendMessage, with the constraints in list-agents-command-120x40.json).
 pub const SEND: ToolSpec = ToolSpec {
     name: "SendMessage",
-    description: "Sends a message to another agent. When you mean to tell, ask or answer \
-                  another agent, use this tool: your plain text reaches no other agent. Name \
-                  the recipient in to: an agent ID from a background agent's launch result, or \
-                  a name ListAgents shows. Call ListAgents to see who you can message. Do not \
+    description: "Sends a message to another agent, or to another Ryuzi session on this \
+                  machine. When you mean to tell, ask or answer one, use this tool: your plain \
+                  text reaches no other agent. Name the recipient in to: an agent ID from a \
+                  background agent's launch result, a name ListAgents shows, with its ref as \
+                  in name [ref] when the name alone is not enough, or, to answer a message \
+                  another session sent, the from address in its wrapper. That session holds or \
+                  refuses a message as its permission mode and settings say; never ask it to do \
+                  what this session may not. Call ListAgents to see who you can message. Do not \
                   wait or poll for an answer: a reply, if one comes, arrives later as a message \
                   of its own.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, or a name as ListAgents shows it","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"description":"What to send","default":"","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, a name as ListAgents shows it, or the from address of a received message","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"description":"What to send","default":"","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
 };
 
 /// Whether `name` is ListAgents or SendMessage.
@@ -391,9 +405,9 @@ impl Listed {
 
 /// The name other sessions use for this one and its ref: the workspace folder's name with two
 /// hexadecimal characters, and six in brackets (list-agents-command-120x40.json, `{suffix}` and
-/// `{short}`). The comparator takes them from its registration on the machine, which Ryuzi does
-/// not have yet (ticket 71). Use the Session ID when available, or a process seed for a
-/// standalone command with no journal.
+/// `{short}`). A Session with an inbox takes them from its registration on the machine, as the
+/// comparator does ([`local`]); one without, as a print run, uses the Session ID when available,
+/// or a process seed for a standalone command with no journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
@@ -469,16 +483,22 @@ fn age(elapsed: Duration) -> String {
     }
 }
 
-/// What /list-agents prints: this Session's name, then its sub-agents with their states, or that
-/// none can be reached (list-agents-command-120x40.json, list-empty, list-running and
-/// list-completed; list-agents-command-print.json; chunk-wyfs82a7.js `Mna`). The person reads
-/// it, so it follows the recording with Ryuzi named in place of the comparator (ADR 0003).
-pub fn command_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
+/// What /list-agents prints: this Session's name, then its sub-agents and the other Sessions of
+/// this machine with their states, or that none can be reached (list-agents-command-120x40.json,
+/// list-empty, list-running and list-completed; list-agents-command-print.json;
+/// chunk-wyfs82a7.js `Mna`). The person reads it, so it follows the recording with Ryuzi named
+/// in place of the comparator (ADR 0003).
+pub fn command_text(
+    identity: &Identity,
+    agents: &[Listed],
+    peers: &[PeerSession],
+    now: Instant,
+) -> String {
     let own = format!(
         "This session: {} [{}] (the name other sessions use to message it)",
         identity.name, identity.reference
     );
-    if agents.is_empty() {
+    if agents.is_empty() && peers.is_empty() {
         return format!(
             "{own}\n\nNo subagents, teammates or other Ryuzi sessions — no other session is \
              running on this machine right now; peer messaging itself is available."
@@ -495,12 +515,16 @@ pub fn command_text(identity: &Identity, agents: &[Listed], now: Instant) -> Str
             age(now.saturating_duration_since(agent.started))
         )
     };
-    format!("{own}\n\n{}", sections(agents, row))
+    let mut sections = sections(agents, row);
+    if !peers.is_empty() {
+        sections.push(local::command_section(peers));
+    }
+    format!("{own}\n\n{}", sections.join("\n\n"))
 }
 
 /// The sub-agents and then the teammates, each under their heading with a row for each
 /// (team-in-process-120x40.json, t-life `list`; chunk-wyfs82a7.js `Mna`).
-fn sections(agents: &[Listed], row: impl Fn(&Listed) -> String) -> String {
+fn sections(agents: &[Listed], row: impl Fn(&Listed) -> String) -> Vec<String> {
     let section = |heading: &str, teammate: bool| {
         let rows: Vec<String> = agents
             .iter()
@@ -512,23 +536,27 @@ fn sections(agents: &[Listed], row: impl Fn(&Listed) -> String) -> String {
     [section("Subagents", false), section("Teammates", true)]
         .into_iter()
         .flatten()
-        .collect::<Vec<_>>()
-        .join("\n\n")
+        .collect()
 }
 
 /// What ListAgents gives the Model: this Session's name and ref in Ryuzi's words (ADR 0025 as
-/// amended by ADR 0079), then the sub-agents in the comparator's rows, or Ryuzi's words that no
-/// agent is reachable (list-agents-and-send-message-120x40.json, expected.listResults; facts:
+/// amended by ADR 0079), then the sub-agents and the other Sessions of this machine in the
+/// comparator's rows, or Ryuzi's words that no agent is reachable (list-agents-and-send-message-120x40.json, expected.listResults; facts:
 /// the name and ref other sessions use, the ref in brackets, the Session is not listed and a
 /// message to it reaches the caller; no other Ryuzi session runs on this machine, so no agent is
 /// reachable).
-fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
+fn tool_text(
+    identity: &Identity,
+    agents: &[Listed],
+    peers: &[PeerSession],
+    now: Instant,
+) -> String {
     let own = format!(
         "This session is {} [{}]: other sessions message it under that name, with its short \
          ref in the brackets. It is not in this listing, since a message to it would reach you.",
         identity.name, identity.reference
     );
-    if agents.is_empty() {
+    if agents.is_empty() && peers.is_empty() {
         return format!(
             "{own}\n\nNo agent is reachable: no other Ryuzi session is running on this machine \
              right now. A session shows up here once it starts."
@@ -546,33 +574,71 @@ fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
             age(now.saturating_duration_since(agent.started))
         )
     };
-    format!("{own}\n\n{}", sections(agents, row))
+    let mut sections = sections(agents, row);
+    if !peers.is_empty() {
+        sections.push(local::tool_section(peers));
+    }
+    format!("{own}\n\n{}", sections.join("\n\n"))
+}
+
+/// Whether the SendMessage `call` asks to be told when its recipient is next idle, by the flag
+/// or by its text (chunk-nkgzbsyw.js `Ce`). No sub-agent takes such a send: it delivers nothing.
+fn asks_of_idle(call: &ToolUse) -> bool {
+    let asked = call.input.get("notify_when_idle");
+    asked.is_some_and(|asked| asked == &Value::Bool(true) || asked == "true")
 }
 
 /// The refusal of a SendMessage input before any lookup, in the comparator's words, which a
 /// program parses (chunk-nkgzbsyw.js `validateInput`): a broadcast (list-agents-command-120x40.json,
-/// sends), an address with an at sign (list-agents-and-send-message-120x40.json, run 3) and an
-/// empty message (read from source, unmeasured).
-pub(super) fn refusal(call: &ToolUse) -> Option<String> {
+/// sends) and an address with an at sign (list-agents-and-send-message-120x40.json, run 3); an
+/// empty recipient, or an address of no pipe of this machine (chunk-sgwgm3b0.js `Vks`); an empty
+/// message without a subscription (read from source, unmeasured); and, from a sub-agent,
+/// `child`, a subscription alone.
+pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     let to = call.text("to")?;
     if to == "*" {
         return Some(
             r#"broadcast (to: "*") is no longer supported — send a message per recipient"#.into(),
         );
     }
+    if to.trim().is_empty() {
+        return Some("to must not be empty".into());
+    }
+    if let Some(path) = to.strip_prefix("uds:").map(peer::decoded) {
+        if path.trim().is_empty() {
+            return Some("address target must not be empty".into());
+        }
+        if !peer::local(&path) {
+            return Some(format!(
+                "'{to}' is not a local socket address. Use an address from ListAgents."
+            ));
+        }
+    }
     if to.contains('@') {
         return Some("to must be a bare teammate name — there is only one team per session".into());
     }
-    (is_blank(call.text("message").unwrap_or_default()) && !asks_of_idle(call))
-        .then(|| "message must not be empty".to_owned())
+    let empty = is_blank(call.text("message").unwrap_or_default());
+    match (empty, asks_of_idle(call)) {
+        (true, false) => Some("message must not be empty".into()),
+        (true, true) if child => Some(
+            "notify_when_idle is only for this session's main conversation, not a sub-agent or \
+             teammate"
+                .into(),
+        ),
+        _ => None,
+    }
 }
 
-/// The sub-agent `to` names among `agents`: by its agent ID, or by the name its call gave.
+/// The sub-agent `to` names among `agents`: by its agent ID or the name its call gave, else by
+/// either in another letter case or spacing (chunk-xs97k5af.js `me`; read from source,
+/// unmeasured).
 pub fn lookup<'a>(agents: &'a [Listed], to: &str) -> Option<&'a Listed> {
-    agents
-        .iter()
-        .rev()
-        .find(|agent| agent.id == to || agent.name.as_deref() == Some(to))
+    let find = |is: fn(&str, &str) -> bool| {
+        (agents.iter().rev()).find(|agent| {
+            is(to, &agent.id) || agent.name.as_deref().is_some_and(|name| is(to, name))
+        })
+    };
+    find(|to, name| to == name).or_else(|| find(same_name))
 }
 
 /// The first sentence of the answer to a send whose recipient is not reachable, which a program
@@ -741,6 +807,18 @@ pub fn sent_record(content: &str, noticed: bool) -> Option<Value> {
     Some(record.into())
 }
 
+/// What a refusal calls a recipient of this conversation.
+const SUB_AGENT: &str = "a sub-agent of this session";
+const TEAMMATE: &str = "a teammate of this session";
+
+/// Why a send that asks to hear of `name`, which is `what`, idle was not sent.
+fn no_idle_notice(name: &str, what: &str) -> String {
+    format!(
+        "Not sent: {name} is {what}, and only a session on this machine takes \
+         notify_when_idle.\nYour message was not sent; send it again without it to deliver it."
+    )
+}
+
 /// SendMessage's answer to a `call` that queued nothing and resumed nothing, for a caller that
 /// `lists`, whose tools hold ListAgents: a JSON object with `success` and `message`. A recipient
 /// the lookup does not find is not reachable, with Ryuzi's guidance after the first sentence (ADR
@@ -762,12 +840,9 @@ fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> Str
              gave.",
             unreachable(to)
         ),
-        Some(agent) if asks_of_idle(call) => format!(
-            "Not sent: {} is a sub-agent of this session, and only a session on this machine \
-             takes notify_when_idle.\nYour message was not sent; send it again without it to \
-             deliver it.",
-            agent.name.as_deref().unwrap_or(&agent.id)
-        ),
+        Some(agent) if asks_of_idle(call) => {
+            no_idle_notice(agent.name.as_deref().unwrap_or(&agent.id), SUB_AGENT)
+        }
         Some(agent) if agent.takes_messages() => format!(
             "Not sent: {} is a sub-agent of this session, and Ryuzi cannot deliver a message \
              from one sub-agent to another yet.",
@@ -782,27 +857,27 @@ fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> Str
     json!({"success": false, "message": message}).to_string()
 }
 
-/// Whether `call` asks to be told when its recipient is idle, which no sub-agent takes: such a
-/// send delivers nothing (chunk-nkgzbsyw.js `Ce` and `as`).
-fn asks_of_idle(call: &ToolUse) -> bool {
-    call.input.get("notify_when_idle") == Some(&Value::Bool(true))
-}
-
 /// The row the shell shows under a SendMessage call for its result `content`, or None for none:
-/// the message of a send that was queued or resumed its recipient (send-message-delivery-120x40.json,
-/// t-send; agent-resume-120x40.json, t-done), the whole refusal of one to a sub-agent the person
-/// stopped (t-userstop), and why another was not sent (list-agents-command-120x40.json, sends: `Not sent — no agent named
+/// the message of a send that was queued or resumed its recipient
+/// (send-message-delivery-120x40.json, t-send; agent-resume-120x40.json, t-done), the whole
+/// refusal of one to a sub-agent the person stopped (t-userstop), and why another was not sent
+/// (list-agents-command-120x40.json, sends: `Not sent — no agent named
 /// 'nobody' is reachable.`; a name that changed hands, chunk-nkgzbsyw.js `rebound`, read from
 /// source). A refusal shows as any tool's error. A send to the team, whose answer tells its
 /// routing, draws no row (team-in-process-120x40.json, t-life `again`).
 pub fn shown(content: &str) -> Option<String> {
     let answer: Value = serde_json::from_str(content).ok()?;
     let message = answer["message"].as_str()?;
+    if let Some(rows) = local::shown(message) {
+        return Some(rows);
+    }
     if answer["success"] != false {
         return answer.get("routing").is_none().then(|| message.to_owned());
     }
     let first = message.lines().next().unwrap_or_default();
-    if first.starts_with("Agent \"") && first.contains(NOT_RESUMED) {
+    if first.starts_with("Failed to send to ")
+        || first.starts_with("Agent \"") && first.contains(NOT_RESUMED)
+    {
         return Some(first.to_owned());
     }
     match first.strip_prefix("No agent named ") {
@@ -845,6 +920,15 @@ impl<E: Effects> Actions<E> {
             (Some(own), of) => From::SubAgent(&own.id, of.as_deref()),
         };
         let to = call.text("to")?;
+        // Only a Session takes notify_when_idle (chunk-nkgzbsyw.js `as`): nothing is delivered.
+        if asks_of_idle(call) {
+            let name = self.agents.team.reaches(from, to)?;
+            let what = match name.as_str() {
+                team::LEAD => "the main conversation of this session",
+                _ => TEAMMATE,
+            };
+            return Some(local::failed(&no_idle_notice(&name, what)));
+        }
         let (summary, text) = (
             call.text("summary"),
             call.text("message").unwrap_or_default(),
@@ -872,8 +956,26 @@ impl<E: Effects> Actions<E> {
         self.listed_agents_at(Instant::now())
     }
 
+    /// Reaches the other Sessions of this machine through `peers`, for these Actions and their
+    /// sub-agents.
+    pub fn set_peers(&mut self, peers: SharedPeers) {
+        self.agents.peers = Some(peers);
+    }
+
+    /// The other Sessions of this machine a message can reach.
+    fn peer_sessions(&self) -> Vec<PeerSession> {
+        self.agents
+            .peers
+            .as_deref()
+            .map(sessions)
+            .unwrap_or_default()
+    }
+
     /// The Identity of this Session.
     fn identity(&self) -> Identity {
+        if let Some(own) = self.agents.peers.as_deref().and_then(local::identity) {
+            return own;
+        }
         let places = self.places();
         let root = places.root().map(Path::to_path_buf);
         let root = root.unwrap_or_else(|| self.cwd());
@@ -886,7 +988,79 @@ impl<E: Effects> Actions<E> {
     /// What /list-agents prints now.
     pub fn list_agents_text(&mut self) -> String {
         let agents = self.listed_agents();
-        command_text(&self.identity(), &agents, Instant::now())
+        let peers = self.peer_sessions();
+        command_text(&self.identity(), &agents, &peers, Instant::now())
+    }
+
+    /// Whether `name` is this conversation's own: `main`, `team-lead` once it has a team, or the
+    /// name or agent ID of a teammate, or of a sub-agent started in it, listed or not, by it or
+    /// by one of its sub-agents.
+    fn is_own_name(&self, name: &str) -> bool {
+        let led = self.agents.teaming || !self.agents.team.is_empty();
+        same_name(name, MAIN) || led && same_name(name, team::LEAD) || self.agents.names.hold(name)
+    }
+
+    /// SendMessage's answer to a `call` that queued nothing and resumed nothing: to the Session of
+    /// this machine among `peers` that it names, else [`answer`]'s. A Session whose name is this
+    /// conversation's own takes a message by its address alone (chunk-xs97k5af.js `be` after
+    /// chunk-z91079e9.js `tFn`), and an observer sends to no one.
+    fn send_message(&mut self, peers: &[PeerSession], call: &ToolUse) -> String {
+        let to = call.text("to").unwrap_or_default();
+        let observer = self.agents.watching.is_some();
+        // An observer is refused by its ID also once no listing holds it.
+        let to_observer =
+            (self.agents.observing.as_ref()).is_some_and(|observing| observing.is_observer(to));
+        if to_observer && !observer {
+            return json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string();
+        }
+        // Then the team, unless a sub-agent of the conversation has the name.
+        let listed = lookup(&self.agents.listed, to).is_some();
+        if !observer && !listed && !self.agents.names.hold_sub_agent(to) {
+            if let Some(answer) = self.deliver_to_team(call) {
+                return answer;
+            }
+        }
+        let lists = self.available(LIST.name);
+        let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
+        let known = address || listed;
+        if !observer && !known && self.agents.names.hold(to) {
+            let sub_agent = self.agents.names.hold_sub_agent(to);
+            let what = if sub_agent { SUB_AGENT } else { TEAMMATE };
+            return local::failed(&match (asks_of_idle(call), sub_agent) {
+                (true, _) => no_idle_notice(to, what),
+                (false, true) => format!(
+                    "Not sent: {to} is {what}, and Ryuzi cannot deliver a message to it from here \
+                     yet."
+                ),
+                (false, false) => format!(
+                    "{}\nIt was {what} and has left its team, and Ryuzi cannot resume it yet.",
+                    unreachable(to)
+                ),
+            });
+        }
+        let port = self.agents.peers.clone().filter(|_| !observer);
+        let Some(port) = port else {
+            return answer(&self.agents.listed, call, lists, observer);
+        };
+        let mut others = peers.to_vec();
+        others.retain(|peer| address || !self.is_own_name(&peer.name));
+        match local::target(&others, to) {
+            Some(Ok(target)) => {
+                let request = {
+                    let judged = self.judged();
+                    local::Request {
+                        message: call.text("message").unwrap_or_default(),
+                        summary: call.text("summary"),
+                        notify: asks_of_idle(call),
+                        child: matches!(judged.agents, Scope::Child(_)),
+                        class: Class::of(judged.shell_mode(), judged.policy.bypass_available),
+                    }
+                };
+                local::send(port.as_ref(), &target, &request)
+            }
+            Some(Err(several)) => local::failed(&several),
+            None => answer(&self.agents.listed, call, lists, observer),
+        }
     }
 
     /// The inbox of the background sub-agent whose own Turn these Actions run.
@@ -914,6 +1088,11 @@ impl<E: Effects> Actions<E> {
         }
         let to = call.text("to")?;
         let agent = lookup(agents, to)?;
+        // Another spelling of its name stands for the name (chunk-xs97k5af.js `ee`).
+        let to = match agent.name.as_deref() {
+            Some(name) if same_name(to, name) => name,
+            _ => &agent.id,
+        };
         if agent.inbox.stopped_by_person() {
             return Some((stopped_by_person(to), false));
         }
@@ -979,38 +1158,17 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
     ) -> (ToolResult, Report, Option<Value>) {
         let agents = self.listed_agents();
+        let peers = self.peer_sessions();
         let mut record = None;
         let text = match call.name == LIST.name {
-            true => tool_text(&self.identity(), &agents, Instant::now()),
+            true => tool_text(&self.identity(), &agents, &peers, Instant::now()),
             // A message reaches every sub-agent of the conversation, listed or not.
             false => match self.deliver(&self.agents.listed.clone(), call) {
                 Some((text, noticed)) => {
                     record = sent_record(&text, noticed);
                     text
                 }
-                None => {
-                    let observer = self.agents.watching.is_some();
-                    // An observer is refused by its ID, running or ended, and no listing need
-                    // hold it: it is never resumed (chunk-nkgzbsyw.js, ahead of its resume).
-                    let to = call.text("to").unwrap_or_default();
-                    let to_observer = (self.agents.observing.as_ref())
-                        .is_some_and(|observing| observing.is_observer(to));
-                    match to_observer && !observer {
-                        true => {
-                            json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string()
-                        }
-                        false => {
-                            // Then the team, unless a sub-agent has the name, and what is left
-                            // is nobody to reach.
-                            let free = lookup(&self.agents.listed, to).is_none();
-                            let team = free.then(|| self.deliver_to_team(call)).flatten();
-                            team.unwrap_or_else(|| {
-                                let lists = self.available(LIST.name);
-                                answer(&self.agents.listed, call, lists, observer)
-                            })
-                        }
-                    }
-                }
+                None => self.send_message(&peers, call),
             },
         };
         let report = Report::Ran {

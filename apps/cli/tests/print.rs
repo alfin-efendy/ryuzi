@@ -66,6 +66,9 @@ mod switches;
 #[cfg(windows)]
 #[path = "print/teams.rs"]
 mod teams;
+#[path = "print/workflow_model.rs"]
+mod workflow_model;
+
 #[path = "print/workflow.rs"]
 mod workflow;
 #[path = "print/workflow_agents.rs"]

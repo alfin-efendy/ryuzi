@@ -15,9 +15,10 @@ use time::OffsetDateTime;
 
 use super::agent::Launched;
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
+use crate::domain::cross_session::same_name;
 
 /// The name the main conversation is sent to by, and the one it sends as.
-const LEAD: &str = "team-lead";
+pub(super) const LEAD: &str = "team-lead";
 /// The other name a teammate may send the main conversation by.
 const MAIN: &str = "main";
 /// The first sentence of a teammate launch's result, which a program parses.
@@ -147,6 +148,17 @@ pub(super) enum Sender<'a> {
     /// A sub-agent, by its agent ID, and the teammate it works for, unless it is the lead's
     /// (chunk-nkgzbsyw.js, `Ds`; chunk-5vzx66w2.js, `nj`: that teammate's colour).
     SubAgent(&'a str, Option<&'a str>),
+}
+
+impl<'a> Sender<'a> {
+    /// The name or ID it sends as, and the teammate it is or works for.
+    fn parties(self) -> (&'a str, Option<&'a str>) {
+        match self {
+            Sender::Lead => (LEAD, None),
+            Sender::Teammate(name) => (name, Some(name)),
+            Sender::SubAgent(id, of) => (id, of),
+        }
+    }
 }
 
 /// A message on its way: who sent it, in which colour, its short preview and its text.
@@ -317,6 +329,25 @@ impl Roster {
     fn member(&mut self, id: &str) -> Option<&mut Member> {
         self.members.iter_mut().find(|m| m.shown.id == id)
     }
+
+    fn colour_of(&self, name: &str) -> Option<&'static str> {
+        let member = self.members.iter().find(|m| m.shown.name == name);
+        member.map(|m| m.shown.colour)
+    }
+
+    /// The name the agent `to` of this team goes by: the lead's, which only a sender that is or
+    /// works for a teammate (`mate`) reaches, or a teammate's, found by its name, agent ID or
+    /// Task ID, else by its name or agent ID in another letter case or spacing, as a sub-agent is
+    /// (chunk-xs97k5af.js `me`; read from source, unmeasured).
+    fn reached(&self, mate: bool, to: &str) -> Option<String> {
+        if mate && (to == LEAD || to == MAIN) {
+            return Some(LEAD.to_owned());
+        }
+        let find = |is: fn(&Teammate, &str) -> bool| self.members.iter().find(|m| is(&m.shown, to));
+        find(Teammate::matches)
+            .or_else(|| find(|it, to| same_name(to, &it.name) || same_name(to, &it.id)))
+            .map(|m| m.shown.name.clone())
+    }
 }
 
 /// What a waiting teammate finds.
@@ -451,6 +482,14 @@ impl Team {
         (roster.members.iter()).any(|m| m.shown.id == id && m.shown.name == name)
     }
 
+    /// The name the agent `to` of this team goes by for a message from `from`, or None when `to`
+    /// is nobody here.
+    pub(super) fn reaches(&self, from: Sender<'_>, to: &str) -> Option<String> {
+        let roster = self.lock();
+        let mate = from.parties().1.and_then(|name| roster.colour_of(name));
+        roster.reached(mate.is_some(), to)
+    }
+
     /// Sends `text` from `from` to the agent `to` names on this team, the lead only from a
     /// teammate or its sub-agent: the routing SendMessage's answer tells, with the name `to` goes
     /// by. None when `to` is nobody here.
@@ -462,28 +501,22 @@ impl Team {
         text: &str,
     ) -> Option<(String, Value)> {
         let mut roster = self.lock();
-        let (sender, teammate) = match from {
-            Sender::Lead => (LEAD, None),
-            Sender::Teammate(name) => (name, Some(name)),
-            Sender::SubAgent(id, of) => (id, of),
-        };
-        let colour = teammate.and_then(|name| {
-            let member = roster.members.iter().find(|m| m.shown.name == name);
-            member.map(|m| m.shown.colour)
-        });
+        let (sender, teammate) = from.parties();
+        let colour = teammate.and_then(|name| roster.colour_of(name));
         let mail = Mail {
             from: sender.to_owned(),
             colour,
             summary: summary.map(str::to_owned),
             text: text.to_owned(),
         };
-        let (target, target_colour) = if colour.is_some() && (to == LEAD || to == MAIN) {
+        let target = roster.reached(colour.is_some(), to)?;
+        let target_colour = if target == LEAD {
             roster.lead.push(mail);
-            (LEAD.to_owned(), COLOURS[0])
+            COLOURS[0]
         } else {
-            let member = roster.members.iter_mut().find(|m| m.shown.matches(to))?;
+            let member = roster.members.iter_mut().find(|m| m.shown.name == target)?;
             member.inbox.push_back(mail);
-            (member.shown.name.clone(), member.shown.colour)
+            member.shown.colour
         };
         if target != LEAD {
             if let Some(member) = roster.members.iter_mut().find(|m| m.shown.name == sender) {

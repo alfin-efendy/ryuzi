@@ -1,11 +1,15 @@
+use super::super::team::{Joining, Next};
 use super::super::tests::{call, places, reply, Memory};
 use super::super::{agent, Answer, Cancel, ClientCapabilities, Policy};
 use super::*;
 use crate::domain::action::Content;
+use crate::domain::cross_session::Inbound;
+use crate::domain::peer::Unsent;
 use crate::domain::permission::Mode;
 use crate::domain::session::{Entrypoint, Message};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 mod resume;
 
@@ -36,7 +40,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
 #[test]
 fn the_empty_command_listing_names_the_session_and_no_agent() {
     assert_eq!(
-        command_text(&identity(), &[], Instant::now()),
+        command_text(&identity(), &[], &[], Instant::now()),
         "This session: ws-19 [58f3fc] (the name other sessions use to message it)\n\nNo \
          subagents, teammates or other Ryuzi sessions — no other session is running on this \
          machine right now; peer messaging itself is available."
@@ -52,14 +56,14 @@ fn the_command_lists_each_sub_agent_with_its_state_and_age() {
     let alpha = agent("a0b587c1ae62db6d3", Some("alpha"), Status::Running, three);
     let own = "This session: ws-19 [58f3fc] (the name other sessions use to message it)";
     assert_eq!(
-        command_text(&identity(), std::slice::from_ref(&alpha), now),
+        command_text(&identity(), std::slice::from_ref(&alpha), &[], now),
         format!(
             "{own}\n\nSubagents (1):\n  [running]  ·  alpha  ·  general-purpose  ·  started 3s ago"
         )
     );
     let unnamed = agent("a1", None, Status::Completed, now - Duration::from_secs(32));
     assert_eq!(
-        command_text(&identity(), &[unnamed], now),
+        command_text(&identity(), &[unnamed], &[], now),
         format!("{own}\n\nSubagents (1):\n  [completed]  ·  general-purpose  ·  started 32s ago")
     );
 }
@@ -72,7 +76,7 @@ fn the_command_lists_each_sub_agent_with_its_state_and_age() {
 fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
     let now = Instant::now();
     let unnamed = agent("ab12", None, Status::Completed, now);
-    let text = tool_text(&identity(), &[unnamed], now);
+    let text = tool_text(&identity(), &[unnamed], &[], now);
     assert!(text.ends_with(
         "\n\nSubagents (1):\n  ab12  ·  general-purpose  ·  completed  ·  started 0s ago"
     ));
@@ -82,7 +86,7 @@ fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
         Status::Completed,
         now - Duration::from_secs(36),
     );
-    let text = tool_text(&identity(), &[named], now);
+    let text = tool_text(&identity(), &[named], &[], now);
     assert!(text.ends_with(
         "\n\nSubagents (1):\n  alpha [877857]  ·  general-purpose  ·  completed  ·  started 36s ago"
     ));
@@ -104,7 +108,7 @@ fn the_tool_lists_sub_agents_by_id_or_by_name_and_ref() {
 /// agent is reachable because no other session runs on this machine.
 #[test]
 fn the_empty_tool_listing_reports_no_reachable_agent() {
-    let text = tool_text(&identity(), &[], Instant::now());
+    let text = tool_text(&identity(), &[], &[], Instant::now());
     let (own, rest) = text.split_once("\n\n").unwrap();
     assert!(own.starts_with("This session is ws-19 [58f3fc]"));
     assert!(rest.starts_with("No agent is reachable"), "{rest}");
@@ -137,18 +141,30 @@ fn a_broadcast_and_a_team_address_are_refused() {
         )
     };
     assert_eq!(
-        refusal(&send("*")).unwrap(),
+        refusal(&send("*"), false).unwrap(),
         r#"broadcast (to: "*") is no longer supported — send a message per recipient"#
     );
     assert_eq!(
-        refusal(&send("@general-purpose")).unwrap(),
+        refusal(&send("@general-purpose"), false).unwrap(),
         "to must be a bare teammate name — there is only one team per session"
     );
     assert_eq!(
-        refusal(&send("alpha@team")).unwrap(),
+        refusal(&send("alpha@team"), false).unwrap(),
         "to must be a bare teammate name — there is only one team per session"
     );
-    assert_eq!(refusal(&send("nobody")), None);
+    assert_eq!(refusal(&send("nobody"), false), None);
+    // chunk-sgwgm3b0.js `Vks`: a recipient or an address with nothing in it, and an address of
+    // no pipe of this machine.
+    assert_eq!(refusal(&send(" "), false).unwrap(), "to must not be empty");
+    assert_eq!(
+        refusal(&send("uds: "), false).unwrap(),
+        "address target must not be empty"
+    );
+    assert_eq!(
+        refusal(&send(r"uds:\\server\pipe\x"), false).unwrap(),
+        r"'uds:\\server\pipe\x' is not a local socket address. Use an address from ListAgents."
+    );
+    assert_eq!(refusal(&send(r"uds:\\.\pipe\LOCAL\x"), false), None);
 }
 
 /// A recipient nobody answers to: the recorded JSON's members and first sentence, Ryuzi's
@@ -208,7 +224,8 @@ fn an_observer_takes_no_message_and_sends_none() {
     );
 }
 
-/// The lookup finds a sub-agent by its agent ID or by its call's name, the latest launch first.
+/// The lookup finds a sub-agent by its agent ID or by its call's name, the latest launch first,
+/// in any letter case (chunk-xs97k5af.js `me`; read from source, unmeasured).
 #[test]
 fn the_lookup_finds_an_agent_by_id_or_name() {
     let now = Instant::now();
@@ -219,7 +236,7 @@ fn the_lookup_finds_an_agent_by_id_or_name() {
     ];
     assert_eq!(lookup(&agents, "a2").unwrap().id, "a2");
     assert_eq!(lookup(&agents, "alpha").unwrap().id, "a3");
-    assert!(lookup(&agents, "Alpha").is_none());
+    assert_eq!(lookup(&agents, " Alpha").unwrap().id, "a3");
     assert!(lookup(&agents, "general-purpose").is_none());
 }
 
@@ -866,14 +883,16 @@ fn an_empty_message_is_refused() {
     let send = |input: Value| call("s", "SendMessage", &input.to_string());
     for message in ["", " \n\t\u{feff}"] {
         assert_eq!(
-            refusal(&send(json!({"to": "alpha", "message": message}))).as_deref(),
+            refusal(&send(json!({"to": "alpha", "message": message})), false).as_deref(),
             Some("message must not be empty")
         );
     }
     let team = json!({"to": "alpha@team", "message": ""});
-    assert!(refusal(&send(team)).unwrap().starts_with("to must be"));
+    assert!(refusal(&send(team), false)
+        .unwrap()
+        .starts_with("to must be"));
     let idle = json!({"to": "alpha", "message": "", "notify_when_idle": true});
-    assert_eq!(refusal(&send(idle)), None);
+    assert_eq!(refusal(&send(idle), false), None);
 }
 
 /// A message that is no text is an invalid input, as the schema says, and never delivered as an
@@ -894,4 +913,311 @@ fn a_message_that_is_no_text_is_an_invalid_input() {
         "<tool_use_error>InputValidationError: SendMessage failed due to missing or invalid \
          input</tool_use_error>"
     );
+}
+
+const OWN_PIPE: &str = r"\\.\pipe\LOCAL\ryuzi-msg-own";
+const ALPHA_PIPE: &str = r"\\.\pipe\LOCAL\ryuzi-msg-alpha";
+const BETA_PIPE: &str = r"\\.\pipe\LOCAL\ryuzi-msg-beta";
+const MAIN_PIPE: &str = r"\\.\pipe\LOCAL\ryuzi-msg-main";
+
+/// The other Sessions of this machine as a test has them: `beta`, one called `main`, and one under
+/// the name of the sub-agent `alpha`. It keeps each frame sent, with the pipe it went to.
+#[derive(Default)]
+struct Machine(Mutex<Vec<(String, Value)>>);
+
+impl Machine {
+    fn sent(&self) -> Vec<(String, Value)> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl Peers for Machine {
+    fn sessions(&self) -> Vec<PeerSession> {
+        [
+            ("alpha", ALPHA_PIPE),
+            ("beta", BETA_PIPE),
+            ("main", MAIN_PIPE),
+        ]
+        .map(|(name, path)| PeerSession {
+            name: name.into(),
+            reference: String::new(),
+            path: path.into(),
+            kind: Some("interactive".into()),
+            status: Some("idle".into()),
+            cwd: String::new(),
+            started_ms: 0,
+            idle_notices: true,
+        })
+        .into()
+    }
+
+    fn own(&self) -> Option<Own> {
+        Some(Own {
+            name: "ws-19".into(),
+            path: OWN_PIPE.into(),
+        })
+    }
+
+    fn inbound(&self) -> Option<Inbound> {
+        None
+    }
+
+    fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent> {
+        self.0.lock().unwrap().push((path.into(), frame.clone()));
+        Ok(())
+    }
+
+    fn expect_idle(&self, _: &str, _: &str, _: &str) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    fn forget_idle(&self, _: &str) {}
+
+    fn message_id(&self) -> String {
+        "id".into()
+    }
+}
+
+/// The main conversation in print mode, with the sub-agent `alpha` launched, which reaches the
+/// Sessions of `machine`.
+fn beside<'a>(memory: &'a mut Memory, machine: &Arc<Machine>) -> Actions<&'a mut Memory> {
+    let mut actions = entered(memory, Entrypoint::Print);
+    actions.set_peers(machine.clone());
+    launch_named(&mut actions, "a", "alpha");
+    actions
+}
+
+/// f12-background-and-delegated-work/56 AC2 beside /10 AC2: a sub-agent of this conversation is
+/// the one its name means, also when another Session of the machine has that name. The message is
+/// queued for it, and nothing goes to a Session.
+#[test]
+fn a_running_sub_agent_takes_its_message_beside_a_session_of_its_name() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = beside(&mut memory, &machine);
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
+    assert_eq!(answer["success"], true, "{answer}");
+    let message = answer["message"].as_str().unwrap();
+    assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
+    assert_eq!(shown(&answer.to_string()).as_deref(), Some(message));
+    assert_eq!(record.unwrap()["queuedForAgent"], true);
+    assert!(machine.sent().is_empty());
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert_eq!(delivered(&requests[1], "MARKER").len(), 1);
+}
+
+/// f12-background-and-delegated-work/10 AC2 beside /56: a name no sub-agent has, and an address,
+/// still reach their Session while a sub-agent runs, which is sent nothing.
+#[test]
+fn a_message_to_another_session_goes_to_it_beside_a_running_sub_agent() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = beside(&mut memory, &machine);
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let address = format!("uds:{ALPHA_PIPE}");
+    for (to, pipe) in [("beta", BETA_PIPE), (address.as_str(), ALPHA_PIPE)] {
+        let (answer, record) = send(&mut actions, to, "MARKER.");
+        assert_eq!(answer["success"], true, "{answer}");
+        assert_eq!(record, None);
+        let (path, frame) = machine.sent().pop().unwrap();
+        assert_eq!(path, pipe);
+        assert_eq!(frame["type"], "user");
+        let content = frame["message"]["content"].as_str().unwrap();
+        assert!(content.contains("\nMARKER.\n"), "{content}");
+        let row = shown(&answer.to_string()).unwrap();
+        assert!(row.contains(" sent to "), "{row}");
+    }
+    assert_eq!(machine.sent().len(), 2);
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert!(delivered(&requests[1], "MARKER").is_empty());
+}
+
+/// The flag given as text asks what the boolean asks (chunk-nkgzbsyw.js `Ce`): such a send to a
+/// sub-agent delivers nothing, to it or to the Session of its name.
+#[test]
+fn a_flag_given_as_text_still_asks_a_sub_agent_for_no_notice() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = beside(&mut memory, &machine);
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let input = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": "true"});
+    let asking = call("s", "SendMessage", &input.to_string());
+    let (result, _, record) = actions.run_messaging(&asking, Grant::Mode);
+    let answer: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(answer["success"], false, "{answer}");
+    assert_eq!(record, None);
+    assert!(machine.sent().is_empty());
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert!(delivered(&requests[1], "MARKER").is_empty());
+}
+
+/// What the refusal takes for no message is none to send either: a subscription that carries
+/// white space alone sends the subscription alone.
+#[test]
+fn a_subscription_with_a_blank_message_sends_no_message() {
+    use super::super::Check;
+    let mut memory = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    actions.set_peers(machine.clone());
+    let input = json!({"to": "beta", "message": " \u{feff}", "notify_when_idle": true});
+    let asking = call("s", "SendMessage", &input.to_string());
+    assert!(matches!(actions.check(&asking), Check::Run(_)));
+    let (result, _, _) = actions.run_messaging(&asking, Grant::Mode);
+    let answer: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(answer["success"], true, "{answer}");
+    let sent = machine.sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].1["type"], "control");
+}
+
+/// An observer sends to no one, another Session of the machine included (chunk-nkgzbsyw.js; read
+/// from source, unmeasured), though its Actions reach those Sessions as their maker's do.
+#[test]
+fn an_observers_send_reaches_no_session() {
+    use super::super::agent::observers::Pairing;
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut lead = crate::domain::agent::agent("lead", "Leads");
+    lead.definition.observer = Some("w1".into());
+    let agents = vec![lead, crate::domain::agent::agent("w1", "Watches")];
+    let switches = agent::Switches {
+        observers: true,
+        ..agent::Switches::default()
+    };
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    actions.enable_agents_with(&Default::default(), agents, None, switches);
+    actions.set_peers(machine.clone());
+    actions.run_as(&mut Default::default(), "lead").unwrap();
+    let (started, deliveries) = std::sync::mpsc::channel::<Arc<Pairing>>();
+    let started = Mutex::new(started);
+    actions.observe_with(Arc::new(move |_, observer| {
+        started.lock().unwrap().send(observer).unwrap();
+    }));
+    let observing = actions.agents.observing.clone().unwrap();
+    actions.observed_turn_begins(&Message::User("Task".into()), true);
+    actions.observed_turn_ends("completed");
+    let observer = deliveries.try_recv().unwrap();
+    let (mut worker, ..) = observer.next(&observing, &mut other).unwrap();
+    // A teammate of the Session is no one an observer sends to either.
+    let team = actions.agents.team.clone();
+    let mate = Joining {
+        name: "mate".into(),
+        id: "amate-0123456789abcdef".into(),
+        kind: "general-purpose".into(),
+        description: "Mate".into(),
+        prompt: "wait.".into(),
+        call: "toolu_t".into(),
+    };
+    team.join(mate, Cancel::default());
+    for to in ["mate", "beta", &format!("uds:{BETA_PIPE}")] {
+        let (answer, _) = send(&mut worker, to, "MARKER.");
+        assert_eq!(answer["success"], false, "{answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with("Observers report via"), "{message}");
+    }
+    assert!(machine.sent().is_empty());
+    assert_eq!(team.next("amate-0123456789abcdef"), Next::Wait);
+}
+
+/// A name is matched as the comparator does, in any letter case and without the spaces around it
+/// (chunk-xs97k5af.js `me`, chunk-48dbct1s.js `ci`; read from source, unmeasured): in another
+/// spelling it still means the sub-agent, which gets the message under its own name, or the main
+/// conversation, and never the Session of that name.
+#[test]
+fn a_name_in_another_spelling_still_means_the_sub_agent() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = beside(&mut memory, &machine);
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    for to in ["Alpha", " alpha "] {
+        let (answer, _) = send(&mut actions, to, "MARKER.");
+        assert!(machine.sent().is_empty(), "{to}: {answer}");
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
+        assert_eq!(answer["pin"]["name"], "alpha");
+    }
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert_eq!(delivered(&requests[1], "MARKER").len(), 2);
+    let (answer, _) = send(&mut actions, "Main", "MARKER.");
+    assert_eq!(answer["success"], false, "{answer}");
+    assert!(machine.sent().is_empty());
+}
+
+/// While a sub-agent has a name, no ref and no start of the name reaches the Session of that name
+/// (chunk-xs97k5af.js `be` and `Le` after chunk-z91079e9.js `tFn`; read from source, unmeasured),
+/// only its address does. Another Session is still reached by its ref.
+#[test]
+fn a_session_of_a_sub_agents_name_is_reached_by_its_address_alone() {
+    let mut memory = Memory::default();
+    let machine = Arc::new(Machine::default());
+    let mut actions = beside(&mut memory, &machine);
+    let with_ref = |name: &str, pipe: &str| format!("{name} [{}]", local::reference(pipe));
+    for to in [with_ref("alpha", ALPHA_PIPE), "alp".into()] {
+        let (answer, _) = send(&mut actions, &to, "MARKER.");
+        assert_eq!(answer["success"], false, "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with(&unreachable(&to)), "{message}");
+    }
+    assert!(machine.sent().is_empty());
+    let (answer, _) = send(&mut actions, &with_ref("beta", BETA_PIPE), "MARKER.");
+    assert_eq!(answer["success"], true, "{answer}");
+    let (answer, _) = send(&mut actions, &format!("uds:{ALPHA_PIPE}"), "MARKER.");
+    assert_eq!(answer["success"], true, "{answer}");
+    let paths: Vec<String> = machine.sent().into_iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, [BETA_PIPE, ALPHA_PIPE]);
+}
+
+/// The names of a conversation's sub-agents are one set for all of them, as the comparator's
+/// registry is (chunk-xs97k5af.js `me` reads `agentNameRegistry`; read from source, unmeasured):
+/// a sub-agent's send to another's name, and the main conversation's to one a sub-agent started,
+/// go to no Session of that name. Ryuzi delivers neither yet, and says so. Once the Session is
+/// left, the names are free.
+#[test]
+fn a_name_of_another_sub_agent_of_the_conversation_reaches_no_session() {
+    let mut memory = Memory::default();
+    let (mut first, mut second) = (Memory::default(), Memory::default());
+    let machine = Arc::new(Machine::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    actions.set_peers(machine.clone());
+    launch_named(&mut actions, "o", "one");
+    let (mut one, _cancel) = actions.next_agent(|| &mut first).unwrap();
+    let id = launch_named(&mut actions, "a", "alpha");
+    let (_alpha, _cancel) = actions.next_agent(|| &mut second).unwrap();
+    launch_named(&mut one, "b", "beta");
+    let unsent = |sender: &mut Actions<&mut Memory>, input: Value| {
+        let sending = call("s", "SendMessage", &input.to_string());
+        let (result, _, record) = sender.run_messaging(&sending, Grant::Mode);
+        let answer: Value = serde_json::from_str(&result.content).unwrap();
+        assert!(machine.sent().is_empty(), "{input}: {answer}");
+        assert_eq!(answer["success"], false, "{input}: {answer}");
+        assert_eq!(record, None);
+        let message = answer["message"].as_str().unwrap().to_owned();
+        assert!(
+            message.contains("is a sub-agent of this session"),
+            "{message}"
+        );
+        message
+    };
+    for to in ["alpha", "Alpha", id.as_str()] {
+        let message = unsent(&mut one, json!({"to": to, "message": "MARKER."}));
+        assert!(message.contains("cannot deliver"), "{message}");
+    }
+    let asking = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": true});
+    let message = unsent(&mut one, asking);
+    assert!(message.contains("notify_when_idle"), "{message}");
+    unsent(&mut actions, json!({"to": "beta", "message": "MARKER."}));
+    actions.leave_session();
+    for to in ["alpha", "beta"] {
+        let (answer, _) = send(&mut actions, to, "MARKER.");
+        assert_eq!(answer["success"], true, "{answer}");
+    }
+    assert_eq!(machine.sent().len(), 2);
 }

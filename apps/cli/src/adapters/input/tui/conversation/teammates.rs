@@ -202,7 +202,9 @@ impl Conversation {
         for row in team::mail_rows(&prompt).into_iter().flatten() {
             transcript.push(Entry::Wrapped(web_permission_text(&row, true).into_owned()));
         }
-        self.start_notice(prompt.clone(), vec![prompt], at, now)
+        let hooks = self.turn_hooks();
+        self.send_unprompted(vec![prompt], at, hooks, now);
+        true
     }
 }
 

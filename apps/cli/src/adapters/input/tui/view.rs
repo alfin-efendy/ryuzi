@@ -780,6 +780,13 @@ pub enum Entry {
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
+    /// A message another Session sent, under the name it gives: its first line, drawn dim, and
+    /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    PeerMessage {
+        name: String,
+        body: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -941,6 +948,36 @@ impl Entry {
             }
             Entry::Row(row) => vec![row.clone()],
             Entry::Cut(row) => vec![cut(row, width)],
+            Entry::PeerMessage { name, body } if verbose => {
+                let column = width.saturating_sub(2);
+                let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+                let body = mermaid::shown(body, Some(width));
+                let body = markdown::marked(&body, column, prose, false, false).0;
+                let mut rows = vec![format!("@ {name}❯")];
+                rows.extend(body.into_iter().map(|row| format!("  {row}")));
+                rows
+            }
+            Entry::PeerMessage { name, body } => {
+                let line = body.lines().find(|line| !line.trim().is_empty());
+                let line = line.unwrap_or_default().split_whitespace();
+                let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
+                let preview = match preview.is_empty() {
+                    true => preview,
+                    false => format!(": {preview}"),
+                };
+                let name = peer_handle(name);
+                wrap::hard(
+                    &format!("Message from @{name}{preview} (ctrl+o to expand)"),
+                    width.saturating_sub(2),
+                )
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("› {row}"),
+                    _ => format!("  {row}"),
+                })
+                .collect()
+            }
             Entry::Wrapped(row) => {
                 // Lines of its own after the first start two cells in: a teammate's result
                 // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
@@ -1082,6 +1119,29 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
         })
 }
 
+/// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
+const PEER_PREVIEW: usize = 120;
+
+/// The Session called `name` in a received message's row: each run of characters that are no
+/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// (chunk-sgwgm3b0.js `jPe`).
+fn peer_handle(name: &str) -> String {
+    let mut handle = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            handle.push(c);
+        } else if !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    let handle = handle.trim_matches(['.', '_', '-']);
+    match handle.char_indices().nth(20) {
+        _ if handle.is_empty() => "peer".into(),
+        Some((end, _)) => format!("{}…", &handle[..end]),
+        None => handle.into(),
+    }
+}
+
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
@@ -1141,6 +1201,10 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+                name: redact(name),
+                body: redact(body),
+            },
             Entry::Rows(rows)
             | Entry::SuccessfulCall(rows)
             | Entry::FileError { rows, .. }
@@ -2248,7 +2312,13 @@ impl Frame<'_> {
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         rows.extend(opened.then(String::new));
-                        let entry_roles = entry_roles(entry, rows.len(), width);
+                        let mut entry_roles = entry_roles(entry, rows.len(), width);
+                        if matches!(entry, Entry::PeerMessage { .. }) {
+                            match verbose {
+                                true => entry_roles[0] = Role::Sender,
+                                false => entry_roles.fill(Role::Received),
+                            }
+                        }
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);

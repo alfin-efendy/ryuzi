@@ -709,6 +709,10 @@ impl AgentTurn {
     }
 }
 
+/// The effort of a sub-agent whose requests ask for none, not even the level in force: what a
+/// workflow agent's numeric `effort` gives. No effort a person or the Model names can be this.
+pub const NO_EFFORT: &str = "\0none";
+
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {

@@ -690,22 +690,34 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             };
+            let chosen = (attempt.model, attempt.effort);
+            // The effort the call or a variable chose, else the level in force for the Turn.
+            let effort = (chosen.1.clone())
+                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
+                .unwrap_or_default();
             let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
+            let turn = outgoing.model();
+            // The Model the agent's requests name ([`Outgoing::isolated`]): the chosen one, else
+            // the Turn's.
+            let model = ModelRef {
+                provider: turn.provider.clone(),
+                id: chosen.0.clone().unwrap_or_else(|| turn.id.clone()),
+            };
             let (worker, task) = lock(&template).worker(
                 effects(),
                 attempt.prompt,
                 &attempt.label,
+                chosen,
                 attempt.structured,
                 folder,
             );
             let id = task.task.id.clone();
-            let model = outgoing.model();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
             // starts, and is recorded, once the wait ended.
             let entered = (attempt.hold)(&Resolved {
                 model: format!("{}/{}", model.provider, model.id),
-                effort: (hooks.as_ref()).map_or_else(String::new, |hooks| hooks.effort.clone()),
+                effort,
                 agent_type: NAME.to_owned(),
                 tools: (worker.offered().iter())
                     .map(|tool| tool.name.to_owned())
@@ -724,7 +736,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     denials: Vec::new(),
                 });
             }
-            let recorder = (attempt.begin)(&id, &model.id);
+            let recorder = (attempt.begin)(&id, &model.id, &turn.id);
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)

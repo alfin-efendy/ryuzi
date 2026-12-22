@@ -513,12 +513,18 @@ pub struct Stats {
     /// (fixtures/background/subagent-custom-print.json, stdoutJson).
     pub by_type: Vec<(String, usize)>,
     /// The usage of the replies of the sub-agents that ran on threads of their own and whose
-    /// ends were taken up ([`Launched::usage`]).
+    /// ends were taken up ([`Launched::usage`]), and of a workflow's agents on the main Model.
     pub usage: Usage,
+    /// The usage of the workflow agents whose calls chose a Model, by its ID, in the order the
+    /// runs' ends were taken up.
+    pub models: Vec<(String, Usage)>,
 }
 
 #[derive(Default)]
 pub struct Runner {
+    /// The other Sessions of this machine, when a client reaches them
+    /// ([`Actions::set_peers`]).
+    pub(super) peers: Option<super::messaging::SharedPeers>,
     context: Context,
     /// The agents of the launch's agent files, in the order of their names.
     file_agents: Vec<Agent>,
@@ -548,10 +554,13 @@ pub struct Runner {
     pub team: Team,
     /// Whether a named Agent call of the main conversation starts a teammate: the shell with
     /// agent teams on.
-    teaming: bool,
+    pub(super) teaming: bool,
     /// The teammates the running Turn started that have no thread yet
     /// ([`Actions::next_teammate`]).
     mates: VecDeque<Queued>,
+    /// The names of every sub-agent and teammate of the conversation, those that sub-agents
+    /// started too.
+    pub(super) names: nesting::Names,
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
@@ -1391,9 +1400,10 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
 /// name, or gives the refusal that `--model` gives for it (ADR 0036).
 pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
-/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE and
-/// RYUZI_SUBAGENT_EFFORT, the comparator's CLAUDE_CODE_SUBAGENT_MODEL,
-/// CLAUDE_CODE_SUBAGENT_MODEL_FORCE and CLAUDE_CODE_SUBAGENT_EFFORT (ADR 0004). Its
+/// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE,
+/// RYUZI_SUBAGENT_EFFORT and RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
+/// CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_MODEL_FORCE, CLAUDE_CODE_SUBAGENT_EFFORT and
+/// CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL (ADR 0004). Its
 /// CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS acts only in a launch its host manages, which Ryuzi has
 /// not, so RYUZI_SUBAGENT_NO_SMALL_MODELS changes nothing (subagent-model-print.json, the n and
 /// h cases).
@@ -1402,17 +1412,27 @@ pub struct Defaults {
     pub model: Option<String>,
     pub force: bool,
     pub effort: Option<String>,
+    /// The Model every workflow agent runs on ([`super::workflow::agents::override_model`]).
+    pub workflow: Option<String>,
 }
 
 impl Defaults {
-    /// The values the variables `var` gives: an empty one is unset, and FORCE is set by any
-    /// value but an empty one.
+    /// The values the variables `var` gives: an empty one is unset, and FORCE is on for 1, true,
+    /// yes and on alone.
     pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
         let value = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        let force = value("RYUZI_SUBAGENT_MODEL_FORCE").is_some_and(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "1" | "true" | "yes" | "on")
+        });
+        let workflow = value("RYUZI_WORKFLOW_SUBAGENT_MODEL");
         Defaults {
             model: value("RYUZI_SUBAGENT_MODEL").map(|model| model.trim().to_owned()),
-            force: value("RYUZI_SUBAGENT_MODEL_FORCE").is_some(),
+            force,
             effort: value("RYUZI_SUBAGENT_EFFORT").map(|effort| effort.trim().to_owned()),
+            // Ryuzi reads no managed settings yet (f09-settings-and-policy): none holds the
+            // value FORCE needs.
+            workflow: super::workflow::agents::override_model(workflow.as_deref(), force, None),
         }
     }
 }
@@ -1524,12 +1544,19 @@ const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","
 
 impl<E: Effects> Actions<E> {
     /// Takes the sub-agent variables `defaults` up, once the types are enabled: with
-    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member.
+    /// RYUZI_SUBAGENT_MODEL_FORCE the Agent tool has no model member. The Workflow tool's
+    /// guidance offers a model choice unless FORCE or the workflow's Model takes it, and names
+    /// what an omitted effort gives.
     pub fn set_subagent_defaults(&mut self, defaults: Defaults) {
         if defaults.force {
             let mut judged = self.judged();
             judged.agent_spec = Some(forced(judged.agent_spec.unwrap_or(SPEC)));
         }
+        let effort = defaults.effort.as_deref();
+        self.judged().workflow_spec = Some(super::workflow::spec(
+            !defaults.force && defaults.workflow.is_none(),
+            effort.and_then(super::workflow::agents::level).is_some(),
+        ));
         self.agents.defaults = defaults;
     }
 
@@ -1565,6 +1592,16 @@ impl<E: Effects> Actions<E> {
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
+    }
+
+    /// What the Model and effort of a workflow run's agents are chosen from, an ignored model
+    /// option being written with `ignored`.
+    pub(super) fn workflow_choice(&self, ignored: fn(&str)) -> super::workflow::agents::Choice {
+        super::workflow::agents::Choice {
+            defaults: self.agents.defaults.clone(),
+            models: self.agents.models.clone(),
+            ignored: Some(ignored),
+        }
     }
 
     /// Takes the limits on sub-agents up ([`Limits::from_env`]).
@@ -2280,14 +2317,16 @@ impl Template {
 
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
     /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by. With `structured`, the tool of a call with
-    /// `schema`, the agent is offered it and told to answer through it. An isolated agent works
-    /// in the worktree at `folder`.
+    /// agent as the task the runner names it by. Its requests name the Model ID `model` and ask
+    /// for the effort `effort`, each when its call or the variables chose it. With `structured`,
+    /// the tool of a call with `schema`, the agent is offered it and told to answer through it.
+    /// An isolated agent works in the worktree at `folder`.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
+        (model, effort): (Option<String>, Option<String>),
         structured: Option<structured_output::Structured>,
         folder: Option<&Path>,
     ) -> (Actions<E>, Background) {
@@ -2312,7 +2351,7 @@ impl Template {
         worker.read.clone_from(&self.read);
         let started = Instant::now();
         let mut child = Child {
-            turn: AgentTurn::chosen(task_id(started), None, None),
+            turn: AgentTurn::chosen(task_id(started), model, effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
@@ -3074,6 +3113,8 @@ fn spawn<E: Effects>(
         prompt: child.prompt.clone(),
         call: call.id.clone(),
     };
+    // Before it runs, since it may send a message at once.
+    actions.agents.names.add_teammate(&id, &name);
     actions.agents.team.join(joining, cancel);
     actions.agents.mates.push_back(Queued {
         child,
@@ -3221,27 +3262,34 @@ pub(super) fn run_with_questions<E: Effects>(
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
     announce(&mut child, !background);
+    let listed = Listed::launched(
+        call,
+        &child.turn.id,
+        &child.kind,
+        child.started,
+        child.inbox.clone(),
+    );
+    // Before it runs, since it may send a message at once.
+    let names = actions.agents.names.clone();
+    names.add(&listed.id, listed.name.as_deref());
     if background {
         let description = call.text("description").unwrap_or_default();
-        let listed = Listed::launched(
-            call,
-            &child.turn.id,
-            &child.kind,
-            child.started,
-            child.inbox.clone(),
-        );
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
                 actions.agents.listed.push(listed);
                 Ok((ToolResult::ran(&call.id, text, None), ran))
             }
-            Err(text) => refused(text),
+            Err(text) => {
+                names.remove(&listed.id);
+                refused(text)
+            }
         };
     }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {
+            names.remove(&listed.id);
             actions.agents.stats.failed += 1;
             let text = format!("The sub-agent was not started: {reason}");
             return Ok((ToolResult::ran(&call.id, text, Some(true)), ran));
@@ -3312,13 +3360,6 @@ pub(super) fn run_with_questions<E: Effects>(
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
     if let Some(run) = run {
-        let listed = Listed::launched(
-            call,
-            &child.turn.id,
-            &child.kind,
-            child.started,
-            child.inbox.clone(),
-        );
         actions.agents.listed.push(listed.ended_within(status));
         let left = resume::Left {
             ran: run,
@@ -4030,6 +4071,7 @@ mod tests {
             model: Some("claude-probe-env-04".into()),
             force: false,
             effort: Some("xhigh".into()),
+            workflow: None,
         };
         let forced = Defaults {
             force: true,
@@ -4082,8 +4124,30 @@ mod tests {
                 model: Some("haiku".into()),
                 force: true,
                 effort: None,
+                workflow: None,
             }
         );
+    }
+
+    /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,
+    /// chunk-9684av70.js `U.bool`): any other value leaves the workflow's Model in force.
+    #[test]
+    fn force_is_on_for_a_true_value_alone() {
+        let read = |force: &str| {
+            Defaults::from_env(|name| match name {
+                "RYUZI_SUBAGENT_MODEL_FORCE" => Some(force.into()),
+                "RYUZI_WORKFLOW_SUBAGENT_MODEL" => Some("probe".into()),
+                _ => None,
+            })
+        };
+        for on in ["1", "true", "YES", " on "] {
+            assert_eq!((read(on).force, read(on).workflow), (true, None), "{on:?}");
+        }
+        for off in ["", "0", "false", "no", "off", "2"] {
+            let defaults = read(off);
+            assert!(!defaults.force, "{off:?}");
+            assert_eq!(defaults.workflow.as_deref(), Some("probe"), "{off:?}");
+        }
     }
 
     /// With FORCE the Agent tool loses its model member alone (subagent-model-print.json,

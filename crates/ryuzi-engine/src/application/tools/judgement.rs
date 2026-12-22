@@ -51,6 +51,8 @@ pub struct Judgement {
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
+    /// Workflow with the guidance the sub-agent variables give its agent() options.
+    pub(super) workflow_spec: Option<ToolSpec>,
     /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
     /// run_in_background, and a Bash call that names it is refused
     /// (fixtures/background/bg-switch-disable-print.json, disable).
@@ -442,6 +444,11 @@ impl Judgement {
                 *agent = spec;
             }
         }
+        if let Some(spec) = self.workflow_spec {
+            if let Some(tool) = tools.iter_mut().find(|tool| tool.name == spec.name) {
+                *tool = spec;
+            }
+        }
         if let Some(bash) = tools
             .iter_mut()
             .find(|tool| self.no_background && tool.name == BASH_FOREGROUND.name)
@@ -684,6 +691,7 @@ impl<E: Effects> Actions<E> {
                 background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
+                workflow_spec: None,
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
@@ -967,6 +975,7 @@ impl<E: Effects> Actions<E> {
         self.agents.listed.clear();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
+        self.agents.names = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();
