@@ -545,27 +545,19 @@ pub fn unreached(failure: Failure) -> crate::domain::turn::TurnError {
 }
 
 /// Sends a POST request with `headers`, in order, then `Host` and `Content-Length`, and reads the
-/// response head. `connected` is given the connection once it is made, so that another thread can
-/// shut it down.
+/// response head. For platform TLS and plain HTTP the interrupt also covers the response body.
 pub fn post(
     endpoint: &Endpoint,
     target: &str,
     headers: &[(&str, &str)],
     body: &[u8],
-    connected: &mut dyn FnMut(&TcpStream),
+    stop: &Interrupt,
 ) -> Result<Response, Failure> {
     if endpoint.uses_subscription_tls() {
         return wreq_post(endpoint, target, headers, body);
     }
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
-    request_via(
-        endpoint,
-        target,
-        headers,
-        Some(body),
-        connected,
-        proxy.as_ref(),
-    )
+    request_via(endpoint, target, headers, Some(body), stop, proxy.as_ref())
 }
 
 /// The BoringSSL cipher list the OpenCode CLI (Bun) sends, in its order. The free
@@ -828,7 +820,7 @@ impl Write for ChannelReader {
 /// Sends the request through the subscription TLS transport (wreq: the CLI's
 /// ClientHello and HTTP/2 fingerprint) on a worker thread with its own runtime,
 /// handing the response head back first and then the body chunks over a channel.
-/// `connected` is unused here: there is no socket for it to shut down.
+/// This transport exposes no socket to shut down on interrupt.
 fn wreq_post(
     endpoint: &Endpoint,
     target: &str,
@@ -1127,8 +1119,21 @@ fn connect_discovery(peer: &Endpoint, stop: &Interrupt) -> io::Result<Box<dyn Wi
     let socket = receive
         .recv_timeout(DISCOVERY_TIMEOUT)
         .map_err(|_| io::ErrorKind::TimedOut)??;
-    socket.set_read_timeout(Some(Duration::from_millis(250)))?;
     socket.set_write_timeout(Some(DISCOVERY_TIMEOUT))?;
+    let limit = ReadLimit {
+        idle: DISCOVERY_TIMEOUT.into(),
+        ..ReadLimit::default()
+    };
+    interruptible(socket, stop, Duration::from_millis(250), Arc::new(limit))
+}
+
+fn interruptible(
+    socket: TcpStream,
+    stop: &Interrupt,
+    poll: Duration,
+    limit: Arc<ReadLimit>,
+) -> io::Result<Box<dyn Wire>> {
+    socket.set_read_timeout(Some(poll))?;
     let close = socket.try_clone()?;
     stop.on_set(Box::new(move || {
         let _ = close.shutdown(std::net::Shutdown::Both);
@@ -1136,12 +1141,11 @@ fn connect_discovery(peer: &Endpoint, stop: &Interrupt) -> io::Result<Box<dyn Wi
     Ok(Box::new(InterruptibleSocket {
         socket,
         stop: stop.clone(),
-        limit: Arc::new(ReadLimit {
-            idle: DISCOVERY_TIMEOUT.into(),
-            ..ReadLimit::default()
-        }),
+        limit,
     }))
 }
+
+const STREAM_POLL: Duration = Duration::from_millis(100);
 
 /// Poll below TLS and HTTP framing so every socket read restarts the idle wait,
 /// even for a partial event. A cloned socket alone cannot wake every Winsock read.
@@ -1164,16 +1168,7 @@ pub(super) fn post_stream(
         None,
         |peer| {
             let socket = TcpStream::connect((peer.hostname(), peer.port))?;
-            socket.set_read_timeout(Some(idle.min(Duration::from_millis(100))))?;
-            let close = socket.try_clone()?;
-            stop.on_set(Box::new(move || {
-                let _ = close.shutdown(std::net::Shutdown::Both);
-            }));
-            Ok(Box::new(InterruptibleSocket {
-                socket,
-                stop: stop.clone(),
-                limit: limit.clone(),
-            }))
+            interruptible(socket, stop, idle.min(STREAM_POLL), limit.clone())
         },
     )?;
     let _ = limit.idle.set(idle);
@@ -1249,13 +1244,12 @@ fn request_via(
     target: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    connected: &mut dyn FnMut(&TcpStream),
+    stop: &Interrupt,
     proxy: Option<&Endpoint>,
 ) -> Result<Response, Failure> {
     request_with(endpoint, target, headers, body, proxy, None, |peer| {
         let socket = TcpStream::connect((peer.hostname(), peer.port))?;
-        connected(&socket);
-        Ok(Box::new(socket))
+        interruptible(socket, stop, STREAM_POLL, Arc::new(ReadLimit::default()))
     })
 }
 
@@ -2037,7 +2031,7 @@ mod tests {
             &endpoint.target("/models?free=true"),
             &[("Authorization", "Bearer example")],
             None,
-            &mut |_| {},
+            &Interrupt::default(),
             None,
         )
         .unwrap();
@@ -2072,7 +2066,7 @@ mod tests {
             &endpoint.target("/messages"),
             &[],
             Some(b"{}"),
-            &mut |_| {},
+            &Interrupt::default(),
             Some(&proxy),
         );
         assert!(matches!(response, Err(Failure::Exchange(error))
@@ -2080,59 +2074,125 @@ mod tests {
         peer.join().unwrap();
     }
 
+    const INTERRUPT_GUARD: Duration = Duration::from_secs(30);
+
+    fn interrupt_read(
+        client: std::thread::JoinHandle<()>,
+        stop: Interrupt,
+        done: std::sync::mpsc::Receiver<()>,
+    ) {
+        // With the peer silent after the ClientHello or first body byte, the
+        // client's only remaining I/O is the receive that shutdown can miss.
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::Threading::GetThreadIOPendingFlag;
+
+            let deadline = Instant::now() + INTERRUPT_GUARD;
+            loop {
+                let mut pending = 0;
+                assert!(!client.is_finished() && Instant::now() < deadline);
+                // SAFETY: the join handle stays alive and pending is writable.
+                let ok = unsafe { GetThreadIOPendingFlag(client.as_raw_handle(), &mut pending) };
+                assert_ne!(ok, 0, "{}", io::Error::last_os_error());
+                if pending != 0 {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+        }
+        stop.set();
+        done.recv_timeout(INTERRUPT_GUARD)
+            .expect("interrupt did not release the pending read");
+        client.join().unwrap();
+    }
+
     #[test]
     fn closing_the_socket_interrupts_tls_after_proxy_connect() {
-        let (listener, proxy) = listener();
-        let (connected, socket) = std::sync::mpsc::channel();
-        let (finished, result) = std::sync::mpsc::channel();
+        interrupt_tls(true);
+    }
+
+    #[test]
+    fn closing_the_socket_interrupts_direct_tls() {
+        interrupt_tls(false);
+    }
+
+    fn interrupt_tls(via_proxy: bool) {
+        let (listener, mut address) = listener();
+        let stop = Interrupt::default();
+        let request = stop.clone();
+        let (finished, done) = std::sync::mpsc::channel();
         let client = std::thread::spawn(move || {
-            let endpoint = Endpoint::parse("https://provider.test/api").unwrap();
+            let (endpoint, proxy) = if via_proxy {
+                (
+                    Endpoint::parse("https://provider.test/api").unwrap(),
+                    Some(address),
+                )
+            } else {
+                address.scheme = Scheme::Https;
+                (address, None)
+            };
             let response = request_via(
                 &endpoint,
                 &endpoint.target("/messages"),
                 &[("Authorization", "Bearer example")],
                 Some(b"{}"),
-                &mut |stream| {
-                    // Far beyond the assert bound below: returning promptly can
-                    // only mean the shutdown interrupted the handshake, never
-                    // that a read timeout expired first.
-                    stream
-                        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
-                        .unwrap();
-                    connected.send(stream.try_clone().unwrap()).unwrap();
-                },
-                Some(&proxy),
+                &request,
+                proxy.as_ref(),
             );
-            finished
-                .send(matches!(response, Err(Failure::Exchange(_))))
-                .unwrap();
+            assert!(matches!(response, Err(Failure::Exchange(_))));
+            assert!(request.is_set());
+            finished.send(()).unwrap();
         });
 
-        let mut proxy = BufReader::new(accept(&listener));
-        proxy
-            .get_mut()
-            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        let mut peer = BufReader::new(accept(&listener));
+        peer.get_mut()
+            .set_read_timeout(Some(INTERRUPT_GUARD))
             .unwrap();
-        assert_eq!(
-            request_head(&mut proxy),
-            "CONNECT provider.test:443 HTTP/1.1\r\nHost: provider.test:443\r\n\r\n"
-        );
-        proxy
-            .get_mut()
-            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        if via_proxy {
+            assert_eq!(
+                request_head(&mut peer),
+                "CONNECT provider.test:443 HTTP/1.1\r\nHost: provider.test:443\r\n\r\n"
+            );
+            peer.get_mut()
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .unwrap();
+        }
+        let mut record = [0; 5];
+        peer.read_exact(&mut record).unwrap();
+        assert_eq!(record[0], 0x16); // Handshake
+        let mut hello = vec![0; u16::from_be_bytes([record[3], record[4]]) as usize];
+        peer.read_exact(&mut hello).unwrap();
+        assert_eq!(hello[0], 1); // ClientHello
+        interrupt_read(client, stop, done);
+    }
+
+    #[test]
+    fn closing_the_socket_interrupts_a_streaming_reply() {
+        let (listener, endpoint) = listener();
+        let stop = Interrupt::default();
+        let request = stop.clone();
+        let (started, reading) = std::sync::mpsc::channel();
+        let (finished, done) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            let response = post(&endpoint, "/messages", &[], b"", &request).unwrap();
+            let mut body = response.body();
+            let mut byte = [0];
+            body.read_exact(&mut byte).unwrap();
+            assert_eq!(byte, [b'{']);
+            started.send(()).unwrap();
+            assert!(body.read_exact(&mut byte).is_err());
+            assert!(request.is_set());
+            finished.send(()).unwrap();
+        });
+
+        let mut peer = BufReader::new(accept(&listener));
+        request_head(&mut peer);
+        peer.get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{")
             .unwrap();
-        let mut first_byte = [0; 1];
-        proxy.read_exact(&mut first_byte).unwrap();
-        assert_eq!(first_byte, [0x16]); // TLS handshake record
-        socket
-            .recv_timeout(TEST_TIMEOUT)
-            .unwrap()
-            .shutdown(std::net::Shutdown::Both)
-            .unwrap();
-        assert!(result
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .unwrap());
-        client.join().unwrap();
+        reading.recv_timeout(INTERRUPT_GUARD).unwrap();
+        interrupt_read(client, stop, done);
     }
 
     #[test]
@@ -2199,14 +2259,7 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
         });
 
         let endpoint = Endpoint::parse(&format!("https://localhost:{}", address.port)).unwrap();
-        let response = request_via(
-            &endpoint,
-            "/models",
-            &[],
-            None,
-            &mut |socket| socket.set_read_timeout(Some(TEST_TIMEOUT)).unwrap(),
-            None,
-        );
+        let response = request_via(&endpoint, "/models", &[], None, &Interrupt::default(), None);
         assert!(matches!(response, Err(Failure::Exchange(error))
             if error.to_string().starts_with("TLS handshake failed:")));
 

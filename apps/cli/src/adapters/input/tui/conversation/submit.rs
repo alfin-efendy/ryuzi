@@ -365,22 +365,33 @@ impl Conversation {
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there. Agent rows stay under it
     /// (terminal/background-controls-120x40.json, busy-agent-*, drafted).
-    pub fn shell_footer(&self, empty: bool, width: usize) -> String {
-        let mut row = self.footer.mode();
-        if let Some(footer) = self.agents.footer(&row, empty, self.busy(), width) {
+    pub fn shell_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
+        let busy = self.busy() || switching;
+        let count = self.background_count().unwrap_or(self.footer_shells.len());
+        let mut row = match mode {
+            Mode::Default => self.footer.mode(),
+            Mode::BypassPermissions => "  ⏵⏵ bypass permissions on".into(),
+            Mode::AcceptEdits => "  ⏵⏵ accept edits on".into(),
+            Mode::Plan => "  ⏸ plan mode on".into(),
+            Mode::DontAsk => "  ⏵⏵ don't ask on".into(),
+        };
+        // The task count takes the place of the cycle hint (chunk-7efwbsvy.js).
+        if mode != Mode::Default && (count == 0 || busy && !empty) {
+            row.push_str(" (shift+tab to cycle)");
+        }
+        if let Some(footer) = self.agents.footer(&row, empty, busy, width) {
             return footer;
         }
-        if self.busy() && !empty {
+        if busy && !empty {
             return row;
         }
-        let count = self.background_count().unwrap_or(self.footer_shells.len());
         if count > 0 {
             let noun = if count == 1 { "shell" } else { "shells" };
             row.push_str(&format!(" · {count} {noun}"));
         }
-        if self.busy() {
+        if busy {
             row.push_str(" · esc to interrupt");
-        } else if count == 0 && self.footer.has_links() {
+        } else if count == 0 && mode == Mode::Default && self.footer.has_links() {
             self.footer.append(&mut row);
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");

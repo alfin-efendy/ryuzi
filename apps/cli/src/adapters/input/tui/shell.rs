@@ -3000,33 +3000,20 @@ impl Shell<'_> {
             .filter(|_| !self.status_line.as_ref().is_some_and(StatusLine::hide_vim));
         let empty = self.composer.draft().is_empty();
         let taken = self.composer.vim_editing();
-        let busy = (switching || self.conversation.busy()) && empty && !taken;
-        let footer = match (self.conversation.mode(), busy) {
-            (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
-            (Mode::Default, _) => {
-                let mut footer = self.conversation.shell_footer(empty, width);
-                if self.status_line.is_some() {
-                    footer = footer.replacen(" · ? for shortcuts", "", 1);
-                }
-                if taken {
-                    footer = footer.replacen(" · esc to interrupt", "", 1);
-                }
-                return Some(composer::indicated(&footer, indicator));
-            }
-            (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
-            (Mode::BypassPermissions, true) => {
-                "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
-            }
-            (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
-            (Mode::AcceptEdits, true) => {
-                "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"
-            }
-            (Mode::Plan, false) => "  ⏸ plan mode on (shift+tab to cycle)",
-            (Mode::Plan, true) => "  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt",
-            (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
-            (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
+        let mode = self.conversation.mode();
+        let mut footer = if switching && mode == Mode::Default && empty && !taken {
+            "  ⏸ manual mode on · esc to interrupt".to_owned()
+        } else {
+            self.conversation
+                .shell_footer(mode, empty, width, switching)
         };
-        Some(composer::indicated(footer, indicator))
+        if self.status_line.is_some() || mode != Mode::Default {
+            footer = footer.replacen(" · ? for shortcuts", "", 1);
+        }
+        if taken {
+            footer = footer.replacen(" · esc to interrupt", "", 1);
+        }
+        Some(composer::indicated(&footer, indicator))
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,
