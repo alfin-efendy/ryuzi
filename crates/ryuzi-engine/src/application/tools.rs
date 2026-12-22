@@ -18,6 +18,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod messaging;
 pub mod monitor;
 mod permission_check;
 use permission_check::{
@@ -202,6 +203,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -1452,6 +1454,19 @@ mod tests {
         assert_eq!(stats.completed, 0);
     }
 
+    /// Checking recipients holds the Session's Actions. Taking up a command end here would
+    /// also join its thread under that lock (Effects::ended_task).
+    #[test]
+    fn listing_sub_agents_leaves_command_ends_to_the_task_loop() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        actions.effects.ended.push_back("b1".into());
+        assert!(actions.listed_agents().is_empty());
+        assert_eq!(actions.shell_count(), 1);
+        assert_eq!(actions.ended_now().len(), 1);
+    }
+
     /// The end of a sub-agent launched in the background that arrived from its own thread is
     /// taken up between the main conversation's steps as a command's end is: told once
     /// ([`Actions::ended_now`]) and carried by the running Turn's next request
@@ -1497,6 +1512,10 @@ mod tests {
         arrival
             .send(Arrived::ended(id.clone(), end, Box::new(|| {})))
             .unwrap();
+        assert_eq!(
+            actions.listed_agents()[0].status,
+            messaging::Status::Completed
+        );
         let told = actions.ended_now();
         let [told] = told.as_slice() else {
             panic!("{told:?}");
@@ -2673,9 +2692,11 @@ mod tests {
                     "ExitWorktree",
                     "Glob",
                     "Grep",
+                    "ListAgents",
                     "Monitor",
                     "NotebookEdit",
                     "Read",
+                    "SendMessage",
                     "TaskStop",
                     "WebFetch",
                     "WebSearch",
@@ -3035,6 +3056,7 @@ mod tests {
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
+                "SendMessage",
                 "TaskStop",
                 "WebFetch"
             ]
@@ -3079,6 +3101,7 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(

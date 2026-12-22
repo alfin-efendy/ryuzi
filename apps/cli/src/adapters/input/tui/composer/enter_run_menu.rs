@@ -189,6 +189,7 @@ impl Composer {
                 self.effort_notice = None;
                 Effect::Tasks
             }
+            ("list-agents", _) => Effect::ListAgents(line.clone()),
             ("subtask", task) => Effect::Subtask {
                 line: line.clone(),
                 task: task.to_owned(),
