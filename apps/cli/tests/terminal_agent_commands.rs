@@ -1382,3 +1382,346 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
         }
     }
 }
+
+/// The launch `label` of send-message-delivery-120x40.json.
+fn delivery_launch(label: &str) -> Json {
+    let fixture = common::fixture("background/send-message-delivery-120x40.json");
+    let launches = fixture["launches"].array().iter();
+    let mut found = launches.filter(|launch| launch["label"].str() == label);
+    found.next().expect("the recorded launch").clone()
+}
+
+/// The recorded reply `entry` of a delivery case as the mock's events.
+fn delivery_script(entry: &Json, id: &str) -> String {
+    match entry.get("toolUse") {
+        Some(tool) => tool_use_script(
+            id,
+            tool["id"].str(),
+            tool["name"].str(),
+            &tool["input"].to_text(),
+        ),
+        None => text_script(id, entry["text"].str()),
+    }
+}
+
+/// The mock of `queue`, each script a file under the probe's folder.
+fn delivery_mock(probe: &Probe, queue: &[String]) -> MockProvider {
+    let mut args = Vec::new();
+    for (n, script) in queue.iter().enumerate() {
+        let file = probe.dir("queue").join(format!("{n:02}.sse"));
+        fs::write(&file, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(file.to_string_lossy().into_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&probe.dir("mock"), &args)
+}
+
+/// Whether the mock's `records` hold a response to a request whose body holds each of `marks`.
+fn answered(records: &[Value], marks: &[&str]) -> bool {
+    let request = records.iter().find(|r| {
+        let body = r["bodyUtf8"].as_str().unwrap_or_default();
+        r["type"] == "request" && marks.iter().all(|mark| body.contains(mark))
+    });
+    request.is_some_and(|request| {
+        (records.iter()).any(|r| r["type"] == "response" && r["seq"] == request["seq"])
+    })
+}
+
+/// The rows of the screen after step `label`, without trailing spaces.
+fn screen_rows(capture: &Capture, label: &str) -> Vec<String> {
+    (capture.screen(label)["rows"].array().iter())
+        .map(|row| row.str().trim_end().to_owned())
+        .collect()
+}
+
+/// The row under the launch that shows a send's answer and those it wraps onto, joined.
+fn answer_rows(rows: &[String]) -> String {
+    let at = rows
+        .iter()
+        .position(|row| row.starts_with("  ⎿ \u{a0}Message queued"));
+    let at = at.unwrap_or_else(|| panic!("no row of the answer: {rows:#?}"));
+    // A wrapped row is five cells in; the right-aligned time of a detailed view is not.
+    let wrapped = rows[at + 1..]
+        .iter()
+        .take_while(|row| row.len() - row.trim_start().len() == 5);
+    std::iter::once(&rows[at])
+        .chain(wrapped)
+        .map(|row| row.trim_start_matches("  ⎿ \u{a0}").trim())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The texts of the system messages of `body` that hold the marker.
+fn framed(body: &Value) -> Vec<String> {
+    (body["messages"].as_array().unwrap().iter())
+        .filter(|message| message["role"] == "system")
+        .flat_map(texts)
+        .filter(|text| text.contains("MARKER_56"))
+        .collect()
+}
+
+/// f12-background-and-delegated-work/56 AC1 and AC2 (send-message-delivery-120x40.json, t-send):
+/// in the shell a send to the running sub-agent alpha shows its answer under the launch, with no
+/// row of the call, and the agent's panel row counts the queued message; alpha's held Read reply
+/// released, its next request holds the message once, after the Read's result. The answer's first
+/// sentence is the recording's; its other sentences are Ryuzi's (ADR 0025; facts: nothing was
+/// moved to the background, so the message waits for that round, and alpha does not get it if it
+/// ends first).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_message_reaches_a_running_sub_agent_in_the_shell() {
+    let launch = delivery_launch("t-send");
+    let queue = &launch["queue"];
+    let (main, child) = (&queue["main"], &queue["CHILD_ALPHA"]);
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    fs::write(ws.join("note.txt"), "NOTE_CONTENT_56\n").unwrap();
+    let gate = probe.dir("gate").join("child");
+    let of_child = [CHILD, "CHILD_ALPHA"];
+    let mut scripts: Vec<String> = (main.array().iter().enumerate())
+        .map(|(n, entry)| {
+            let script = delivery_script(entry, &format!("msg_main{n}"));
+            routed(&[], &[CHILD], None, script)
+        })
+        .collect();
+    scripts.extend(child.array().iter().enumerate().map(|(n, entry)| {
+        let hold = (n == 0).then_some(gate.as_path());
+        let script = delivery_script(entry, &format!("msg_child{n}"));
+        routed(&of_child, &[], hold, script)
+    }));
+    let mock = delivery_mock(&probe, &scripts);
+    let done = Arc::new(AtomicBool::new(false));
+    let opener = open_when(
+        probe.dir("mock").join("mock.jsonl"),
+        gate,
+        done.clone(),
+        |records| records.iter().any(|record| record["type"] == "tick"),
+    );
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", launch["prompt"].str()),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("sent", "· 1 queued", 30_000),
+        post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
+        wait_for_within("noted", "NOTED", 30_000),
+        keys("expanded", &["Ctrl+O"]),
+        wait_for("detail", "Showing detailed transcript"),
+        keys("collapsed", &["Ctrl+O"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let requests: Vec<Value> = mock.finish().iter().map(body).collect();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("noted"));
+
+    let sent = screen_rows(&capture, "sent");
+    let recorded = &launch["steps"].array()[0]["rows"];
+    let recorded_answer = recorded["10"].str().trim_start_matches("  ⎿ \u{a0}");
+    let first = &recorded_answer[..recorded_answer.find(" tool round.").unwrap() + 12];
+    let answer = answer_rows(&sent);
+    assert!(answer.starts_with(first), "{answer}");
+    assert!(
+        answer.contains("was moved to the background")
+            && answer.contains("waits for that round")
+            && answer.contains("ends before that round")
+            && !answer.contains("resum"),
+        "{answer}"
+    );
+    assert!(
+        !sent.iter().any(|row| row.contains("SendMessage")),
+        "{sent:#?}"
+    );
+    // The launch's rows as recorded, the answer's row right under them.
+    let launched = sent.iter().position(|row| row == recorded["8"].str());
+    let launched = launched.expect("the launch's row");
+    assert_eq!(sent[launched + 1], recorded["9"].str());
+    assert!(
+        sent[launched + 2].starts_with("  ⎿ \u{a0}Message queued"),
+        "{sent:#?}"
+    );
+    // The panel's row of the agent ends as the recorded one does, with the queued message.
+    let panel = sent
+        .iter()
+        .find(|row| row.contains("◯ "))
+        .expect("the panel");
+    assert!(
+        panel.contains("Worker Alpha") && panel.ends_with("s · 1 queued"),
+        "{panel}"
+    );
+    // Ctrl+O: the answer right under the launch's prompt, then a blank row and the time, as
+    // recorded.
+    let detail = screen_rows(&capture, "detail");
+    let expanded = &launch["steps"].array()[2]["rows"];
+    let prompt = detail.iter().position(|row| row == expanded["11"].str());
+    let prompt = prompt.expect("the launch's prompt");
+    assert!(
+        detail[prompt + 1].starts_with("  ⎿ \u{a0}Message queued"),
+        "{detail:#?}"
+    );
+    let blank = (detail[prompt + 1..].iter())
+        .position(String::is_empty)
+        .unwrap();
+    let time = &detail[prompt + 1 + blank + 1];
+    assert!(time.ends_with("claude-opus-5-5"), "{detail:#?}");
+    // Once delivered, and alpha ended, the same row of the answer stays, under Ctrl+O too.
+    for label in ["noted", "detail"] {
+        let rows = screen_rows(&capture, label);
+        assert_eq!(answer_rows(&rows), answer, "{label}");
+        assert!(
+            !rows.iter().any(|row| row.ends_with("1 queued")),
+            "{rows:#?}"
+        );
+    }
+
+    let child: Vec<&Value> = (requests.iter())
+        .filter(|body| body.to_string().contains(CHILD))
+        .collect();
+    assert_eq!(child.len(), 2);
+    assert!(framed(child[0]).is_empty());
+    let delivered = framed(child[1]);
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].matches("MARKER_56").count(), 1);
+    assert!(result_text(child[1], "toolu_alpha_read").contains("NOTE_CONTENT_56"));
+    let answered = result_text(requests.last().unwrap(), "toolu_f1256_sm");
+    let answered: Value = serde_json::from_str(&answered).unwrap();
+    assert_eq!(answered["success"], true);
+    assert_eq!(answered["pin"]["name"], "alpha");
+}
+
+/// f12-background-and-delegated-work/56 (send-message-delivery-120x40.json, t-ping): a send
+/// while the sub-agent's command runs moves the command to the background, so that the message
+/// reaches its next request at once, and the answer says so. The command is not stopped: the
+/// sub-agent waits for its end before it finishes, and hears of it. Ryuzi starts a sub-agent once
+/// the Turn that launched it has ended, so the send is a second prompt's here. Facts of the
+/// command's result, in Ryuzi's words: moved to the background with this ID, so that a message
+/// can reach the sub-agent, not interrupted, its output file, a notification at its end, not to be
+/// started twice, readable with Read.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_message_moves_a_sub_agents_running_command_in_the_shell() {
+    let launch = delivery_launch("t-ping");
+    let queue = &launch["queue"];
+    let (main, child) = (queue["main"].array(), queue["CHILD_ALPHA"].array());
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    fs::write(ws.join("note.txt"), "NOTE_CONTENT_56\n").unwrap();
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        r#"{"permissions":{"allow":["Read","Bash(ping:*)"]}}"#,
+    )
+    .unwrap();
+    let gate = probe.dir("gate").join("main");
+    let of_child = [CHILD, "CHILD_ALPHA"];
+    let of_main = |script: String| routed(&[], &[CHILD], None, script);
+    // The recorded main replies, with a reply that ends the launching Turn between them.
+    let mut scripts = vec![
+        of_main(delivery_script(&main[1], "msg_main_agent")),
+        of_main(text_script("msg_main_launched", "LAUNCHED_56")),
+        of_main(delivery_script(&main[0], "msg_main_search")),
+        routed(
+            &[],
+            &[CHILD],
+            Some(&gate),
+            delivery_script(&main[2], "msg_main_send"),
+        ),
+    ];
+    let ends = main[3..].iter().enumerate();
+    scripts.extend(
+        ends.map(|(n, entry)| of_main(delivery_script(entry, &format!("msg_main_end{n}")))),
+    );
+    // The command, the recorded Read and final reply after it moved, then the spare reply that
+    // answers the notification of its end.
+    scripts.extend(child.iter().enumerate().map(|(n, entry)| {
+        let script = delivery_script(entry, &format!("msg_child{n}"));
+        routed(&of_child, &[], None, script)
+    }));
+    let mock = delivery_mock(&probe, &scripts);
+    let done = Arc::new(AtomicBool::new(false));
+    // The send's reply comes once the command has been asked for and has had time to start.
+    let log = probe.dir("mock").join("mock.jsonl");
+    let asked = std::sync::Mutex::new(None::<Instant>);
+    let opener = open_when(log, gate, done.clone(), move |records| {
+        if !answered(records, &[CHILD, "CHILD_ALPHA"]) {
+            return false;
+        }
+        let since = *asked.lock().unwrap().get_or_insert_with(Instant::now);
+        since.elapsed() > Duration::from_secs(2)
+    });
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Start a worker."),
+        keys("submit-run", &["Enter"]),
+        wait_for("launched", "LAUNCHED_56"),
+        text("type-send", "Message it."),
+        keys("submit-send", &["Enter"]),
+        wait_for_within("sent", "SENT_DONE", 30_000),
+        wait_for_within("noted", "NOTED", 60_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let requests: Vec<Value> = mock.finish().iter().map(body).collect();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("noted"));
+
+    let answer = answer_rows(&screen_rows(&capture, "sent"));
+    assert!(
+        answer.contains("command it is running was moved to the background")
+            && answer.contains("does not wait for it"),
+        "{answer}"
+    );
+    let child: Vec<&Value> = (requests.iter())
+        .filter(|body| body.to_string().contains(CHILD))
+        .collect();
+    assert_eq!(child.len(), 4);
+    let moved = result_text(child[1], "toolu_alpha_bash");
+    let id = moved.split("(ID: ").nth(1).expect("the ID");
+    let id = id.split(')').next().unwrap();
+    let output = format!("{id}.output");
+    for fact in [
+        "moved to the background",
+        "message",
+        "not interrupted",
+        output.as_str(),
+        "notified",
+        "do not start a second",
+        "Read",
+    ] {
+        assert!(moved.contains(fact), "{fact}: {moved}");
+    }
+    assert_eq!(framed(child[1]).len(), 1);
+    // The command ran to its end, and the sub-agent heard of it before it finished.
+    let told = last_user_blocks(child[3]).join("\n");
+    assert!(
+        told.contains(&format!("<task-id>{id}</task-id>"))
+            && told.contains("completed (exit code 0)"),
+        "{told}"
+    );
+    // The main conversation hears of alpha once, with the reply that followed the command's end.
+    let notices: Vec<String> = (requests.iter())
+        .filter(|body| !body.to_string().contains(CHILD))
+        .map(|body| last_user_blocks(body).join("\n"))
+        .filter(|text| text.contains("<task-notification>"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{notices:#?}");
+    assert!(notices[0].contains("ALPHA_SPARE"), "{}", notices[0]);
+}

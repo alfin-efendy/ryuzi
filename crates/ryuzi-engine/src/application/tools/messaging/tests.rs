@@ -1,6 +1,8 @@
-use super::super::tests::{call, places, Memory};
-use super::super::{agent, Cancel, Policy};
+use super::super::tests::{call, places, reply, Memory};
+use super::super::{agent, Answer, Cancel, ClientCapabilities, Policy};
 use super::*;
+use crate::domain::action::Content;
+use crate::domain::session::{Entrypoint, Message};
 
 fn identity() -> Identity {
     Identity {
@@ -17,6 +19,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         started,
         status,
         ended: None,
+        inbox: Default::default(),
     }
 }
 
@@ -262,7 +265,7 @@ fn main_is_offered_list_agents_and_send_message_answers_through_the_actions() {
         actions.check(&call("l", "ListAgents", "{}")),
         Check::Run(Grant::Mode)
     );
-    let (result, _) = actions.run_messaging(&send("nobody"), Grant::Mode);
+    let (result, _, _) = actions.run_messaging(&send("nobody"), Grant::Mode);
     assert_eq!(result.outcome, crate::domain::action::Outcome::Ran(None));
     assert!(result
         .content
@@ -363,4 +366,314 @@ fn different_sessions_in_one_process_have_stable_independent_refs() {
     actions.leave_session();
     actions.set_session("two", "two".into());
     assert_ne!(first.reference, actions.identity().reference);
+}
+
+/// What the text of a queued send's answer starts with, which a program parses
+/// (send-message-delivery-print.json, toolResult).
+fn queued_prefix(to: &str) -> String {
+    format!("Message queued for delivery to {to} at its next tool round.")
+}
+
+fn entered(memory: &mut Memory, entrypoint: Entrypoint) -> Actions<&mut Memory> {
+    let mut actions = Actions::new(Policy::default(), places(), memory)
+        .for_client(ClientCapabilities::none(), entrypoint);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    actions
+}
+
+/// Launches a background sub-agent for the Agent call `id`, named `name`, and gives its ID.
+fn launch_named(actions: &mut Actions<&mut Memory>, id: &str, name: &str) -> String {
+    let input = json!({"name": name, "description": "Work", "prompt": "Look."}).to_string();
+    agent::run(
+        actions,
+        &call(id, "Agent", &input),
+        Grant::Mode,
+        &mut |_| panic!("the launch only queues work"),
+        &Cancel::default(),
+        &mut Vec::new(),
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    actions.listed_agents().last().unwrap().id.clone()
+}
+
+/// Sends `message` to `to` and gives the answer's object and what the records keep of it.
+fn send(actions: &mut Actions<&mut Memory>, to: &str, message: &str) -> (Value, Option<Value>) {
+    let input = json!({"to": to, "message": message}).to_string();
+    let sending = call("s", "SendMessage", &input);
+    let (result, _, record) = actions.run_messaging(&sending, Grant::Mode);
+    (serde_json::from_str(&result.content).unwrap(), record)
+}
+
+/// Runs `worker`'s sub-agent through `rounds` tool rounds and a final reply, calling `during`
+/// while each request is out, and gives the messages of its requests.
+fn run_rounds(
+    worker: &mut Actions<&mut Memory>,
+    cancel: &Cancel,
+    rounds: usize,
+    mut during: impl FnMut(usize),
+) -> Vec<Vec<Message>> {
+    let mut requests: Vec<Vec<Message>> = Vec::new();
+    worker.run_agent(
+        cancel,
+        &mut |request, _, _| {
+            requests.push(request.messages);
+            during(requests.len());
+            Ok(match requests.len() <= rounds {
+                true => {
+                    let read = call(
+                        &format!("r{}", requests.len()),
+                        "Read",
+                        r#"{"file_path":"D:\\p\\ws\\note.txt"}"#,
+                    );
+                    reply(vec![Content::ToolUse(read)], "tool_use")
+                }
+                false => reply(vec![Content::Text("Done.".into())], "end_turn"),
+            })
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::No,
+        &mut |_, _, _| None,
+    );
+    requests
+}
+
+/// The system messages of `request` that hold `marker`.
+fn delivered<'a>(request: &'a [Message], marker: &str) -> Vec<&'a str> {
+    let system = request.iter().filter_map(|message| match message {
+        Message::System(text) => Some(text.as_str()),
+        _ => None,
+    });
+    system.filter(|text| text.contains(marker)).collect()
+}
+
+/// f12-background-and-delegated-work/56 AC2 (send-message-delivery-print.json, p-send and
+/// p-order): a message sent while a request of the sub-agent is out follows the tool results of
+/// its reply in the next request, once, and stays there. It is framed in Ryuzi's words (facts:
+/// from the conversation that started the sub-agent, while it worked, the message as written, to
+/// be dealt with before the task is done). The answer is success with the recorded prefix and
+/// the pin, promises no resumption, and the records keep queuedForAgent.
+#[test]
+fn a_sent_message_reaches_the_sub_agents_next_tool_round_once() {
+    for during_request in [1, 2] {
+        let mut memory = Memory::default();
+        let mut other = Memory::default();
+        let mut actions = entered(&mut memory, Entrypoint::Print);
+        let id = launch_named(&mut actions, "a", "alpha");
+        let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+        let mut sent = None;
+        let requests = run_rounds(&mut worker, &cancel, 3, |request| {
+            if request == during_request {
+                sent = Some(send(&mut actions, "alpha", "MARKER <&>\nsecond line."));
+            }
+        });
+
+        assert_eq!(requests.len(), 4);
+        for (at, request) in requests.iter().enumerate() {
+            let found = delivered(request, "MARKER");
+            assert_eq!(
+                found.len(),
+                usize::from(at >= during_request),
+                "request {at}"
+            );
+        }
+        let next = &requests[during_request];
+        let framed = delivered(next, "MARKER")[0];
+        assert!(
+            framed.contains("\nMARKER <&>\nsecond line.\n")
+                && framed.contains("started you")
+                && framed.contains("while you worked")
+                && framed.contains("before you finish"),
+            "{framed}"
+        );
+        let last = next.len() - 1;
+        assert_eq!(next[last], Message::System(framed.to_owned()));
+        assert!(matches!(next[last - 1], Message::UserBlocks(_)));
+
+        let (answer, record) = sent.unwrap();
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
+        // Facts: the recipient and the timing; it ends without the message when it ends first.
+        assert!(
+            message.contains("If alpha ends before that round"),
+            "{message}"
+        );
+        assert!(
+            !message.contains("resum") && !message.contains("background"),
+            "{message}"
+        );
+        let pin = json!({"id": id, "name": "alpha", "ref": reference(&id)});
+        assert_eq!(
+            answer.to_string(),
+            json!({"success": true, "message": message, "pin": pin}).to_string()
+        );
+        assert_eq!(
+            record.unwrap().to_string(),
+            json!({"success": true, "message": message, "queuedForAgent": true, "pin": pin})
+                .to_string()
+        );
+    }
+}
+
+/// p-byid: a recipient named by its agent ID is pinned and named by it.
+#[test]
+fn a_message_sent_by_agent_id_names_the_id() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let id = launch_named(&mut actions, "a", "alpha");
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let mut sent = None;
+    let requests = run_rounds(&mut worker, &cancel, 1, |request| {
+        if request == 1 {
+            sent = Some(send(&mut actions, &id, "MARKER."));
+        }
+    });
+    assert_eq!(delivered(&requests[1], "MARKER").len(), 1);
+    let (answer, record) = sent.unwrap();
+    let message = answer["message"].as_str().unwrap();
+    assert!(message.starts_with(&queued_prefix(&id)), "{message}");
+    assert_eq!(
+        answer["pin"],
+        json!({"id": id, "name": id, "ref": reference(&id)})
+    );
+    assert_eq!(record.unwrap()["queuedForAgent"], true);
+}
+
+/// p-two: of two sub-agents, the message reaches the addressee alone, and two sends reach one
+/// round in their order (p-twice).
+#[test]
+fn a_message_reaches_its_addressee_alone() {
+    let mut memory = Memory::default();
+    let mut first = Memory::default();
+    let mut second = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    launch_named(&mut actions, "a", "alpha");
+    launch_named(&mut actions, "b", "beta");
+    let (mut alpha, alpha_cancel) = actions.next_agent(|| &mut first).unwrap();
+    let (mut beta, beta_cancel) = actions.next_agent(|| &mut second).unwrap();
+    send(&mut actions, "alpha", "MARKER one.");
+    send(&mut actions, "alpha", "MARKER two.");
+    let others = run_rounds(&mut beta, &beta_cancel, 1, |_| {});
+    assert!(others
+        .iter()
+        .all(|request| delivered(request, "MARKER").is_empty()));
+    let requests = run_rounds(&mut alpha, &alpha_cancel, 1, |_| {});
+    assert!(delivered(&requests[0], "MARKER").is_empty());
+    let found = delivered(&requests[1], "MARKER");
+    assert_eq!(found.len(), 2);
+    assert!(found[0].contains("MARKER one.") && found[1].contains("MARKER two."));
+}
+
+/// send-message-delivery-120x40.json, t-send and t-busy: in the interactive shell the answer says
+/// what the send moved to the background (fact: nothing, so the message waits for that round),
+/// and the record has no queuedForAgent. With background tasks off nothing is ever moved: no
+/// notice, and the flag.
+#[test]
+fn the_shells_answer_says_nothing_was_moved_and_keeps_no_flag() {
+    for disabled in [false, true] {
+        let mut memory = Memory::default();
+        let mut other = Memory::default();
+        let mut actions = entered(&mut memory, Entrypoint::Shell);
+        actions.judged().no_background = disabled;
+        launch_named(&mut actions, "a", "alpha");
+        let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+        let mut sent = None;
+        let requests = run_rounds(&mut worker, &cancel, 1, |request| {
+            if request == 1 {
+                sent = Some(send(&mut actions, "alpha", "MARKER."));
+            }
+        });
+        assert_eq!(delivered(&requests[1], "MARKER").len(), 1);
+        let (answer, record) = sent.unwrap();
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with(&queued_prefix("alpha")), "{message}");
+        let noticed = message.contains("was moved to the background")
+            && message.contains("waits for that round");
+        assert_eq!(noticed, !disabled, "{message}");
+        let flag = record.unwrap().get("queuedForAgent").cloned();
+        assert_eq!(flag, disabled.then_some(Value::Bool(true)));
+    }
+}
+
+/// A sub-agent that has ended takes no message (its resumption is ticket 57's), and a sub-agent
+/// does not message another through the main conversation's Actions.
+#[test]
+fn an_ended_recipient_or_a_sub_agent_sender_queues_nothing() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    launch_named(&mut actions, "a", "alpha");
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    actions.agent_owner = Some(agent::Owner {
+        id: "a0000000000000000".into(),
+        foreground: true,
+        depth: 1,
+    });
+    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
+    actions.agent_owner = None;
+    assert_eq!(answer["success"], false);
+    assert!(record.is_none());
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert!(requests
+        .iter()
+        .all(|request| delivered(request, "MARKER").is_empty()));
+    // Its run has ended, before the main conversation took that up (the shell, while a Turn holds
+    // the Actions), and after it did.
+    let id = actions.listed_agents()[0].id.clone();
+    for taken_up in [false, true] {
+        if taken_up {
+            actions.finish_agent(&id, None);
+        }
+        let (answer, record) = send(&mut actions, "alpha", "MARKER.");
+        assert_eq!(answer["success"], false, "{answer}");
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.contains("has ended"), "{message}");
+        assert!(record.is_none());
+    }
+}
+
+/// The name `main` addresses the main conversation, so no sub-agent is registered under it
+/// (chunk-g998fret.js `registerName`, skipped for chunk-9pnpynvy.js `Lv`; read from source,
+/// unmeasured): the sub-agent is listed without a name and reached by its ID alone.
+#[test]
+fn no_sub_agent_is_registered_as_main() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let id = launch_named(&mut actions, "a", "main");
+    let (_worker, _cancel) = actions.next_agent(|| &mut other).unwrap();
+    assert_eq!(actions.listed_agents()[0].name, None);
+    let (answer, record) = send(&mut actions, "main", "MARKER.");
+    assert_eq!(answer["success"], false, "{answer}");
+    assert!(record.is_none());
+    let (answer, _) = send(&mut actions, &id, "MARKER.");
+    assert_eq!(answer["success"], true, "{answer}");
+}
+
+/// A send that asks to be told when its recipient is idle is refused for a sub-agent, and its
+/// message is not delivered (chunk-nkgzbsyw.js `Ce`, `as` and `nn`; read from source,
+/// unmeasured). Ryuzi's words carry the facts: a sub-agent takes no notify_when_idle, nothing was
+/// sent, and the message can be sent again without it.
+#[test]
+fn a_send_that_asks_to_hear_of_an_idle_recipient_delivers_nothing() {
+    let mut memory = Memory::default();
+    let mut other = Memory::default();
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    launch_named(&mut actions, "a", "alpha");
+    let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
+    let input = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": true});
+    let asking = call("s", "SendMessage", &input.to_string());
+    let (result, _, record) = actions.run_messaging(&asking, Grant::Mode);
+    let answer: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(answer["success"], false, "{answer}");
+    let message = answer["message"].as_str().unwrap();
+    for fact in ["notify_when_idle", "not sent", "again without it"] {
+        assert!(message.contains(fact), "{fact}: {message}");
+    }
+    assert!(record.is_none());
+    let requests = run_rounds(&mut worker, &cancel, 1, |_| {});
+    assert!(requests
+        .iter()
+        .all(|request| delivered(request, "MARKER").is_empty()));
 }

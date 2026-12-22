@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::messaging::{Listed, Status};
+use super::messaging::{Inbox, Listed, Status};
 
 use super::{
     bash, judged, monitor, run_with_hooks, Actions, Answer, Background, Cancel, Effects, Grant,
@@ -453,6 +453,11 @@ pub struct Runner {
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
     pub(super) listed: Vec<Listed>,
     pub(super) live: Option<SharedJudgement>,
+    /// A worker's sub-agent ID and the inbox it takes messages from.
+    pub(super) mail: Option<(String, Inbox)>,
+    /// The sub-agent's commands that a message moved to the background and whose ends it still
+    /// waits for.
+    pub(super) forwarded: Vec<String>,
     /// A worker follows the Session's policy, but works in its own checkout.
     pub(super) worktree_root: Option<PathBuf>,
     /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
@@ -511,6 +516,12 @@ impl Runner {
         self.active
             .retain(|a| !a.ancestors.iter().any(|(parent, _)| parent == id));
         Some(stopped.task.clone())
+    }
+
+    /// The handle that stops the running sub-agent `id`, once it was started.
+    pub(super) fn cancel_of(&self, id: &str) -> Option<&Cancel> {
+        let active = self.active.iter().find(|a| a.task.task.id == id)?;
+        active.cancel.as_ref()
     }
 
     /// Removes the active sub-agent `id`, giving its listing the state `status`.
@@ -606,6 +617,8 @@ impl<E: Effects> Actions<E> {
         let mut worker = Self::new(Default::default(), self.places(), effects());
         worker.judgement = queued.child.judgement.clone();
         worker.agents = self.agents.for_worker();
+        let inbox = queued.child.inbox.clone();
+        worker.agents.mail = Some((queued.child.turn.id.clone(), inbox));
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
         worker.session.clone_from(&self.session);
@@ -693,6 +706,9 @@ impl<E: Effects> Actions<E> {
             ask,
             record,
         );
+        if let Some((_, inbox)) = &self.agents.mail {
+            inbox.close();
+        }
         // TaskStop may already have taken up the end of a command the worker started.
         // run_launched appends the agent's own notification last, unless it was stopped.
         let mut end = self.taken.pop_back_if(|end| end.ended.launched.is_some())?;
@@ -740,6 +756,8 @@ struct Child {
     place: nesting::Place,
     /// Whether it runs in a worktree made for it ([`isolate`]).
     isolated: bool,
+    /// Where messages sent to it wait for its next tool round.
+    inbox: Inbox,
 }
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
@@ -774,6 +792,8 @@ pub struct Launched {
     pub parent: Option<String>,
     /// Once it ended on a thread of its own: what its own calls launched, and how those ended.
     pub stats: Stats,
+    /// The messages that wait for its next tool round.
+    pub inbox: Inbox,
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -875,6 +895,7 @@ impl Child {
                 depth: self.place.depth,
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
+                inbox: self.inbox.clone(),
             }),
             owner: None,
             mcp: None,
@@ -1590,6 +1611,7 @@ fn prepare<E: Effects>(
         fork: None,
         place,
         isolated,
+        inbox: Default::default(),
     })
 }
 
@@ -1740,6 +1762,7 @@ impl Template {
             fork: None,
             place: nesting::Place::workflow(),
             isolated: false,
+            inbox: Default::default(),
         };
         let queued = Queued {
             child,
@@ -1798,6 +1821,7 @@ fn fork_child<E: Effects>(
         fork: Some((messages, tools)),
         place,
         isolated: false,
+        inbox: Default::default(),
     }
 }
 
@@ -2389,7 +2413,13 @@ pub(super) fn run_with_questions<E: Effects>(
         });
     if background {
         let description = call.text("description").unwrap_or_default();
-        let listed = Listed::launched(call, &child.turn.id, &child.kind, child.started);
+        let listed = Listed::launched(
+            call,
+            &child.turn.id,
+            &child.kind,
+            child.started,
+            child.inbox.clone(),
+        );
         return match launch(actions, &call.id, description, child) {
             Ok(text) => {
                 let now = Instant::now();

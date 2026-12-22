@@ -80,6 +80,8 @@ pub(super) struct Started {
 pub(super) enum Start {
     Asked,
     Moved,
+    /// A message sent to the sub-agent whose command it is moved it.
+    Forwarded,
     Monitor(f64, monitor::Shared),
     /// Print mode moved a command that reached this timeout, after it printed this.
     TimedOut(Duration, String),
