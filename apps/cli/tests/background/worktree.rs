@@ -12,13 +12,12 @@
 //! detail and its tempo come from the label and state requests of ticket 21, which Ryuzi does not
 //! send yet: the Session keeps its prompt as its name, no name is drawn under the dialog (so the
 //! dialog sits one row lower again, as in attach-two-observers-120x40.json) and the title carries
-//! the product's name. `logs` is ticket 65's and is not compared here. Two rows of the dialog
-//! screen differ from the recording for reasons outside this ticket, each written at its check:
-//! the Model's name in the header and the pending call's tool row.
+//! the product's name. `logs` is ticket 65's and is not compared here. The header names the
+//! mock Model by its id, as in terminal_context.rs.
 
 use super::*;
 use common::json::Json;
-use common::shell::{self, keys, row, sleep, wait_exit, LOGO, PRODUCT, VERSION};
+use common::shell::{self, keys, row, wait_exit, LOGO, PRODUCT, VERSION};
 
 const RECORDING: &str =
     include_str!("../../../../tests/fixtures/background/bg-worktree-permission.json");
@@ -33,10 +32,6 @@ const WT_LENGTH: usize = 68;
 const WT_TAIL: &str = r"\.ryuzi\worktrees\c12wt";
 /// The id of the recording's Bash call (`expected.attach.steps[1].requests`).
 const TOOL_ID: &str = "toolu_c12_bash01";
-/// The tool row of the pending call as Ryuzi's shell draws it, measured in an interactive
-/// Session (fixtures/authorization/bash-prompt-deny-120x40.json, the first step's row 8).
-const DENY: &str =
-    include_str!("../../../../tests/fixtures/authorization/bash-prompt-deny-120x40.json");
 
 /// The folder that holds git, from the test's own PATH.
 fn git_folder() -> PathBuf {
@@ -277,6 +272,51 @@ fn dialog_rows(rows: &Value, wt: &str) -> Vec<(usize, String)> {
     shown
 }
 
+/// A reader that denies replacement of the job must not lose the worktree fields silently.
+/// Start the Session process directly so the test can hold its job open before it starts.
+#[test]
+fn a_worktree_session_reports_a_failed_job_update() {
+    let bench = Bench::new();
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    let job = bench.term.profile.join("jobs").join(short);
+    fs::create_dir_all(&job).unwrap();
+    let state = job.join("state.json");
+    let record = json!({
+        "short": short, "sessionId": id, "cwd": bench.workspace, "state": "working",
+        "detail": "starting…", "template": "bg", "intent": "", "createdAt": 1, "updatedAt": 1
+    });
+    fs::write(&state, record.to_string()).unwrap();
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&state)
+        .unwrap();
+    let mut extra = bench.extra();
+    extra.push(("RYUZI_BACKGROUND_JOB", short.to_owned()));
+    let mut steps = vec![shell::wait_for("ready", "manual mode on")];
+    steps.extend(shell::exit_by_ctrl_c_twice());
+    let capture = bench.term.launch_with(
+        &["--session-id", id, "-w", "c12wt"],
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &extra,
+    );
+    drop(reader);
+    assert_eq!(capture.exit_code(), 0);
+    assert!(bench
+        .workspace
+        .join(".ryuzi/worktrees/c12wt/.git")
+        .is_file());
+    assert_eq!(bench.read(&format!("jobs/{short}/state.json")), record);
+    // Conhost repaints the main buffer on exit. Count the warning on that screen once.
+    let exit = capture.screen("exit");
+    assert_eq!(exit["buffer"].str(), "main");
+    let warning = format!("warning: could not record the worktree for job {short}");
+    assert_eq!(rows_of(exit).matches(&warning).count(), 1);
+}
+
 /// AC1 at AS5 against bg-worktree-permission.json: `--bg -w c12wt --permission-mode default`
 /// in a git repository starts a Session whose own process makes the worktree on its branch,
 /// locked for it, and runs there; the Model's Bash call waits at its permission prompt, listed
@@ -328,7 +368,6 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
     let session_pid = number(&waiting["pid"]);
     let session_id = s(&waiting["sessionId"]).to_owned();
     assert_eq!(waiting["cwd"], wt.as_str(), "{waiting}");
-    thread::sleep(Duration::from_secs(2));
     let requests = main_requests(&bench.mock);
     assert_eq!(requests.len(), 1, "a request after the prompt opened");
     assert_eq!(last_user_text(&requests[0]), PROMPT);
@@ -405,6 +444,7 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
         [ours(quoted(s(&made[3]))[0])]
     );
     let job = bench.read(&format!("jobs/{short}/state.json"));
+    assert_eq!(job["state"], "working");
     assert_eq!(
         s(&launch["job"]),
         "jobs/{short}: cwd {ws}, worktreePath {wt}, worktreeBranch 'worktree-c12wt'"
@@ -415,30 +455,44 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
         "{job}"
     );
 
-    // expected.attach: the second Client finds the dialog, answers Yes and leaves.
+    // Disconnecting without an answer leaves the same Session waiting on the same call.
     let attach = &expected["attach"];
     let steps = &attach["steps"];
     assert_eq!(words(&attach["argv"]), ["attach", "{short}"]);
-    let capture = bench.term.launch_with(
+    let rows = &steps[0]["rows"];
+    let choices = dialog_rows(rows, &wt);
+    let first = bench.term.launch_with(
         &["attach", &short],
         &bench.workspace,
         SIZE,
         &[
-            shell::wait_for("attached", "Do you want to proceed?"),
-            sleep("dialog", 2000),
-            keys("approve", &["Enter"]),
-            shell::wait_for("approved", "Marker created."),
-            sleep("ran", 2000),
+            shell::wait_for_rows("dialog", &choices, SIZE.1),
             keys("detach", &["Ctrl+Z"]),
             wait_exit("detached"),
         ],
         &bench.extra(),
     );
-    let dialog = capture.screen("dialog");
-    let context = format!("dialog\n{}", rows_of(dialog));
-    assert_eq!(dialog["buffer"].str(), s(&steps[0]["buffer"]), "{context}");
-    shell::assert_shell_modes(dialog, true, &context);
-    let rows = &steps[0]["rows"];
+    assert_eq!(first.exit_code(), 0);
+    assert_eq!(bench.agents(), listed);
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    assert!(!bench.workspace.join("marker").exists());
+    assert!(!Path::new(&wt).join("marker").exists());
+
+    // expected.attach: another Client finds the whole dialog, answers Yes and leaves.
+    let capture = bench.term.launch_with(
+        &["attach", &short],
+        &bench.workspace,
+        SIZE,
+        &[
+            shell::wait_for_rows("dialog", &choices, SIZE.1),
+            keys("approve", &["Enter"]),
+            shell::wait_for("approved", "Marker created."),
+            shell::wait_for("ran", " · done "),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+        &bench.extra(),
+    );
     // Row 1 names the product and its version (ADR 0003); row 3 is the worktree, which the
     // recording shows under its home folder as `~\ws`.
     assert_eq!(after_logo(s(&rows["1"])), "Claude Code v2.1.337");
@@ -454,30 +508,34 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
         (6, s(&rows["6"]).to_owned()),
         (9, s(&rows["9"]).to_owned()),
     ];
-    shown.extend(dialog_rows(rows, &wt));
+    shown.extend(choices);
     // Up to 63 characters choice 2 would fit on one row, which was not measured.
     assert!(wt.chars().count() >= WT_LENGTH, "{wt}");
-    // Row 8, the pending call's tool row, is the recording's `Running 1 shell command…`, where
-    // Ryuzi's shell draws the description's -ing form that an interactive Session of the
-    // reference showed for the same call (bash-prompt-deny-120x40.json); what makes the
-    // reference's background Session draw the other form is not known (report, Concerns).
-    assert_eq!(s(&rows["8"]), "{blinkGlyph} Running 1 shell command…");
-    let deny = recorded(DENY);
-    let ours_8 = s(&deny["steps"][0]["rows"]["8"]);
-    let forms = [
-        ours_8.replace("{blink}", "● "),
-        ours_8.replace("{blink}", "  "),
-    ];
-    assert!(forms.contains(&row(dialog, 8)), "{context}");
-    for index in (0..SIZE.1).filter(|index| *index != 8) {
-        let want =
-            (shown.iter().find(|(at, _)| *at == index)).map_or("", |(_, text)| text.as_str());
-        assert_eq!(row(dialog, index), want, "row {index}\n{context}");
+    let forms = ["●", " "].map(|glyph| s(&rows["8"]).replace("{blinkGlyph}", glyph));
+    for dialog in [first.screen("dialog"), capture.screen("dialog")] {
+        let context = format!("dialog\n{}", rows_of(dialog));
+        assert_eq!(dialog["buffer"].str(), s(&steps[0]["buffer"]), "{context}");
+        shell::assert_shell_modes(dialog, true, &context);
+        for index in (0..SIZE.1).filter(|index| *index != 8) {
+            let want =
+                (shown.iter().find(|(at, _)| *at == index)).map_or("", |(_, text)| text.as_str());
+            assert_eq!(row(dialog, index), want, "row {index}\n{context}");
+        }
+        assert!(
+            (0..SIZE.1).all(|index| !row(dialog, index).contains("auto mode")),
+            "{context}"
+        );
+        assert!(
+            forms.contains(&row(dialog, 8)),
+            "expected {forms:?}\n{context}"
+        );
+        // The Client retains its console's initial title until the call is approved.
+        assert_eq!(
+            Path::new(dialog["title"].str()),
+            Path::new(env!("CARGO_BIN_EXE_ryuzi")),
+            "{context}"
+        );
     }
-    assert!(
-        (0..SIZE.1).all(|index| !row(dialog, index).contains("auto mode")),
-        "{context}"
-    );
 
     let ran = capture.screen("ran");
     let context = format!("ran\n{}", rows_of(ran));
@@ -507,6 +565,10 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
     let detached = capture.screen("detached");
     assert_eq!(capture.exit_code(), steps[2]["exitCode"].as_i64().unwrap());
     assert_eq!(detached["buffer"].str(), "main");
+    assert!(detached["cursor"]["visible"].bool());
+    assert_eq!(detached["cursor"]["row"].integer(), 0);
+    assert_eq!(detached["cursor"]["col"].integer(), 0);
+    assert!((0..SIZE.1).all(|index| row(detached, index).is_empty()));
 
     // The effect of the answer: one marker, in the worktree only, and one tool result.
     assert!(Path::new(&wt).join("marker").is_dir());

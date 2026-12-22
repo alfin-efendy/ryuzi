@@ -1028,6 +1028,7 @@ impl Call {
         width: usize,
         batch: bool,
         still: bool,
+        hosted: bool,
     ) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
@@ -1062,13 +1063,14 @@ impl Call {
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
-        let title = match (
-            self.phase,
-            &self.description,
-            reading,
-            changing,
-            &self.pattern,
-        ) {
+        // A background Session publishes job state without the interactive headline
+        // (chunk-zq5ajjkk.js zhc/Ghc). The pending Bash group then shows its count
+        // (chunk-d6s07s7y.js dR, bg-worktree-permission.json, attach row 8).
+        let headline = self
+            .description
+            .as_ref()
+            .filter(|_| !(hosted && self.phase == Phase::Asking && self.tool == "Bash"));
+        let title = match (self.phase, headline, reading, changing, &self.pattern) {
             // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
             (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
                 ("Grep", true) => "Searching".to_owned(),

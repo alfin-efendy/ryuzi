@@ -202,7 +202,6 @@ pub(super) fn session<P: Profile>(
     let mut chat = launch.chat;
     let mut key = launch.key;
     let hosted = launch.hosted;
-    let inbox = launch.inbox;
     let home = profile::home_dir();
     // A background Session submits its prompt as soon as its shell opens.
     let mut initial_prompt = hosted.as_ref().and_then(|hosted| hosted.prompt.clone());
@@ -569,6 +568,7 @@ pub(super) fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.hosted = hosted.is_some();
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
@@ -639,6 +639,11 @@ pub(super) fn session<P: Profile>(
         composer.prefill(text, Instant::now());
     }
     let busy = initial_prompt.is_some();
+    // Leaving an interactive launch dialog before registration must not create a sessions folder.
+    let inbox = match launch.inbox {
+        None if hosted.is_none() => daemon::Inbox::bind(None).map_err(io::Error::other)?,
+        inbox => inbox,
+    };
     let registration = match hosted {
         Some(hosted) => {
             let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);

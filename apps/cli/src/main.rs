@@ -88,7 +88,14 @@ fn main() -> ExitCode {
     {
         if let (Some(branch), Reopen::Named(session_id)) = (&launched.branch, reopen) {
             let path = &launched.path;
-            adapters::output::daemon::record_worktree(&hosted.job, session_id, path, branch);
+            let job = &hosted.job;
+            if let Err(error) =
+                adapters::output::daemon::record_worktree(job, session_id, path, branch)
+            {
+                cli::report(format!(
+                    "warning: could not record the worktree for job {job}: {error}"
+                ));
+            }
         }
     }
     match invocation {
@@ -236,14 +243,18 @@ fn main() -> ExitCode {
                     option: model.or(agent_model),
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                // The inbox for local peers is bound before the console opens; an explicit pipe
-                // it cannot serve ends the launch (chunk-byewpw7x.js, the setup's inbox start).
-                let inbox = match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
-                    Ok(inbox) => inbox,
-                    Err(message) => {
-                        tui::name_console();
-                        return cli::refuse(&message, 1);
+                // A background Session publishes its inbox at startup. An explicit pipe we
+                // cannot serve ends the launch before the console opens (chunk-byewpw7x.js).
+                let inbox = if hosted.is_some() || messaging.is_some() {
+                    match adapters::output::daemon::Inbox::bind(messaging.as_deref()) {
+                        Ok(inbox) => inbox,
+                        Err(message) => {
+                            tui::name_console();
+                            return cli::refuse(&message, 1);
+                        }
                     }
+                } else {
+                    None
                 };
                 let launched = tui::Launched {
                     slash_commands,

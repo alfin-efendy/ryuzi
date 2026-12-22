@@ -286,21 +286,19 @@ pub fn agents(profile: &Profile, filter: Option<&Path>, all: bool) -> Vec<Value>
 /// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
 /// The process writes this once, at its start: the service wrote the job before it let the
 /// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
-/// Best effort: a job that is missing, invalid or another Session's is left as it is.
-pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) {
-    let Some(profile) = Profile::current() else {
-        return;
-    };
-    let Some(mut record) = profile.job_record(job) else {
-        return;
-    };
+/// A missing, invalid or unrelated job is left untouched.
+pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let mut record = profile
+        .job_record(job)
+        .ok_or_else(|| io::Error::other("missing or invalid job record"))?;
     if record["sessionId"] != session_id {
-        return;
+        return Err(io::Error::other("job belongs to another Session"));
     }
     record["worktreePath"] = path.to_string_lossy().into();
     record["worktreeBranch"] = branch.into();
     record["updatedAt"] = process::now_ms().into();
-    let _ = write_json(&profile.job(job).join("state.json"), &record);
+    write_json(&profile.job(job).join("state.json"), &record)
 }
 
 /// The profile's other Sessions that take messages from local peers: each live registration of
@@ -666,15 +664,19 @@ impl Registration {
         }
         let status = if asking { "waiting" } else { status(busy) };
         if self.record["status"] != status || self.record["sessionId"] != session_id {
-            self.record["status"] = status.into();
-            self.record["sessionId"] = session_id.into();
-            if let Some(record) = self.record.as_object_mut() {
+            let mut next = self.record.clone();
+            next["status"] = status.into();
+            next["sessionId"] = session_id.into();
+            if let Some(record) = next.as_object_mut() {
                 match asking {
                     true => record.insert("waitingFor".into(), PERMISSION_PROMPT.into()),
                     false => record.remove("waitingFor"),
                 };
             }
-            let _ = publish(&self.path, &self.record);
+            // Keep the last published state so a failed transition is still due next frame.
+            if publish(&self.path, &next).is_ok() {
+                self.record = next;
+            }
         }
     }
 }
@@ -822,6 +824,34 @@ use elsewhere::{held, kill};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed publication must not leave a waiting Session listed as busy for the rest
+    /// of the prompt. The next frame still has the same permission question.
+    #[test]
+    fn a_waiting_registration_survives_a_failed_publication() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("waiting-registration");
+        let path = scratch.0.join("session.json");
+        let record = serde_json::json!({"sessionId": "same", "status": "busy"});
+        publish(&path, &record).unwrap();
+        let mut registration = Registration {
+            path: path.clone(),
+            record,
+            inbox: None,
+        };
+        let stage = path.with_extension(format!("{}.tmp", std::process::id()));
+        fs::create_dir(&stage).unwrap();
+        registration.update(true, true, "same");
+        let read = || read_record(&path, REGISTRATION_LIMIT).unwrap();
+        assert_eq!(read()["status"], "busy");
+        fs::remove_dir(stage).unwrap();
+        registration.update(true, true, "same");
+        assert_eq!(read()["status"], "waiting");
+        assert_eq!(read()["waitingFor"], "permission prompt");
+        registration.update(false, false, "same");
+        assert_eq!(read()["status"], "idle");
+        assert!(read().get("waitingFor").is_none());
+    }
 
     /// chunk-48dbct1s.js `kd` and `WPi`: the folder name's first four words as a slug of at most
     /// 40 characters, or the product's name, then the suffix.

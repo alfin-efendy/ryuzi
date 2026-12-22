@@ -165,6 +165,8 @@ pub type Save =
 pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
+    /// Whether a background worker hosts this Session, even while a Client is attached.
+    pub(super) hosted: bool,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -1717,6 +1719,7 @@ impl Conversation {
     ) -> Conversation {
         let go_lost = Self::launch_go_account(&chat);
         Conversation {
+            hosted: false,
             chat,
             memory: Default::default(),
             effort: Effort::default(),
@@ -2897,13 +2900,16 @@ impl Conversation {
                         (Phase::Asking, "Write") | (Phase::Running, "Bash")
                     ) && writes.peek().is_some();
                     let still = self.reduced_motion;
-                    let mut rows = call.rows(now, &running.cancel, width, batch, still);
+                    let rows_for = |call: &Call, batch| {
+                        call.rows(now, &running.cancel, width, batch, still, self.hosted)
+                    };
+                    let mut rows = rows_for(call, batch);
                     if batch {
                         // The move shortcut belongs below the whole group.
                         let hint = rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(next.rows(now, &running.cancel, width, false, still));
+                            rows.extend(rows_for(next, false));
                         }
                         rows.extend(hint);
                     }
@@ -3758,7 +3764,7 @@ mod tests {
         call.phase = Phase::Asking;
         let row = |call: &Call, seconds| {
             let now = start + Duration::from_secs(seconds);
-            call.rows(now, &Cancel::default(), 120, false, false)[0].replacen('●', " ", 1)
+            call.rows(now, &Cancel::default(), 120, false, false, false)[0].replacen('●', " ", 1)
         };
         assert_eq!(row(&call, 1), "  Calling probe…");
         assert_eq!(row(&call, 12), "  Calling probe…");

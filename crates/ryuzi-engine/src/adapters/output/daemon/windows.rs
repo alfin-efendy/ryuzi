@@ -694,7 +694,12 @@ impl Service {
             None => return refuse(&mut connection, "ENOJOB", ENDED),
         };
         let client = self.clients.fetch_add(1, Ordering::Relaxed);
-        let (enter, output) = terminal.attach(client);
+        // A Client joining an already open permission prompt keeps its console title until
+        // the Session next sets one (bg-worktree-permission.json, attach steps 0 and 1).
+        let asking = self.profile.live_registrations().iter().any(|session| {
+            session["jobId"] == short && session["waitingFor"] == super::PERMISSION_PROMPT
+        });
+        let (enter, output) = terminal.attach(client, !asking);
         let answer = json!({"ok": true, "op": "attach", "short": short, "enter": enter});
         if connection.send(&answer).is_err() {
             return terminal.detach(client);
