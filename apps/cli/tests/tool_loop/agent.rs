@@ -583,7 +583,9 @@ fn run_1() {
         child["messages"][0]["content"][1]["text"],
         call["input"]["prompt"]
     );
-    assert!(environment(&child).contains(&child_announcement()));
+    // A background sub-agent has no Cron tools (subagent-worktree-print.json, bg-noop).
+    let announced = child_announcement().replace("CronCreate\nCronDelete\nCronList\n", "");
+    assert!(environment(&child).contains(&announced));
 
     let told = &expect["requests"][3]["messages"][5]["blocks"][0];
     let messages = last["messages"].as_array().unwrap();
@@ -1524,9 +1526,10 @@ fn exclusions_leave_nothing() {
 
     // With no tools declaration the exclusions can also exhaust the ordinary child set, which
     // holds the worktree tools (fixtures/background/subagent-worktree-print.json, child-enter)
-    // and Agent below the spawn depth limit (f12-background-and-delegated-work/02).
+    // and Agent below the spawn depth limit (f12-background-and-delegated-work/02), and the Cron
+    // tools (fixtures/background/subagent-types-print.json, the sub-agents' deferred tools).
     let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
-               NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch";
+               NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch, CronCreate, CronDelete, CronList";
     let setup = probe(&format!("disallowedTools: {all}, Agent"));
     let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
     assert_eq!(

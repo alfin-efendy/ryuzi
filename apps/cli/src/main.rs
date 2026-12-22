@@ -53,11 +53,12 @@ fn main() -> ExitCode {
             session_id,
             prompt,
             resume,
+            fork_of,
             options,
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id, resume, options);
+            let shell = cli::background::shell(session_id, resume, fork_of, options);
             (Ok(shell), Some(tui::Hosted { job, prompt }))
         }
         invocation => (invocation, None),
@@ -168,8 +169,12 @@ fn main() -> ExitCode {
                     }
                 };
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
-                // which is not measured.
-                if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
+                // which is not measured, except for a background copy, which takes the one
+                // conversation of that title or else searches the picker for the value
+                // (chunk-sk23fbq3.js).
+                if hosted.is_none()
+                    && matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value))
+                {
                     return cli::unsupported();
                 }
                 // Except for the picker, take the journal's lock before the console opens:
@@ -191,6 +196,9 @@ fn main() -> ExitCode {
                         None,
                     ) {
                         Ok(opened) => Ok(Some(opened)),
+                        Err(
+                            session::Refusal::NoSuchTitle(_) | session::Refusal::Ambiguous { .. },
+                        ) if hosted.is_some() => Ok(None),
                         Err(reason @ session::Refusal::NoSuchId(_))
                             if matches!(reopen, Reopen::Resume(_)) =>
                         {
@@ -502,6 +510,10 @@ fn main() -> ExitCode {
                 || Local::new(|name| env::var(name).ok(), true),
                 || debug::log(Level::Debug, "[engine] background sub-agent ended"),
             );
+            // With RYUZI_EXPERIMENTAL_OBSERVER_AGENTS, the comparator's
+            // CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS (ADR 0004), agent types' observers run
+            // beside the conversations they watch (F12 R64).
+            (assembled.turns).start_observers(|| Local::new(|name| env::var(name).ok(), true));
             // RYUZI_AGENT_PROGRESS_SUMMARIES and RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES: the
             // comparator's CLAUDE_CODE_ variables of those names (ADR 0004). The disable switch is
             // read again at each look at a sub-agent.
@@ -726,13 +738,16 @@ fn main() -> ExitCode {
             prompt,
             session_id,
             options,
-        }) => cli::background::launch(prompt, session_id, options),
+            resume,
+            fork,
+        }) => cli::background::launch(prompt, session_id, options, resume, fork),
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
         Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
+        Ok(Invocation::Logs { words }) => cli::background::logs(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,
