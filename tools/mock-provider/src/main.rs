@@ -29,6 +29,7 @@ struct Config {
     events: Option<Vec<String>>,
     queued: Vec<Vec<String>>,
     target_model: Option<String>,
+    target_tools: bool,
     plans: Vec<Plan>,
     /// Whether responses carry a request ID header (`request-id`, or `x-request-id` on the Chat
     /// Completions route).
@@ -155,6 +156,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         events: None,
         queued: Vec::new(),
         target_model: None,
+        target_tools: false,
         plans: Vec::new(),
         request_id: true,
         headers: Vec::new(),
@@ -175,6 +177,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             "--tick-ms" => {
                 config.tick_ms = value()?.parse().map_err(|e| format!("--tick-ms: {e}"))?
             }
+            "--target-tools" => config.target_tools = true,
             "--manual-ticks" => config.manual_ticks = true,
             "--events" => {
                 let path = value()?;
@@ -413,7 +416,8 @@ fn respond(
                 .config
                 .target_model
                 .as_deref()
-                .is_none_or(|target| target == model);
+                .is_none_or(|target| target == model)
+                && (!shared.config.target_tools || json_field_value(&body, "tools").is_some());
             let plan = if targeted {
                 let index = shared.next_plan.fetch_add(1, Ordering::SeqCst) as usize;
                 shared.config.plans.get(index).cloned()
@@ -533,10 +537,10 @@ fn stream_reply(
     if let Some(ms) = answer.delay {
         thread::sleep(Duration::from_millis(ms));
     }
-    if let Some(status) = answer.status {
+    if let Some((status, headers, code)) = answer.status {
         let id = request_id(shared, seq, stream.api);
-        let body = error_body(stream.api, status, None);
-        return match write_json(writer, status, &id, &body, &[]) {
+        let body = error_body(stream.api, status, code.as_deref());
+        return match write_json(writer, status, &id, &body, &headers) {
             Ok(_) => (status, 0, true),
             Err(_) => (0, 0, false),
         };
@@ -624,19 +628,20 @@ fn stream_reply(
 }
 
 /// How a queued script's directives answer: after the file `gate` exists, `delay` ms after the
-/// request arrived, with an API error of `status` in place of the stream.
+/// request arrived, with the API error `status` in place of the stream: its status, response
+/// headers and error code.
 #[derive(Default)]
 struct Answer {
     gate: Option<String>,
     delay: Option<u64>,
-    status: Option<u16>,
+    status: Option<(u16, Vec<(String, String)>, Option<String>)>,
 }
 
 /// Takes the first queued script whose directives accept a request with `body`, and gives its
 /// events with how it answers. A script opens with directive lines: `@match TEXT` (the body holds
 /// TEXT), `@unless TEXT` (it does not), `@hold PATH` (the reply waits until the file PATH
-/// exists), `@delay MS` (it waits MS milliseconds) and `@status CODE` (it is that API error). A
-/// script without directives accepts every request.
+/// exists), `@delay MS` (it waits MS milliseconds) and `@status CODE[;NAME=VALUE]...` (it is that
+/// API error, as `--respond status:` takes it). A script without directives accepts every request.
 fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<String>, Answer)> {
     let accepts = |script: &Vec<String>| {
         directives(script).all(|(name, value)| match name {
@@ -655,7 +660,10 @@ fn take_script(queued: &mut VecDeque<Vec<String>>, body: &str) -> Option<(Vec<St
     let answer = Answer {
         gate: value("@hold"),
         delay: value("@delay").and_then(|ms| ms.parse().ok()),
-        status: value("@status").and_then(|code| code.parse().ok()),
+        status: value("@status").and_then(|spec| match parse_plan(&format!("status:{spec}")) {
+            Ok(Plan::Status(status, headers, code)) => Some((status, headers, code)),
+            _ => None,
+        }),
     };
     let mut events = script;
     if directives(&events).next().is_some() {
@@ -1674,6 +1682,33 @@ data: {}"
         );
         assert!(child.contains("event: child") && !child.contains("@hold"));
         assert!(shared.queued.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_status_directive_answers_as_the_status_plan_of_the_same_text() {
+        let mut shared = shared_with(&[]);
+        let directive = "@status 429;x-should-retry=false".to_owned();
+        shared.queued = Mutex::new(vec![vec![directive, "{}".to_owned()]].into());
+        let refused = answer_stream(&shared, 1, "m");
+        assert!(refused.starts_with("HTTP/1.1 429 "), "{refused}");
+        assert!(refused.contains("\r\nx-should-retry: false\r\n"));
+        assert!(refused.contains("rate_limit_error"));
+    }
+
+    #[test]
+    fn target_tools_keeps_the_main_plan_for_the_same_model() {
+        let shared = shared_with(&[
+            "--target-tools",
+            "--reply",
+            "side",
+            "--respond",
+            "reply:main",
+        ]);
+        let path = "/v1/chat/completions";
+        let title = answer_at(&shared, 1, path, r#"{"model":"m"}"#);
+        assert!(title.contains("side"));
+        let main = answer_at(&shared, 2, path, r#"{"model":"m","tools":[{}]}"#);
+        assert!(main.contains("main"));
     }
 
     #[test]

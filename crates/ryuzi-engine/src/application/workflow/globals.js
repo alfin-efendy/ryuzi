@@ -16,6 +16,8 @@
   const get = Function.prototype.call.bind(Seen.prototype.get);
   const put = Function.prototype.call.bind(Seen.prototype.set);
   const { max, min } = Math;
+  const { apply } = Reflect;
+  const order = Function.prototype.call.bind(Array.prototype.sort);
 
   // The longest delay of a timer; a longer one is cut to it (chunk-w22kd6jb.js `sAs`).
   const LONGEST = 2147483647;
@@ -23,12 +25,12 @@
   const host = create(null);
   for (const name of [
     'start', 'turn', 'count', 'agent', 'resolve', 'workflow', 'discard',
-    'log', 'phase', 'failed', 'spent', 'timer', 'release',
+    'log', 'phase', 'failed', 'spent', 'timer', 'release', 'key', 'link', 'share', 'unshare',
   ]) {
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
   }
-  const { total, items: ITEMS } = host.start();
+  const { total, items: ITEMS, chain: CALLERS } = host.start();
 
   // A value as log(), phase() and agent() take it (chunk-t2cfn2f4.js `I8t`).
   const text = (value) =>
@@ -44,6 +46,145 @@
     } catch {
       return `[${typeof reason}]`;
     }
+  };
+
+  // The chain of replay keys an agent() call extends: the run's, or that of the parallel() or
+  // pipeline() slot the code runs in, across the slot's awaits. The comparator keeps it in an
+  // AsyncLocalStorage (chunk-dy1shxyf.js `eo` and `go`). QuickJS has none, so each job that goes
+  // on with a script's code has another right before it that enters the chain the code waited in:
+  // `follow` subscribes that one to the promise just before the engine subscribes the code. The
+  // engine reads `constructor` of a promise an await or then() subscribes to, which is where the
+  // accessor below follows it; the runner tells of the promises an await makes for a value that
+  // is no promise, and of those then() makes, whose parent the code waits for.
+  //
+  // A chain is its last key, `prev`. While child workflows extend it too, which run on threads of
+  // their own, the host keeps that key under the number `shared`; a child's run starts in its
+  // caller's chain.
+  const chained = (prev, shared) => {
+    const chain = {
+      __proto__: null, prev, shared, children: 0, enter() { current = chain; },
+    };
+    return chain;
+  };
+  const held = (chain) => chain.shared ?? chain.prev;
+  let current = chained('', CALLERS);
+  const Native = Promise;
+  const subscribe = Native.prototype.then;
+  // The chain each promise was made in, for the job that runs a thenable's own then().
+  const chains = new Seen();
+  // What `follow` has then() make in the place of a promise, which nothing would wait for.
+  const nothing = () => {};
+  const unwaited = {
+    __proto__: null,
+    [Symbol.species]: function (start) { start(nothing, nothing); },
+  };
+  let following = false;
+  const follow = (promise) => {
+    following = true;
+    try {
+      // then() makes its result with `constructor`: another than Promise's is the script's own
+      // code, which must not run here.
+      const foreign = promise.constructor !== unwaited;
+      if (foreign) {
+        if (hasOwn(promise, 'constructor')) return;
+        defineProperty(promise, 'constructor', {
+          __proto__: null, value: unwaited, configurable: true,
+        });
+      }
+      apply(subscribe, promise, [current.enter, current.enter]);
+      if (foreign) delete promise.constructor;
+    } catch {
+      // Not a promise: Promise.prototype itself, or an object that inherits from it.
+    } finally {
+      following = false;
+    }
+  };
+  defineProperty(Native.prototype, 'constructor', {
+    __proto__: null,
+    get() {
+      if (following) return unwaited;
+      follow(this);
+      return Native;
+    },
+    enumerable: false,
+    configurable: false,
+  });
+  const watch = (promise, parent, runs) => {
+    if (runs) {
+      current = get(chains, promise) ?? current;
+    } else if (!following) {
+      put(chains, promise, current);
+      follow(parent ?? promise);
+    }
+  };
+
+  // What parallel() and pipeline() do to the caller's chain (chunk-dy1shxyf.js `ho`): it goes on
+  // from a fork at once, each slot starts a chain of its own, and the caller's takes in the last
+  // key of each once all of them ended.
+  const fork = (helper) => {
+    const parent = current;
+    const forked = host.link(held(parent), helper, 'fork');
+    const base = forked.from;
+    parent.prev = forked.to;
+    const slots = setPrototypeOf([], null);
+    return {
+      __proto__: null,
+      slot(index) {
+        return (slots[index] = chained(host.link(base, helper, index).to));
+      },
+      join() {
+        const ends = setPrototypeOf([], null);
+        for (let index = 0; index < slots.length; index++) {
+          ends[index] = held(slots[index]);
+        }
+        parent.prev = host.link(held(parent), helper, ends).to;
+      },
+    };
+  };
+
+  // The options of a call its key covers, written so that neither the order of an object's
+  // members nor that of a tool list changes it (chunk-dy1shxyf.js `Ki` and `vs`): a tool list is
+  // sorted, names a tool once and counts as none when empty.
+  const KEYED = [
+    'agentType', 'bashCommandClamp', 'disallowedTools', 'effort', 'isolation', 'model', 'schema',
+  ];
+  const sorted = (value) => {
+    if (value === null || typeof value !== 'object') return value;
+    if (isArray(value)) {
+      const list = setPrototypeOf([], null);
+      for (let index = 0; index < value.length; index++) list[index] = sorted(value[index]);
+      return list;
+    }
+    const members = create(null);
+    const names = order(keys(value));
+    for (let index = 0; index < names.length; index++) {
+      members[names[index]] = sorted(value[names[index]]);
+    }
+    return members;
+  };
+  const once = (list) => {
+    const inOrder = [];
+    for (let index = 0; index < list.length; index++) inOrder[index] = list[index];
+    order(inOrder);
+    const names = setPrototypeOf([], null);
+    for (let index = 0; index < inOrder.length; index++) {
+      if (index === 0 || inOrder[index] !== inOrder[index - 1]) names[names.length] = inOrder[index];
+    }
+    return names.length === 0 ? undefined : names;
+  };
+  const keyed = (options) => {
+    const covered = create(null);
+    if (options !== null && typeof options === 'object') {
+      for (let index = 0; index < KEYED.length; index++) {
+        const name = KEYED[index];
+        let value = options[name];
+        if ((name === 'disallowedTools' || name === 'bashCommandClamp') && isArray(value)) {
+          value = once(value);
+        }
+        if (value !== undefined) covered[name] = sorted(value);
+      }
+    }
+    return stringify(covered);
   };
 
   // A copy of the list a helper was given (chunk-t2cfn2f4.js `gFi`).
@@ -62,9 +203,11 @@
 
   // Starts every slot at once and waits until all of them settled (Promise.allSettled), then
   // gives their values in order. A slot that failed holds null and is reported.
-  const together = async (helper, count, slot) => {
+  const together = async (helper, split, count, slot) => {
     const runs = create(null);
+    const caller = current;
     for (let index = 0; index < count; index++) {
+      current = split.slot(index);
       runs[index] = (async () => {
         try {
           return { __proto__: null, done: true, value: await slot(index) };
@@ -73,10 +216,12 @@
         }
       })();
     }
+    current = caller;
     const ends = create(null);
     for (let index = 0; index < count; index++) {
       ends[index] = await runs[index];
     }
+    split.join();
     const values = [];
     for (let index = 0; index < count; index++) {
       const end = ends[index];
@@ -93,10 +238,15 @@
   // A promise returned from an async function is resolved through its `then`, which the body
   // may have replaced; awaiting the host's promise first does not read it.
   globalThis.agent = async function agent(prompt, opts) {
-    return await host.agent(text(prompt), plainly(opts, new Seen(), 'agent'));
+    const words = text(prompt);
+    const options = plainly(opts, new Seen(), 'agent');
+    current.prev = host.key(held(current), words, keyed(options));
+    return await host.agent(words, options);
   };
 
   globalThis.parallel = async function parallel(thunks) {
+    // The chain forks at the call, also for a list the helper then refuses or finds empty.
+    const split = fork('parallel');
     // As in the reference, the caller goes on before the first slot starts.
     await host.turn();
     if (!isArray(thunks)) {
@@ -113,13 +263,14 @@
         );
       }
     }
-    return await together('parallel', thunked.length, (index) => {
+    return await together('parallel', split, thunked.length, (index) => {
       const thunk = thunked[index];
       return thunk();
     });
   };
 
   globalThis.pipeline = async function pipeline(items, ...stages) {
+    const split = fork('pipeline');
     await host.turn();
     if (!isArray(items)) {
       throw new WrongType('pipeline() takes an array of items as its first argument.');
@@ -136,7 +287,7 @@
         );
       }
     }
-    return await together('pipeline', itemized.length, async (index) => {
+    return await together('pipeline', split, itemized.length, async (index) => {
       const item = itemized[index];
       let value = await item;
       for (let step = 0; step < staged.length; step++) {
@@ -160,6 +311,7 @@
           );
         }
       : async function workflow(nameOrRef, args) {
+          const chain = current;
           let reference;
           if (typeof nameOrRef === 'string') {
             reference = { __proto__: null, name: nameOrRef };
@@ -171,18 +323,30 @@
             reference = { __proto__: null, scriptPath: path };
           }
           const id = await host.resolve(reference);
-          let pending;
+          let end;
+          let sharing = false;
           try {
-            pending = host.workflow(id, {
-              __proto__: null,
-              args: plainly(args, new Seen(), 'workflow'),
-            });
-          } catch (error) {
-            // A JSON conversion error before dispatch leaves the lookup unclaimed.
-            host.discard(id);
-            throw error;
+            let pending;
+            try {
+              chain.shared = host.share(id, held(chain));
+              chain.children++;
+              sharing = true;
+              pending = host.workflow(id, {
+                __proto__: null,
+                args: plainly(args, new Seen(), 'workflow'),
+              });
+            } catch (error) {
+              // A JSON conversion error before dispatch leaves the lookup unclaimed.
+              host.discard(id);
+              throw error;
+            }
+            end = await pending;
+          } finally {
+            if (sharing && --chain.children === 0) {
+              chain.prev = host.unshare(chain.shared);
+              chain.shared = undefined;
+            }
           }
-          const end = await pending;
           // The answer's own members only: the body may have added others to Object.prototype.
           if (hasOwn(end, 'threw')) {
             const error = new Failure(end.threw.message);
@@ -341,4 +505,6 @@
       host.release(key);
     }
   };
+
+  return watch;
 })();

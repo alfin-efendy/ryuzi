@@ -30,6 +30,25 @@ impl Conversation {
         })
     }
 
+    /// Scroll boxes constrain a selection horizontally, unlike their tabs
+    /// and the full-width question and permission dialogs (screen-selection-120x40).
+    pub(in super::super) fn selection_inset(
+        &self,
+        row: usize,
+        column: usize,
+        width: usize,
+        height: usize,
+    ) -> usize {
+        if matches!(self.panel, Some(Panel::Help(_) | Panel::Status { .. }))
+            && (3..height.saturating_sub(2)).contains(&row)
+            && (2..width.saturating_sub(2)).contains(&column)
+        {
+            2
+        } else {
+            0
+        }
+    }
+
     pub fn panel_rows<'a>(
         &'a self,
         width: usize,

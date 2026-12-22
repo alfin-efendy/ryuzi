@@ -298,15 +298,20 @@ pub fn too_long(text: &str) -> bool {
 }
 
 /// The result text of a command that failed with exit code `code`: the exit code's line, then what
-/// it printed without its trailing whitespace, cut to the output limit, or the no-output line;
-/// a text longer than [`CUT_KEEPS`] and [`CUT_SLACK`] keeps its first and last halves of
-/// [`CUT_KEEPS`] around a line naming how many characters were cut (evidence
-/// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0).
+/// it printed without its trailing whitespace, cut to the output limit, or the no-output line,
+/// with its middle cut ([`cut_middle`]).
 pub fn failure_text(code: i32, output: &str) -> String {
     let text = match output.trim_end() {
         "" => format!("Exit code {code}\n\n\n(Bash returned no output)"),
         output => format!("Exit code {code}\n{}", utf16_prefix(output, OUTPUT_LIMIT)),
     };
+    cut_middle(text)
+}
+
+/// `text`, or, when it is longer than [`CUT_KEEPS`] and [`CUT_SLACK`], its first and last halves
+/// of [`CUT_KEEPS`] around a line naming how many characters were cut (evidence
+/// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0; chunk-48dbct1s.js `Mb`).
+pub(crate) fn cut_middle(text: String) -> String {
     let length = utf16_len(&text);
     if length <= CUT_KEEPS + CUT_SLACK {
         return text;

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/47
 type: story
 title: "Journal workflow calls and compute replay keys"
-status: ready-for-agent
+status: done
 blocked_by: [44]
 covers: [R66]
 areas: [workflow-journal]

@@ -20,11 +20,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, CompactionMetadata, Delta, Outgoing};
+use super::chat::{AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
+use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
     Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
@@ -2400,17 +2401,32 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
     /// child runner, beside the main conversation, at most `limit` of a run's agents at once
     /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
-    /// on the Provider, account and Model that answered the Session's last Turn.
+    /// on the Provider, account and Model that answered the Session's last Turn. Each run's
+    /// journal, agents' conversations and snapshot are written with `records`, without the
+    /// credentials `mask` knows (ticket 47).
     pub fn start_workflow_agents(
         &self,
         effects: impl Fn() -> E + Send + Sync + 'static,
         limit: usize,
+        records: Arc<dyn Records>,
+        mask: CredentialMask,
     ) {
         let Some(actions) = &self.actions else {
             return;
         };
         let spawner = launcher::workflow_spawner(self.owner.session.clone(), Arc::new(effects));
-        lock(actions).start_workflow_agents_with(spawner, limit);
+        let session = self.owner.session.clone();
+        let model = move || {
+            let launching = lock(&session.launching);
+            launching.as_ref().map(|turn| turn.outgoing.model().id)
+        };
+        let mut actions = lock(actions);
+        actions.start_workflow_agents_with(spawner, limit);
+        actions.keep_workflow_records(Keeping {
+            records,
+            mask,
+            model: Arc::new(model),
+        });
     }
 
     /// The launcher of the background sub-agents a Turn of this Session queued in `parent`, the

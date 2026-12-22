@@ -884,7 +884,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             redact(&mut boundary.context);
             return redact(&mut boundary.summary);
         }
-        Record::Title(title) => return redact(title),
+        Record::Title(title) | Record::AiTitle(title) => return redact(title),
         Record::TurnEnded { .. } | Record::NoResponse | Record::QueuedRefusal => return,
     };
     match message {

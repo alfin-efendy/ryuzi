@@ -683,6 +683,7 @@ pub(super) fn session<P: Profile>(
         spelling: super::spelling::Spelling::new(&Default::default()),
         registration,
         selection: Default::default(),
+        links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
         workflow_warning: None,

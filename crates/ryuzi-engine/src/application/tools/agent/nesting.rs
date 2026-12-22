@@ -138,6 +138,7 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }
     }
@@ -145,6 +146,11 @@ impl Runner {
     /// The stall timeout of the background sub-agents these Actions launch.
     pub fn stall(&self) -> Option<Duration> {
         self.limits.stall
+    }
+
+    /// The progress summaries of the background sub-agents these Actions launch, if on.
+    pub fn summaries(&self) -> Option<super::Summaries> {
+        self.summaries.clone()
     }
 }
 
