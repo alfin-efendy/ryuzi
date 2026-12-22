@@ -147,6 +147,12 @@ impl Store {
     fn jobs(&self) -> MutexGuard<'_, Vec<Job>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Ends the jobs of a Session that another one takes the place of. A durable job, which the
+    /// file keeps, goes on running in this process.
+    pub(super) fn leave_session(&self) {
+        self.jobs().retain(|job| job.durable);
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -865,6 +871,32 @@ mod tests {
             actions.due_scheduled(at + 120_000).unwrap().prompt,
             "Again."
         );
+    }
+
+    /// Another Session opened in this process ends the jobs of the one left, and a durable one
+    /// goes on (chunk-7efwbsvy.js, `Aee(nf()...)` where a conversation is resumed;
+    /// chunk-9rh1ezv6.js `_e`). /clear keeps them all: "loops carry over" (chunk-apeq4vjx.js).
+    #[test]
+    fn a_job_does_not_run_in_the_next_session() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let here = json!({"cron": "19 * * * *", "prompt": "Here."});
+        ran(&mut actions, &create(1, here)).unwrap();
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        ran(&mut actions, &create(2, durable)).unwrap();
+        let listed = |actions: &mut Actions<&mut Memory>| {
+            let (_, record) = ran(actions, &list()).unwrap();
+            let jobs = record["jobs"].as_array().unwrap().clone();
+            jobs.iter()
+                .map(|job| job["prompt"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        actions.clear_session();
+        assert_eq!(listed(&mut actions), ["Daily.", "Here."]);
+        actions.leave_session();
+        assert_eq!(listed(&mut actions), ["Daily."]);
+        let at = actions.next_scheduled().unwrap().ceil() as i64;
+        assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Daily.");
     }
 
     /// A recurring job runs until it is 30 days old: the run after that is its last, and it leaves
