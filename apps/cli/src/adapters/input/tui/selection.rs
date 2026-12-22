@@ -485,6 +485,56 @@ impl Placement {
     }
 }
 
+/// A transcript row that continues the row above it in the same text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Join {
+    /// The spaces the row above ends with in the text and is drawn without.
+    pub trailing: usize,
+    /// The spaces the wrap left out before this row.
+    pub skipped: usize,
+    /// The column this row's text starts in.
+    pub column: usize,
+}
+
+/// What a selection knows of the transcript's rows beyond their cells, each list in row order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Copying {
+    pub joins: Vec<(usize, Join)>,
+    /// The rows whose cells that are never selected [`row_gutter`] does not tell, and how many
+    /// they have.
+    pub gutters: Vec<(usize, usize)>,
+}
+
+impl Copying {
+    fn join(&self, row: usize) -> Option<Join> {
+        let at = self.joins.binary_search_by_key(&row, |join| join.0).ok()?;
+        Some(self.joins[at].1)
+    }
+
+    /// The cells at the start of row `index` of `rows` that a selection never takes.
+    pub fn gutter(&self, rows: &[String], index: usize) -> usize {
+        match self.gutters.binary_search_by_key(&index, |gutter| gutter.0) {
+            Ok(at) => self.gutters[at].1,
+            Err(_) => row_gutter(rows, index),
+        }
+    }
+
+    /// Adds what `other` knows of rows that start at `row` and `column` of these.
+    pub fn append(&mut self, other: Self, row: usize, column: usize) {
+        self.joins
+            .extend(other.joins.into_iter().map(|(at, mut join)| {
+                join.column += column;
+                (row + at, join)
+            }));
+        self.gutters.extend(
+            other
+                .gutters
+                .into_iter()
+                .map(|(at, gutter)| (row + at, column + gutter)),
+        );
+    }
+}
+
 /// Transcript rows retain their scroll coordinates. A selection reaching a
 /// fixed part of the screen also includes its cells below the viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -507,16 +557,17 @@ pub(super) struct Highlight {
 impl Highlight {
     /// Half-open column runs for painting and copying. Only the transcript
     /// has entry gutters. Its empty separators start at the left edge.
-    pub fn runs(
+    pub fn runs<'a>(
         self,
-        rows: &[String],
+        rows: &'a [String],
         width: usize,
         bottom: usize,
-    ) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+        copying: &'a Copying,
+    ) -> impl Iterator<Item = (usize, usize, usize)> + 'a {
         let (start, end) = self.cells;
         (start.row..=end.row).filter_map(move |row| {
             let gutter = if row < bottom && row < rows.len() {
-                row_gutter(rows, row)
+                copying.gutter(rows, row)
             } else {
                 0
             };
@@ -534,13 +585,14 @@ impl Highlight {
 
     /// The renderer joins continuations of a single text node and restores
     /// spaces elided by wrapping. Independently drawn rows (including draft
-    /// rows) keep their line breaks (chunk-jejvrp4j.js Ih, Fh, wx).
+    /// rows) keep their line breaks (chunk-jejvrp4j.js Ih, Fh, wx;
+    /// fixtures/terminal/copy-soft-wraps-120x40.json).
     pub fn text(
         self,
         rows: &[String],
         width: usize,
         bottom: usize,
-        wraps: &[(usize, usize)],
+        copying: &Copying,
         below: &[String],
     ) -> String {
         let mut out = String::new();
@@ -548,10 +600,10 @@ impl Highlight {
         let out_of_view = |cells: Option<(Cell, Cell)>| {
             cells
                 .into_iter()
-                .flat_map(|cells| Self { cells, ..self }.runs(rows, width, rows.len()))
+                .flat_map(|cells| Self { cells, ..self }.runs(rows, width, rows.len(), copying))
                 .map(|run| (run, true))
         };
-        let shown = self.runs(rows, width, bottom);
+        let shown = self.runs(rows, width, bottom, copying);
         let runs = out_of_view(self.above)
             .chain(shown.map(|run| (run, run.0 < bottom)))
             .chain(out_of_view(self.under));
@@ -561,21 +613,22 @@ impl Highlight {
             } else {
                 below.get(row - bottom)
             };
+            let text = text.map_or("", String::as_str);
+            let join = copying.join(row).filter(|_| transcript);
             if i > 0 {
-                if let Some(spaces) = wraps
-                    .binary_search_by_key(&row, |w| w.0)
-                    .ok()
-                    .filter(|_| transcript)
-                    .map(|j| wraps[j].1)
-                {
-                    out.extend(std::iter::repeat_n(' ', spaces));
-                } else {
-                    out.push('\n');
+                match join {
+                    // What the wrap left out is copied once the selection reaches the text.
+                    Some(join) if (from..to).contains(&join.column) => {
+                        out.extend(std::iter::repeat_n(' ', join.skipped));
+                    }
+                    Some(_) => {}
+                    None => out.push('\n'),
                 }
             }
+            let from = join.map_or(from, |join| from.max(join.column));
             let mut column = 0;
             let start = out.len();
-            for grapheme in text.map_or("", String::as_str).graphemes(true) {
+            for grapheme in text.graphemes(true) {
                 if column >= to {
                     break;
                 }
@@ -584,7 +637,15 @@ impl Highlight {
                 }
                 column += wrap::cells(grapheme);
             }
-            out.truncate(start + out[start..].trim_end().len());
+            match copying.join(row + 1).filter(|_| transcript) {
+                // A wrapped row keeps the spaces it ends with, those it is drawn without too.
+                Some(next) => {
+                    let end = wrap::cells(text).max(from);
+                    let spaces = next.trailing.min(to.saturating_sub(end));
+                    out.extend(std::iter::repeat_n(' ', spaces));
+                }
+                None => out.truncate(start + out[start..].trim_end().len()),
+            }
         }
         out
     }
@@ -615,7 +676,8 @@ fn gutter(row: &str) -> usize {
 /// The cells at the start of row `index` of `rows` that a selection leaves out: [`gutter`], and
 /// in a call's result the cells before its text, '⎿' and the spaces after it on its first row and
 /// the indent of the result's rows under it (fixtures/terminal/result-clicks-120x40.json, drag).
-pub(super) fn row_gutter(rows: &[String], index: usize) -> usize {
+/// A row [`Copying::gutters`] names has its own.
+fn row_gutter(rows: &[String], index: usize) -> usize {
     let result = rows[..=index]
         .iter()
         .rev()
@@ -691,7 +753,7 @@ mod tests {
             self.placement()
                 .unwrap()
                 .highlight(UNSCROLLED, self.screen.0)
-                .text(rows, self.screen.0, rows.len(), &[], &[])
+                .text(rows, self.screen.0, rows.len(), &Copying::default(), &[])
         }
     }
 
@@ -719,7 +781,7 @@ mod tests {
             above: None,
             under: None,
         }
-        .runs(rows, width, rows.len())
+        .runs(rows, width, rows.len(), &Copying::default())
         .collect()
     }
 

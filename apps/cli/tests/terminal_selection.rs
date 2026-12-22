@@ -1452,3 +1452,278 @@ fn word_selections_keep_their_unit_while_the_transcript_scrolls() {
     scrolled("double-draft");
     scrolled("double-inside-held");
 }
+
+/// The write Ryuzi makes where it draws a recorded row another way, which a copy does not
+/// change (the gap of R22 in the family's ledger).
+fn drawn_apart(name: &str, label: &str, recorded: &str) -> String {
+    match (name, label) {
+        // The row under an opened call row starts at the first column here, two cells in in
+        // the recording, so the drag takes two cells more of it.
+        ("bash", "call-wrap") => format!("{recorded}sh"),
+        ("error", "call-wrap") => format!("{recorded}rr"),
+        ("read", "call-wrap") => format!("{recorded}nn"),
+        ("missing", "call-wrap") => format!("{recorded}mm"),
+        // The row under a wrapped /effort echo starts two cells in here, at the first column
+        // there, so the drag takes two cells less of it.
+        ("command", "echo-wrap") => recorded[..recorded.len() - 2].to_owned(),
+        _ => recorded.to_owned(),
+    }
+}
+
+/// One recorded case of fixtures/terminal/copy-soft-wraps-120x40.json: the recorded turns, then
+/// each recorded drag, comparing the rows drawn under the header, the cells in inverse video above
+/// the notice row and the clipboard writes. The workspace's path is as long as the recording's, so
+/// a path wraps at the recorded cells.
+fn copy_soft_wraps(name: &str) {
+    let fixture = common::fixture("terminal/copy-soft-wraps-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::with_short_home();
+    let home = probe.dir("home").display().to_string().replace('/', "\\");
+    let run = case["runCells"].integer() as usize;
+    let folder = (run + 2)
+        .checked_sub(home.len())
+        .filter(|&length| length > 0)
+        .unwrap_or_else(|| panic!("{home} is too long for a workspace {} long", run + 3));
+    let ws = format!("{home}\\{}", "w".repeat(folder));
+    fs::create_dir_all(format!("{ws}\\.ryuzi")).unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Write","Edit","Read"]}}"#,
+    )
+    .unwrap();
+    if let Some(Json::Object(files)) = case.get("files") {
+        for (file, text) in files {
+            fs::write(format!("{ws}\\{file}"), text.str()).unwrap();
+        }
+    }
+    probe.seed_profile(&[std::path::Path::new(&ws)]);
+    let mask = |text: &str| text.replace(&ws, "<run>\\ws");
+
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    let mut queued = 0;
+    let mut queue = |script: String| {
+        let path = root.join(format!("{queued}.sse"));
+        queued += 1;
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    };
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (turn, script) in case["script"].array().iter().enumerate() {
+        if let Some(call) = script.get("toolUse") {
+            let folder = Json::String(ws.clone()).to_text();
+            let input = call["input"]
+                .to_text()
+                .replace("{workspace}", folder.trim_matches('"'));
+            queue(tool_use_script(
+                &format!("msg_call{turn}"),
+                &format!("toolu_{turn}"),
+                call["name"].str(),
+                &input,
+            ));
+        }
+        let reply = script.get("reply").map(Json::str);
+        if let Some(reply) = reply {
+            queue(text_script(&format!("msg_reply{turn}"), reply));
+        }
+        for (i, line) in script["prompt"].strings().iter().enumerate() {
+            if i > 0 {
+                steps.push(keys(&format!("line-{turn}-{i}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("type-{turn}-{i}"), line));
+        }
+        steps.push(quick(keys(&format!("submit-{turn}"), &["Enter"])));
+        // A command without a reply shows its result or its notice.
+        let shown = match reply {
+            Some(reply) => reply.lines().last().unwrap(),
+            None if script["prompt"][0].str().starts_with("/effort") => "⎿",
+            None => "Args from",
+        };
+        let label = format!("shown-{turn}");
+        steps.push(wait_for(&label, shown));
+        if reply.is_some() {
+            steps.push(wait_for(&format!("done-{turn}"), " · done "));
+        }
+    }
+    for (i, click) in case["open"].array().iter().enumerate() {
+        steps.push(raw(&format!("open-{i}"), click.str()));
+        steps.push(wait_for(&format!("opened-{i}"), "⎿"));
+    }
+    // Ryuzi draws each row of a table on one screen row, cut at the screen's edge (the gap of
+    // R22): the recorded drags over its wrapped cell are not replayed, and the rows under the
+    // table are one higher.
+    let table = name == "table";
+    let up = |row: usize| if table && row >= 16 { row - 1 } else { row };
+    let drags: Vec<&Json> = case["steps"]
+        .array()
+        .iter()
+        .filter(|drag| !table || drag["from"][0].integer() >= 16)
+        .collect();
+    // A click on the blank row under the header, before each drag so that a press near the one
+    // before it is not the second of a double click, and before the exit keys so that they exit.
+    let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    for drag in &drags {
+        let report = |button: u8, end: char, at: &Json| {
+            let (row, column) = (up(at[0].integer() as usize), at[1].integer());
+            format!("[<{button};{};{}{end}", column + 1, row + 1)
+        };
+        let (from, to) = (&drag["from"], &drag["to"]);
+        let sent = [
+            report(0, 'M', from),
+            report(32, 'M', to),
+            report(0, 'm', to),
+        ]
+        .concat();
+        assert!(table || sent == drag["raw"].str(), "{name}: {sent:?}");
+        steps.push(raw(drag["label"].str(), &format!("{clear}{sent}")));
+    }
+    steps.push(raw("cleared", clear));
+    steps.extend(exit_by_ctrl_c_twice());
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+    ];
+    let capture = probe.launch_with(&[], std::path::Path::new(&ws), (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    let writes: Vec<String> = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| mask(Json::parse(line)["stdin"].str()))
+        .collect();
+
+    let mut wrong = Vec::new();
+    let first = capture.screen(drags[0]["label"].str());
+    let Json::Object(rows) = &case["rows"] else {
+        panic!("no rows");
+    };
+    for (at, recorded) in rows {
+        let at: usize = at.parse().unwrap();
+        if table && (8..16).contains(&at) {
+            continue;
+        }
+        let drawn = mask(&row(first, up(at)));
+        // The rows of [`drawn_apart`] differ in their indent alone.
+        let indented = matches!(
+            (name, at),
+            ("bash" | "error" | "read" | "missing", 9) | ("command", 7)
+        );
+        // The header names the workspace and the product.
+        let same = match recorded.str() {
+            "{completion}" => drawn.starts_with("✻ "),
+            recorded if indented => drawn.trim_start() == recorded.trim_start(),
+            recorded => at < 4 || drawn == recorded,
+        };
+        if !same {
+            wrong.push(format!(
+                "row {at}: {drawn:?}, recorded {:?}",
+                recorded.str()
+            ));
+        }
+    }
+    for (index, drag) in drags.iter().enumerate() {
+        let label = drag["label"].str();
+        let drawn = selection(capture.screen(label));
+        let recorded: Vec<_> = recorded_selection(drag)
+            .into_iter()
+            .map(|(row, from, to)| (up(row), from, to))
+            .collect();
+        if drawn != recorded {
+            wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
+        }
+        let expected = drawn_apart(name, label, &drag["writes"].strings()[0]);
+        if writes.get(index) != Some(&expected) {
+            let wrote = writes.get(index);
+            wrong.push(format!("{label}: wrote {wrote:?}, expected {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    assert_eq!(writes.len(), drags.len(), "{name}: one write for each drag");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_prompt() {
+    copy_soft_wraps("prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_spaces() {
+    copy_soft_wraps("spaces");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_shell() {
+    copy_soft_wraps("shell");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_bash() {
+    copy_soft_wraps("bash");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_read() {
+    copy_soft_wraps("read");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_write() {
+    copy_soft_wraps("write");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_error() {
+    copy_soft_wraps("error");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_missing() {
+    copy_soft_wraps("missing");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_command() {
+    copy_soft_wraps("command");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_lists_and_quotes() {
+    copy_soft_wraps("md");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_tables_and_code() {
+    copy_soft_wraps("table");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_row_ends_and_nested_quote() {
+    copy_soft_wraps("edges");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_second_lines() {
+    copy_soft_wraps("multi");
+}
