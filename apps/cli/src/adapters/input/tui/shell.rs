@@ -1850,11 +1850,26 @@ impl Shell<'_> {
         true
     }
 
-    /// Takes the running Turn's events at `now`, reporting whether any were taken.
+    /// Takes the running Turn's events at `now`, reporting whether any were taken. A Cron job that
+    /// came due runs once nothing the user sent waits.
     pub(super) fn tick(&mut self, now: Instant) -> bool {
         let took = self.poll(now, false);
         self.drain_queue(now);
-        took
+        self.fire_scheduled(now) || took
+    }
+
+    /// Runs a due Cron job, but not before what the user queued, unless that queue is paused, nor
+    /// while the skill the user named is still read, whose Turn starts when it was.
+    fn fire_scheduled(&mut self, now: Instant) -> bool {
+        let queued = !self.queue.is_empty() && !self.conversation.queue_paused;
+        if queued || self.checking_skills() {
+            return false;
+        }
+        let fired = self.conversation.fire_scheduled(now, &mut self.transcript);
+        if fired {
+            self.composer.cancel_chord();
+        }
+        fired
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {

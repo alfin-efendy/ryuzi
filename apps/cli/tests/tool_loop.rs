@@ -848,6 +848,9 @@ fn tool_search_disabled() {
                 // fixtures/background/subagent-offer-print.json
                 "Agent",
                 "Bash",
+                "CronCreate",
+                "CronDelete",
+                "CronList",
                 "Edit",
                 // fixtures/context/tool-search-switches-print.json, s6-false.
                 "EnterWorktree",
@@ -893,6 +896,9 @@ fn tool_search_disabled_for_a_model_without_it() {
     let expected: Vec<String> = [
         "Agent",
         "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
         "Edit",
         "EnterWorktree",
         "ExitWorktree",
@@ -927,8 +933,8 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        // The five Task tools, after ListAgents and SendMessage.
-        for tool in body["tools"].array()[13..18]
+        // The five Task tools, after the Cron tools, ListAgents and SendMessage.
+        for tool in body["tools"].array()[16..21]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {

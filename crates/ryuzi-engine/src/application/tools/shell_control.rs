@@ -145,8 +145,9 @@ impl<E: Effects> Actions<E> {
 
     /// Ends the Session's part of the Actions. A notification still queued
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
-    /// is dropped, never delivered into the next one.
+    /// is dropped, never delivered into the next one. So are its Cron jobs, but for durable ones.
     pub fn leave_session(&mut self) {
+        self.judged().cron.leave_session();
         self.discard_agents();
         self.agents.listed.clear();
         self.agents.reached.clear();
@@ -185,6 +186,13 @@ impl<E: Effects> Actions<E> {
     /// the script can catch.
     pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
         self.workflow_agents = Some((spawner, limit));
+    }
+
+    /// How long a workflow's agent waits at most for the first reply to a sibling of the same
+    /// prompt prefix, in place of 5000 ms ([`workflow::stagger::hold`]). Set before the first
+    /// run.
+    pub fn hold_workflow_agents_for(&mut self, hold: std::time::Duration) {
+        self.workflows.warmth = std::sync::Arc::new(workflow::stagger::Warmth::new(hold));
     }
 
     /// Keeps the records of each workflow run that has agents with `keeping`, in the Session's
@@ -713,6 +721,7 @@ impl<E: Effects> Actions<E> {
         let agents = self.workflow_agents.clone().map(|(spawner, limit)| {
             let (start, isolate) = spawner(self.workflow_template(&call.id));
             let agents = workflow::agents::Agents::new(start, limit, None, self.agents.stall());
+            agents.warm_with(self.workflows.warmth.clone());
             agents.isolate_with(isolate);
             agents
         });

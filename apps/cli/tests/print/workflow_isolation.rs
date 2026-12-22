@@ -806,6 +806,23 @@ fn concurrent_isolated_agents_work_apart_and_leave_the_sessions_directory() {
     assert_eq!(returned(&finished), recorded_return(&case));
 }
 
+/// An isolated agent's prompt prefix names its worktree as the working directory, so it shares
+/// its prefix with no sibling (chunk-dy1shxyf.js `mi`, `To??Ys()`): with a hold longer than the
+/// test waits, both agents still ask before either has a reply (ticket 52). Not recorded.
+#[test]
+fn isolated_siblings_do_not_wait_for_each_others_first_reply() {
+    let case = case("iso-two");
+    let queue: Vec<String> = (replies(&case).iter())
+        .map(|script| script.replace("@delay 1500", "@hold {gate}"))
+        .collect();
+    let hold = [("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "600000")];
+    let running = Running::start(&case, &queue, &hold);
+    running.agents(2);
+    running.release();
+    let finished = running.finish();
+    check(&case, &finished);
+}
+
 /// Two isolated agents held at once each write a file of their own: each worktree holds its
 /// agent's file alone, on a branch of its own, and the main checkout holds neither.
 #[test]
