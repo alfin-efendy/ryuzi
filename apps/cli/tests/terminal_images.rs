@@ -105,13 +105,18 @@ fn launch(
     probe.launch_with(&[], &workspace, (120, 40), steps, &extra)
 }
 
-/// A mock Provider that answers the main Model's first request with `reply`.
+/// A mock Provider that answers the main Model's first request with `reply`. The title requests
+/// of the prompt come from the helper Model's thread, without tools: they get the default reply
+/// and never the one meant for the Turn, whichever thread reaches the mock first.
 fn mock_replying(probe: &Probe, reply: &str) -> MockProvider {
     let dir = probe.dir("mock");
     let file = dir.join("queue-1.sse");
     fs::write(&file, common::mock::text_script("msg_0", reply)).unwrap();
     let file = file.display().to_string();
-    MockProvider::start_with(&dir, &["--reply", "ok", "--queue-events", &file])
+    MockProvider::start_with(
+        &dir,
+        &["--reply", "ok", "--target-tools", "--queue-events", &file],
+    )
 }
 
 fn composer() -> Step {
@@ -123,8 +128,9 @@ fn plain(text: &str) -> String {
     text.replace('\u{a0}', " ").trim_end().to_owned()
 }
 
-/// The steps of a recorded case's `steps`: each key or text, and after Alt+V a wait for the
-/// draft's last recorded row, which shows once the clipboard was read.
+/// The steps of a recorded case's `steps`: each key or text, and after Alt+V or a text a wait
+/// for the draft's last recorded row, which shows once the clipboard was read or the text was
+/// drawn: under load that can come after the quiet window a step's snapshot waits for.
 fn replay(steps: &Json) -> Vec<Step> {
     let mut out = Vec::new();
     for step in steps.array() {
@@ -142,7 +148,12 @@ fn replay(steps: &Json) -> Vec<Step> {
                     out.push(keys(label, &names));
                 }
             }
-            None => out.push(text(label, step["text"].str())),
+            None => {
+                out.push(quick(text(&format!("{label}-text"), step["text"].str())));
+                let (_, last) = draft_rows(step).pop().unwrap();
+                let last = last.trim_start_matches('❯').trim();
+                out.push(wait_for(label, last));
+            }
         }
     }
     out

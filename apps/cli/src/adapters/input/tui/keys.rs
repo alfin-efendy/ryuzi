@@ -193,6 +193,7 @@ impl Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mouse {
     pub action: MouseAction,
+    pub ctrl_or_alt: bool,
     pub row: usize,
     pub column: usize,
 }
@@ -598,10 +599,11 @@ fn csi(text: &str) -> Parsed {
             (fields.next(), fields.next(), fields.next(), fields.next())
         {
             // The left button's press, its motions while held and its release select text
-            // (fixtures/terminal/mouse-selection-120x40.json); the modifier bits are not read.
+            // (fixtures/terminal/mouse-selection-120x40.json); Ctrl or Alt on release follows a link.
             let cell = |action| {
                 let mouse = Mouse {
                     action,
+                    ctrl_or_alt: button & 24 != 0,
                     row: row.saturating_sub(1) as usize,
                     column: column.saturating_sub(1) as usize,
                 };
@@ -1190,6 +1192,7 @@ mod tests {
         let mouse = |action, row, column| {
             Input::Key(Key::Mouse(Mouse {
                 action,
+                ctrl_or_alt: false,
                 row,
                 column,
             }))

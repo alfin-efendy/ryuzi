@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/96
 type: task
 title: "Verify Mermaid replies with both diagram kinds active"
-status: ready-for-agent
+status: done
 blocked_by: [92, 95]
 covers: [R82, R83, R84, R85, R86]
 areas: [screen/mermaid-replay]

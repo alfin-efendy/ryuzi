@@ -2,7 +2,7 @@
 id: f06-sessions-and-history/05
 type: story
 title: "The picker shows and renames the titles the reference shows"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R4, R16]
 areas: [sessions/picker-titles]
@@ -38,11 +38,11 @@ Produces (exact, because 06 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a shell launch that creates a Session, a helper reply of `{"title": "Alpha JSON title"}` and the prompt `Alpha topic.`, when the main reply is drawn, then exactly one helper request without tools has gone to the Active Model's Provider with its configured helper Model (ADR 0007), the journal holds at least one `ai-title` record with `aiTitle` `Alpha JSON title` and none with another value, the terminal title is `✳ Alpha JSON title`, and no transcript row and no exit-hint row shows the title. Verify: a test at the shell seam compares launch 1 of `tests/fixtures/sessions/title-reply-json-120x40.json` for the rows, the terminal title, the main screen after exit and the requests' count and order. The number of `ai-title` records is a race in the recording and is not compared.
-- [ ] AC2 Given that Session, when `--resume` opens the picker, then its row is named `Alpha JSON title` in place of the last prompt, and when `--resume "Alpha JSON title" -p <prompt>` runs, then it resumes that Session. Verify: a test at the shell seam compares launch 2 of the fixture, and a test at the executable seam compares its launch 3.
-- [ ] AC3 Given a helper reply that is plain text (`ok`), when the first prompt is submitted, then no `ai-title` record is written, the terminal title stays `✳ <product name>`, and the picker names the Session by its last prompt. Verify: a test at the shell seam compares the title rows of `tests/fixtures/sessions/resume-picker-and-continue-120x40.json` (launches 1 and 2: the plain-text reply stored no title).
-- [ ] AC4 Given a Session that the launch created, when each prompt is submitted, then one helper request follows each prompt. Given a Session opened by `--resume`, `--continue`, a fork or the picker, then its prompts send none, and after `/clear` the first prompt of the new Session sends one. No helper request goes out before a submitted prompt, or to a Provider other than the Active Model's. Verify: a test at the shell seam counts the helper requests in the scenarios of `tests/fixtures/sessions/resume-picker-and-continue-120x40.json`, `tests/fixtures/sessions/interactive-forks-and-ids-120x40.json` and `tests/fixtures/sessions/clear-and-export-120x40.json`.
-- [ ] AC5 The ledger rows of R4, R16 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [x] AC1 Given a shell launch that creates a Session, a helper reply of `{"title": "Alpha JSON title"}` and the prompt `Alpha topic.`, when the main reply is drawn, then exactly one helper request without tools has gone to the Active Model's Provider with its configured helper Model (ADR 0007), the journal holds at least one `ai-title` record with `aiTitle` `Alpha JSON title` and none with another value, the terminal title is `✳ Alpha JSON title`, and no transcript row and no exit-hint row shows the title. Verify: a test at the shell seam compares launch 1 of `tests/fixtures/sessions/title-reply-json-120x40.json` for the rows, the terminal title, the main screen after exit and the requests' count and order. The number of `ai-title` records is a race in the recording and is not compared.
+- [x] AC2 Given that Session, when `--resume` opens the picker, then its row is named `Alpha JSON title` in place of the last prompt, and when `--resume "Alpha JSON title" -p <prompt>` runs, then it resumes that Session. Verify: a test at the shell seam compares launch 2 of the fixture, and a test at the executable seam compares its launch 3.
+- [x] AC3 Given a helper reply that is plain text (`ok`), when the first prompt is submitted, then no `ai-title` record is written, the terminal title stays `✳ <product name>`, and the picker names the Session by its last prompt. Verify: a test at the shell seam compares the title rows of `tests/fixtures/sessions/resume-picker-and-continue-120x40.json` (launches 1 and 2: the plain-text reply stored no title).
+- [x] AC4 Given a Session that the launch created, when each prompt is submitted, then one helper request follows each prompt. Given a Session opened by `--resume`, `--continue`, a fork or the picker, then its prompts send none, and after `/clear` the first prompt of the new Session sends one. No helper request goes out before a submitted prompt, or to a Provider other than the Active Model's. Verify: a test at the shell seam counts the helper requests in the scenarios of `tests/fixtures/sessions/resume-picker-and-continue-120x40.json`, `tests/fixtures/sessions/interactive-forks-and-ids-120x40.json` and `tests/fixtures/sessions/clear-and-export-120x40.json`.
+- [x] AC5 The ledger rows of R4, R16 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

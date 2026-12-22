@@ -156,6 +156,8 @@ struct Script {
     free: Vec<String>,
     go: Vec<String>,
     go_catalogs: usize,
+    /// The bodies of the title requests, which the shell sends beside each Turn.
+    titles: Vec<Value>,
 }
 
 impl Script {
@@ -219,6 +221,21 @@ impl Script {
                 200,
                 "application/json",
                 json!({"object":"list","data":rows}).to_string(),
+            );
+        }
+        // The Session's title request shares the Model of the Turn, and the Free route sends
+        // its own tool list with it, so the request is told by its prompt. It is no Turn: it is
+        // never refused or waited on, and no check may count it, since the Turn can end before
+        // its thread sends it.
+        let sent: Value = serde_json::from_str(&body).unwrap();
+        if body.contains("Name this conversation in a few words") {
+            assert!(!body.contains(KEY));
+            self.titles.push(sent);
+            return reply(
+                &mut socket,
+                200,
+                "text/event-stream",
+                "data: [DONE]\n\n".into(),
             );
         }
         if self.stream_error && !paid {
@@ -310,6 +327,14 @@ impl Script {
             task.join().unwrap()
         });
         assert!(!log.contains(KEY) && !format!("{result:?}").contains(KEY));
+        for title in &self.titles {
+            let text = title.to_string();
+            assert!(text.contains("Name this conversation"), "{text}");
+            assert!(
+                turns.iter().any(|(prompt, _)| text.contains(prompt)),
+                "{text}"
+            );
+        }
         if !self.free.is_empty() {
             let journal = check_files(&profiles[0], false);
             assert_eq!(
