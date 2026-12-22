@@ -1,6 +1,8 @@
 //! The replay keys and chain values against the recorded ones, the journal's lines, and what a
 //! journal read back gives a later run (fixtures/background/workflow-journal-print.json;
-//! chunk-dy1shxyf.js `yKs` and the use `agent()` makes of it).
+//! chunk-dy1shxyf.js `yKs` and the use `agent()` makes of it). What a journal read back gives is
+//! read from source and unmeasured: the harness can seed neither an interrupted run nor a
+//! malformed journal.
 
 use serde_json::{json, Value};
 
